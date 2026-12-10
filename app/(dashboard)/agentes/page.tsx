@@ -1,20 +1,12 @@
 'use client'
 
-import { useState, useEffect, useRef, Suspense } from 'react'
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ChevronDown,
   Search,
-  Sparkles,
-  FileText,
-  Scale,
-  Shield,
-  Clock,
-  Users,
-  BookOpen,
-  Briefcase,
-  AlertCircle,
   CheckCircle2,
   X,
   Upload,
@@ -22,18 +14,18 @@ import {
   Trash2,
   Loader2,
   Loader2 as Loader,
-  Sprout,
-  Home,
-  FileCheck,
-  Heart,
-  type LucideIcon,
+  Scale,
 } from 'lucide-react'
+import {
+  FormSection,
+  FormField,
+} from '@/components/ia/peticao/form'
 import { createBrowserClient } from '@supabase/ssr'
-import { SeletorModelo } from '@/components/SeletorModelo'
 import { MeusAgentesCard, type AgenteCardItem } from '@/components/agentes/MeusAgentesCard'
 import { AgenteCatalogCard } from '@/components/agentes/AgenteCatalogCard'
 import { AgentesEstado } from '@/components/agentes/AgentesEstado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
+import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
 import { ConfigurarTimelineSm } from '@/components/peticao/ConfigurarTimelineSm'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
@@ -42,6 +34,7 @@ import { canonicalizarMarcadoresSm, flexionarAtividadeTimeline, injetarTimelineN
 import {
   ALERTA_SEM_PROVA_ATIVIDADE_RURAL,
   detectarDocsProvaAtividadeRural,
+  PROVAS_OPCOES_SM_RURAL,
 } from '@/lib/peticoes/provas-rurais-sm'
 import { marcarPeticaoAtiva, consumirFilaPeticao, PETICAO_INSERIR_EVENT, PETICAO_CHANNEL } from '@/lib/peticao-sessao'
 import { consumirContextoPeticao } from '@/lib/extracao-documento-pdf'
@@ -49,20 +42,19 @@ import {
   extrairContextoDoCaso,
   validarClienteParaPeticao,
 } from '@/lib/cliente-peticao'
-import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, formatarMunicipioUfAutor, mascaraCEP } from '@/lib/formatar-endereco'
-import { ESTADOS_BRASIL } from '@/lib/estados-brasil'
+import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, formatarMunicipioUfAutor } from '@/lib/formatar-endereco'
 import {
   buscarSubsecao,
   formatarSubsecaoUf,
-  listarSubsecoesUf,
 } from '@/lib/jurisdicao/subsecoes'
+import { trfPorUf } from '@/lib/jurisdicao/trf'
+import {
+  escolherOabParaPeticao,
+  type LawyerOab,
+} from '@/lib/lawyer-oabs'
 import {
   formSmTemErros,
-  validarDataPeticao,
   validarFormularioSm,
-  validarNb,
-  validarNomeCrianca,
-  validarPeriodoSegurado,
   avisoPrescricaoQuinquenal,
   type ErrosFormSm,
 } from '@/lib/validar-form-peticao'
@@ -73,116 +65,20 @@ import {
   tipoDocumentoAgentePorId,
   type TipoDocumentoAgenteId,
 } from '@/lib/agentes/tipos-documento-agente'
+import {
+  AREAS_AGENTES as AREAS,
+  GRUPOS_AGENTES,
+  gruposDoFiltro,
+  rotuloDoFiltro,
+} from '@/lib/agentes/catalogo'
+import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
-const GRUPOS = [
-  {
-    id: 1, label: 'Salário-Maternidade', color: '#D4AF37', icon: Users,
-    agentes: [
-      { key: 'salario-maternidade-rural', nome: 'Salário-Maternidade Segurada Especial Rural', desc: 'Agricultor(a) / Pescador(a) / Extrativista — JEF', tags: ['Petição Inicial', 'Réplica'] },
-      { key: 'salario-maternidade-ci', nome: 'Salário-Maternidade Contribuinte Individual', desc: 'Autônoma / MEI / Diarista — JEF', tags: ['Petição Inicial', 'Recurso'] },
-      { key: 'salario-maternidade-facultativa', nome: 'Salário-Maternidade Segurada Facultativa', desc: 'Dona de casa contribuinte — JEF', tags: ['Petição Inicial'] },
-      { key: 'salario-maternidade-clt', nome: 'Salário-Maternidade CLT', desc: 'Empregada com carteira — Recurso INSS', tags: ['Recurso'] },
-    ]
-  },
-  {
-    id: 2, label: 'Aposentadoria Rural', color: '#22C55E', icon: BookOpen,
-    agentes: [
-      { key: 'apos-idade-rural-mulher', nome: 'Aposentadoria por Idade Rural — Mulher (55 anos)', desc: 'Segurada Especial — JEF', tags: ['Petição Inicial', 'Réplica'] },
-      { key: 'apos-idade-rural-homem', nome: 'Aposentadoria por Idade Rural — Homem (60 anos)', desc: 'Segurado Especial — JEF', tags: ['Petição Inicial', 'Réplica'] },
-      { key: 'apos-rural-pescador', nome: 'Aposentadoria Rural — Pescador Artesanal', desc: 'Pescador artesanal — JEF', tags: ['Petição Inicial'] },
-      { key: 'apos-rural-garimpeiro', nome: 'Aposentadoria Rural — Garimpeiro/Extrativista', desc: 'Garimpeiro / Extrativista — JEF', tags: ['Petição Inicial'] },
-    ]
-  },
-  {
-    id: 3, label: 'Aposentadoria Urbana', color: '#3B82F6', icon: Scale,
-    agentes: [
-      { key: 'apos-tempo-contribuicao', nome: 'Aposentadoria por Tempo de Contribuição', desc: 'CLT / CI / Facultativo — JEF', tags: ['Petição Inicial', 'Réplica'] },
-      { key: 'apos-idade-urbana', nome: 'Aposentadoria por Idade Urbana (65H/62M)', desc: 'CLT / CI / Facultativo — JEF', tags: ['Petição Inicial'] },
-      { key: 'apos-especial-insalubridade', nome: 'Aposentadoria Especial — Insalubridade', desc: 'Trabalhador insalubre — JEF', tags: ['Petição Inicial', 'Laudo'] },
-      { key: 'apos-invalidez', nome: 'Aposentadoria por Invalidez Permanente', desc: 'Qualquer segurado — JEF', tags: ['Petição Inicial'] },
-    ]
-  },
-  {
-    id: 4, label: 'Auxílio e Benefícios', color: '#EF4444', icon: Shield,
-    agentes: [
-      { key: 'auxilio-incapacidade', nome: 'Auxílio por Incapacidade Temporária (Auxílio-Doença)', desc: 'Qualquer segurado — JEF', tags: ['Petição Inicial', 'Recurso'] },
-      { key: 'bpc-deficiencia', nome: 'BPC/LOAS — Pessoa com Deficiência', desc: 'Deficiente de baixa renda — JEF', tags: ['Petição Inicial', 'Estudo Social'] },
-      { key: 'bpc-idoso', nome: 'BPC/LOAS — Idoso (65+ anos)', desc: 'Idoso de baixa renda — JEF', tags: ['Petição Inicial'] },
-      { key: 'pensao-morte-rural', nome: 'Pensão por Morte — Dependente Rural', desc: 'Cônjuge / Filho / Dependente rural — JEF', tags: ['Petição Inicial', 'Réplica'] },
-      { key: 'pensao-morte-urbano', nome: 'Pensão por Morte — Dependente Urbano', desc: 'Cônjuge / Filho / Dependente urbano — JEF', tags: ['Petição Inicial'] },
-    ]
-  },
-  {
-    id: 5, label: 'Revisões e Recursos', color: '#A855F7', icon: FileText,
-    agentes: [
-      { key: 'revisao-beneficio', nome: 'Revisão do Benefício — Teto Previdenciário', desc: 'Benefício calculado abaixo do correto', tags: ['Cálculo', 'Petição'] },
-      { key: 'recurso-crps', nome: 'Recurso ao CRPS/Junta de Recursos', desc: 'Indeferimento INSS — Petição administrativa', tags: ['Recurso'] },
-      { key: 'recurso-trf', nome: 'Recurso ao TRF (Apelação)', desc: 'Sentença desfavorável — Recurso judicial', tags: ['Recurso'] },
-      { key: 'recurso-stj', nome: 'Recurso ao STJ (REsp)', desc: 'Questão de direito federal', tags: ['Recurso Especial'] },
-      { key: 'recurso-tnu', nome: 'Pedido de Uniformização TNU', desc: 'Divergência entre JEFs — PU', tags: ['PU'] },
-    ]
-  },
-  {
-    id: 6, label: 'Documentos Administrativos', color: '#6B21A8', icon: Briefcase,
-    agentes: [
-      { key: 'requerimento-inss', nome: 'Requerimento Administrativo INSS', desc: 'Dar entrada no benefício — Carta/ofício', tags: ['Requerimento'] },
-      { key: 'recurso-administrativo', nome: 'Recurso Administrativo INSS', desc: 'Contestar indeferimento', tags: ['Recurso'] },
-      { key: 'pedido-reconsideracao', nome: 'Pedido de Reconsideração INSS', desc: 'Segunda chance administrativa', tags: ['Pedido'] },
-      { key: 'carta-preposicao', nome: 'Carta de Preposição', desc: 'Autorizar preposto no INSS', tags: ['Carta'] },
-      { key: 'procuracao-inss', nome: 'Procuração INSS', desc: 'Representar cliente no INSS', tags: ['Procuração'] },
-    ]
-  },
-  {
-    id: 7, label: 'Documentos do Escritório', color: '#888888', icon: AlertCircle,
-    agentes: [
-      { key: 'contrato-honorarios-exito', nome: 'Contrato de Honorários — Percentual (Êxito)', desc: 'Honorários só se ganhar', tags: ['Contrato'] },
-      { key: 'contrato-honorarios-fixo', nome: 'Contrato de Honorários — Valor Fixo', desc: 'Valor fixo mensal ou por ato', tags: ['Contrato'] },
-      { key: 'declaracao-hipossuficiencia', nome: 'Declaração de Hipossuficiência', desc: 'Gratuidade da justiça', tags: ['Declaração'] },
-      { key: 'relatorio-audiencia', nome: 'Relatório de Audiência', desc: 'Documentar o ocorrido na audiência', tags: ['Relatório'] },
-    ]
-  },
-]
-
-const AREAS = [
-  { label: 'Previdenciário', grupos: [1, 4] },
-  { label: 'Rural', grupos: [2] },
-  { label: 'Urbano', grupos: [3] },
-  { label: 'Recursos', grupos: [5] },
-  { label: 'Documentos', grupos: [6, 7] },
-]
-
-/** Ícone temático por slug/nome do agente (fallback: Scale). */
-const ICONES_AGENTE_POR_KEY: Record<string, LucideIcon> = {
-  'salario-maternidade-rural': Sprout,
-  'salario-maternidade-ci': Briefcase,
-  'salario-maternidade-facultativa': Home,
-  'salario-maternidade-clt': FileCheck,
-}
-
-function iconeDoAgente(key: string, nome?: string): LucideIcon {
-  const exact = ICONES_AGENTE_POR_KEY[key]
-  if (exact) return exact
-
-  const blob = `${key} ${nome || ''}`.toLowerCase()
-  if (blob.includes('bpc') || blob.includes('loas')) return Heart
-  if (blob.includes('apos') || blob.includes('aposentadoria')) return Clock
-  return Scale
-}
-
-// Valor do filtro: 'Todos' | rótulo de área | `grupo-<id>`
-function gruposDoFiltro(valor: string): number[] | null {
-  if (valor === 'Todos') return null
-  if (valor.startsWith('grupo-')) return [Number(valor.slice(6))]
-  return AREAS.find(a => a.label === valor)?.grupos ?? null
-}
-
-function rotuloDoFiltro(valor: string): string {
-  if (valor === 'Todos') return 'Todas as categorias'
-  if (valor.startsWith('grupo-')) return GRUPOS.find(g => g.id === Number(valor.slice(6)))?.label ?? valor
-  return valor
-}
+const GRUPOS = GRUPOS_AGENTES.map(g => ({
+  ...g,
+  icon: ICONE_GRUPO_MAP[g.icon],
+}))
 
 export default function AgentesPage() {
   return (
@@ -208,6 +104,9 @@ function AgentesPageContent() {
   const [imagensProva, setImagensProva] = useState<File[]>([])
   const [imagensPreview, setImagensPreview] = useState<string[]>([])
   const [streaming, setStreaming] = useState(false)
+  const [progressStage, setProgressStage] = useState<
+    'analisando' | 'redigindo' | 'montando_pdf' | 'persistindo' | null
+  >(null)
   const [result, setResult] = useState('')
   const [uploading, setUploading] = useState(false)
   const [selectedClient, setSelectedClient] = useState('')
@@ -229,6 +128,7 @@ function AgentesPageContent() {
   const [corPeticao, setCorPeticao] = useState('#1d4ed8')
   const [estiloPeticao, setEstiloPeticao] = useState<EstiloPeticao>('moderno')
   const [advPeticao, setAdvPeticao] = useState<DadosAdvogadoPeticao>({})
+  const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
   const [showTimelineConfig, setShowTimelineConfig] = useState(false)
   const [cepLoading, setCepLoading] = useState(false)
   const [subsecaoManual, setSubsecaoManual] = useState(false)
@@ -240,6 +140,31 @@ function AgentesPageContent() {
   const clienteAplicadoRef = useRef(false)
 
   const searchParams = useSearchParams()
+
+  const fecharModalAgente = useCallback(() => {
+    setSelectedAgent(null)
+    marcarPeticaoAtiva(false)
+  }, [])
+
+  const fecharFormCustom = useCallback(() => {
+    setShowCustomForm(false)
+    setCustomError('')
+    setCustomDocType('')
+    setCustomDocTypeLabel('')
+  }, [])
+
+  useEscapeKey(Boolean(selectedAgent) && !showTimelineConfig, fecharModalAgente)
+  useEscapeKey(showCustomForm && !selectedAgent, fecharFormCustom)
+
+  // Mantém preview/export com a OAB escolhida no formulário.
+  useEffect(() => {
+    if (!formData.oab_number && !formData.oab_uf) return
+    setAdvPeticao((prev) => ({
+      ...prev,
+      oab_number: formData.oab_number || prev.oab_number,
+      oab_uf: formData.oab_uf || prev.oab_uf,
+    }))
+  }, [formData.oab_number, formData.oab_uf])
 
   const [isLight, setIsLight] = useState(false)
   useEffect(() => {
@@ -257,25 +182,64 @@ function AgentesPageContent() {
         if (!user) return
         const { data: lawyerRaw } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
         const lawyer = lawyerRaw as Record<string, any> | null
+        const { data: oabsRaw } = await supabase
+          .from('lawyer_oabs')
+          .select('*')
+          .eq('lawyer_id', user.id)
+          .order('is_principal', { ascending: false })
+        const oabs = (oabsRaw || []) as LawyerOab[]
+        setLawyerOabs(oabs)
+        const oabInicial = escolherOabParaPeticao(oabs, null, {
+          oab_number: lawyer?.oab_number || lawyer?.oab,
+          oab_uf: lawyer?.oab_uf,
+        })
         setCorPeticao(lawyer?.cor_peticao || '#1d4ed8')
         setEstiloPeticao(normalizarEstiloPeticao(lawyer?.estilo_peticao))
+        let office: {
+          nome?: string | null
+          logo_url?: string | null
+          email_intimacao?: string | null
+          telefone?: string | null
+          cidade?: string | null
+          uf?: string | null
+          oab_sociedade?: string | null
+        } | null = null
+        if (lawyer?.office_id) {
+          const { data: officeRow } = await supabase
+            .from('offices')
+            .select('nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade')
+            .eq('id', lawyer.office_id)
+            .maybeSingle()
+          office = officeRow
+        }
+        const logoEscritorio = String(office?.logo_url || '').trim()
+        const logoAdvogado = String(lawyer?.logo_url || '').trim()
         setAdvPeticao({
           name: lawyer?.nome_completo || lawyer?.name || '',
-          office_name: lawyer?.office_name,
-          oab_number: lawyer?.oab_number || lawyer?.oab || '',
-          oab_uf: lawyer?.oab_uf,
-          email: lawyer?.email,
-          whatsapp: lawyer?.whatsapp || lawyer?.phone,
-          phone: lawyer?.phone,
-          cidade: lawyer?.cidade,
-          estado: lawyer?.estado || lawyer?.oab_uf,
-          logo_url: lawyer?.logo_url,
+          office_name: office?.nome || lawyer?.office_name,
+          oab_number: oabInicial?.numero || lawyer?.oab_number || lawyer?.oab || '',
+          oab_uf: oabInicial?.uf || lawyer?.oab_uf,
+          oab_sociedade: office?.oab_sociedade || null,
+          email: office?.email_intimacao || lawyer?.email,
+          whatsapp: office?.telefone || lawyer?.whatsapp || lawyer?.phone,
+          phone: office?.telefone || lawyer?.phone,
+          cidade: office?.cidade || lawyer?.cidade,
+          estado: office?.uf || lawyer?.estado || lawyer?.oab_uf,
+          logo_url: logoEscritorio || logoAdvogado || null,
           banner_url: lawyer?.banner_url,
           signature_url: lawyer?.signature_url,
           cor_peticao: lawyer?.cor_peticao,
           estilo_peticao: lawyer?.estilo_peticao,
           endereco_citacao_inss: lawyer?.endereco_citacao_inss || '',
         })
+        if (oabInicial) {
+          setFormData((prev) => ({
+            ...prev,
+            oab_number: prev.oab_number || oabInicial.numero,
+            oab_uf: prev.oab_uf || oabInicial.uf,
+            ...(oabInicial.id ? { oab_id: prev.oab_id || oabInicial.id } : {}),
+          }))
+        }
         const { data: clis } = await supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name')
         setClientes(clis || [])
 
@@ -468,6 +432,11 @@ function AgentesPageContent() {
     const mun = String(cli.city || '').trim()
     const uf = String(cli.state || '').trim().toUpperCase()
     const subMap = buscarSubsecao(mun, uf)
+    const trfAuto = trfPorUf(uf) || ''
+    const oabAuto = escolherOabParaPeticao(lawyerOabs, uf, {
+      oab_number: advPeticao.oab_number,
+      oab_uf: advPeticao.oab_uf,
+    })
     setSubsecaoManual(!subMap)
     const caso = extrairContextoDoCaso(cli.notes)
     if (caso.contexto) {
@@ -495,6 +464,14 @@ function AgentesPageContent() {
         autor_uf: uf || prev.autor_uf || '',
         autor_zona: zonaCli || prev.autor_zona || 'rural',
         subsecao_judiciaria: subMap || prev.subsecao_judiciaria || '',
+        trf: trfAuto || prev.trf || '',
+        ...(oabAuto
+          ? {
+              oab_number: oabAuto.numero,
+              oab_uf: oabAuto.uf,
+              ...(oabAuto.id ? { oab_id: oabAuto.id } : {}),
+            }
+          : {}),
         // Linha de endereço formatada para a qualificação
         endereco:
           formatarEnderecoAutorPeticao({
@@ -520,6 +497,13 @@ function AgentesPageContent() {
       }
       return next
     })
+    if (oabAuto) {
+      setAdvPeticao((prev) => ({
+        ...prev,
+        oab_number: oabAuto.numero,
+        oab_uf: oabAuto.uf,
+      }))
+    }
 
     // Documentos anexados do cliente → contexto (não bloqueia a UI).
     void (async () => {
@@ -558,6 +542,11 @@ function AgentesPageContent() {
         const mun = String(data.localidade || '').trim()
         const uf = String(data.uf || '').trim().toUpperCase()
         const subMap = buscarSubsecao(mun, uf)
+        const trfAuto = trfPorUf(uf) || ''
+        const oabAuto = escolherOabParaPeticao(lawyerOabs, uf, {
+          oab_number: advPeticao.oab_number,
+          oab_uf: advPeticao.oab_uf,
+        })
         setSubsecaoManual(!subMap)
         setFormData(p => {
           const next: Record<string, string> = {
@@ -567,10 +556,25 @@ function AgentesPageContent() {
             autor_municipio: mun || p.autor_municipio,
             autor_uf: uf || p.autor_uf,
             subsecao_judiciaria: subMap || '',
+            trf: trfAuto || p.trf || '',
+            ...(oabAuto
+              ? {
+                  oab_number: oabAuto.numero,
+                  oab_uf: oabAuto.uf,
+                  ...(oabAuto.id ? { oab_id: oabAuto.id } : {}),
+                }
+              : {}),
           }
           next.endereco = formatarEnderecoAutorPeticao(next)
           return next
         })
+        if (oabAuto) {
+          setAdvPeticao((prev) => ({
+            ...prev,
+            oab_number: oabAuto.numero,
+            oab_uf: oabAuto.uf,
+          }))
+        }
         setFormErrors(p => ({
           ...p,
           autor_municipio: undefined,
@@ -594,6 +598,8 @@ function AgentesPageContent() {
       const uf = (next.autor_uf || '').trim().toUpperCase()
       if ('autor_municipio' in patch || 'autor_uf' in patch) {
         const subMap = buscarSubsecao(mun, uf)
+        const trfAuto = trfPorUf(uf)
+        if (trfAuto) next.trf = trfAuto
         if (subMap) {
           next.subsecao_judiciaria = subMap
           setSubsecaoManual(false)
@@ -603,28 +609,27 @@ function AgentesPageContent() {
           next.subsecao_judiciaria = ''
           setSubsecaoManual(true)
         }
+        const oabAuto = escolherOabParaPeticao(lawyerOabs, uf, {
+          oab_number: advPeticao.oab_number,
+          oab_uf: advPeticao.oab_uf,
+        })
+        if (oabAuto) {
+          next.oab_number = oabAuto.numero
+          next.oab_uf = oabAuto.uf
+          if (oabAuto.id) next.oab_id = oabAuto.id
+          setAdvPeticao((prev) => ({
+            ...prev,
+            oab_number: oabAuto.numero,
+            oab_uf: oabAuto.uf,
+          }))
+        }
       }
       next.endereco = formatarEnderecoAutorPeticao(next)
       return next
     })
   }
 
-  const provasOpcoes = [
-    'Certidão de Nascido Vivo com profissão da mãe constando como AGRICULTORA',
-    'CadÚnico com endereço rural',
-    'Espelho ou Relatório do Bolsa Família com endereço rural',
-    'Certidão de nascimento da criança (zona rural)',
-    'Certidão eleitoral (endereço rural)',
-    'Declaração de sindicato rural',
-    'Autodeclaração de segurado especial (art. 38-B, §2º, Lei 8.213/91)',
-    'Declaração de associação de moradores',
-    'ITR/INCRA em nome do cônjuge ou pais',
-    'Contrato de arrendamento ou parceria rural',
-    'Homologação de atividade rural',
-    'Notas de venda de produtos rurais',
-    'Fotos de atividade agrícola',
-    'Testemunhas disponíveis',
-  ]
+  const provasOpcoes = [...PROVAS_OPCOES_SM_RURAL]
 
   function confirmarPrescricaoSeNecessario(): boolean {
     const aviso = avisoPrescricaoQuinquenal(formData.data_indeferimento || '')
@@ -699,7 +704,26 @@ function AgentesPageContent() {
     }
     setShowTimelineConfig(false)
     setStreaming(true)
+    setProgressStage('analisando')
     setResult('')
+
+    // Pré-carrega logo (data URL) em paralelo à IA — não espera o fim da redação
+    const logoPreload = (async () => {
+      const url = String(advPeticao.logo_url || '').trim()
+      if (!url || url.startsWith('data:') || !/^https?:\/\//i.test(url)) return null
+      try {
+        const res = await fetch('/api/logo-data-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        })
+        if (!res.ok) return null
+        const json = (await res.json()) as { dataUrl?: string }
+        return json.dataUrl?.startsWith('data:image/') ? json.dataUrl : null
+      } catch {
+        return null
+      }
+    })()
 
     const {
       data: { session },
@@ -711,6 +735,7 @@ function AgentesPageContent() {
     if (sessionError || !token) {
       setResult('Sua sessão expirou. Refaça login para gerar a petição.')
       setStreaming(false)
+      setProgressStage(null)
       return
     }
 
@@ -746,10 +771,12 @@ function AgentesPageContent() {
         if (err.error === 'trial_expired') {
           setResult('⚠️ Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.')
           setStreaming(false)
+          setProgressStage(null)
           return
         }
         setResult(`⚠️ ${err.error || 'Erro ao gerar petição. Verifique os dados do cliente.'}`)
         setStreaming(false)
+        setProgressStage(null)
         return
       }
 
@@ -758,21 +785,65 @@ function AgentesPageContent() {
       if (!reader) return
 
       let acumulado = ''
+      let buffer = ''
+      let logoFromServer: string | null = null
+
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
-        const chunk = decoder.decode(value)
-        acumulado += chunk
-        setResult(acumulado)
-      }
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
 
-      if (acumulado.includes('[ERRO_GERACAO]')) {
-        const msg =
-          acumulado.match(/\[ERRO_GERACAO\]\s*(.+)/)?.[1]?.trim() ||
-          'A geração foi interrompida. Tente novamente.'
-        setResult(`⚠️ ${msg}`)
-        setStreaming(false)
-        return
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          let msg: {
+            type?: string
+            stage?: 'analisando' | 'redigindo' | 'montando_pdf' | 'persistindo'
+            text?: string
+            message?: string
+            logoDataUrl?: string | null
+            timings?: Record<string, number | null>
+          }
+          try {
+            msg = JSON.parse(trimmed)
+          } catch {
+            // Fallback legado: texto puro
+            acumulado += trimmed
+            setResult(acumulado)
+            continue
+          }
+
+          if (msg.type === 'progress' && msg.stage) {
+            setProgressStage(msg.stage)
+          } else if (msg.type === 'token' && typeof msg.text === 'string') {
+            if (!acumulado) setProgressStage('redigindo')
+            acumulado += msg.text
+            setResult(acumulado)
+          } else if (msg.type === 'error') {
+            const errMsg = msg.message || 'A geração foi interrompida. Tente novamente.'
+            if (errMsg === 'trial_expired') {
+              setResult(
+                '⚠️ Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.',
+              )
+            } else if (errMsg === 'cargo_sem_permissao') {
+              setResult('⚠️ Seu cargo não permite gerar petições com estes dados.')
+            } else {
+              setResult(`⚠️ ${errMsg}`)
+            }
+            setStreaming(false)
+            setProgressStage(null)
+            return
+          } else if (msg.type === 'done') {
+            if (msg.logoDataUrl?.startsWith('data:image/')) {
+              logoFromServer = msg.logoDataUrl
+            }
+            if (msg.timings) {
+              console.log('[gerar-documento] timings', msg.timings)
+            }
+          }
+        }
       }
 
       // Canonicaliza marcadores SM, força subseção do formulário e citação neutra
@@ -810,10 +881,16 @@ function AgentesPageContent() {
       setDocFileName(
         slugArquivoPeticaoSm((formData.nome || '').trim() || selectedAgent.nome || 'cliente'),
       )
+
+      const logoData = logoFromServer || (await logoPreload)
+      if (logoData) {
+        setAdvPeticao((prev) => ({ ...prev, logo_url: logoData }))
+      }
     } catch {
       setResult('Erro ao gerar petição. Tente novamente.')
     }
     setStreaming(false)
+    setProgressStage(null)
   }
 
   async function handlePDFUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -987,15 +1064,15 @@ function AgentesPageContent() {
       <div className="flex flex-col gap-4 mb-8 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className={`text-3xl font-black mb-1 ${isLight ? 'text-gray-900' : 'text-white'}`}>
-            Agentes de <span className="text-gradient-gold">Inteligência Artificial</span>
+            <span className="text-gradient-gold">Petição</span>
           </h1>
           <p className={`text-sm ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>
-            Escolha um agente, preencha os dados e gere a petição — cada card tem a ação principal à vista.
+            Escolha o tipo de petição, preencha os dados e gere — cada card tem a ação principal à vista.
           </p>
         </div>
         <button onClick={() => setShowCustomForm(true)} className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap flex-shrink-0 transition-all hover:opacity-90"
           style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
-          <Plus size={16}/> Novo Agente
+          <Plus size={16}/> Novo fluxo
         </button>
       </div>
 
@@ -1115,78 +1192,74 @@ function AgentesPageContent() {
           )}
 
           {showCustomForm && (
-            <div className="p-5 rounded-2xl mb-4" style={{ background: 'rgba(212,175,55,0.05)', border: '1px solid rgba(212,175,55,0.2)' }}>
-              <h3 className="text-sm font-bold mb-3" style={{ color: '#D4AF37' }}>Criar Agente Personalizado</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Nome do agente *</label>
-                  <input value={customName} onChange={e => setCustomName(e.target.value)} placeholder="Ex: Meu modelo de aposentadoria" className="input-glass w-full px-3 text-sm" style={{ height: 40 }} spellCheck={true} />
+            <div className="peticao-form mb-4">
+              <FormSection title="Criar agente personalizado">
+                <div className="peticao-form-grid-2">
+                  <FormField label="Nome do agente" required>
+                    <input value={customName} onChange={e => setCustomName(e.target.value)} placeholder="Ex: Meu modelo de aposentadoria" className="input-glass w-full" spellCheck={true} />
+                  </FormField>
+                  <FormField label="Tipo de documento que este agente gera" required>
+                    <select
+                      value={customDocType}
+                      onChange={e => {
+                        const v = e.target.value
+                        setCustomDocType(isTipoDocumentoAgente(v) ? v : '')
+                        if (!tipoDocumentoAgentePorId(v)?.textoLivre) setCustomDocTypeLabel('')
+                      }}
+                      className="input-glass w-full"
+                    >
+                      <option value="" style={optionStyle}>Selecione…</option>
+                      {TIPOS_DOCUMENTO_AGENTE.map(t => (
+                        <option key={t.id} value={t.id} style={optionStyle}>
+                          {t.rotulo}
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>
                 </div>
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Tipo de documento que este agente gera *</label>
-                  <select
-                    value={customDocType}
-                    onChange={e => {
-                      const v = e.target.value
-                      setCustomDocType(isTipoDocumentoAgente(v) ? v : '')
-                      if (!tipoDocumentoAgentePorId(v)?.textoLivre) setCustomDocTypeLabel('')
-                    }}
-                    className="input-glass w-full px-3 text-sm"
-                    style={{ height: 40 }}
-                  >
-                    <option value="" style={{ background: '#111' }}>Selecione…</option>
-                    {TIPOS_DOCUMENTO_AGENTE.map(t => (
-                      <option key={t.id} value={t.id} style={{ background: '#111' }}>
-                        {t.rotulo}
-                      </option>
-                    ))}
-                  </select>
+                {customDocType && tipoDocumentoAgentePorId(customDocType)?.textoLivre && (
+                  <FormField label="Especifique o tipo" required>
+                    <input
+                      value={customDocTypeLabel}
+                      onChange={e => setCustomDocTypeLabel(e.target.value)}
+                      placeholder="Ex: Petição de revisão de auxílio-acidente"
+                      className="input-glass w-full"
+                      spellCheck
+                    />
+                  </FormField>
+                )}
+                {customDocType && (
+                  <p className="peticao-form-help">
+                    Nome + tipo aparecem juntos na listagem. Este tipo associa o agente ao botão correspondente na ficha do cliente
+                    ({tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'peticao'
+                      ? 'Gerar petição'
+                      : tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'contrato'
+                        ? 'Gerar contrato'
+                        : tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'honorarios'
+                          ? 'Gerar honorários'
+                          : 'Outros'}).
+                  </p>
+                )}
+                <FormField
+                  label="Instruções do escritório (opcional)"
+                  help="Essas instruções serão usadas em todas as petições geradas por este agente"
+                >
+                  <textarea value={customInstrucoes} onChange={e => setCustomInstrucoes(e.target.value)}
+                    placeholder="Ex: Sempre use linguagem formal. O escritório fica em São Luís/MA. OAB/MA 886/2016. Sempre incluir cláusula de honorários de 30%. Tom técnico mas acessível..."
+                    className="input-glass w-full" spellCheck={true} />
+                </FormField>
+                <FormField label="PDF do modelo" required>
+                  <input type="file" accept=".pdf" onChange={e => setCustomFile(e.target.files?.[0] || null)} className="input-glass w-full" style={{ paddingTop: 8 }}/>
+                </FormField>
+                {customError && <p className="peticao-form-error">{customError}</p>}
+                <div className="peticao-form-footer" style={{ marginTop: 8 }}>
+                  <button onClick={fecharFormCustom} type="button" className="peticao-btn-secondary">Cancelar</button>
+                  <button onClick={uploadCustomAgent} disabled={uploadingCustom} type="button" className="peticao-btn-primary flex items-center gap-2">
+                    {uploadingCustom ? <><Loader size={14} className="animate-spin"/> Analisando PDF...</> : <><Upload size={14}/> Criar Agente</>}
+                  </button>
                 </div>
-              </div>
-              {customDocType && tipoDocumentoAgentePorId(customDocType)?.textoLivre && (
-                <div className="mb-3">
-                  <label className="block text-xs text-gray-400 mb-1">Especifique o tipo *</label>
-                  <input
-                    value={customDocTypeLabel}
-                    onChange={e => setCustomDocTypeLabel(e.target.value)}
-                    placeholder="Ex: Petição de revisão de auxílio-acidente"
-                    className="input-glass w-full px-3 text-sm"
-                    style={{ height: 40 }}
-                    spellCheck
-                  />
-                </div>
-              )}
-              {customDocType && (
-                <p className="text-[10px] mb-3" style={{ color: '#888' }}>
-                  Nome + tipo aparecem juntos na listagem. Este tipo associa o agente ao botão correspondente na ficha do cliente
-                  ({tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'peticao'
-                    ? 'Gerar petição'
-                    : tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'contrato'
-                      ? 'Gerar contrato'
-                      : tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'honorarios'
-                        ? 'Gerar honorários'
-                        : 'Outros'}).
-                </p>
-              )}
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Instruções do escritório (opcional)</label>
-                <textarea value={customInstrucoes} onChange={e => setCustomInstrucoes(e.target.value)}
-                  placeholder="Ex: Sempre use linguagem formal. O escritório fica em São Luís/MA. OAB/MA 886/2016. Sempre incluir cláusula de honorários de 30%. Tom técnico mas acessível..."
-                  className="input-glass w-full px-4 text-sm" style={{ height: 80, resize: 'none', paddingTop: 10 }} spellCheck={true} />
-                <p className="text-[10px] text-gray-600 mt-1">Essas instruções serão usadas em todas as petições geradas por este agente</p>
-              </div>
-              <div className="mb-3">
-                <label className="block text-xs text-gray-400 mb-1">PDF do modelo *</label>
-                <input type="file" accept=".pdf" onChange={e => setCustomFile(e.target.files?.[0] || null)} className="input-glass w-full px-3 text-sm" style={{ height: 40, paddingTop: 8 }}/>
-              </div>
-              {customError && <p className="text-xs mb-2" style={{ color: '#EF4444' }}>{customError}</p>}
-              <div className="flex gap-2">
-                <button onClick={uploadCustomAgent} disabled={uploadingCustom} className="btn-gold flex items-center gap-2 px-4 py-2 rounded-xl text-sm">
-                  {uploadingCustom ? <><Loader size={14} className="animate-spin"/> Analisando PDF...</> : <><Upload size={14}/> Criar Agente</>}
-                </button>
-                <button onClick={() => { setShowCustomForm(false); setCustomError(''); setCustomDocType(''); setCustomDocTypeLabel('') }} className="px-4 py-2 rounded-xl text-sm" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>Cancelar</button>
-              </div>
-              {uploadingCustom && <p className="text-xs text-gray-500 mt-2">⏳ A IA está analisando seu PDF e identificando os campos... isso pode levar alguns segundos.</p>}
+                {uploadingCustom && <p className="peticao-form-help">A IA está analisando seu PDF e identificando os campos... isso pode levar alguns segundos.</p>}
+              </FormSection>
             </div>
           )}
 
@@ -1199,23 +1272,35 @@ function AgentesPageContent() {
               onExcluir={excluirCustomAgent}
               isLight={isLight}
               renderDetalhes={() => selectedCustom && (
-                <div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                    {(selectedCustom.fields || []).map((field: any) => (
-                      <div key={field.id}>
-                        <label className="block text-xs text-gray-400 mb-1">{field.label}{field.required && ' *'}</label>
-                        <input value={customFormData[field.id] || ''} onChange={e => setCustomFormData(prev => ({ ...prev, [field.id]: e.target.value }))}
-                          placeholder={field.label} className="input-glass w-full px-3 text-sm" style={{ height: 40 }} spellCheck={true} />
-                      </div>
-                    ))}
+                <div className="peticao-form">
+                  <FormSection title="Dados do documento">
+                    <div className="peticao-form-grid-2">
+                      {(selectedCustom.fields || []).map((field: any) => (
+                        <FormField
+                          key={field.id}
+                          label={field.label}
+                          required={Boolean(field.required)}
+                        >
+                          <input
+                            value={customFormData[field.id] || ''}
+                            onChange={e => setCustomFormData(prev => ({ ...prev, [field.id]: e.target.value }))}
+                            placeholder={field.label}
+                            className="input-glass w-full"
+                            spellCheck={true}
+                          />
+                        </FormField>
+                      ))}
+                    </div>
+                  </FormSection>
+                  <div className="peticao-form-footer">
+                    <button onClick={gerarComCustom} disabled={loadingCustom} type="button" className="peticao-btn-primary flex items-center gap-2">
+                      {loadingCustom ? (
+                        <><Loader size={15} className="animate-spin"/> Gerando...</>
+                      ) : (
+                        `Gerar ${rotuloTipoDocumentoAgente(selectedCustom.document_type, selectedCustom.document_type_label)}`
+                      )}
+                    </button>
                   </div>
-                  <button onClick={gerarComCustom} disabled={loadingCustom} className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold mb-4">
-                    {loadingCustom ? (
-                      <><Loader size={15} className="animate-spin"/> Gerando...</>
-                    ) : (
-                      `⚡ Gerar ${rotuloTipoDocumentoAgente(selectedCustom.document_type, selectedCustom.document_type_label)}`
-                    )}
-                  </button>
                   {(loadingCustom || customResult) && (
                     <PeticaoEditorComPreview
                       text={customResult}
@@ -1331,7 +1416,7 @@ function AgentesPageContent() {
               exit={{ scale: 0.95, opacity: 0 }}
               className={`w-full max-h-[90vh] overflow-y-auto rounded-2xl ${
                 selectedAgent.key === 'salario-maternidade-rural'
-                  ? 'modal-sm-rural max-w-3xl'
+                  ? 'modal-sm-rural peticao-form max-w-3xl'
                   : `max-w-2xl ${isLight ? 'bg-white' : 'bg-[#0A0800]'}`
               }`}
               style={
@@ -1344,54 +1429,162 @@ function AgentesPageContent() {
               }>
 
               {/* Header modal */}
-              <div className="flex items-start justify-between p-6 border-b"
-                style={{ borderColor: selectedAgent.key === 'salario-maternidade-rural'
-                  ? (isLight ? '#E5E1D4' : '#393521')
-                  : (isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)') }}>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                    style={{ background: `${selectedAgent.grupo.color}18`,
-                             border: `1px solid ${selectedAgent.grupo.color}30` }}>
-                    <SelectedAgentIcon size={18} color={selectedAgent.grupo.color}/>
+              {selectedAgent.key === 'salario-maternidade-rural' ? (
+                <div className="relative px-6 pt-6 pb-2">
+                  <button
+                    type="button"
+                    onClick={fecharModalAgente}
+                    className="absolute right-4 top-4 transition-colors"
+                    style={{ color: 'var(--form-muted)' }}
+                    aria-label="Fechar"
+                  >
+                    <X size={20} />
+                  </button>
+                  <h2 className="peticao-form-page-title">Formulário da petição</h2>
+                  <div className="peticao-form-agent">
+                    <div className="peticao-form-agent-icon">
+                      <SelectedAgentIcon size={18} />
+                    </div>
+                    <div>
+                      <p className="peticao-form-agent-name">{selectedAgent.nome}</p>
+                      <p className="peticao-form-agent-sub">{selectedAgent.desc}</p>
+                    </div>
                   </div>
-                  <div>
-                    <div className={
-                      selectedAgent.key === 'salario-maternidade-rural'
-                        ? 'modal-sm-rural-title'
-                        : `font-bold text-sm ${isLight ? 'text-gray-900' : 'text-white'}`
-                    }>{selectedAgent.nome}</div>
-                    <div className={`text-xs ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>{selectedAgent.desc}</div>
+                  <div
+                    className="flex mt-4 border-b"
+                    style={{ borderColor: 'var(--form-border)' }}
+                  >
+                    {(['form', 'pdf'] as const).map(t => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTab(t)}
+                        className="flex-1 py-2.5 text-sm font-medium transition-all"
+                        style={{
+                          color: tab === t ? 'var(--form-accent)' : 'var(--form-muted)',
+                          borderBottom:
+                            tab === t
+                              ? '2px solid var(--form-accent)'
+                              : '2px solid transparent',
+                        }}
+                      >
+                        {t === 'form' ? 'Preencher Manualmente' : 'Importar PDF do INSS'}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <button onClick={() => { setSelectedAgent(null); marcarPeticaoAtiva(false) }}
-                  className={`transition-colors ${isLight ? 'text-gray-400 hover:text-gray-900' : 'text-gray-600 hover:text-white'}`}>
-                  <X size={20}/>
-                </button>
-              </div>
-
-              {/* Tabs */}
-              <div className="flex border-b" style={{ borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)' }}>
-                {(['form', 'pdf'] as const).map(t => (
-                  <button key={t} onClick={() => setTab(t)}
-                    className="flex-1 py-3 text-sm font-medium transition-all"
+              ) : (
+                <>
+                  <div
+                    className="flex items-start justify-between p-6 border-b"
                     style={{
-                      color: tab === t ? '#D4AF37' : (isLight ? '#9CA3AF' : '#555'),
-                      borderBottom: tab === t ? '2px solid #D4AF37' : '2px solid transparent',
-                    }}>
-                    {t === 'form' ? '✏️ Preencher Manualmente' : '📄 Importar PDF do INSS'}
-                  </button>
-                ))}
-              </div>
+                      borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)',
+                    }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center"
+                        style={{
+                          background: `${selectedAgent.grupo.color}18`,
+                          border: `1px solid ${selectedAgent.grupo.color}30`,
+                        }}
+                      >
+                        <SelectedAgentIcon size={18} color={selectedAgent.grupo.color} />
+                      </div>
+                      <div>
+                        <div
+                          className={`font-bold text-sm ${isLight ? 'text-gray-900' : 'text-white'}`}
+                        >
+                          {selectedAgent.nome}
+                        </div>
+                        <div className={`text-xs ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>
+                          {selectedAgent.desc}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={fecharModalAgente}
+                      className={`transition-colors ${isLight ? 'text-gray-400 hover:text-gray-900' : 'text-gray-600 hover:text-white'}`}
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+                  <div
+                    className="flex border-b"
+                    style={{ borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)' }}
+                  >
+                    {(['form', 'pdf'] as const).map(t => (
+                      <button
+                        key={t}
+                        onClick={() => setTab(t)}
+                        className="flex-1 py-3 text-sm font-medium transition-all"
+                        style={{
+                          color: tab === t ? '#D4AF37' : isLight ? '#9CA3AF' : '#555',
+                          borderBottom:
+                            tab === t ? '2px solid #D4AF37' : '2px solid transparent',
+                        }}
+                      >
+                        {t === 'form' ? '✏️ Preencher Manualmente' : '📄 Importar PDF do INSS'}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
 
               <div className="p-6">
                 {streaming && (
                   <div className="mb-4">
                     <AgentesEstado
                       variant="gerando"
-                      titulo="Gerando petição…"
-                      mensagem="A IA está redigindo o documento. Você poderá editar o texto e o nome assim que concluir."
+                      titulo={
+                        progressStage === 'analisando'
+                          ? 'Analisando dados…'
+                          : progressStage === 'montando_pdf'
+                            ? 'Montando PDF…'
+                            : progressStage === 'persistindo'
+                              ? 'Salvando documento…'
+                              : 'Redigindo…'
+                      }
+                      mensagem={
+                        progressStage === 'analisando'
+                          ? 'Buscando advogado, cliente e montando o contexto.'
+                          : progressStage === 'montando_pdf'
+                            ? 'Preparando o logo e a prévia para exportação.'
+                            : progressStage === 'persistindo'
+                              ? 'Gravando a petição no seu histórico.'
+                              : 'A IA está redigindo — o texto aparece assim que o primeiro token chega.'
+                      }
                       isLight={isLight}
                     />
+                    <div
+                      className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[10px] font-medium tracking-wide"
+                      style={{ color: isLight ? '#6B7280' : '#888' }}
+                      aria-live="polite"
+                    >
+                      {(
+                        [
+                          ['analisando', 'Analisando dados'],
+                          ['redigindo', 'Redigindo'],
+                          ['montando_pdf', 'Montando PDF'],
+                        ] as const
+                      ).map(([key, label], i, arr) => {
+                        const order = ['analisando', 'redigindo', 'montando_pdf', 'persistindo'] as const
+                        const cur = progressStage || 'analisando'
+                        const curIdx = order.indexOf(cur)
+                        const stepIdx = order.indexOf(key)
+                        const active = key === cur || (key === 'montando_pdf' && cur === 'persistindo')
+                        const done = stepIdx < curIdx
+                        return (
+                          <span key={key} className="inline-flex items-center gap-2">
+                            <span style={{ color: active || done ? '#D4AF37' : undefined }}>
+                              {done ? '✓ ' : active ? '● ' : '○ '}
+                              {label}
+                            </span>
+                            {i < arr.length - 1 ? <span aria-hidden>→</span> : null}
+                          </span>
+                        )
+                      })}
+                    </div>
                   </div>
                 )}
                 {resultEhErro && (
@@ -1444,755 +1637,109 @@ function AgentesPageContent() {
                 {/* ABA FORMULÁRIO */}
                 {tab === 'form' && (
                   <div className="space-y-4">
-
-                    {selectedAgent.key !== 'salario-maternidade-rural' && (
-                    <div>
-                      <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>
-                        👤 CLIENTE * <span className="font-normal normal-case tracking-normal" style={{ color: '#888' }}>(cadastrado ou nome manual abaixo)</span>
-                      </label>
-                      <select value={selectedClientId} onChange={e => selecionarCliente(e.target.value)}
-                        className="input-glass w-full text-sm"
-                        style={{ height: 44 }}>
-                        <option value="" style={optionStyle}>Sem cliente cadastrado — usar nome manual</option>
-                        {clientes.map(c => (
-                          <option key={c.id} value={c.id} style={optionStyle}>{c.name} {c.cpf ? `— ${c.cpf}` : ''}</option>
-                        ))}
-                      </select>
-                      {selectedClientId ? (
-                        <p className="text-[10px] mt-1" style={{ color: '#22C55E' }}>✅ Cliente vinculado — dados preenchidos automaticamente</p>
-                      ) : (
-                        <p className="text-[10px] mt-1" style={{ color: '#F59E0B' }}>Informe o nome do cliente no campo abaixo se ainda não estiver cadastrado</p>
-                      )}
-                    </div>
-                    )}
-
-                    {selectedAgent.key === 'salario-maternidade-rural' && (
-                        <FormularioSmRural
-                          isLight={isLight}
-                          formData={formData}
-                          setFormData={setFormData}
-                          formErrors={formErrors}
-                          setFormErrors={setFormErrors}
-                          provas={provas}
-                          setProvas={setProvas}
-                          provasOpcoes={provasOpcoes}
-                          contexto={contexto}
-                          setContexto={setContexto}
-                          observacoesCliente={observacoesCliente}
-                          setObservacoesCliente={setObservacoesCliente}
-                          imagensPreview={imagensPreview}
-                          handleImagemUpload={handleImagemUpload}
-                          removerImagem={removerImagem}
-                          estiloPeticao={estiloPeticao}
-                          setEstiloPeticao={setEstiloPeticao}
-                          corPeticao={corPeticao}
-                          setCorPeticao={setCorPeticao}
-                          cepLoading={cepLoading}
-                          buscarCepAutor={buscarCepAutor}
-                          atualizarEnderecoAutor={atualizarEnderecoAutor}
-                          subsecaoManual={subsecaoManual}
-                          setSubsecaoManual={setSubsecaoManual}
-                          selectedClientId={selectedClientId}
-                          clientes={clientes}
-                          onSelecionarCliente={selecionarCliente}
-                          optionStyle={
-                            isLight
-                              ? { background: '#FFFFFF', color: '#1E1E1E' }
-                              : { background: '#222117', color: '#F5F3EA' }
-                          }
-                          abaixoCliente={
-                            <SeletorModelo
-                              agentType={selectedAgent.key}
-                              onSelect={desc => setContexto(desc)}
-                              isLight={isLight}
-                            />
-                          }
-                        />
-                    )}
-
-                    {/* Formulário legado (agentes não-SM-rural) — Nome e CPF */}
-                    {selectedAgent.key !== 'salario-maternidade-rural' && (<>
-                    {/* Nome e CPF do cliente — logo abaixo do select */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                          style={{ color: 'rgba(212,175,55,0.7)' }}>NOME DO CLIENTE*</label>
-                        <input type="text" placeholder="Maria da Silva" className="input-glass w-full text-sm"
-                          value={formData.nome || ''}
-                          onChange={e => setFormData(p => ({ ...p, nome: e.target.value }))} spellCheck={true} />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                          style={{ color: 'rgba(212,175,55,0.7)' }}>CPF DO CLIENTE*</label>
-                        <input type="text" placeholder="000.000.000-00" className="input-glass w-full text-sm"
-                          value={formData.cpf || ''}
-                          onChange={e => setFormData(p => ({ ...p, cpf: e.target.value }))} spellCheck={true} />
-                      </div>
-                    </div>
-
-                    {/* Endereço da parte autora — competência JEF pelo domicílio */}
-                    {selectedAgent.key === 'salario-maternidade-rural' && (
-                      <div className="space-y-3 pt-1">
-                        <label className="block text-[10px] font-bold tracking-widest"
-                          style={{ color: 'rgba(212,175,55,0.7)' }}>
-                          ENDEREÇO DA PARTE AUTORA
-                        </label>
-                        <p className="text-[10px]" style={{ color: '#888' }}>
-                          Competência territorial do JEF pelo domicílio da autora — não use a cidade do escritório.
-                        </p>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>CEP</label>
-                            <input
-                              type="text"
-                              placeholder="00000-000"
-                              className="input-glass w-full text-sm"
-                              value={formData.autor_cep || ''}
-                              onChange={e => {
-                                const v = mascaraCEP(e.target.value)
-                                setFormData(p => ({ ...p, autor_cep: v }))
-                                if (v.replace(/\D/g, '').length === 8) void buscarCepAutor(v)
-                              }}
-                            />
-                            {cepLoading && (
-                              <p className="text-[10px] mt-1" style={{ color: '#D4AF37' }}>Buscando CEP…</p>
-                            )}
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>NÚMERO</label>
-                            <input
-                              type="text"
-                              placeholder='123 ou s/n'
-                              className="input-glass w-full text-sm"
-                              value={formData.autor_numero || ''}
-                              onChange={e => atualizarEnderecoAutor({ autor_numero: e.target.value })}
-                              spellCheck={true}
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                            style={{ color: 'rgba(212,175,55,0.7)' }}>LOGRADOURO / ENDEREÇO*</label>
-                          <input
-                            type="text"
-                            placeholder="Rua, estrada, povoado…"
-                            className="input-glass w-full text-sm"
-                            value={formData.autor_logradouro || ''}
-                            onChange={e => {
-                              atualizarEnderecoAutor({ autor_logradouro: e.target.value })
-                              setFormErrors(p => ({
-                                ...p,
-                                autor_logradouro: e.target.value.trim()
-                                  ? undefined
-                                  : 'Informe o logradouro / endereço',
-                              }))
-                            }}
-                            style={formErrors.autor_logradouro ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                            spellCheck={true}
-                          />
-                          {formErrors.autor_logradouro ? (
-                            <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.autor_logradouro}</p>
-                          ) : null}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>BAIRRO / COMUNIDADE / POVOADO</label>
-                            <input
-                              type="text"
-                              placeholder="Comunidade, povoado ou bairro"
-                              className="input-glass w-full text-sm"
-                              value={formData.autor_bairro || ''}
-                              onChange={e => atualizarEnderecoAutor({ autor_bairro: e.target.value })}
-                              spellCheck={true}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>ZONA</label>
-                            <select
-                              className="input-glass w-full text-sm"
-                              value={formData.autor_zona || 'rural'}
-                              onChange={e => atualizarEnderecoAutor({ autor_zona: e.target.value })}
-                            >
-                              <option value="rural">Rural</option>
-                              <option value="urbana">Urbana</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>MUNICÍPIO*</label>
-                            <input
-                              type="text"
-                              placeholder="Lago da Pedra"
-                              className="input-glass w-full text-sm"
-                              value={formData.autor_municipio || ''}
-                              onChange={e => {
-                                atualizarEnderecoAutor({ autor_municipio: e.target.value })
-                                setFormErrors(p => ({
-                                  ...p,
-                                  autor_municipio: e.target.value.trim()
-                                    ? undefined
-                                    : 'Informe o município',
-                                }))
-                              }}
-                              style={formErrors.autor_municipio ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                              spellCheck={true}
-                            />
-                            {formErrors.autor_municipio ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.autor_municipio}</p>
-                            ) : null}
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>UF*</label>
-                            <select
-                              className="input-glass w-full text-sm"
-                              value={formData.autor_uf || ''}
-                              onChange={e => {
-                                atualizarEnderecoAutor({ autor_uf: e.target.value })
-                                setFormErrors(p => ({
-                                  ...p,
-                                  autor_uf: e.target.value ? undefined : 'Informe a UF',
-                                }))
-                              }}
-                              style={formErrors.autor_uf ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                            >
-                              <option value="">Selecione</option>
-                              {ESTADOS_BRASIL.map(e => (
-                                <option key={e.sigla} value={e.sigla}>{e.sigla} — {e.nome}</option>
-                              ))}
-                            </select>
-                            {formErrors.autor_uf ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.autor_uf}</p>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                            style={{ color: 'rgba(212,175,55,0.7)' }}>SUBSEÇÃO JUDICIÁRIA COMPETENTE*</label>
-                          <select
-                            className="input-glass w-full text-sm mb-2"
-                            value={
-                              subsecaoManual
-                                ? '__manual__'
-                                : formData.subsecao_judiciaria &&
-                                    listarSubsecoesUf(formData.autor_uf || 'MA').includes(
-                                      formatarSubsecaoUf(
-                                        formData.subsecao_judiciaria,
-                                        formData.autor_uf || 'MA',
-                                      ),
-                                    )
-                                  ? formatarSubsecaoUf(
-                                      formData.subsecao_judiciaria,
-                                      formData.autor_uf || 'MA',
-                                    )
-                                  : formData.subsecao_judiciaria
-                                    ? '__manual__'
-                                    : ''
+                    {selectedAgent.key === 'salario-maternidade-rural' ? (
+                      <FormularioSmRural
+                        isLight={isLight}
+                        formData={formData}
+                        setFormData={setFormData}
+                        formErrors={formErrors}
+                        setFormErrors={setFormErrors}
+                        provas={provas}
+                        setProvas={setProvas}
+                        provasOpcoes={provasOpcoes}
+                        contexto={contexto}
+                        setContexto={setContexto}
+                        observacoesCliente={observacoesCliente}
+                        setObservacoesCliente={setObservacoesCliente}
+                        imagensPreview={imagensPreview}
+                        handleImagemUpload={handleImagemUpload}
+                        removerImagem={removerImagem}
+                        estiloPeticao={estiloPeticao}
+                        setEstiloPeticao={setEstiloPeticao}
+                        corPeticao={corPeticao}
+                        setCorPeticao={setCorPeticao}
+                        cepLoading={cepLoading}
+                        buscarCepAutor={buscarCepAutor}
+                        atualizarEnderecoAutor={atualizarEnderecoAutor}
+                        subsecaoManual={subsecaoManual}
+                        setSubsecaoManual={setSubsecaoManual}
+                        selectedClientId={selectedClientId}
+                        clientes={clientes}
+                        onSelecionarCliente={selecionarCliente}
+                        oabs={lawyerOabs}
+                        agentType={selectedAgent.key}
+                        optionStyle={
+                          isLight
+                            ? { background: '#FFFFFF', color: '#18213A' }
+                            : { background: '#121212', color: '#FFFFFF' }
+                        }
+                        onSalvarRascunho={() => {
+                          try {
+                            const payload = {
+                              formData,
+                              provas,
+                              contexto,
+                              observacoesCliente,
+                              estiloPeticao,
+                              corPeticao,
+                              selectedClientId,
+                              savedAt: new Date().toISOString(),
                             }
-                            onChange={e => {
-                              const v = e.target.value
-                              if (v === '__manual__') {
-                                setSubsecaoManual(true)
-                                return
-                              }
-                              setSubsecaoManual(false)
-                              setFormData(p => {
-                                const next: Record<string, string> = {
-                                  ...p,
-                                  subsecao_judiciaria: v,
-                                }
-                                next.endereco = formatarEnderecoAutorPeticao(next)
-                                return next
-                              })
-                              setFormErrors(p => ({
-                                ...p,
-                                subsecao_judiciaria: v
-                                  ? undefined
-                                  : 'Informe a subseção judiciária competente para este município.',
-                              }))
-                            }}
-                            style={formErrors.subsecao_judiciaria ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                          >
-                            <option value="">Selecione</option>
-                            {listarSubsecoesUf(formData.autor_uf || 'MA').map(s => (
-                              <option key={s} value={s}>{s}</option>
-                            ))}
-                            <option value="__manual__">Outra (digitar)</option>
-                          </select>
-                          {(subsecaoManual ||
-                            !buscarSubsecao(
-                              formData.autor_municipio || '',
-                              formData.autor_uf || '',
-                            )) && (
-                            <input
-                              type="text"
-                              placeholder="Ex.: Bacabal/MA"
-                              className="input-glass w-full text-sm"
-                              value={formData.subsecao_judiciaria || ''}
-                              onChange={e => {
-                                const v = e.target.value
-                                setSubsecaoManual(true)
-                                setFormData(p => ({ ...p, subsecao_judiciaria: v }))
-                                setFormErrors(p => ({
-                                  ...p,
-                                  subsecao_judiciaria: v.trim()
-                                    ? undefined
-                                    : 'Informe a subseção judiciária competente para este município.',
-                                }))
-                              }}
-                              style={formErrors.subsecao_judiciaria ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                              spellCheck={true}
-                            />
-                          )}
-                          {formErrors.subsecao_judiciaria ? (
-                            <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.subsecao_judiciaria}</p>
-                          ) : (
-                            <p className="text-[10px] mt-1" style={{ color: '#666' }}>
-                              Definida pelo domicílio da parte autora. Confira antes de gerar.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Seletor de modelos prontos */}
-                    <SeletorModelo
-                      agentType={selectedAgent.key}
-                      onSelect={desc => setContexto(desc)}
-                      isLight={isLight}
-                    />
-
-                    {/* Campos específicos do agente */}
-                    {selectedAgent.key.includes('salario-maternidade') && (
-                      <>
-                        {/* 2. Sexo da parte autora */}
-                        <div>
-                          <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                            style={{ color: 'rgba(212,175,55,0.7)' }}>SEXO DA PARTE AUTORA*</label>
-                          <select
-                            className="input-glass w-full text-sm"
-                            value={formData.sexo_parte_autora || ''}
-                            onChange={e => {
-                              const v = e.target.value
-                              setFormData(p => ({
-                                ...p,
-                                sexo_parte_autora: v,
-                                atividade: flexionarAtividadeTimeline(
-                                  p.atividade || p.profession || p.ocupacao || '',
-                                  v,
-                                ),
-                                profession: flexionarAtividadeTimeline(
-                                  p.profession || p.atividade || '',
-                                  v,
-                                ),
-                              }))
-                              setFormErrors(p => ({
-                                ...p,
-                                sexo_parte_autora: v ? undefined : 'Informe o sexo da parte autora',
-                              }))
-                            }}
-                            style={formErrors.sexo_parte_autora ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                          >
-                            <option value="">Selecione</option>
-                            <option value="masculino">Masculino</option>
-                            <option value="feminino">Feminino</option>
-                          </select>
-                          {formErrors.sexo_parte_autora ? (
-                            <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.sexo_parte_autora}</p>
-                          ) : (
-                            <p className="text-[10px] mt-1" style={{ color: '#666' }}>
-                              Define a concordância (agricultor/agricultora). Homem também pode requerer SM.
-                            </p>
-                          )}
-                        </div>
-
-                        {/* 3. Dados da criança */}
-                        <div>
-                          <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                            style={{ color: 'rgba(212,175,55,0.7)' }}>SEXO DA CRIANÇA</label>
-                          <select
-                            className="input-glass w-full text-sm"
-                            value={formData.sexo_crianca || ''}
-                            onChange={e => setFormData(p => ({ ...p, sexo_crianca: e.target.value }))}
-                          >
-                            <option value="">Não informado</option>
-                            <option value="masculino">Masculino</option>
-                            <option value="feminino">Feminino</option>
-                          </select>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>NOME DA CRIANÇA*</label>
-                            <input
-                              type="text"
-                              placeholder="João da Silva"
-                              className="input-glass w-full text-sm"
-                              value={formData.nome_crianca || ''}
-                              onChange={e => {
-                                const v = e.target.value
-                                setFormData(p => ({ ...p, nome_crianca: v }))
-                              }}
-                              onBlur={e => {
-                                const msg = validarNomeCrianca(e.target.value)
-                                setFormErrors(p => ({ ...p, nome_crianca: msg || undefined }))
-                              }}
-                              style={formErrors.nome_crianca ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                              spellCheck={true}
-                            />
-                            {formErrors.nome_crianca ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.nome_crianca}</p>
-                            ) : null}
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>DATA DE NASCIMENTO DA CRIANÇA*</label>
-                            <input
-                              type="date"
-                              min="1900-01-01"
-                              max="2100-12-31"
-                              className="input-glass w-full text-sm"
-                              value={formData.data_nascimento_crianca || ''}
-                              onChange={e => setFormData(p => ({ ...p, data_nascimento_crianca: e.target.value }))}
-                              onBlur={e => {
-                                setFormData(p => ({ ...p, data_nascimento_crianca: e.target.value }))
-                                const erros = validarFormularioSm({
-                                  ...formData,
-                                  data_nascimento_crianca: e.target.value,
-                                })
-                                setFormErrors(p => ({
-                                  ...p,
-                                  data_nascimento_crianca: erros.data_nascimento_crianca,
-                                  data_requerimento: erros.data_requerimento,
-                                  sexo_parte_autora: erros.sexo_parte_autora,
-                                }))
-                              }}
-                              style={formErrors.data_nascimento_crianca ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                            />
-                            {formErrors.data_nascimento_crianca ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.data_nascimento_crianca}</p>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        {/* 4. Atividade rural da parte autora */}
-                        <div
-                          className="rounded-xl p-3 space-y-3"
-                          style={{
-                            border: isLight ? '1px solid #E5E7EB' : '1px solid rgba(212,175,55,0.2)',
-                            background: isLight ? '#FAFAFA' : 'rgba(212,175,55,0.04)',
-                          }}
-                        >
-                          <div className="text-[10px] font-bold tracking-widest" style={{ color: 'rgba(212,175,55,0.85)' }}>
-                            DADOS DA PARTE AUTORA — ATIVIDADE RURAL
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>PERÍODO DE ATIVIDADE RURAL*</label>
-                            <input
-                              type="text"
-                              placeholder="Ex.: 01/2018 até atualmente"
-                              className="input-glass w-full text-sm"
-                              value={formData.periodo_segurado || ''}
-                              onChange={e => setFormData(p => ({ ...p, periodo_segurado: e.target.value }))}
-                              onBlur={e => {
-                                const msg = validarPeriodoSegurado(e.target.value)
-                                setFormErrors(p => ({ ...p, periodo_segurado: msg || undefined }))
-                              }}
-                              style={formErrors.periodo_segurado ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                              spellCheck={true}
-                            />
-                            {formErrors.periodo_segurado ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.periodo_segurado}</p>
-                            ) : null}
-                          </div>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                                style={{ color: 'rgba(212,175,55,0.7)' }}>TEMPO DE TRABALHO ANTES DO PARTO</label>
-                              <input
-                                type="text"
-                                placeholder="Ex.: 3 anos antes do parto"
-                                className="input-glass w-full text-sm"
-                                value={formData.tempo_trabalho_parto || ''}
-                                onChange={e => setFormData(p => ({ ...p, tempo_trabalho_parto: e.target.value }))}
-                                spellCheck={true}
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                                style={{ color: 'rgba(212,175,55,0.7)' }}>PERÍODO DE SEGURADO ESPECIAL</label>
-                              <input
-                                type="text"
-                                placeholder="Ex.: 01/2018 a 12/2025"
-                                className="input-glass w-full text-sm"
-                                value={formData.periodo_segurado_especial || ''}
-                                onChange={e => setFormData(p => ({ ...p, periodo_segurado_especial: e.target.value }))}
-                                spellCheck={true}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* 5. Requerimento no INSS */}
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>NB (NÚMERO DO BENEFÍCIO)</label>
-                            <input
-                              type="text"
-                              placeholder="232.919.244-9"
-                              className="input-glass w-full text-sm"
-                              value={formData.nb || ''}
-                              onChange={e => {
-                                const v = e.target.value.replace(/[^\d.\-]/g, '')
-                                setFormData(p => ({ ...p, nb: v }))
-                              }}
-                              onBlur={e => {
-                                const msg = validarNb(e.target.value)
-                                setFormErrors(p => ({ ...p, nb: msg || undefined }))
-                              }}
-                              style={formErrors.nb ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                              inputMode="numeric"
-                              spellCheck={false}
-                            />
-                            {formErrors.nb ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.nb}</p>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>DATA DO REQUERIMENTO*</label>
-                            <input
-                              type="date"
-                              min="1900-01-01"
-                              max="2100-12-31"
-                              className="input-glass w-full text-sm"
-                              value={formData.data_requerimento || ''}
-                              onChange={e => setFormData(p => ({ ...p, data_requerimento: e.target.value }))}
-                              onBlur={e => {
-                                setFormData(p => ({ ...p, data_requerimento: e.target.value }))
-                                const erros = validarFormularioSm({
-                                  ...formData,
-                                  data_requerimento: e.target.value,
-                                })
-                                setFormErrors(p => ({
-                                  ...p,
-                                  data_requerimento: erros.data_requerimento,
-                                  data_indeferimento: erros.data_indeferimento,
-                                }))
-                              }}
-                              style={formErrors.data_requerimento ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                            />
-                            {formErrors.data_requerimento ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.data_requerimento}</p>
-                            ) : null}
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>DATA DO INDEFERIMENTO*</label>
-                            <input
-                              type="date"
-                              min="1900-01-01"
-                              max="2100-12-31"
-                              className="input-glass w-full text-sm"
-                              value={formData.data_indeferimento || ''}
-                              onChange={e => setFormData(p => ({ ...p, data_indeferimento: e.target.value }))}
-                              onBlur={e => {
-                                setFormData(p => ({ ...p, data_indeferimento: e.target.value }))
-                                const erros = validarFormularioSm({
-                                  ...formData,
-                                  data_indeferimento: e.target.value,
-                                })
-                                setFormErrors(p => ({
-                                  ...p,
-                                  data_requerimento: erros.data_requerimento,
-                                  data_indeferimento: erros.data_indeferimento,
-                                }))
-                              }}
-                              style={formErrors.data_indeferimento ? { borderColor: '#ef4444', borderWidth: 1 } : undefined}
-                            />
-                            {formErrors.data_indeferimento ? (
-                              <p className="text-[10px] mt-1" style={{ color: '#ef4444' }}>{formErrors.data_indeferimento}</p>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div>
-                            <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                              style={{ color: 'rgba(212,175,55,0.7)' }}>MOTIVO DO INDEFERIMENTO INSS*</label>
-                            <input
-                              type="text"
-                              placeholder="Ex: Falta de período de carência"
-                              className="input-glass w-full text-sm"
-                              value={formData.motivo_inss || ''}
-                              onChange={e => setFormData(p => ({ ...p, motivo_inss: e.target.value }))}
-                              spellCheck={true}
-                            />
-                        </div>
-                        {avisoPrescricaoQuinquenal(formData.data_indeferimento || '') ? (
-                          <div
-                            className="rounded-lg px-3 py-2 text-[11px] leading-snug"
-                            style={{
-                              background: 'rgba(234,179,8,0.15)',
-                              border: '1px solid rgba(234,179,8,0.55)',
-                              color: '#CA8A04',
-                            }}
-                            role="alert"
-                          >
-                            {avisoPrescricaoQuinquenal(formData.data_indeferimento || '')}
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-
-                    {/* Provas (apenas rural) */}
-                    {(selectedAgent.key.includes('rural') || selectedAgent.key.includes('pescador') || selectedAgent.key.includes('maternidade')) && (
-                      <div>
-                        <label className="block text-[10px] font-bold tracking-widest mb-2"
-                          style={{ color: 'rgba(212,175,55,0.7)' }}>PROVAS DISPONÍVEIS</label>
-                        <div className="space-y-2">
-                          {provasOpcoes.map(prova => (
-                            <label key={prova} className="flex items-center gap-2 cursor-pointer">
-                              <div onClick={() => setProvas(p => p.includes(prova) ? p.filter(x => x !== prova) : [...p, prova])}
-                                className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0 transition-all"
-                                style={{
-                                  background: provas.includes(prova) ? '#D4AF37' : 'transparent',
-                                  border: `1px solid ${provas.includes(prova) ? '#D4AF37' : (isLight ? '#D1D5DB' : 'rgba(255,255,255,0.15)')}`,
-                                }}>
-                                {provas.includes(prova) && <span className="text-black text-[9px] font-black">✓</span>}
-                              </div>
-                              <span className={`text-xs ${isLight ? 'text-gray-600' : 'text-gray-400'}`}>{prova}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Contexto adicional */}
-                    <div>
-                      <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                        style={{ color: 'rgba(212,175,55,0.7)' }}>CONTEXTO ADICIONAL / OBSERVAÇÕES</label>
-                      <textarea
-                        placeholder="Descreva detalhes do caso, contexto da cliente, informações relevantes..."
-                        className="input-glass w-full text-sm" style={{ height: 100, resize: 'none' }}
-                        value={contexto}
-                        onChange={e => setContexto(e.target.value)} spellCheck={true} />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>
-                        ✨ O QUE MAIS VOCÊ QUER NA PETIÇÃO?
-                      </label>
-                      <textarea
-                        placeholder="Ex: Incluir pedido de tutela de urgência, citar ADI 2110, enfatizar trabalho em regime de economia familiar, mencionar laudos específicos..."
-                        className="input-glass w-full text-sm" style={{ height: 80, resize: 'none' }}
-                        value={formData.extras || ''}
-                        onChange={e => setFormData(p => ({ ...p, extras: e.target.value }))} spellCheck={true} />
-                      <p className={`text-[10px] mt-1 ${isLight ? 'text-gray-400' : 'text-gray-600'}`}>A IA vai incluir essas instruções específicas na petição</p>
-                    </div>
-
-                    {/* Upload de imagens/provas */}
-                    <div>
-                      <label className="block text-[10px] font-bold tracking-widest mb-2" style={{ color: 'rgba(212,175,55,0.7)' }}>
-                        📎 ANEXAR IMAGENS DE PROVA (opcional)
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer px-4 py-2.5 rounded-xl transition-all hover:bg-white/5" style={{ border: '1px dashed rgba(212,175,55,0.3)', display: 'inline-flex' }}>
-                        <Upload size={14} color="#D4AF37"/>
-                        <span className="text-xs" style={{ color: '#D4AF37' }}>Selecionar imagens</span>
-                        <input type="file" accept="image/*" multiple className="hidden" onChange={handleImagemUpload}/>
-                      </label>
-                      {imagensPreview.length > 0 && (
-                        <div className="flex flex-wrap gap-2 mt-2">
-                          {imagensPreview.map((src, i) => (
-                            <div key={i} className="relative">
-                              <img src={src} alt={`prova-${i}`} className="w-16 h-16 object-cover rounded-lg" style={{ border: '1px solid rgba(212,175,55,0.3)' }}/>
-                              <button onClick={() => removerImagem(i)} className="absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center text-[9px]" style={{ background: '#EF4444', color: '#fff' }}>×</button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-[10px] font-bold tracking-widest mb-2" style={{ color: 'rgba(212,175,55,0.7)' }}>ESTILO DE FORMATAÇÃO</label>
-                        <div className="grid grid-cols-2 gap-2">
-                          {([
-                            { id: 'moderno' as const, label: 'Moderno', desc: 'Barras coloridas' },
-                            { id: 'classico' as const, label: 'Clássico/Sóbrio', desc: 'Preto · negrito · sublinhado' },
-                          ]).map(op => {
-                            const ativo = estiloPeticao === op.id
-                            return (
-                              <button
-                                key={op.id}
-                                type="button"
-                                onClick={() => setEstiloPeticao(op.id)}
-                                className="text-left px-3 py-2.5 rounded-xl transition-all"
-                                style={{
-                                  background: ativo
-                                    ? 'rgba(212,175,55,0.12)'
-                                    : (isLight ? '#F8F8F8' : 'rgba(255,255,255,0.02)'),
-                                  border: ativo
-                                    ? '1px solid rgba(212,175,55,0.4)'
-                                    : (isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.08)'),
-                                }}
-                              >
-                                <div className={`text-xs font-bold ${ativo ? 'text-[#D4AF37]' : (isLight ? 'text-gray-900' : 'text-gray-300')}`}>{op.label}</div>
-                                <div className={`text-[10px] mt-0.5 ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>{op.desc}</div>
-                              </button>
+                            localStorage.setItem(
+                              `marple:form-rascunho:${selectedAgent.key}`,
+                              JSON.stringify(payload),
                             )
-                          })}
-                        </div>
-                      </div>
-                      {estiloPeticao === 'moderno' && (
-                        <div className="flex items-center gap-3">
-                          <label className="text-[10px] font-bold tracking-widest" style={{ color: 'rgba(212,175,55,0.7)' }}>COR DA BARRA</label>
-                          <input type="color" value={corPeticao} onChange={e => setCorPeticao(e.target.value)}
-                            className="w-8 h-8 rounded-lg cursor-pointer" style={{ border: '1px solid rgba(255,255,255,0.1)', background: 'transparent' }}/>
-                          <div className="flex items-center gap-1">
-                            {['#1d4ed8', '#D4AF37', '#16a34a', '#dc2626', '#7c3aed', '#000000'].map(cor => (
-                              <button key={cor} onClick={() => setCorPeticao(cor)}
-                                className="w-5 h-5 rounded-full transition-all hover:scale-110"
-                                style={{ background: cor, border: corPeticao === cor ? `2px solid ${isLight ? '#1E1E1E' : '#fff'}` : '2px solid transparent' }}/>
-                            ))}
-                          </div>
-                          <div className="flex-1 h-6 rounded" style={{ background: `linear-gradient(135deg, ${corPeticao}, ${corPeticao}dd)` }}>
-                            <span className="text-white text-[9px] font-bold px-2 leading-6 inline-block">PRÉVIA</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    </>)}
-
-                    {/* Botão gerar */}
-                    <button onClick={iniciarGeracao} disabled={streaming}
-                      className="w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all"
-                      style={{
-                        background: streaming
-                          ? '#333'
-                          : 'linear-gradient(135deg,#D6AD32,#E8C45A)',
-                        color: streaming ? '#888' : '#0D0D0B',
-                        boxShadow: streaming
-                          ? 'none'
-                          : '0 0 0 1px rgba(214,173,50,0.35), 0 8px 24px rgba(214,173,50,0.22)',
-                      }}>
-                      {streaming
-                        ? <><Loader2 size={16} className="animate-spin"/> Gerando petição...</>
-                        : <><Sparkles size={16}/> Gerar Petição</>}
-                    </button>
+                            alert('Rascunho salvo neste navegador.')
+                          } catch {
+                            alert('Não foi possível salvar o rascunho.')
+                          }
+                        }}
+                        onGerar={iniciarGeracao}
+                        gerando={streaming}
+                        progressoLabel={
+                          progressStage === 'analisando'
+                            ? 'Analisando dados…'
+                            : progressStage === 'montando_pdf' || progressStage === 'persistindo'
+                              ? 'Montando PDF…'
+                              : 'Redigindo…'
+                        }
+                      />
+                    ) : (
+                      <FormularioAgenteGenerico
+                        agentKey={selectedAgent.key}
+                        isLight={isLight}
+                        formData={formData}
+                        setFormData={setFormData}
+                        formErrors={formErrors}
+                        setFormErrors={setFormErrors}
+                        provas={provas}
+                        setProvas={setProvas}
+                        provasOpcoes={provasOpcoes}
+                        contexto={contexto}
+                        setContexto={setContexto}
+                        imagensPreview={imagensPreview}
+                        handleImagemUpload={handleImagemUpload}
+                        removerImagem={removerImagem}
+                        estiloPeticao={estiloPeticao}
+                        setEstiloPeticao={setEstiloPeticao}
+                        corPeticao={corPeticao}
+                        setCorPeticao={setCorPeticao}
+                        selectedClientId={selectedClientId}
+                        clientes={clientes}
+                        onSelecionarCliente={selecionarCliente}
+                        oabs={lawyerOabs}
+                        optionStyle={optionStyle}
+                        onGerar={iniciarGeracao}
+                        gerando={streaming}
+                        progressoLabel={
+                          progressStage === 'analisando'
+                            ? 'Analisando dados…'
+                            : progressStage === 'montando_pdf' || progressStage === 'persistindo'
+                              ? 'Montando PDF…'
+                              : 'Redigindo…'
+                        }
+                      />
+                    )}
                   </div>
                 )}
 

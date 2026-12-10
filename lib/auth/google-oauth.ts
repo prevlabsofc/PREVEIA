@@ -27,6 +27,7 @@
 
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
+import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
 
 export const GOOGLE_OAUTH_ADMIN_HINT =
   'Login com Google ainda não está disponível. O administrador precisa configurar o provedor Google no painel do Supabase (Authentication → Providers → Google), com o Client ID e o Client Secret do Google Cloud.'
@@ -59,8 +60,8 @@ export function mensagemErroGoogleOAuth(error: { message?: string; code?: string
  * Nunca usa /admin nem /escolha como redirect OAuth — usuários normais e
  * contas novas vão ao dashboard/onboarding; só super admin acessa /escolha
  * (via login senha / postLoginPath) ou /admin (após escolha explícita).
- * O fluxo pós-login (perfil em `lawyers` → onboarding se necessário) é tratado
- * no layout do dashboard.
+ * O fluxo pós-login (perfil em `lawyers`) é tratado no layout do dashboard.
+ * Cadastro incompleto: banner no dashboard → Configurações / Meus dados.
  */
 export async function signInWithGoogle(supabase: SupabaseClient) {
   // Credenciais: Auth → Providers → Google no painel Supabase (não no .env do Next).
@@ -114,8 +115,9 @@ export async function ensureLawyerProfileForOAuth(
     trial_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
     docs_limit: 5,
     docs_trial_used: 0,
-    onboarding_done: false,
-    office_id: user.id,
+    onboarding_done: true,
+    // office_id preenchido abaixo via criarEscritorioParaDono (tabela offices).
+    office_id: null as string | null,
     office_role: 'owner',
   }
 
@@ -146,6 +148,19 @@ export async function ensureLawyerProfileForOAuth(
     console.error('ensureLawyerProfileForOAuth:', error.message)
     console.error('lawyers query:', null, error)
     return { created: false, lawyer: null }
+  }
+
+  if (inserted?.id) {
+    const { officeId, error: officeErr } = await criarEscritorioParaDono(supabase, {
+      id: inserted.id,
+      name: inserted.name,
+      email: inserted.email,
+    })
+    if (officeErr) {
+      console.error('ensureLawyerProfileForOAuth office:', officeErr)
+    } else if (officeId) {
+      inserted = { ...inserted, office_id: officeId, office_role: 'owner' }
+    }
   }
 
   return { created: true, lawyer: inserted }

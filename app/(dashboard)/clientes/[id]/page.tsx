@@ -1,9 +1,10 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Sparkles, Plus, Eye, Briefcase, User, Scale, Handshake } from 'lucide-react'
+import { Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Sparkles, Plus, Eye, Briefcase, User, Scale, Handshake } from 'lucide-react'
 import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
 import HistoricoAprovacoesCliente from '@/components/clientes/HistoricoAprovacoesCliente'
@@ -29,8 +30,13 @@ import { ObservacoesHistoricoCliente } from '@/components/clientes/ObservacoesHi
 import { ObservacoesRelevantesCliente } from '@/components/clientes/ObservacoesRelevantesCliente'
 import { SobreOCasoCliente } from '@/components/clientes/SobreOCasoCliente'
 import { RelatorioPessoalCliente } from '@/components/clientes/RelatorioPessoalCliente'
+import { DadosContratoCliente } from '@/components/clientes/DadosContratoCliente'
 import { ProximoPassoCliente } from '@/components/clientes/ProximoPassoCliente'
-import { ehContratoDocumento, rotuloTipoContratoHonorarios } from '@/lib/contrato-honorarios'
+import {
+  ehContratoDocumento,
+  ehProcuracaoDocumento,
+  rotuloTipoDocumentoEscritorio,
+} from '@/lib/contrato-honorarios'
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
@@ -295,6 +301,9 @@ export default function ClienteDetalhesPage() {
     setEditandoContrato(false)
   }
 
+  useEscapeKey(showAddPeticao, () => setShowAddPeticao(false))
+  useEscapeKey(Boolean(contratoAberto), fecharContrato)
+
   async function salvarEdicaoContrato() {
     if (!contratoAberto) return
     setSalvandoContrato(true)
@@ -320,11 +329,13 @@ export default function ClienteDetalhesPage() {
 
   const statusColor = isClienteArquivado(client) ? '#888' : '#22C55E'
   const contratos = docs.filter((d: any) => ehContratoDocumento(d.agent_type))
+  const procuracoes = docs.filter((d: any) => ehProcuracaoDocumento(d.agent_type))
   const peticoes = docs.filter(
     (d: any) =>
       d.agent_type !== CHECKLIST_ANEXO_AGENT_TYPE &&
       d.agent_type !== EXTRACAO_PDF_AGENT_TYPE &&
-      !ehContratoDocumento(d.agent_type)
+      !ehContratoDocumento(d.agent_type) &&
+      !ehProcuracaoDocumento(d.agent_type)
   )
   const tipoBeneficioFicha = client.tipo_beneficio || null
 
@@ -334,9 +345,6 @@ export default function ClienteDetalhesPage() {
 
         {/* HEADER */}
         <div className="flex items-center gap-4 mb-4 sm:mb-6">
-          <Link href="/clientes" className="flex items-center gap-2 text-sm transition-all hover:opacity-70" style={{ color: '#D4AF37' }}>
-            <ArrowLeft size={16}/> Voltar
-          </Link>
           <div className="flex-1"/>
           <div className="flex items-center gap-2 flex-wrap justify-end">
             <span className="text-xs px-3 py-1 rounded-full font-bold" style={{ background: `${statusColor}18`, color: statusColor }}>
@@ -483,6 +491,8 @@ export default function ClienteDetalhesPage() {
           documentos={docs}
           isLight={isLight}
         />
+
+        <DadosContratoCliente clientId={String(id)} isLight={isLight} />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-4">
           <SobreOCasoCliente
@@ -654,7 +664,7 @@ export default function ClienteDetalhesPage() {
             onClick={gerarPeticao}
             className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold transition-all hover:bg-white/5"
             style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
-            title="Fluxo com agentes de IA"
+            title="Fluxo de petição"
           >
             <Bot size={17}/> Petição com IA
           </button>
@@ -670,43 +680,41 @@ export default function ClienteDetalhesPage() {
 
         <LinkAceiteCliente clientId={id as string} isLight={isLight} />
 
-        {/* CONTRATOS SALVOS — gerados em /honorarios (ou no catálogo de /agentes) */}
+        {/* CONTRATOS E PROCURAÇÕES — /contratos (ou modelos / catálogo) */}
         <GlassCard intensity={0.3} style={{ padding: 24, marginBottom: 20 }}>
           <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
             <h3 className="font-bold flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-              <Briefcase size={18} color="#D4AF37"/> Contratos Salvos ({contratos.length})
+              <Briefcase size={18} color="#D4AF37"/> Contratos e Procurações ({contratos.length + procuracoes.length})
             </h3>
-            <button
-              type="button"
-              onClick={() => setGerarModeloTipo('contrato_honorarios')}
+            <Link
+              href="/contratos"
               className="btn-gold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
             >
-              <Plus size={13}/> Gerar novo contrato
-            </button>
+              <Plus size={13}/> Gerar em Contratos
+            </Link>
           </div>
-          {contratos.length === 0 ? (
+          {contratos.length === 0 && procuracoes.length === 0 ? (
             <div className="text-center py-8">
               <Briefcase size={32} color="#333" className="mx-auto mb-2"/>
-              <p className="text-sm text-gray-500 mb-3">Nenhum contrato salvo ainda</p>
-              <button
-                type="button"
-                onClick={() => setGerarModeloTipo('contrato_honorarios')}
+              <p className="text-sm text-gray-500 mb-3">Nenhum contrato ou procuração salvo ainda</p>
+              <Link
+                href="/contratos"
                 className="btn-gold px-5 py-2 rounded-xl text-sm inline-block"
               >
-                Gerar contrato de honorários →
-              </button>
+                Gerar contrato ou procuração →
+              </Link>
             </div>
           ) : (
             <div className="space-y-2">
-              {contratos.map((d: any) => (
+              {[...contratos, ...procuracoes].map((d: any) => (
                 <div key={d.id} className="flex items-center gap-3 p-3 rounded-xl" style={{ border: '1px solid rgba(255,255,255,0.05)' }}>
                   <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
                     <Briefcase size={15} color="#D4AF37"/>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{d.title || 'Contrato de Honorários'}</div>
+                    <div className="text-sm font-medium truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{d.title || rotuloTipoDocumentoEscritorio(d.agent_type)}</div>
                     <div className="text-xs text-gray-500">
-                      {rotuloTipoContratoHonorarios(d.agent_type)} · {d.created_at ? new Date(d.created_at).toLocaleDateString('pt-BR') : '—'}
+                      {rotuloTipoDocumentoEscritorio(d.agent_type)} · {d.created_at ? new Date(d.created_at).toLocaleDateString('pt-BR') : '—'}
                     </div>
                   </div>
                   <button onClick={() => abrirContrato(d)} className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 flex items-center gap-1.5" style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}>
@@ -810,7 +818,7 @@ export default function ClienteDetalhesPage() {
               <div>
                 <h2 className="text-xl font-bold text-white">{contratoAberto.title || 'Contrato de Honorários'}</h2>
                 <p className="text-xs mt-1" style={{ color: '#888' }}>
-                  {rotuloTipoContratoHonorarios(contratoAberto.agent_type)}
+                  {rotuloTipoDocumentoEscritorio(contratoAberto.agent_type)}
                   {contratoAberto.created_at ? ` · ${new Date(contratoAberto.created_at).toLocaleDateString('pt-BR')}` : ''}
                 </p>
               </div>

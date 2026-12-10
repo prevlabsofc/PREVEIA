@@ -1,5 +1,7 @@
 'use client'
 
+import { useEscapeKey } from '@/lib/use-escape-key'
+
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
@@ -97,6 +99,8 @@ export function GerarDocumentoModelo({
 
   const precisaExtras =
     tipo === 'contrato_servicos' || tipo === 'contrato_honorarios' || tipo === 'peticao'
+
+  useEscapeKey(open, onClose)
 
   useEffect(() => {
     if (!open) return

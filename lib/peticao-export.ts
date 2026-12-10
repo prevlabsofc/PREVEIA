@@ -7,6 +7,8 @@ export type DadosAdvogadoPeticao = {
   office_name?: string | null
   oab_number?: string | null
   oab_uf?: string | null
+  /** OAB da sociedade (cabeçalho do escritório); OAB individual fica no rodapé. */
+  oab_sociedade?: string | null
   email?: string | null
   whatsapp?: string | null
   phone?: string | null
@@ -574,9 +576,9 @@ export function cssPeticao(opts: {
 }
 
 export function montarCabecalhoHtml(adv: DadosAdvogadoPeticao): string {
+  // Cabeçalho = dados do ESCRITÓRIO (logo, nome, contatos). OAB individual fica no fechamento.
   const nomeEscritorio = String(adv.office_name || adv.name || 'Advogado')
-  const oabUf = String(adv.oab_uf || adv.estado || '').toUpperCase()
-  const oabNum = String(adv.oab_number || '')
+  const oabSociedade = String(adv.oab_sociedade || '').trim()
   const email = String(adv.email || '')
   const phone = String(adv.whatsapp || adv.phone || '')
   const banner = adv.banner_url
@@ -589,13 +591,17 @@ export function montarCabecalhoHtml(adv: DadosAdvogadoPeticao): string {
     ? `<img src="${escaparHtml(logoSrc)}" class="logo" alt="" style="display:block;"/>`
     : `<div class="logo-slot" style="width:60px;height:36px;display:block;" aria-hidden="true"></div>`
 
+  const linhaOab = oabSociedade
+    ? `<div class="office-sub">OAB ${escaparHtml(oabSociedade)}</div>`
+    : ''
+
   return `
     ${banner}
     <div class="pdf-header keep-together">
       ${logo}
       <div class="office-info">
         <div class="office-name">${escaparHtml(nomeEscritorio)}</div>
-        <div class="office-sub">OAB/${escaparHtml(oabUf)} nº ${escaparHtml(oabNum)}</div>
+        ${linhaOab}
         ${email ? `<div class="office-mail">${escaparHtml(email)}</div>` : ''}
         ${phone ? `<div class="office-mail">${escaparHtml(phone)}</div>` : ''}
       </div>

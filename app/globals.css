@@ -82,9 +82,24 @@ html.light .btn-gold {
 }
 
 html.light .input-glass {
-  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   color: #1E1E1E !important;
   border: 1px solid #EDEDED !important;
+}
+
+/* SELECT — seta única sem repetir (tema claro; evita zigue-zague da seta) */
+html.light select.input-glass,
+html.light select:not([multiple]) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  padding-right: 40px;
+  cursor: pointer;
+  background-color: #FFFFFF !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6L8 10L12 6' stroke='%236B6655' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 14px center !important;
+  background-size: 16px 16px !important;
 }
 
 html.light .input-glass::placeholder {
@@ -419,9 +434,16 @@ html.light .admin-panel .text-gray-600 {
 html.light .admin-panel select,
 html.light .admin-panel input:not([type='checkbox']):not([type='radio']),
 html.light .admin-panel textarea {
-  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   color: #1E1E1E !important;
   border-color: #EDEDED !important;
+}
+
+html.light .admin-panel select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6L8 10L12 6' stroke='%236B6655' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 14px center !important;
+  background-size: 16px 16px !important;
 }
 
 html.light .admin-panel table tr:hover {
@@ -434,432 +456,893 @@ html.light .admin-panel table tr:hover {
   font-weight: 500;
 }
 
-/* ===== Formulário SM Rural — apresentação (camadas / hierarquia) ===== */
+/* ===== Formulário da Petição — tokens medidos nas imagens (claro/escuro) ===== */
+.peticao-form,
 .form-sm-rural {
-  --smr-bg: #0D0D0B;
-  --smr-surface: #15150F;
-  --smr-card: #1B1A12;
-  --smr-card-header: #1F1E15;
-  --smr-field: #222117;
-  --smr-provas: #16150F;
-  --smr-border: #393521;
-  --smr-gold: #D6AD32;
-  --smr-gold-2: #A98725;
-  --smr-text: #F5F3EA;
-  --smr-text-2: #A6A18F;
-  --smr-placeholder: #6B6655;
-  --smr-selected: rgba(214, 173, 50, 0.1);
-  --smr-hover: rgba(255, 255, 255, 0.03);
-  color: var(--smr-text);
+  /* TEMA ESCURO (padrão) — medido em "Formulário Marple em preto e dourado" */
+  --form-bg: #000000;
+  --form-card: #0A0A0A;
+  --form-border: #2D2616;
+  --form-title: #D9A21B;
+  --form-accent: #D9A21B;
+  --form-text: #FFFFFF;
+  --form-muted: #8E8E8E;
+  --form-placeholder: #8E8E8E;
+  --form-input-bg: #121212;
+  --form-input-border: #2D2616;
+  --form-btn-primary-bg: #D9A21B;
+  --form-btn-primary-text: #000000;
+  --form-btn-secondary-bg: transparent;
+  --form-btn-secondary-border: #FFFFFF;
+  --form-btn-secondary-text: #FFFFFF;
+  --form-btn-outline-gold: #D9A21B;
+  --form-agent-name: #FFFFFF;
+  --form-agent-sub: #8E8E8E;
+  --form-help: #8E8E8E;
+  --form-selected: rgba(217, 162, 27, 0.12);
+  --form-hover: rgba(255, 255, 255, 0.03);
+  --form-upload-bg: rgba(255, 255, 255, 0.03);
+  --form-check-mark: #000000;
+  --form-radius-card: 8px;
+  --form-radius-input: 6px;
+  --form-border-w: 1px;
+  --form-card-gap: 15px;
+  --form-card-pad: 20px;
+  --form-input-h: 40px;
+  --form-accent-w: 4px;
+  --form-accent-h: 14px;
+  color: var(--form-text);
 }
 
+html.light .peticao-form,
 html.light .form-sm-rural {
-  --smr-bg: #F8F8F8;
-  --smr-surface: #FFFFFF;
-  --smr-card: #FFFFFF;
-  --smr-card-header: #FAFAF7;
-  --smr-field: #FFFFFF;
-  --smr-provas: #F4F3EE;
-  --smr-border: #E5E1D4;
-  --smr-gold: #B8941F;
-  --smr-gold-2: #A98725;
-  --smr-text: #1E1E1E;
-  --smr-text-2: #6B6655;
-  --smr-placeholder: #9A9585;
-  --smr-selected: rgba(184, 148, 31, 0.1);
-  --smr-hover: rgba(0, 0, 0, 0.03);
+  /* TEMA CLARO — medido em "Formulário da petição em tema claro" */
+  --form-bg: #FBF7EE;
+  --form-card: #FFFFFF;
+  --form-border: #EADFC4;
+  --form-title: #18213A;
+  --form-accent: #D9A21B;
+  --form-text: #18213A;
+  --form-muted: #6B6457;
+  --form-placeholder: #6B6457;
+  --form-input-bg: #FFFFFF;
+  --form-input-border: #EADFC4;
+  --form-btn-primary-bg: #D9A21B;
+  --form-btn-primary-text: #18213A;
+  --form-btn-secondary-bg: #FFFFFF;
+  --form-btn-secondary-border: #18213A;
+  --form-btn-secondary-text: #18213A;
+  --form-btn-outline-gold: #D9A21B;
+  --form-agent-name: #18213A;
+  --form-agent-sub: #18213A;
+  --form-help: #6B6457;
+  --form-selected: rgba(217, 162, 27, 0.1);
+  --form-hover: rgba(0, 0, 0, 0.03);
+  --form-upload-bg: #F3F1EA;
+  --form-check-mark: #FFFFFF;
 }
 
-.form-sm-rural .smr-card {
-  background: var(--smr-card);
-  border: 1px solid var(--smr-border);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+.peticao-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-card-gap);
+  background: var(--form-bg);
 }
 
-html.light .form-sm-rural .smr-card {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+.peticao-form-page-title {
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--form-title);
+  line-height: 1.3;
 }
 
-.form-sm-rural .smr-card-header {
-  margin: -24px -24px 20px;
-  padding: 16px 24px;
-  background: var(--smr-card-header);
-  border-bottom: 1px solid var(--smr-border);
-  border-radius: 12px 12px 0 0;
+.peticao-form-agent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
-.form-sm-rural .smr-title {
+.peticao-form-agent-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--form-accent);
+  background: var(--form-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--form-accent);
+}
+
+.peticao-form-agent-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--form-agent-name);
+}
+
+.peticao-form-agent-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--form-agent-sub);
+  opacity: 0.85;
+}
+
+.peticao-form-card {
+  background: var(--form-card);
+  border: var(--form-border-w) solid var(--form-border);
+  border-radius: var(--form-radius-card);
+  padding: var(--form-card-pad);
+}
+
+.peticao-form-card-header {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: 0.01em;
-  color: var(--smr-text);
-  text-transform: none;
+  margin-bottom: 16px;
 }
 
-.form-sm-rural .smr-title-bar {
-  width: 3px;
-  height: 16px;
-  border-radius: 2px;
-  background: var(--smr-gold);
+.peticao-form-accent-bar {
+  width: var(--form-accent-w);
+  height: var(--form-accent-h);
+  border-radius: 1px;
+  background: var(--form-accent);
   flex-shrink: 0;
 }
 
-.form-sm-rural .smr-subtitle {
-  font-size: 12px;
-  font-weight: 500;
+.peticao-form-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--smr-text-2);
-  padding-top: 16px;
-  margin-top: 4px;
-  border-top: 1px solid var(--smr-border);
+  color: var(--form-title);
+  line-height: 1.3;
 }
 
-.form-sm-rural .smr-label {
+.peticao-form-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.peticao-form-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.peticao-form-label {
   display: block;
   font-size: 12px;
   font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: 0.02em;
-  color: var(--smr-text-2);
+  line-height: 1.35;
+  color: var(--form-text);
   margin-bottom: 6px;
 }
 
-.form-sm-rural .smr-req {
-  color: var(--smr-gold);
-  font-weight: 600;
+.peticao-form-req {
+  color: var(--form-accent);
+  font-weight: 700;
+  margin-left: 2px;
 }
 
-.form-sm-rural .smr-help {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--smr-text-2);
-  margin-top: 6px;
+.peticao-form-help {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--form-help);
+  margin: 6px 0 0;
 }
 
-.form-sm-rural .smr-error {
-  font-size: 12px;
+.peticao-form-error {
+  font-size: 11px;
   line-height: 1.4;
   color: #ef4444;
-  margin-top: 6px;
+  margin: 6px 0 0;
 }
 
-.form-sm-rural .smr-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-sm-rural .smr-grid-2 {
+.peticao-form-grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px 16px;
+  gap: 14px;
+}
+
+.peticao-form-grid-3 {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 14px;
+}
+
+.peticao-form-grid-cliente {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
 }
 
 @media (max-width: 767px) {
-  .form-sm-rural .smr-grid-2 {
+  .peticao-form-grid-2,
+  .peticao-form-grid-3,
+  .peticao-form-grid-cliente {
     grid-template-columns: 1fr;
-    gap: 16px;
   }
 }
 
+.peticao-form .input-glass,
+.peticao-form select.input-glass,
+.peticao-form textarea.input-glass,
 .form-sm-rural .input-glass,
 .form-sm-rural select.input-glass,
 .form-sm-rural textarea.input-glass,
+html.light .peticao-form .input-glass,
+html.light .peticao-form select.input-glass,
+html.light .peticao-form textarea.input-glass,
 html.light .form-sm-rural .input-glass,
 html.light .form-sm-rural select.input-glass,
 html.light .form-sm-rural textarea.input-glass {
-  min-height: 44px;
-  padding: 10px 14px;
-  font-size: 15px;
-  line-height: 1.4;
-  color: var(--smr-text) !important;
-  background: var(--smr-field) !important;
-  border: 1px solid var(--smr-border) !important;
-  border-radius: 10px;
+  min-height: var(--form-input-h);
+  height: var(--form-input-h);
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--form-text) !important;
+  background-color: var(--form-input-bg) !important;
+  border: var(--form-border-w) solid var(--form-input-border) !important;
+  border-radius: var(--form-radius-input);
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
-  background-image: none;
 }
 
+.peticao-form textarea.input-glass,
 .form-sm-rural textarea.input-glass,
+html.light .peticao-form textarea.input-glass,
 html.light .form-sm-rural textarea.input-glass {
-  min-height: unset;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  min-height: 88px;
+  height: auto;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  resize: vertical;
 }
 
+.peticao-form .input-glass::placeholder,
+.peticao-form textarea.input-glass::placeholder,
 .form-sm-rural .input-glass::placeholder,
 .form-sm-rural textarea.input-glass::placeholder,
+html.light .peticao-form .input-glass::placeholder,
+html.light .peticao-form textarea.input-glass::placeholder,
 html.light .form-sm-rural .input-glass::placeholder,
 html.light .form-sm-rural textarea.input-glass::placeholder {
-  color: var(--smr-placeholder) !important;
+  color: var(--form-placeholder) !important;
   opacity: 1;
 }
 
+.peticao-form .input-glass:focus,
+.peticao-form select.input-glass:focus,
+.peticao-form textarea.input-glass:focus,
 .form-sm-rural .input-glass:focus,
 .form-sm-rural select.input-glass:focus,
 .form-sm-rural textarea.input-glass:focus,
+html.light .peticao-form .input-glass:focus,
+html.light .peticao-form select.input-glass:focus,
+html.light .peticao-form textarea.input-glass:focus,
 html.light .form-sm-rural .input-glass:focus,
 html.light .form-sm-rural select.input-glass:focus,
 html.light .form-sm-rural textarea.input-glass:focus {
-  border-color: var(--smr-gold) !important;
-  box-shadow: 0 0 0 2px rgba(214, 173, 50, 0.22) !important;
-  background: var(--smr-field) !important;
+  border-color: var(--form-accent) !important;
+  box-shadow: 0 0 0 1px rgba(217, 162, 27, 0.28) !important;
+  background-color: var(--form-input-bg) !important;
+  outline: none;
 }
 
-.form-sm-rural select.input-glass {
+/* Select: UMA seta só (dourada) — sem seta nativa */
+.peticao-form select.input-glass,
+.form-sm-rural select.input-glass,
+html.light .peticao-form select.input-glass,
+html.light .form-sm-rural select.input-glass {
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
-  padding-right: 40px;
+  padding-right: 36px;
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23A6A18F' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-color: var(--form-input-bg) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%23D9A21B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
   background-repeat: no-repeat !important;
-  background-position: right 14px center !important;
-  background-size: 12px 8px !important;
-  background-color: var(--smr-field) !important;
+  background-position: right 12px center !important;
+  background-size: 12px 12px !important;
   color-scheme: dark;
 }
 
+html.light .peticao-form select.input-glass,
 html.light .form-sm-rural select.input-glass {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%236B6655' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
   color-scheme: light;
 }
 
+.peticao-form input[type='date'].input-glass,
 .form-sm-rural input[type='date'].input-glass {
   color-scheme: dark;
 }
 
+html.light .peticao-form input[type='date'].input-glass,
 html.light .form-sm-rural input[type='date'].input-glass {
   color-scheme: light;
 }
 
-.form-sm-rural .smr-provas-cabecalho {
+/* Botões */
+.peticao-btn-outline-gold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--form-input-h);
+  padding: 0 14px;
+  border-radius: var(--form-radius-input);
+  border: 1px solid var(--form-btn-outline-gold);
+  background: transparent;
+  color: var(--form-btn-outline-gold);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.peticao-btn-outline-gold:hover {
+  background: var(--form-selected);
+}
+
+.peticao-form-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 12px 0 4px;
+  margin-top: 4px;
+  background: linear-gradient(to top, var(--form-bg) 70%, transparent);
+}
+
+.peticao-btn-secondary {
+  height: 48px;
+  border-radius: var(--form-radius-input);
+  border: 1px solid var(--form-btn-secondary-border);
+  background: var(--form-btn-secondary-bg);
+  color: var(--form-btn-secondary-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.peticao-btn-secondary:hover {
+  background: var(--form-hover);
+}
+
+.peticao-btn-primary {
+  height: 48px;
+  border-radius: var(--form-radius-input);
+  border: none;
+  background: var(--form-btn-primary-bg);
+  color: var(--form-btn-primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: filter 0.15s ease;
+}
+
+.peticao-btn-primary:hover {
+  filter: brightness(1.05);
+}
+
+.peticao-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
+}
+
+/* Provas */
+.peticao-provas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.peticao-provas-cabecalho {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 6px;
 }
 
-.form-sm-rural .smr-provas-cabecalho .smr-label {
-  margin-bottom: 0;
-}
-
-.form-sm-rural .smr-provas-restaurar {
+.peticao-provas-restaurar {
   border: none;
   background: transparent;
-  padding: 4px 0;
+  padding: 0;
   font-size: 12px;
   line-height: 1.3;
-  color: #A6A18F;
+  color: var(--form-accent);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
   flex-shrink: 0;
 }
 
-.form-sm-rural .smr-provas-restaurar:hover {
-  color: #D6AD32;
+.peticao-provas-restaurar:hover {
+  opacity: 0.85;
 }
 
-.form-sm-rural .smr-provas-box {
-  background: var(--smr-provas);
-  border: 1px solid var(--smr-border);
-  border-radius: 10px;
-  padding: 6px 8px;
-  overflow: hidden;
+.peticao-provas-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.form-sm-rural .smr-prova-item {
+.peticao-prova-item {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 6px 10px 10px;
-  border-radius: 8px;
+  padding: 8px 4px;
+  border-radius: 4px;
   cursor: pointer;
   transition: background 0.15s ease;
-  color: var(--smr-text);
-  font-size: 14px;
+  color: var(--form-text);
+  font-size: 13px;
   line-height: 1.45;
 }
 
-.form-sm-rural .smr-prova-item:hover {
-  background: var(--smr-hover);
+.peticao-prova-item:hover {
+  background: var(--form-hover);
 }
 
-.form-sm-rural .smr-prova-item[data-checked='true'] {
-  background: var(--smr-selected);
+.peticao-prova-item[data-checked='true'] {
+  background: var(--form-selected);
 }
 
-.form-sm-rural .smr-prova-texto {
+.peticao-prova-texto {
   flex: 1;
   min-width: 0;
 }
 
-.form-sm-rural .smr-prova-input {
+.peticao-prova-input {
   flex: 1;
   min-width: 0;
   background: transparent;
   border: none;
-  border-bottom: 1px solid rgba(214, 173, 50, 0.45);
+  border-bottom: 1px solid rgba(217, 162, 27, 0.45);
   border-radius: 0;
   padding: 0 0 2px;
   margin: 0;
-  color: var(--smr-text);
-  font-size: 14px;
+  color: var(--form-text);
+  font-size: 13px;
   line-height: 1.45;
   outline: none;
   width: 100%;
 }
 
-.form-sm-rural .smr-prova-input::placeholder {
-  color: #A6A18F;
-  opacity: 0.85;
-}
-
-.form-sm-rural .smr-prova-editado {
+.peticao-prova-editado {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #D6AD32;
+  background: var(--form-accent);
   flex-shrink: 0;
   margin-top: 7px;
-  opacity: 0.9;
 }
 
-.form-sm-rural .smr-prova-acao {
+.peticao-prova-acao {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin: -6px 0;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
-  color: #A6A18F;
+  color: var(--form-muted);
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s ease, opacity 0.15s ease, background 0.15s ease;
 }
 
-.form-sm-rural .smr-prova-lapis {
+.peticao-prova-lapis {
   opacity: 0;
 }
 
-.form-sm-rural .smr-prova-item:hover .smr-prova-lapis,
-.form-sm-rural .smr-prova-item[data-editing='true'] .smr-prova-lapis,
-.form-sm-rural .smr-prova-item[data-edited='true'] .smr-prova-lapis {
+.peticao-prova-item:hover .peticao-prova-lapis,
+.peticao-prova-item[data-editing='true'] .peticao-prova-lapis,
+.peticao-prova-item[data-edited='true'] .peticao-prova-lapis {
   opacity: 1;
 }
 
-.form-sm-rural .smr-prova-item:hover .smr-prova-lapis {
-  color: #D6AD32;
+.peticao-prova-item:hover .peticao-prova-lapis {
+  color: var(--form-accent);
 }
 
-.form-sm-rural .smr-prova-lixeira {
+.peticao-prova-lixeira {
   opacity: 0.7;
 }
 
-.form-sm-rural .smr-prova-item:hover .smr-prova-lixeira {
+.peticao-prova-item:hover .peticao-prova-lixeira {
   opacity: 1;
   color: #C45C5C;
 }
 
-.form-sm-rural .smr-prova-acao:hover {
-  background: rgba(214, 173, 50, 0.08);
-}
-
 @media (max-width: 767px) {
-  .form-sm-rural .smr-prova-lapis,
-  .form-sm-rural .smr-prova-lixeira {
+  .peticao-prova-lapis,
+  .peticao-prova-lixeira {
     opacity: 1;
   }
 }
 
-.form-sm-rural .smr-prova-adicionar {
+.peticao-prova-adicionar {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  margin-top: 4px;
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px dashed var(--smr-border);
-  background: rgba(0, 0, 0, 0.12);
-  color: #A6A18F;
+  border-radius: var(--form-radius-input);
+  border: 1px solid var(--form-accent);
+  background: transparent;
+  color: var(--form-accent);
   font-size: 13px;
-  line-height: 1.4;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 
-html.light .form-sm-rural .smr-prova-adicionar {
-  background: rgba(0, 0, 0, 0.03);
+.peticao-prova-adicionar:hover {
+  background: var(--form-selected);
 }
 
-.form-sm-rural .smr-prova-adicionar:hover {
-  color: var(--smr-text);
-  border-color: rgba(214, 173, 50, 0.45);
-  background: var(--smr-hover);
-}
-
-.form-sm-rural .smr-check {
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  border-radius: 4px;
-  border: 1px solid var(--smr-border);
+.peticao-check {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 3px;
+  border: 1.5px solid var(--form-accent);
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.form-sm-rural .smr-prova-item[data-checked='true'] .smr-check {
-  background: var(--smr-gold);
-  border-color: var(--smr-gold);
+.peticao-prova-item[data-checked='true'] .peticao-check {
+  background: var(--form-accent);
+  border-color: var(--form-accent);
 }
 
-.form-sm-rural .smr-check-mark {
-  color: #0D0D0B;
-  font-size: 12px;
+.peticao-check-mark {
+  color: var(--form-check-mark);
+  font-size: 11px;
   font-weight: 800;
   line-height: 1;
 }
 
+.peticao-provas-upload {
+  margin-top: 4px;
+}
+
+.peticao-provas-upload-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--form-radius-input);
+  border: 1px dashed var(--form-border);
+  background: var(--form-upload-bg);
+}
+
+.peticao-provas-upload-icon {
+  color: var(--form-accent);
+  flex-shrink: 0;
+}
+
+.peticao-provas-upload-text {
+  flex: 1;
+  min-width: 140px;
+  font-size: 13px;
+  color: var(--form-muted);
+}
+
+.peticao-provas-upload-btn {
+  flex-shrink: 0;
+}
+
+.peticao-provas-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.peticao-provas-thumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.peticao-provas-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--form-border);
+}
+
+.peticao-provas-thumb button {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: none;
+  background: #EF4444;
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Estilo de formatação */
+.peticao-estilo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.peticao-estilo-opcoes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 767px) {
+  .peticao-estilo-opcoes {
+    grid-template-columns: 1fr;
+  }
+}
+
+.peticao-estilo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  padding: 12px;
+  border-radius: var(--form-radius-input);
+  border: 1px solid var(--form-border);
+  background: var(--form-input-bg);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.peticao-estilo-card[data-ativo='true'] {
+  border-color: var(--form-accent);
+  background: var(--form-selected);
+}
+
+.peticao-estilo-thumb {
+  height: 48px;
+  border-radius: 4px;
+  border: 1px solid var(--form-border);
+  background: var(--form-card);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+}
+
+.peticao-estilo-thumb-bar {
+  display: block;
+  height: 6px;
+  width: 100%;
+  border-radius: 2px;
+}
+
+.peticao-estilo-thumb-line {
+  display: block;
+  height: 3px;
+  width: 85%;
+  border-radius: 1px;
+  background: var(--form-muted);
+  opacity: 0.45;
+}
+
+.peticao-estilo-thumb-line.short {
+  width: 55%;
+}
+
+.peticao-estilo-thumb-line.classico {
+  background: var(--form-text);
+  opacity: 0.7;
+  height: 2px;
+}
+
+.peticao-estilo-card-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--form-text);
+}
+
+.peticao-estilo-card[data-ativo='true'] .peticao-estilo-card-label {
+  color: var(--form-accent);
+}
+
+.peticao-estilo-cores-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.peticao-estilo-cores {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.peticao-estilo-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.peticao-estilo-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.peticao-estilo-swatch[data-ativo='true'] {
+  border-color: var(--form-text);
+  box-shadow: 0 0 0 1px var(--form-border);
+}
+
+.peticao-estilo-divider {
+  width: 1px;
+  height: 28px;
+  background: var(--form-border);
+  flex-shrink: 0;
+}
+
+.peticao-estilo-previa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 140px;
+}
+
+.peticao-estilo-previa-label {
+  font-size: 12px;
+  color: var(--form-muted);
+  flex-shrink: 0;
+}
+
+.peticao-estilo-previa-box {
+  flex: 1;
+  height: 36px;
+  border-radius: 4px;
+  border: 1px solid var(--form-border);
+  background: var(--form-card);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+}
+
+.peticao-estilo-previa-bar {
+  display: block;
+  height: 5px;
+  width: 100%;
+  border-radius: 1px;
+}
+
+.peticao-estilo-previa-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.peticao-estilo-previa-lines span {
+  display: block;
+  height: 2px;
+  width: 70%;
+  border-radius: 1px;
+  background: var(--form-muted);
+  opacity: 0.4;
+}
+
+.peticao-estilo-previa-lines span:last-child {
+  width: 45%;
+}
+
+/* Modal SM Rural — shell alinhado às imagens */
 .modal-sm-rural {
-  background: #0D0D0B !important;
-  border: 1px solid #393521 !important;
+  background: var(--form-bg, #000000) !important;
+  border: 1px solid var(--form-border, #2D2616) !important;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5) !important;
 }
 
 html.light .modal-sm-rural {
-  background: #FFFFFF !important;
-  border: 1px solid #E5E1D4 !important;
+  background: #FBF7EE !important;
+  border: 1px solid #EADFC4 !important;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12) !important;
 }
 
-.modal-sm-rural .modal-sm-rural-title {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: #F5F3EA;
+.modal-sm-rural.peticao-form {
+  --form-bg: #000000;
+  --form-card: #0A0A0A;
+  --form-border: #2D2616;
+  --form-title: #D9A21B;
+  --form-accent: #D9A21B;
+  --form-text: #FFFFFF;
+  --form-muted: #8E8E8E;
+  --form-placeholder: #8E8E8E;
+  --form-input-bg: #121212;
+  --form-input-border: #2D2616;
+  --form-btn-primary-bg: #D9A21B;
+  --form-btn-primary-text: #000000;
+  --form-btn-secondary-bg: transparent;
+  --form-btn-secondary-border: #FFFFFF;
+  --form-btn-secondary-text: #FFFFFF;
+  --form-btn-outline-gold: #D9A21B;
+  --form-agent-name: #FFFFFF;
+  --form-agent-sub: #8E8E8E;
+  --form-help: #8E8E8E;
+  --form-selected: rgba(217, 162, 27, 0.12);
+  --form-hover: rgba(255, 255, 255, 0.03);
+  --form-upload-bg: rgba(255, 255, 255, 0.03);
+  --form-check-mark: #000000;
 }
 
-html.light .modal-sm-rural .modal-sm-rural-title {
-  color: #1E1E1E;
+html.light .modal-sm-rural.peticao-form {
+  --form-bg: #FBF7EE;
+  --form-card: #FFFFFF;
+  --form-border: #EADFC4;
+  --form-title: #18213A;
+  --form-accent: #D9A21B;
+  --form-text: #18213A;
+  --form-muted: #6B6457;
+  --form-placeholder: #6B6457;
+  --form-input-bg: #FFFFFF;
+  --form-input-border: #EADFC4;
+  --form-btn-primary-bg: #D9A21B;
+  --form-btn-primary-text: #18213A;
+  --form-btn-secondary-bg: #FFFFFF;
+  --form-btn-secondary-border: #18213A;
+  --form-btn-secondary-text: #18213A;
+  --form-btn-outline-gold: #D9A21B;
+  --form-agent-name: #18213A;
+  --form-agent-sub: #18213A;
+  --form-help: #6B6457;
+  --form-selected: rgba(217, 162, 27, 0.1);
+  --form-hover: rgba(0, 0, 0, 0.03);
+  --form-upload-bg: #F3F1EA;
+  --form-check-mark: #FFFFFF;
 }
+
 

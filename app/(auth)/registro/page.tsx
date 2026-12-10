@@ -12,19 +12,18 @@ import {
   AlertCircle,
   User,
   Mail,
-  CreditCard,
-  Briefcase,
-  MapPin,
   Lock,
+  Phone,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
+import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
-
-const UFS = [
-  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG',
-  'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
-]
+import {
+  criarEscritorioParaDono,
+  vincularAoEscritorio,
+} from '@/lib/criar-escritorio'
+import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 
 type ConviteStatus = 'nenhum' | 'verificando' | 'valido' | 'invalido'
 
@@ -48,6 +47,7 @@ export default function RegistroPage() {
       })
       .catch(() => setConviteStatus('invalido'))
   }, [])
+
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -55,9 +55,9 @@ export default function RegistroPage() {
   const [form, setForm] = useState({
     name: '',
     email: '',
-    cpf: '',
-    oab_number: '',
-    oab_uf: 'SP',
+    whatsapp: '',
+    cidade: '',
+    estado: '',
     password: '',
     confirm: '',
   })
@@ -84,6 +84,14 @@ export default function RegistroPage() {
       setError('A senha deve ter no mínimo 8 caracteres.')
       return
     }
+    if (apenasDigitos(form.whatsapp).length < 10) {
+      setError('Informe um WhatsApp válido com DDD.')
+      return
+    }
+    if (!form.estado || !form.cidade) {
+      setError('Selecione estado e cidade.')
+      return
+    }
     if (!accept) {
       setError('Você precisa aceitar os termos.')
       return
@@ -99,8 +107,8 @@ export default function RegistroPage() {
       return
     }
     if (data.user) {
-      let officeId = data.user.id
       let officeRole = 'owner'
+      let inviteOfficeId: string | null = null
       if (conviteCode && conviteStatus === 'valido') {
         const { data: invite } = await supabase
           .from('office_invites')
@@ -109,29 +117,44 @@ export default function RegistroPage() {
           .eq('used', false)
           .single()
         if (invite) {
-          officeId = invite.office_id
+          inviteOfficeId = invite.office_id
           officeRole = 'member'
           await supabase.from('office_invites').update({ used: true }).eq('id', invite.id)
         }
       }
+      // office_id fica nulo até criar/vincular em `offices` (modelo institucional).
       await supabase.from('lawyers').insert({
         id: data.user.id,
-        name: form.name,
+        name: form.name.trim(),
         email: form.email.trim(),
-        cpf: form.cpf,
-        oab_number: form.oab_number,
-        oab_uf: form.oab_uf,
+        whatsapp: form.whatsapp,
+        phone: form.whatsapp,
+        cidade: form.cidade,
+        estado: form.estado,
         plan: 'trial',
         role: 'lawyer',
         trial_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
         docs_limit: 5,
         docs_trial_used: 0,
-        onboarding_done: false,
-        office_id: officeId,
+        onboarding_done: true,
+        office_id: null,
         office_role: officeRole,
       })
 
-      // Enviar email de boas-vindas
+      if (inviteOfficeId) {
+        await vincularAoEscritorio(supabase, data.user.id, inviteOfficeId, 'advogado')
+      } else {
+        await criarEscritorioParaDono(supabase, {
+          id: data.user.id,
+          name: form.name.trim(),
+          email: form.email.trim(),
+          cidade: form.cidade,
+          estado: form.estado,
+          phone: form.whatsapp,
+          whatsapp: form.whatsapp,
+        })
+      }
+
       fetch('/api/enviar-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -141,9 +164,9 @@ export default function RegistroPage() {
           convidado: officeRole === 'member',
           escritorio,
         }),
-      }).catch(() => {}) // Não bloqueia o fluxo se falhar
+      }).catch(() => {})
 
-      router.push('/onboarding')
+      router.push('/dashboard')
     }
   }
 
@@ -177,8 +200,8 @@ export default function RegistroPage() {
             >
               <div className="text-xs font-bold mb-1" style={{ color: '#D4AF37' }}>
                 {escritorio
-                  ? `🎉 Você foi convidado por ${escritorio}`
-                  : '🎉 Você foi convidado por um escritório'}
+                  ? `Você foi convidado por ${escritorio}`
+                  : 'Você foi convidado por um escritório'}
               </div>
               <div className="text-[11px] leading-relaxed" style={{ color: '#bbb' }}>
                 Sua conta já está incluída no plano do escritório — você não precisa contratar nada.
@@ -204,9 +227,23 @@ export default function RegistroPage() {
           )}
           <div className="flex flex-col items-center mb-6">
             <div className="flex items-center gap-2.5 mb-2">
-              <div style={{ width: 42, height: 42, borderRadius: 12, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/logo.png" alt="Marple" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/>
+                <img
+                  src="/logo.png"
+                  alt="Marple"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
               </div>
               <span className="text-2xl font-black">
                 <span className="text-white">Mar</span>
@@ -263,7 +300,9 @@ export default function RegistroPage() {
                   placeholder="Maria da Silva"
                   required
                   className="input-glass w-full pl-11 pr-4 text-sm"
-                  style={{ height: 48 }} spellCheck={true} />
+                  style={{ height: 48 }}
+                  spellCheck
+                />
               </div>
             </div>
 
@@ -289,71 +328,35 @@ export default function RegistroPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                  CPF
-                </label>
-                <div className="relative">
-                  <CreditCard
-                    size={16}
-                    className="absolute left-4 top-1/2 -translate-y-1/2"
-                    style={{ color: '#666' }}
-                  />
-                  <input
-                    value={form.cpf}
-                    onChange={(e) => set('cpf', e.target.value)}
-                    placeholder="000.000.000-00"
-                    required
-                    className="input-glass w-full pl-11 pr-3 text-sm"
-                    style={{ height: 48 }} spellCheck={true} />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                  OAB Nº
-                </label>
-                <div className="relative">
-                  <Briefcase
-                    size={16}
-                    className="absolute left-4 top-1/2 -translate-y-1/2"
-                    style={{ color: '#666' }}
-                  />
-                  <input
-                    value={form.oab_number}
-                    onChange={(e) => set('oab_number', e.target.value)}
-                    placeholder="123456"
-                    required
-                    className="input-glass w-full pl-11 pr-3 text-sm"
-                    style={{ height: 48 }} spellCheck={true} />
-                </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+                WHATSAPP
+              </label>
+              <div className="relative">
+                <Phone
+                  size={16}
+                  className="absolute left-4 top-1/2 -translate-y-1/2"
+                  style={{ color: '#666' }}
+                />
+                <input
+                  value={form.whatsapp}
+                  onChange={(e) => set('whatsapp', mascaraWhatsApp(e.target.value))}
+                  placeholder="(99) 99999-9999"
+                  required
+                  inputMode="tel"
+                  className="input-glass w-full pl-11 pr-4 text-sm"
+                  style={{ height: 48 }}
+                />
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                UF
-              </label>
-              <div className="relative">
-                <MapPin
-                  size={16}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 z-10"
-                  style={{ color: '#666' }}
-                />
-                <select
-                  value={form.oab_uf}
-                  onChange={(e) => set('oab_uf', e.target.value)}
-                  className="input-glass w-full pl-11 pr-4 text-sm appearance-none"
-                  style={{ height: 48 }}
-                >
-                  {UFS.map((uf) => (
-                    <option key={uf} value={uf} style={{ background: '#111' }}>
-                      {uf}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <SelectCidadeUf
+              uf={form.estado}
+              cidade={form.cidade}
+              onUfChange={(estado) => set('estado', estado)}
+              onCidadeChange={(cidade) => set('cidade', cidade)}
+              required
+            />
 
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
@@ -416,8 +419,20 @@ export default function RegistroPage() {
                 style={{ accentColor: '#D4AF37' }}
               />
               <span className="text-xs" style={{ color: '#999' }}>
-                Li e aceito os <Link href="/termos" target="_blank" className="font-semibold" style={{ color: '#D4AF37' }}>Termos de Uso</Link> e a{' '}
-                <Link href="/privacidade" target="_blank" className="font-semibold" style={{ color: '#D4AF37' }}>Política de Privacidade</Link>.
+                Li e aceito os{' '}
+                <Link href="/termos" target="_blank" className="font-semibold" style={{ color: '#D4AF37' }}>
+                  Termos de Uso
+                </Link>{' '}
+                e a{' '}
+                <Link
+                  href="/privacidade"
+                  target="_blank"
+                  className="font-semibold"
+                  style={{ color: '#D4AF37' }}
+                >
+                  Política de Privacidade
+                </Link>
+                .
               </span>
             </label>
 
@@ -445,7 +460,6 @@ export default function RegistroPage() {
             <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
           </div>
 
-          {/* Google OAuth: Client ID/Secret só no painel Supabase (Auth → Providers → Google). */}
           <GoogleSignInButton
             supabase={supabase}
             onError={setError}

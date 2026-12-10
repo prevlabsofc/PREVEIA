@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Crown } from 'lucide-react'
+import { useEscapeKey } from '@/lib/use-escape-key'
 
 export type MetricaTipo = 'membros' | 'peticoes' | 'clientes' | 'produtividade'
 
@@ -60,6 +61,8 @@ function dataCurta(iso: string) {
 
 export function MetricaDetalheModal({ tipo, membros, onClose }: Props) {
   const config = tipo ? CONFIG[tipo] : null
+
+  useEscapeKey(Boolean(tipo), onClose)
 
   const totalDocs = membros.reduce((s, m) => s + m.docs, 0)
   const totalClients = membros.reduce((s, m) => s + m.clients, 0)

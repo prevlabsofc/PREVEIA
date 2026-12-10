@@ -22,6 +22,8 @@ import {
 import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
 import { SupportChat } from '@/components/SupportChat'
+import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
+import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 
 const supabase = createBrowserClient(
@@ -36,6 +38,7 @@ interface Lawyer {
   docs_limit: number
   docs_trial_used: number
   office_id?: string | null
+  [key: string]: unknown
 }
 interface Doc {
   id: string
@@ -68,6 +71,7 @@ export default function Dashboard() {
   const [openSupport, setOpenSupport] = useState(false)
   const [isLight, setIsLight] = useState(false)
   const [themeMounted, setThemeMounted] = useState(false)
+  const [progressoCadastro, setProgressoCadastro] = useState<ProgressoCadastro | null>(null)
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -90,6 +94,7 @@ export default function Dashboard() {
       if (!user) return
       const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
       setLawyer(l as Lawyer)
+      setProgressoCadastro(calcularProgressoCadastro(l as Record<string, unknown>))
 
       let memberIds = [user.id]
       if (l?.office_id) {
@@ -203,13 +208,16 @@ export default function Dashboard() {
   const stats = [
     { icon: FileText, label: 'Peças Geradas', value: totalDocs, growth: totalDocs > 0 ? `${totalDocs} no total` : 'Comece agora', color: '#D4AF37' },
     { icon: Users, label: 'Clientes Ativos', value: clientCount, growth: clientCount > 0 ? `${clientCount} cadastrados` : 'Nenhum ainda', color: '#3B82F6' },
-    { icon: Bot, label: 'Agentes IA Ativos', value: '200+', growth: '✓ Atualizados', color: '#A855F7' },
+    { icon: Bot, label: 'Petição', value: '200+', growth: '✓ Atualizados', color: '#A855F7' },
     { icon: Target, label: 'Precisão Jurídica', value: '99%', growth: '✓ Zero erros', color: '#22C55E' },
     { icon: Clock, label: 'Tempo Economizado', value: `${tempoEconomizado}h`, growth: totalDocs > 0 ? 'Baseado no uso' : 'Comece agora', color: '#F59E0B' },
   ]
 
   return (
     <div className="max-w-[1400px] mx-auto pb-6">
+      {progressoCadastro && (
+        <BannerCadastroIncompleto progresso={progressoCadastro} isLight={isLight} />
+      )}
       {/* HERO */}
       <div
         className="relative mb-6 rounded-3xl overflow-hidden"
@@ -252,7 +260,9 @@ export default function Dashboard() {
                     <Brain size={22} color="#D4AF37" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-white text-lg">IA Previdenciária</h3>
+                    <h3 className="font-bold text-white text-lg">
+                      {totalDocs === 0 ? 'Gere sua primeira petição' : 'Nova petição'}
+                    </h3>
                     <p className="text-[10px] mt-1 text-gray-400">
                       Assistente para geração e orientação de peças com IA.
                     </p>
@@ -264,7 +274,7 @@ export default function Dashboard() {
                   className="mt-5 inline-flex items-center justify-center gap-2 text-[11px] px-4 py-2 rounded-lg font-bold"
                   style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
                 >
-                  Acessar IA Previdenciária <ArrowRight size={14} />
+                  Gerar petição <ArrowRight size={14} />
                 </Link>
               </GlassCard>
             </div>

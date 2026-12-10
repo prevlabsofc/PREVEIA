@@ -2,26 +2,98 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Send, Plus, Loader2, Sparkles, ListOrdered, ArrowDown } from 'lucide-react'
+import { Send, Plus, Loader2, Sparkles, ListOrdered, ArrowDown, FileText } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
+import { PeticaoChecklist } from '@/components/ia/peticao/PeticaoChecklist'
+import { PeticaoFormStepView, type PeticaoFormStepHandlers } from '@/components/ia/peticao/PeticaoFormStepView'
+import {
+  type IaMessage,
+  isFormStepMessage,
+  messagesParaConsultora,
+} from '@/lib/ia-message'
+import {
+  CHIP_GERAR_PETICAO,
+  detectaIntencaoPeticao,
+  labelDaSecao,
+  proximaSecao,
+  secoesDoAgente,
+  type PeticaoChatStepId,
+  type PeticaoFormStepData,
+} from '@/lib/agentes/peticao-chat-fluxo'
+import { isAgenteSalarioMaternidade, isAgenteSmRural } from '@/lib/agentes/catalogo'
+import {
+  extrairDadosPeticaoDeTexto,
+  mesclarPrefill,
+} from '@/lib/agentes/extrair-dados-peticao'
+import {
+  mapearClienteParaFormPeticao,
+  validarClienteParaPeticao,
+} from '@/lib/cliente-peticao'
+import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, mascaraCEP } from '@/lib/formatar-endereco'
+import { buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
+import { trfPorUf } from '@/lib/jurisdicao/trf'
+import {
+  escolherOabParaPeticao,
+  type LawyerOab,
+} from '@/lib/lawyer-oabs'
+import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
+import {
+  formSmTemErros,
+  validarFormularioSm,
+  type ErrosFormSm,
+} from '@/lib/validar-form-peticao'
+import { normalizarEstiloPeticao, type EstiloPeticao } from '@/lib/peticao-export'
+import { useEscapeKey } from '@/lib/use-escape-key'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
-interface Message { role: 'user' | 'assistant'; content: string }
-interface Conversa { id: string; title: string; messages: Message[]; updated_at: string; pasta?: string | null; client_id?: string | null }
-interface Cliente { id: string; name: string; cpf?: string | null }
+interface Conversa {
+  id: string
+  title: string
+  messages: IaMessage[]
+  updated_at: string
+  pasta?: string | null
+  client_id?: string | null
+}
+interface Cliente {
+  id: string
+  name: string
+  cpf?: string | null
+  [key: string]: unknown
+}
 
 const CHIPS = [
+  CHIP_GERAR_PETICAO,
   'Qual a carência do BPC/LOAS?',
   'Como provar atividade rural?',
   'Documentos para aposentadoria rural?',
   'Valor do salário-maternidade 2026?',
   'Requisitos para auxílio-doença?',
-  'Prazo para recurso administrativo no INSS?',
 ]
+
+function ultimoFluxoAtivo(msgs: IaMessage[]): PeticaoFormStepData | null {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i]
+    if (isFormStepMessage(m) && m.formStep.status === 'active') return m.formStep
+    if (isFormStepMessage(m) && m.formStep.step === 'resultado' && m.formStep.status === 'done') return null
+  }
+  return null
+}
+
+function collectDoneSteps(msgs: IaMessage[]): Set<string> {
+  const done = new Set<string>()
+  for (const m of msgs) {
+    if (isFormStepMessage(m) && m.formStep.status === 'done') {
+      if (m.formStep.step !== 'categoria' && m.formStep.step !== 'agente') {
+        done.add(m.formStep.step)
+      }
+    }
+  }
+  return done
+}
 
 export default function IAPage() {
   const [conversas, setConversas] = useState<Conversa[]>([])
@@ -36,16 +108,51 @@ export default function IAPage() {
   const messagesScrollRef = useRef<HTMLDivElement>(null)
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number | null>(null)
   const [atBottom, setAtBottom] = useState(true)
+  const abortRef = useRef<AbortController | null>(null)
+
+  const [petForm, setPetForm] = useState<Record<string, string>>({})
+  const [petProvas, setPetProvas] = useState<string[]>([])
+  const [petContexto, setPetContexto] = useState('')
+  const [petObs, setPetObs] = useState('')
+  const [petCor, setPetCor] = useState('#1d4ed8')
+  const [petEstilo, setPetEstilo] = useState<EstiloPeticao>('moderno')
+  const [petClientId, setPetClientId] = useState('')
+  const [petErrors, setPetErrors] = useState<ErrosFormSm>({})
+  const [imagensPreview, setImagensPreview] = useState<string[]>([])
+  const [imagensNomes, setImagensNomes] = useState<string[]>([])
+  const [cepLoading, setCepLoading] = useState(false)
+  const [subsecaoManual, setSubsecaoManual] = useState(false)
+  const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
+  const [lawyerOabLegado, setLawyerOabLegado] = useState<{
+    oab_number?: string
+    oab_uf?: string
+  }>({})
+  const [petStreaming, setPetStreaming] = useState(false)
+  const [agentMeta, setAgentMeta] = useState<{ key: string; nome: string; grupoId: number; grupoLabel: string } | null>(null)
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
+  const fluxoAtivo = useMemo(() => ultimoFluxoAtivo(messages), [messages])
+  const checklistItems = useMemo(
+    () => secoesDoAgente(agentMeta?.key || fluxoAtivo?.agentKey),
+    [agentMeta?.key, fluxoAtivo?.agentKey],
+  )
+  const doneSteps = useMemo(() => collectDoneSteps(messages), [messages])
 
   const userMessageEntries = useMemo(
     () => messages.map((msg, index) => ({ msg, index })).filter(({ msg }) => msg.role === 'user'),
     [messages],
   )
-
   const showQuestionIndex = userMessageEntries.length >= 1
+
+  const cancelarGeracao = useCallback(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setLoading(false)
+    setPetStreaming(false)
+  }, [])
+
+  useEscapeKey(loading || petStreaming, cancelarGeracao)
 
   const scrollToQuestion = useCallback((messageIndex: number) => {
     const el = document.getElementById(`msg-${messageIndex}`)
@@ -66,7 +173,6 @@ export default function IAPage() {
     scrollToBottom('auto')
   }, [activeId, scrollToBottom])
 
-  // Marca se o usuário está no fim para não sequestrar a rolagem durante o streaming
   useEffect(() => {
     const el = messagesScrollRef.current
     if (!el) return
@@ -88,12 +194,11 @@ export default function IAPage() {
 
   useEffect(() => {
     if (atBottom) scrollToBottom()
-  }, [messages, loading, atBottom, scrollToBottom])
+  }, [messages, loading, petStreaming, atBottom, scrollToBottom])
 
   useEffect(() => {
     const root = messagesScrollRef.current
     if (!root || !showQuestionIndex) return
-
     const observer = new IntersectionObserver(
       (entries) => {
         const visible = entries
@@ -106,12 +211,10 @@ export default function IAPage() {
       },
       { root, rootMargin: '-15% 0px -55% 0px', threshold: 0 },
     )
-
     userMessageEntries.forEach(({ index }) => {
       const el = document.getElementById(`msg-${index}`)
       if (el) observer.observe(el)
     })
-
     return () => observer.disconnect()
   }, [showQuestionIndex, userMessageEntries, activeId])
 
@@ -120,16 +223,96 @@ export default function IAPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
       setUserId(user.id)
-      const [{ data }, { data: cli }] = await Promise.all([
+      const [{ data }, { data: cli }, { data: lawyer }, { data: oabsRaw }] = await Promise.all([
         supabase.from('ia_conversations').select('*').eq('lawyer_id', user.id).order('updated_at', { ascending: false }),
-        supabase.from('clients').select('id, name, cpf').eq('lawyer_id', user.id).order('name'),
+        supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
+        supabase
+          .from('lawyers')
+          .select('cor_peticao, estilo_peticao, oab_number, oab_uf')
+          .eq('id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('lawyer_oabs')
+          .select('*')
+          .eq('lawyer_id', user.id)
+          .order('is_principal', { ascending: false }),
       ])
       setConversas((data as Conversa[]) || [])
       setClientes((cli as Cliente[]) || [])
+      const oabs = (oabsRaw || []) as LawyerOab[]
+      setLawyerOabs(oabs)
+      if (lawyer) {
+        const lw = lawyer as {
+          cor_peticao?: string
+          estilo_peticao?: string
+          oab_number?: string
+          oab_uf?: string
+        }
+        setPetCor(lw.cor_peticao || '#1d4ed8')
+        setPetEstilo(normalizarEstiloPeticao(lw.estilo_peticao))
+        setLawyerOabLegado({ oab_number: lw.oab_number, oab_uf: lw.oab_uf })
+        const oabIni = escolherOabParaPeticao(oabs, null, {
+          oab_number: lw.oab_number,
+          oab_uf: lw.oab_uf,
+        })
+        if (oabIni) {
+          setPetForm((prev) => ({
+            ...prev,
+            oab_number: prev.oab_number || oabIni.numero,
+            oab_uf: prev.oab_uf || oabIni.uf,
+            ...(oabIni.id ? { oab_id: prev.oab_id || oabIni.id } : {}),
+          }))
+        }
+      }
       setLoadingConversas(false)
     }
     loadConversas()
   }, [])
+
+  useEffect(() => {
+    if (!activeId) return
+    const msgs = conversas.find(c => c.id === activeId)?.messages || []
+    let last: PeticaoFormStepData | null = null
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (isFormStepMessage(msgs[i])) {
+        last = msgs[i].formStep!
+        break
+      }
+    }
+    if (!last) {
+      setAgentMeta(null)
+      return
+    }
+    if (last.formData) setPetForm(last.formData)
+    if (last.provas) setPetProvas(last.provas)
+    if (last.contexto != null) setPetContexto(last.contexto)
+    if (last.observacoesCliente != null) setPetObs(last.observacoesCliente)
+    if (last.corPeticao) setPetCor(last.corPeticao)
+    if (last.estiloPeticao) setPetEstilo(last.estiloPeticao)
+    if (last.selectedClientId != null) setPetClientId(last.selectedClientId)
+    if (last.imagensNomes) setImagensNomes(last.imagensNomes)
+    if (last.agentKey) {
+      setAgentMeta({
+        key: last.agentKey,
+        nome: last.agentNome || last.agentKey,
+        grupoId: last.grupoId || 0,
+        grupoLabel: last.grupoLabel || '',
+      })
+    }
+  }, [activeId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function resetPeticaoLocal() {
+    setPetForm({})
+    setPetProvas([])
+    setPetContexto('')
+    setPetObs('')
+    setPetClientId('')
+    setPetErrors({})
+    setImagensPreview([])
+    setImagensNomes([])
+    setAgentMeta(null)
+    setSubsecaoManual(false)
+  }
 
   async function novaConversa() {
     if (!userId) return
@@ -137,6 +320,7 @@ export default function IAPage() {
     if (data) {
       setConversas(prev => [data as Conversa, ...prev])
       setActiveId(data.id)
+      resetPeticaoLocal()
     }
   }
 
@@ -157,7 +341,6 @@ export default function IAPage() {
     await supabase.from('ia_conversations').update({ pasta: nova }).eq('lawyer_id', userId).eq('pasta', antiga)
   }
 
-  // Gera o título em segundo plano: o chat não espera por ele.
   async function gerarTitulo(convId: string, pergunta: string, resposta: string) {
     try {
       const res = await fetch('/api/gerar-titulo-conversa', {
@@ -170,19 +353,526 @@ export default function IAPage() {
       if (!titulo) return
       setConversas(prev => prev.map(c => c.id === convId ? { ...c, title: titulo } : c))
       await supabase.from('ia_conversations').update({ title: titulo }).eq('id', convId)
-    } catch { /* mantém o título provisório */ }
+    } catch { /* ignore */ }
   }
 
-  async function salvarConversa(id: string, msgs: Message[], titulo?: string) {
-    const updates: any = { messages: msgs, updated_at: new Date().toISOString() }
+  async function salvarConversa(id: string, msgs: IaMessage[], titulo?: string) {
+    const updates: Record<string, unknown> = { messages: msgs, updated_at: new Date().toISOString() }
     if (titulo) updates.title = titulo
     await supabase.from('ia_conversations').update(updates).eq('id', id)
-    setConversas(prev => prev.map(c => c.id === id ? { ...c, ...updates } : c))
+    setConversas(prev => prev.map(c => c.id === id ? { ...c, ...updates } as Conversa : c))
+  }
+
+  async function ensureConvId(): Promise<string | null> {
+    if (activeId) return activeId
+    if (!userId) return null
+    const { data } = await supabase.from('ia_conversations').insert({ lawyer_id: userId, title: 'Nova conversa', messages: [] }).select().single()
+    if (!data) return null
+    setConversas(prev => [data as Conversa, ...prev])
+    setActiveId(data.id)
+    return data.id
+  }
+
+  function snapshotFormStep(partial: PeticaoFormStepData): PeticaoFormStepData {
+    return {
+      ...partial,
+      formData: { ...petForm, ...(partial.formData || {}) },
+      provas: partial.provas ?? petProvas,
+      contexto: partial.contexto ?? petContexto,
+      observacoesCliente: partial.observacoesCliente ?? petObs,
+      corPeticao: partial.corPeticao ?? petCor,
+      estiloPeticao: partial.estiloPeticao ?? petEstilo,
+      selectedClientId: partial.selectedClientId ?? petClientId,
+      imagensNomes: partial.imagensNomes ?? imagensNomes,
+      agentKey: partial.agentKey ?? agentMeta?.key,
+      agentNome: partial.agentNome ?? agentMeta?.nome,
+      grupoId: partial.grupoId ?? agentMeta?.grupoId,
+      grupoLabel: partial.grupoLabel ?? agentMeta?.grupoLabel,
+    }
+  }
+
+  async function appendMessages(convId: string, next: IaMessage[], titulo?: string) {
+    setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: next } : c))
+    await salvarConversa(convId, next, titulo)
+  }
+
+  async function pushFormStep(convId: string, step: PeticaoFormStepData, userText?: string) {
+    let next: IaMessage[] = []
+    let eraVazia = false
+    setConversas(prev => {
+      const cur = prev.find(c => c.id === convId)
+      let base = cur?.messages || []
+      eraVazia = base.length === 0
+      base = base.map((m, idx, arr) => {
+        if (idx === arr.length - 1 && isFormStepMessage(m) && m.formStep.status === 'active') {
+          return {
+            ...m,
+            formStep: snapshotFormStep({ ...m.formStep, status: 'done' }),
+          }
+        }
+        return m
+      })
+      next = [...base]
+      if (userText) next.push({ role: 'user', content: userText })
+      const payload = snapshotFormStep({ ...step, status: 'active', kind: 'peticao_flow' })
+      next.push({
+        role: 'assistant',
+        type: 'form_step',
+        content: labelDaSecao(step.step, step.agentKey || agentMeta?.key),
+        formStep: payload,
+      })
+      return prev.map(c => c.id === convId ? { ...c, messages: next } : c)
+    })
+    await salvarConversa(convId, next, userText && eraVazia ? userText.slice(0, 40) : undefined)
+  }
+
+  async function iniciarFluxoPeticao(textoUsuario?: string) {
+    const convId = await ensureConvId()
+    if (!convId) return
+    resetPeticaoLocal()
+    const prefill = textoUsuario ? extrairDadosPeticaoDeTexto(textoUsuario) : {}
+    if (Object.keys(prefill).length) setPetForm(prefill)
+
+    const base = conversas.find(c => c.id === convId)?.messages || messages
+    const next: IaMessage[] = [...base]
+    if (textoUsuario) next.push({ role: 'user', content: textoUsuario })
+    next.push({
+      role: 'assistant',
+      type: 'form_step',
+      content: 'Escolha a categoria da petição',
+      formStep: {
+        kind: 'peticao_flow',
+        step: 'categoria',
+        status: 'active',
+        formData: prefill,
+        prefillFromText: Object.keys(prefill).length ? prefill : undefined,
+      },
+    })
+    const titulo = base.length === 0 ? (textoUsuario || 'Gerar petição').slice(0, 40) : undefined
+    await appendMessages(convId, next, titulo)
+  }
+
+  function atualizarEndereco(patch: Record<string, string>) {
+    setPetForm(p => {
+      const next = { ...p, ...patch }
+      const mun = (next.autor_municipio || '').trim()
+      const uf = (next.autor_uf || '').trim().toUpperCase()
+      if ('autor_municipio' in patch || 'autor_uf' in patch) {
+        const subMap = buscarSubsecao(mun, uf)
+        const trfAuto = trfPorUf(uf)
+        if (trfAuto) next.trf = trfAuto
+        if (subMap) {
+          next.subsecao_judiciaria = subMap
+          setSubsecaoManual(false)
+        } else if (mun && uf) {
+          next.subsecao_judiciaria = next.subsecao_judiciaria || ''
+          setSubsecaoManual(true)
+        }
+        const oabAuto = escolherOabParaPeticao(lawyerOabs, uf, lawyerOabLegado)
+        if (oabAuto) {
+          next.oab_number = oabAuto.numero
+          next.oab_uf = oabAuto.uf
+          if (oabAuto.id) next.oab_id = oabAuto.id
+        }
+      }
+      next.endereco = formatarEnderecoAutorPeticao(next)
+      return next
+    })
+  }
+
+  async function buscarCep(cepRaw: string) {
+    const n = cepRaw.replace(/\D/g, '')
+    if (n.length !== 8) return
+    setCepLoading(true)
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
+      const data = await res.json()
+      if (!data.erro) {
+        atualizarEndereco({
+          autor_logradouro: data.logradouro || '',
+          autor_bairro: data.bairro || '',
+          autor_municipio: data.localidade || '',
+          autor_uf: data.uf || '',
+          autor_cep: mascaraCEP(n),
+        })
+      }
+    } catch { /* ignore */ }
+    setCepLoading(false)
+  }
+
+  function selecionarCliente(clienteId: string) {
+    setPetClientId(clienteId)
+    if (!clienteId) return
+    const cli = clientes.find(c => c.id === clienteId)
+    if (!cli) return
+    const validacao = validarClienteParaPeticao(cli)
+    if (!validacao.ok) {
+      alert(validacao.mensagem || 'Cliente incompleto')
+      return
+    }
+    const mapped = mapearClienteParaFormPeticao(cli, {
+      flexionarAtividade: flexionarAtividadeTimeline,
+      buscarSubsecao,
+      formatarEndereco: formatarEnderecoAutorPeticao,
+      formatarEnderecoQualificacao: c => formatarEnderecoQualificacao(c as never),
+    })
+    const uf = String(cli.state || '').trim().toUpperCase()
+    const oabAuto = escolherOabParaPeticao(lawyerOabs, uf, lawyerOabLegado)
+    setSubsecaoManual(!mapped.subsecao)
+    setPetForm(prev => ({
+      ...prev,
+      ...mapped.formPatch,
+      ...(oabAuto
+        ? {
+            oab_number: oabAuto.numero,
+            oab_uf: oabAuto.uf,
+            ...(oabAuto.id ? { oab_id: oabAuto.id } : {}),
+          }
+        : {}),
+    }))
+    if (mapped.contextoExtra) {
+      setPetContexto(prev => prev || mapped.contextoExtra)
+    }
+  }
+
+  function validarSecaoAtual(step: PeticaoChatStepId): boolean {
+    if (!agentMeta) return true
+    if (step === 'cliente' || step === 'mae' || step === 'dados_gerais') {
+      if (!(petForm.nome || '').trim()) {
+        setPetErrors({ nome: 'Informe o nome completo' })
+        return false
+      }
+    }
+    if (isAgenteSalarioMaternidade(agentMeta.key) && step === 'resumo') {
+      const erros = validarFormularioSm(petForm, { rural: isAgenteSmRural(agentMeta.key) })
+      if (formSmTemErros(erros)) {
+        setPetErrors(erros)
+        alert('Corrija os campos destacados antes de gerar.')
+        return false
+      }
+    }
+    if (step === 'filho' && isAgenteSalarioMaternidade(agentMeta.key)) {
+      if (!(petForm.nome_crianca || '').trim()) {
+        setPetErrors(p => ({ ...p, nome_crianca: 'Informe o nome da criança' }))
+        return false
+      }
+    }
+    setPetErrors({})
+    return true
+  }
+
+  async function gerarPeticaoNoChat() {
+    const convId = activeId
+    if (!convId || !agentMeta?.key) return
+    if (!validarSecaoAtual('resumo')) return
+
+    const nomeManual = (petForm.nome || '').trim()
+    if (!petClientId && !nomeManual) {
+      alert('Selecione um cliente ou informe o nome.')
+      return
+    }
+
+    await pushFormStep(convId, {
+      kind: 'peticao_flow',
+      step: 'resultado',
+      status: 'active',
+      agentKey: agentMeta.key,
+      agentNome: agentMeta.nome,
+      resultText: '',
+    }, 'Gerar petição')
+
+    setPetStreaming(true)
+    setLoading(true)
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) throw new Error('Sessão expirada')
+
+      const res = await fetch('/api/gerar-documento', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          agentType: agentMeta.key,
+          formData: {
+            ...petForm,
+            provas: petProvas,
+            contexto:
+              petContexto +
+              (imagensPreview.length > 0
+                ? `\n\n[${imagensPreview.length} imagem(ns) de prova anexada(s) pelo advogado]`
+                : ''),
+          },
+          clientId: petClientId || null,
+          clientName: nomeManual || null,
+          observacoes: petObs.trim() || null,
+        }),
+      })
+
+      if (!res.ok || !res.body) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Erro ao gerar petição')
+      }
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let acc = ''
+      let documentId: string | null = null
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        acc += decoder.decode(value)
+        const idMatch = acc.match(/\[DOCUMENT_ID\]\s*([a-f0-9-]+)/i)
+        if (idMatch) documentId = idMatch[1]
+
+        setConversas(prev => prev.map(c => {
+          if (c.id !== convId) return c
+          const msgs = [...c.messages]
+          const last = msgs[msgs.length - 1]
+          if (isFormStepMessage(last)) {
+            msgs[msgs.length - 1] = {
+              ...last,
+              formStep: {
+                ...last.formStep,
+                resultText: acc,
+                documentId,
+              },
+            }
+          }
+          return { ...c, messages: msgs }
+        }))
+      }
+
+      if (acc.includes('[ERRO_GERACAO]') || controller.signal.aborted) {
+        const msg = controller.signal.aborted
+          ? 'Geração cancelada.'
+          : acc.match(/\[ERRO_GERACAO\]\s*(.+)/)?.[1]?.trim() || 'Erro na geração'
+        setConversas(prev => {
+          return prev.map(c => {
+            if (c.id !== convId) return c
+            const msgs = [...c.messages]
+            const last = msgs[msgs.length - 1]
+            if (isFormStepMessage(last)) {
+              msgs[msgs.length - 1] = {
+                ...last,
+                formStep: {
+                  ...last.formStep,
+                  status: 'done',
+                  error: msg,
+                  resultText: acc,
+                },
+              }
+            }
+            void salvarConversa(convId, msgs)
+            return { ...c, messages: msgs }
+          })
+        })
+        return
+      }
+
+      setConversas(prev => {
+        return prev.map(c => {
+          if (c.id !== convId) return c
+          const msgs = [...c.messages]
+          const last = msgs[msgs.length - 1]
+          if (isFormStepMessage(last)) {
+            msgs[msgs.length - 1] = {
+              ...last,
+              content: 'Petição gerada',
+              formStep: {
+                ...snapshotFormStep(last.formStep),
+                step: 'resultado',
+                status: 'done',
+                resultText: acc,
+                documentId,
+              },
+            }
+          }
+          void salvarConversa(convId, msgs, 'Petição gerada')
+          return { ...c, messages: msgs }
+        })
+      })
+    } catch (e: unknown) {
+      if ((e as { name?: string })?.name === 'AbortError') {
+        setConversas(prev => prev.map(c => {
+          if (c.id !== convId) return c
+          const msgs = [...c.messages]
+          const last = msgs[msgs.length - 1]
+          if (isFormStepMessage(last)) {
+            msgs[msgs.length - 1] = {
+              ...last,
+              formStep: { ...last.formStep, status: 'done', error: 'Geração cancelada (ESC).' },
+            }
+          }
+          void salvarConversa(convId, msgs)
+          return { ...c, messages: msgs }
+        }))
+      } else {
+        const msg = e instanceof Error ? e.message : 'Erro ao gerar'
+        alert(msg)
+      }
+    } finally {
+      setPetStreaming(false)
+      setLoading(false)
+      abortRef.current = null
+    }
+  }
+
+  const handlers: PeticaoFormStepHandlers = {
+    onEscolherCategoria: async (grupo) => {
+      const convId = activeId || (await ensureConvId())
+      if (!convId) return
+      setAgentMeta(prev => prev ? { ...prev, grupoId: grupo.id, grupoLabel: grupo.label } : {
+        key: '', nome: '', grupoId: grupo.id, grupoLabel: grupo.label,
+      })
+      await pushFormStep(convId, {
+        kind: 'peticao_flow',
+        step: 'agente',
+        status: 'active',
+        grupoId: grupo.id,
+        grupoLabel: grupo.label,
+      }, `Categoria: ${grupo.label}`)
+    },
+    onEscolherAgente: async (agente, grupo) => {
+      const convId = activeId || (await ensureConvId())
+      if (!convId) return
+      setAgentMeta({
+        key: agente.key,
+        nome: agente.nome,
+        grupoId: grupo.id,
+        grupoLabel: grupo.label,
+      })
+      const primeira = secoesDoAgente(agente.key)[0]?.id || 'cliente'
+      await pushFormStep(convId, {
+        kind: 'peticao_flow',
+        step: primeira,
+        status: 'active',
+        agentKey: agente.key,
+        agentNome: agente.nome,
+        grupoId: grupo.id,
+        grupoLabel: grupo.label,
+      }, `Agente: ${agente.nome}`)
+    },
+    onContinuarSecao: async () => {
+      const convId = activeId
+      if (!convId || !fluxoAtivo || !agentMeta?.key) return
+      if (!validarSecaoAtual(fluxoAtivo.step)) return
+      const next = proximaSecao(agentMeta.key, fluxoAtivo.step)
+      if (!next) return
+      await pushFormStep(convId, {
+        kind: 'peticao_flow',
+        step: next,
+        status: 'active',
+        agentKey: agentMeta.key,
+        agentNome: agentMeta.nome,
+        grupoId: agentMeta.grupoId,
+        grupoLabel: agentMeta.grupoLabel,
+      })
+    },
+    onEditarSecao: async (step) => {
+      const convId = activeId
+      if (!convId || !agentMeta?.key) return
+      await pushFormStep(convId, {
+        kind: 'peticao_flow',
+        step,
+        status: 'active',
+        agentKey: agentMeta.key,
+        agentNome: agentMeta.nome,
+        grupoId: agentMeta.grupoId,
+        grupoLabel: agentMeta.grupoLabel,
+      }, `Editar: ${labelDaSecao(step, agentMeta.key)}`)
+    },
+    onGerar: () => { void gerarPeticaoNoChat() },
+    onCancelarFluxo: () => {
+      cancelarGeracao()
+      resetPeticaoLocal()
+    },
+    onChangeForm: (patch) => setPetForm(p => ({ ...p, ...patch })),
+    onSelecionarCliente: selecionarCliente,
+    onToggleProva: (texto) => {
+      setPetProvas(prev => prev.includes(texto) ? prev.filter(x => x !== texto) : [...prev, texto])
+    },
+    onSetProvas: setPetProvas,
+    onContexto: setPetContexto,
+    onObservacoes: setPetObs,
+    onCor: setPetCor,
+    onEstilo: setPetEstilo,
+    onImagens: (files) => {
+      const list = Array.from(files)
+      if (!list.length) return
+      setImagensNomes(prev => [...prev, ...list.map(f => f.name)])
+      list.forEach(f => {
+        const reader = new FileReader()
+        reader.onload = ev => setImagensPreview(prev => [...prev, ev.target?.result as string])
+        reader.readAsDataURL(f)
+      })
+    },
+    onRemoverImagem: (i) => {
+      setImagensPreview(prev => prev.filter((_, idx) => idx !== i))
+      setImagensNomes(prev => prev.filter((_, idx) => idx !== i))
+    },
+    buscarCep,
+    atualizarEndereco,
+    setSubsecaoManual,
   }
 
   async function enviar(texto?: string) {
-    const msg = texto || input
-    if (!msg.trim() || loading) return
+    const msg = (texto || input).trim()
+    if (!msg || loading || petStreaming) return
+
+    if (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) {
+      setInput('')
+      await iniciarFluxoPeticao(msg === CHIP_GERAR_PETICAO ? CHIP_GERAR_PETICAO : msg)
+      return
+    }
+
+    if (fluxoAtivo && fluxoAtivo.step !== 'resultado' && fluxoAtivo.step !== 'categoria' && fluxoAtivo.step !== 'agente') {
+      const extracted = extrairDadosPeticaoDeTexto(msg)
+      if (Object.keys(extracted).length) {
+        setPetForm(prev => mesclarPrefill(prev, extracted, true))
+        const convId = activeId || (await ensureConvId())
+        if (!convId) return
+        const withUser: IaMessage[] = [...messages, { role: 'user', content: msg }]
+        const patchedMsgs: IaMessage[] = withUser.map(m => {
+          if (isFormStepMessage(m) && m.formStep.status === 'active') {
+            return {
+              ...m,
+              formStep: {
+                ...m.formStep,
+                formData: mesclarPrefill(petForm, extracted, true),
+                prefillFromText: extracted,
+              },
+            }
+          }
+          return m
+        })
+        // form_step ativo pode estar antes da nova msg do user
+        for (let i = patchedMsgs.length - 2; i >= 0; i--) {
+          const m = patchedMsgs[i]
+          if (isFormStepMessage(m) && m.formStep.status === 'active') {
+            patchedMsgs[i] = {
+              ...m,
+              formStep: {
+                ...m.formStep,
+                formData: mesclarPrefill(petForm, extracted, true),
+                prefillFromText: extracted,
+              },
+            }
+            break
+          }
+        }
+        setInput('')
+        await appendMessages(convId, patchedMsgs)
+        return
+      }
+    }
 
     let convId = activeId
     if (!convId) {
@@ -195,27 +885,29 @@ export default function IAPage() {
     }
     if (!convId) return
 
-    const userMsg: Message = { role: 'user', content: msg }
+    const userMsg: IaMessage = { role: 'user', content: msg }
     const currentMsgs = [...messages, userMsg]
 
     setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: currentMsgs } : c))
     setInput('')
     setLoading(true)
 
-    // Título provisório (truncado) salvo já na primeira troca; a IA refina depois.
     const primeiraTroca = messages.length === 0
     const titulo = primeiraTroca ? msg.slice(0, 40) : undefined
+    const controller = new AbortController()
+    abortRef.current = controller
 
     try {
       const res = await fetch('/api/ia-consultora', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: currentMsgs }),
+        signal: controller.signal,
+        body: JSON.stringify({ messages: messagesParaConsultora(currentMsgs) }),
       })
 
       if (!res.ok || !res.body) throw new Error('Erro na resposta')
 
-      const assistantMsg: Message = { role: 'assistant', content: '' }
+      const assistantMsg: IaMessage = { role: 'assistant', content: '' }
       const withAssistant = [...currentMsgs, assistantMsg]
       setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: withAssistant } : c))
 
@@ -234,25 +926,36 @@ export default function IAPage() {
         }))
       }
 
-      const finalMsgs = [...currentMsgs, { role: 'assistant' as const, content: acc }]
+      const finalMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: acc }]
       await salvarConversa(convId, finalMsgs, titulo)
-
       if (primeiraTroca && acc.trim()) void gerarTitulo(convId, msg, acc)
-
-    } catch {
-      const errMsgs = [...currentMsgs, { role: 'assistant' as const, content: 'Desculpe, ocorreu um erro. Tente novamente.' }]
-      setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
-      await salvarConversa(convId, errMsgs, titulo)
+    } catch (e: unknown) {
+      if ((e as { name?: string })?.name === 'AbortError') {
+        const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '_Geração cancelada (ESC)._' }]
+        setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
+        await salvarConversa(convId, errMsgs, titulo)
+      } else {
+        const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: 'Desculpe, ocorreu um erro. Tente novamente.' }]
+        setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
+        await salvarConversa(convId, errMsgs, titulo)
+      }
     } finally {
       setLoading(false)
+      abortRef.current = null
     }
   }
 
   const isEmptyState = !activeId || messages.length === 0
+  const showChecklist = Boolean(
+    fluxoAtivo &&
+    agentMeta?.key &&
+    fluxoAtivo.step !== 'categoria' &&
+    fluxoAtivo.step !== 'agente' &&
+    checklistItems.length > 0,
+  )
 
   return (
     <div className="flex h-[calc(100vh-104px)] gap-4 p-4">
-      {/* HISTÓRICO LATERAL */}
       <div className="w-64 flex-shrink-0 flex flex-col min-h-0">
         <button onClick={novaConversa} className="btn-gold flex items-center justify-center gap-2 py-3 rounded-xl text-sm mb-3 flex-shrink-0">
           <Plus size={16}/> Nova Conversa
@@ -276,7 +979,6 @@ export default function IAPage() {
         </GlassCard>
       </div>
 
-      {/* CHAT */}
       <div className="flex-1 flex flex-col min-h-0 min-w-0">
         <GlassCard
           intensity={0.2}
@@ -298,14 +1000,14 @@ export default function IAPage() {
                   IA Consultora Jurídica
                 </h2>
                 <p className="text-sm text-gray-400 mb-2 max-w-md">
-                  Tire dúvidas sobre benefícios, carências, jurisprudência e procedimentos do INSS.
+                  Tire dúvidas sobre benefícios, carências, jurisprudência — ou gere uma petição com os mesmos agentes de /agentes.
                 </p>
                 <p className="text-xs font-medium mb-6" style={{ color: '#D4AF37' }}>
                   ↓ Digite sua pergunta abaixo ou clique em um exemplo
                 </p>
                 <div className="w-full max-w-xl">
                   <p className="text-[10px] font-bold tracking-widest mb-3" style={{ color: '#666' }}>
-                    PERGUNTAS FREQUENTES — CLIQUE PARA ENVIAR
+                    ATALHOS — CLIQUE PARA ENVIAR
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {CHIPS.map(chip => (
@@ -314,10 +1016,16 @@ export default function IAPage() {
                         onClick={() => enviar(chip)}
                         disabled={loading}
                         className="flex items-start gap-2 text-xs p-3 rounded-xl text-left transition-all duration-200 hover:bg-[rgba(212,175,55,0.08)] hover:border-[rgba(212,175,55,0.4)] hover:text-[#ddd] disabled:opacity-50"
-                        style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.18)', color: '#aaa' }}
+                        style={{
+                          background: chip === CHIP_GERAR_PETICAO ? 'rgba(212,175,55,0.1)' : 'rgba(255,255,255,0.03)',
+                          border: `1px solid ${chip === CHIP_GERAR_PETICAO ? 'rgba(212,175,55,0.4)' : 'rgba(212,175,55,0.18)'}`,
+                          color: '#aaa',
+                        }}
                       >
-                        <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5"/>
-                        <span>{chip}</span>
+                        {chip === CHIP_GERAR_PETICAO
+                          ? <FileText size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5"/>
+                          : <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5"/>}
+                        <span style={chip === CHIP_GERAR_PETICAO ? { color: '#D4AF37', fontWeight: 700 } : undefined}>{chip}</span>
                       </button>
                     ))}
                   </div>
@@ -326,45 +1034,70 @@ export default function IAPage() {
             ) : (
               <div className="flex gap-4 max-w-4xl mx-auto">
                 <div className="flex-1 min-w-0 space-y-4">
+                  {showChecklist && (
+                    <PeticaoChecklist
+                      items={checklistItems}
+                      current={fluxoAtivo?.step || null}
+                      doneIds={doneSteps}
+                      isLight={isLight}
+                    />
+                  )}
                   {messages.map((msg, i) => (
                     <div
                       key={i}
                       id={`msg-${i}`}
                       className={`flex scroll-mt-6 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                     >
-                      <div className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${msg.role === 'user' ? 'whitespace-pre-wrap' : ''}`} style={{
-                        background: msg.role === 'user' ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))' : (isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.03)'),
-                        border: msg.role === 'user' ? '1px solid rgba(212,175,55,0.25)' : `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'}`,
-                        color: isLight ? '#1E1E1E' : '#ddd',
-                      }}>
-                        {msg.role === 'assistant' && msg.content ? (
-                          <MarkdownMessage
-                            content={msg.content}
-                            isLight={isLight}
-                            streaming={loading && i === messages.length - 1}
-                            fontes
-                          />
-                        ) : (
-                          msg.content || (loading && i === messages.length - 1 && <Loader2 size={16} className="animate-spin"/>)
-                        )}
-                        {msg.role === 'assistant' && msg.content && (
-                          <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3"/>
-                        )}
-                      </div>
+                      {isFormStepMessage(msg) ? (
+                        <PeticaoFormStepView
+                          data={msg.formStep}
+                          isLight={isLight}
+                          clientes={clientes}
+                          formErrors={petErrors}
+                          imagensPreview={imagensPreview}
+                          cepLoading={cepLoading}
+                          subsecaoManual={subsecaoManual}
+                          streaming={petStreaming && i === messages.length - 1}
+                          handlers={handlers}
+                          liveForm={petForm}
+                          liveProvas={petProvas}
+                          liveContexto={petContexto}
+                          liveObs={petObs}
+                          liveCor={petCor}
+                          liveEstilo={petEstilo}
+                          liveClientId={petClientId}
+                          oabs={lawyerOabs}
+                        />
+                      ) : (
+                        <div className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${msg.role === 'user' ? 'whitespace-pre-wrap' : ''}`} style={{
+                          background: msg.role === 'user' ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))' : (isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.03)'),
+                          border: msg.role === 'user' ? '1px solid rgba(212,175,55,0.25)' : `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'}`,
+                          color: isLight ? '#1E1E1E' : '#ddd',
+                        }}>
+                          {msg.role === 'assistant' && msg.content ? (
+                            <MarkdownMessage
+                              content={msg.content}
+                              isLight={isLight}
+                              streaming={loading && i === messages.length - 1}
+                              fontes
+                            />
+                          ) : (
+                            msg.content || (loading && i === messages.length - 1 && <Loader2 size={16} className="animate-spin"/>)
+                          )}
+                          {msg.role === 'assistant' && msg.content && (
+                            <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3"/>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
 
                 {showQuestionIndex && (
-                  <nav
-                    className="sticky top-4 self-start w-44 flex-shrink-0 hidden lg:flex flex-col"
-                    aria-label="Índice da conversa"
-                  >
+                  <nav className="sticky top-4 self-start w-44 flex-shrink-0 hidden lg:flex flex-col" aria-label="Índice da conversa">
                     <div className="flex items-center gap-1.5 mb-2 px-1">
                       <ListOrdered size={11} color="#D4AF37"/>
-                      <span className="text-[9px] font-bold tracking-widest" style={{ color: '#666' }}>
-                        PERGUNTAS
-                      </span>
+                      <span className="text-[9px] font-bold tracking-widest" style={{ color: '#666' }}>PERGUNTAS</span>
                     </div>
                     <div
                       className="rounded-xl p-1.5 space-y-0.5 max-h-[calc(100vh-280px)] overflow-y-auto"
@@ -374,7 +1107,7 @@ export default function IAPage() {
                       }}
                     >
                       {userMessageEntries.map(({ msg, index }, qNum) => {
-                        const isActive = activeQuestionIdx === index
+                        const isActiveQ = activeQuestionIdx === index
                         const label = msg.content.slice(0, 40) + (msg.content.length > 40 ? '…' : '')
                         return (
                           <button
@@ -383,9 +1116,9 @@ export default function IAPage() {
                             onClick={() => scrollToQuestion(index)}
                             className="w-full text-left px-2 py-1.5 rounded-lg text-[10px] leading-snug transition-all duration-200 hover:bg-[rgba(212,175,55,0.08)]"
                             style={{
-                              background: isActive ? 'rgba(212,175,55,0.15)' : 'transparent',
-                              border: isActive ? '1px solid rgba(212,175,55,0.35)' : '1px solid transparent',
-                              color: isActive ? '#D4AF37' : (isLight ? '#666' : '#888'),
+                              background: isActiveQ ? 'rgba(212,175,55,0.15)' : 'transparent',
+                              border: isActiveQ ? '1px solid rgba(212,175,55,0.35)' : '1px solid transparent',
+                              color: isActiveQ ? '#D4AF37' : (isLight ? '#666' : '#888'),
                             }}
                             title={msg.content}
                           >
@@ -422,6 +1155,23 @@ export default function IAPage() {
             className="p-4 flex-shrink-0"
             style={{ borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'}` }}
           >
+            {!isEmptyState && (
+              <div className="flex gap-2 max-w-3xl mx-auto mb-2 overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => enviar(CHIP_GERAR_PETICAO)}
+                  disabled={loading || petStreaming}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+                  style={{
+                    background: 'rgba(212,175,55,0.1)',
+                    border: '1px solid rgba(212,175,55,0.35)',
+                    color: '#D4AF37',
+                  }}
+                >
+                  <FileText size={11}/> {CHIP_GERAR_PETICAO}
+                </button>
+              </div>
+            )}
             <div
               className="flex items-center gap-2 max-w-3xl mx-auto rounded-2xl p-1 transition-all duration-300"
               style={isEmptyState ? {
@@ -434,23 +1184,34 @@ export default function IAPage() {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') enviar() }}
-                placeholder="Digite sua pergunta ou selecione um caso acima..."
+                placeholder={
+                  fluxoAtivo
+                    ? 'Envie dados em texto livre (ex.: cliente Maria, CPF…) ou continue nas caixinhas'
+                    : 'Digite sua pergunta ou “Gerar petição”…'
+                }
                 className="input-glass flex-1 px-4 text-sm"
                 style={{
                   height: 48,
                   ...(isEmptyState ? { borderColor: 'rgba(212,175,55,0.35)' } : {}),
-                }} spellCheck={true} />
+                }}
+                spellCheck={true}
+              />
               <motion.button
                 onClick={() => enviar()}
-                disabled={loading || !input.trim()}
+                disabled={loading || petStreaming || !input.trim()}
                 className="btn-gold w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
                 animate={isEmptyState && input.trim() ? { scale: [1, 1.06, 1] } : { scale: 1 }}
                 transition={{ duration: 1.5, repeat: isEmptyState && input.trim() ? Infinity : 0 }}
               >
-                {loading ? <Loader2 size={18} className="animate-spin"/> : <Send size={18}/>}
+                {loading || petStreaming ? <Loader2 size={18} className="animate-spin"/> : <Send size={18}/>}
               </motion.button>
             </div>
-            {isEmptyState && (
+            {(loading || petStreaming) && (
+              <p className="text-center text-[10px] mt-2" style={{ color: '#888' }}>
+                Pressione <kbd className="px-1.5 py-0.5 rounded text-[9px]" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>Esc</kbd> para cancelar
+              </p>
+            )}
+            {isEmptyState && !loading && (
               <p className="text-center text-[10px] mt-2" style={{ color: '#666' }}>
                 Pressione <kbd className="px-1.5 py-0.5 rounded text-[9px]" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>Enter</kbd> para enviar
               </p>

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Eye, Plus, Trash2, X } from 'lucide-react'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import {
   type TimelineData,
   type TimelineEstilo,
@@ -51,6 +52,8 @@ export function ConfigurarTimelineSm({
   const [atividade, setAtividade] = useState(inicial.atividade)
   const [local, setLocal] = useState(inicial.local)
   const [eventos, setEventos] = useState<TimelineEvento[]>(inicial.eventos)
+
+  useEscapeKey(true, onCancel)
 
   useEffect(() => {
     const next = montarTimelineDataPadrao(formData, estilo)

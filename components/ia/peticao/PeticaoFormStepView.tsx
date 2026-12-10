@@ -1,0 +1,784 @@
+'use client'
+
+import { useMemo, useCallback, type CSSProperties, type Dispatch, type SetStateAction } from 'react'
+import { FileText } from 'lucide-react'
+import Link from 'next/link'
+import {
+  GRUPOS_AGENTES,
+  type AgenteCatalogItem,
+  type GrupoAgentesDef,
+} from '@/lib/agentes/catalogo'
+import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
+import {
+  labelDaSecao,
+  type PeticaoFormStepData,
+} from '@/lib/agentes/peticao-chat-fluxo'
+import {
+  ESTADOS_CIVIS_SM,
+  LABELS_ESTADO_CIVIL,
+  mascaraCPF,
+  type ErrosFormSm,
+} from '@/lib/validar-form-peticao'
+import { ESTADOS_BRASIL } from '@/lib/estados-brasil'
+import { mascaraCEP } from '@/lib/formatar-endereco'
+import {
+  formatarSubsecaoUf,
+  listarSubsecoesUf,
+  buscarSubsecao,
+} from '@/lib/jurisdicao/subsecoes'
+import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
+import type { LawyerOab } from '@/lib/lawyer-oabs'
+import { PROVAS_OPCOES_SM_RURAL } from '@/lib/peticoes/provas-rurais-sm'
+import type { EstiloPeticao } from '@/lib/peticao-export'
+import { DownloadButtons } from '@/components/DownloadButtons'
+import { MarkdownMessage } from '@/components/MarkdownMessage'
+import { PeticaoChatCard, PeticaoContinuarBtn } from './PeticaoChatCard'
+import {
+  FormField,
+  ProvasChecklist,
+  EstiloFormatacao,
+} from '@/components/ia/peticao/form'
+
+type ClienteOpt = { id: string; name: string; cpf?: string | null }
+
+export type PeticaoFormStepHandlers = {
+  onEscolherCategoria: (grupo: GrupoAgentesDef) => void
+  onEscolherAgente: (agente: AgenteCatalogItem, grupo: GrupoAgentesDef) => void
+  onContinuarSecao: (patch?: Partial<PeticaoFormStepData>) => void
+  onEditarSecao: (step: PeticaoFormStepData['step']) => void
+  onGerar: () => void
+  onCancelarFluxo: () => void
+  onChangeForm: (patch: Record<string, string>) => void
+  onSelecionarCliente: (clienteId: string) => void
+  onToggleProva: (texto: string) => void
+  onSetProvas: Dispatch<SetStateAction<string[]>>
+  onContexto: (v: string) => void
+  onObservacoes: (v: string) => void
+  onCor: (v: string) => void
+  onEstilo: (v: EstiloPeticao) => void
+  onImagens: (files: FileList | File[]) => void
+  onRemoverImagem: (i: number) => void
+  buscarCep: (cep: string) => void
+  atualizarEndereco: (patch: Record<string, string>) => void
+  setSubsecaoManual: (v: boolean) => void
+}
+
+export function PeticaoFormStepView({
+  data,
+  isLight,
+  clientes,
+  formErrors,
+  imagensPreview,
+  cepLoading,
+  subsecaoManual,
+  streaming,
+  handlers,
+  liveForm,
+  liveProvas,
+  liveContexto,
+  liveObs,
+  liveCor,
+  liveEstilo,
+  liveClientId,
+  oabs = [],
+}: {
+  data: PeticaoFormStepData
+  isLight: boolean
+  clientes: ClienteOpt[]
+  formErrors: ErrosFormSm
+  imagensPreview: string[]
+  cepLoading: boolean
+  subsecaoManual: boolean
+  streaming?: boolean
+  handlers: PeticaoFormStepHandlers
+  liveForm: Record<string, string>
+  liveProvas: string[]
+  liveContexto: string
+  liveObs: string
+  liveCor: string
+  liveEstilo: EstiloPeticao
+  liveClientId: string
+  oabs?: LawyerOab[]
+}) {
+  const done = data.status === 'done'
+  const optStyle = isLight
+    ? { background: '#FFFFFF', color: '#1E1E1E' }
+    : { background: '#222117', color: '#F5F3EA' }
+  const title = labelDaSecao(data.step, data.agentKey)
+
+  if (data.step === 'categoria') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Escolha a categoria" done={done}>
+        {done ? (
+          <span>{data.grupoLabel}</span>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {GRUPOS_AGENTES.map(g => {
+              const Icon = ICONE_GRUPO_MAP[g.icon]
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => handlers.onEscolherCategoria(g)}
+                  className="text-left p-3 rounded-xl transition-all hover:scale-[1.01]"
+                  style={{
+                    background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
+                    border: `1px solid ${g.color}44`,
+                  }}
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <Icon size={16} color={g.color} />
+                    <span className="text-xs font-bold" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
+                      {g.label}
+                    </span>
+                  </div>
+                  <p className="text-[10px]" style={{ color: '#888' }}>
+                    {g.agentes.length} agentes
+                  </p>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (data.step === 'agente') {
+    const grupo = GRUPOS_AGENTES.find(g => g.id === data.grupoId)
+    return (
+      <PeticaoChatCard isLight={isLight} title="Escolha o agente" done={done}>
+        {done ? (
+          <span>{data.agentNome}</span>
+        ) : (
+          <div className="space-y-2">
+            {(grupo?.agentes || []).map(agente => {
+              const Icon = iconeDoAgente(agente.key, agente.nome)
+              return (
+                <button
+                  key={agente.key}
+                  type="button"
+                  onClick={() => grupo && handlers.onEscolherAgente(agente, grupo)}
+                  className="w-full text-left p-3 rounded-xl transition-all hover:bg-[rgba(212,175,55,0.08)]"
+                  style={{
+                    border: '1px solid rgba(212,175,55,0.22)',
+                    background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.02)',
+                  }}
+                >
+                  <div className="flex items-start gap-2">
+                    <Icon size={16} color={grupo?.color || '#D4AF37'} className="mt-0.5 flex-shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
+                        {agente.nome}
+                      </div>
+                      <p className="text-[10px] mt-0.5" style={{ color: '#888' }}>
+                        {agente.desc}
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (data.step === 'resultado') {
+    const textoLimpo = (data.resultText || '').replace(/\n\[DOCUMENT_ID\]\s*[^\n]+/g, '').trim()
+    return (
+      <PeticaoChatCard isLight={isLight} title="Petição gerada" done={!streaming}>
+        {streaming && !textoLimpo ? (
+          <p className="text-xs" style={{ color: '#D4AF37' }}>Gerando petição… (ESC cancela)</p>
+        ) : null}
+        {textoLimpo ? (
+          <div className="max-h-80 overflow-y-auto text-sm">
+            <MarkdownMessage content={textoLimpo} isLight={isLight} streaming={streaming} />
+          </div>
+        ) : null}
+        {!streaming && textoLimpo && !data.error ? (
+          <div className="flex flex-wrap gap-2 pt-2">
+            <DownloadButtons
+              text={textoLimpo}
+              fileName={`peticao-${(liveForm.nome || 'cliente').replace(/\s+/g, '-').toLowerCase()}`}
+              agentType={data.agentKey}
+              estiloOverride={liveEstilo}
+              previewFirst
+            />
+            <Link
+              href="/documentos"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
+              style={{
+                border: '1px solid rgba(212,175,55,0.35)',
+                color: '#D4AF37',
+                background: 'rgba(212,175,55,0.08)',
+              }}
+            >
+              <FileText size={14} /> Abrir em Documentos
+            </Link>
+          </div>
+        ) : null}
+        {data.error ? (
+          <p className="text-xs" style={{ color: '#ef4444' }}>{data.error}</p>
+        ) : null}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (data.step === 'gerando') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Gerando petição…">
+        <p className="text-xs" style={{ color: '#888' }}>
+          Aguarde o streaming. Pressione ESC para cancelar.
+        </p>
+      </PeticaoChatCard>
+    )
+  }
+
+  if (data.step === 'resumo') {
+    const secoesResumo = [
+      { id: 'cliente' as const, label: 'Cliente', valor: liveForm.nome || '—' },
+      { id: 'mae' as const, label: 'Dados', valor: `${liveForm.cpf || '—'} · ${liveForm.data_nascimento || '—'}` },
+      { id: 'endereco' as const, label: 'Endereço', valor: liveForm.endereco || liveForm.autor_municipio || '—' },
+      { id: 'filho' as const, label: 'Filho', valor: liveForm.nome_crianca || '—' },
+      { id: 'processo' as const, label: 'Processo', valor: liveForm.motivo_inss || '—' },
+      { id: 'provas' as const, label: 'Provas', valor: `${liveProvas.length} marcada(s)` },
+      { id: 'complementos' as const, label: 'Complementos', valor: liveContexto ? 'Preenchido' : '—' },
+      { id: 'personalizacao' as const, label: 'Estilo', valor: `${liveEstilo} · ${liveCor}` },
+    ]
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title="Resumo — conferir antes de gerar"
+        done={done}
+        footer={
+          !done ? (
+            <PeticaoContinuarBtn onClick={() => handlers.onGerar()} label="Gerar petição" />
+          ) : undefined
+        }
+      >
+        {done ? (
+          <span>Petição enviada para geração</span>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-[11px]" style={{ color: '#888' }}>
+              Agente: <strong style={{ color: '#D4AF37' }}>{data.agentNome}</strong>
+            </p>
+            {secoesResumo.map(s => (
+              <div
+                key={s.id}
+                className="flex items-start justify-between gap-2 py-1.5"
+                style={{ borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)'}` }}
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>{s.label}</div>
+                  <div className="text-xs truncate" style={{ color: isLight ? '#333' : '#ccc' }}>{s.valor}</div>
+                </div>
+                <button
+                  type="button"
+                  className="text-[10px] font-bold flex-shrink-0"
+                  style={{ color: '#D4AF37' }}
+                  onClick={() => handlers.onEditarSecao(s.id)}
+                >
+                  Editar
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  // Seções de formulário
+  const summaryDone = (() => {
+    if (data.step === 'cliente') return liveForm.nome || 'Cliente'
+    if (data.step === 'mae') return liveForm.nome
+    if (data.step === 'endereco') return liveForm.autor_municipio
+    if (data.step === 'filho') return liveForm.nome_crianca
+    if (data.step === 'provas') return `${liveProvas.length} prova(s)`
+    return 'Concluído'
+  })()
+
+  return (
+    <PeticaoChatCard
+      isLight={isLight}
+      title={title}
+      done={done}
+      footer={
+        !done ? (
+          <PeticaoContinuarBtn onClick={() => handlers.onContinuarSecao()} />
+        ) : undefined
+      }
+    >
+      {done ? (
+        <span>{summaryDone}</span>
+      ) : (
+        <SecaoCampos
+          step={data.step}
+          isLight={isLight}
+          optStyle={optStyle}
+          form={liveForm}
+          errors={formErrors}
+          clientes={clientes}
+          selectedClientId={liveClientId}
+          provas={liveProvas}
+          contexto={liveContexto}
+          observacoes={liveObs}
+          cor={liveCor}
+          estilo={liveEstilo}
+          imagensPreview={imagensPreview}
+          cepLoading={cepLoading}
+          subsecaoManual={subsecaoManual}
+          prefill={data.prefillFromText}
+          handlers={handlers}
+          oabs={oabs}
+        />
+      )}
+    </PeticaoChatCard>
+  )
+}
+
+function SecaoCampos({
+  step,
+  isLight,
+  optStyle,
+  form,
+  errors,
+  clientes,
+  selectedClientId,
+  provas,
+  contexto,
+  observacoes,
+  cor,
+  estilo,
+  imagensPreview,
+  cepLoading,
+  subsecaoManual,
+  prefill,
+  handlers,
+  oabs = [],
+}: {
+  step: PeticaoFormStepData['step']
+  isLight: boolean
+  optStyle: CSSProperties
+  form: Record<string, string>
+  errors: ErrosFormSm
+  clientes: ClienteOpt[]
+  selectedClientId: string
+  provas: string[]
+  contexto: string
+  observacoes: string
+  cor: string
+  estilo: EstiloPeticao
+  imagensPreview: string[]
+  cepLoading: boolean
+  subsecaoManual: boolean
+  prefill?: Record<string, string>
+  handlers: PeticaoFormStepHandlers
+  oabs?: LawyerOab[]
+}) {
+  const set = handlers.onChangeForm
+
+  const prefillNote = useMemo(() => {
+    if (!prefill || !Object.keys(prefill).length) return null
+    return Object.entries(prefill)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(' · ')
+  }, [prefill])
+
+  const handleImagemUpload = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (e.target.files?.length) handlers.onImagens(e.target.files)
+    },
+    [handlers],
+  )
+
+  const limparOutrasProvas = useCallback(() => {
+    set({ outras_provas: '' })
+  }, [set])
+
+  void isLight
+
+  return (
+    <div className="peticao-form space-y-3" style={{ background: 'transparent', gap: 12 }}>
+      {prefillNote ? (
+        <p
+          className="text-[10px] rounded-lg px-2.5 py-2"
+          style={{ background: 'rgba(212,175,55,0.1)', color: '#D4AF37', border: '1px solid rgba(212,175,55,0.25)' }}
+        >
+          Dados detectados no texto — confira: {prefillNote}
+        </p>
+      ) : null}
+
+      {(step === 'cliente' || step === 'mae' || step === 'dados_gerais') && (
+        <>
+          <FormField label="Cliente cadastrado">
+            <select
+              className="input-glass w-full"
+              value={selectedClientId}
+              onChange={e => handlers.onSelecionarCliente(e.target.value)}
+            >
+              <option value="" style={optStyle}>Sem cadastro — nome manual</option>
+              {clientes.map(c => (
+                <option key={c.id} value={c.id} style={optStyle}>
+                  {c.name}{c.cpf ? ` — ${c.cpf}` : ''}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <div className="peticao-form-grid-2">
+            <FormField label="Nome completo" required error={errors.nome}>
+              <input
+                className="input-glass w-full"
+                value={form.nome || ''}
+                onChange={e => set({ nome: e.target.value })}
+                placeholder="Maria da Silva"
+                style={errors.nome ? { borderColor: '#ef4444' } : undefined}
+              />
+            </FormField>
+            <FormField label="CPF" required error={errors.cpf}>
+              <input
+                className="input-glass w-full"
+                value={form.cpf || ''}
+                onChange={e => set({ cpf: mascaraCPF(e.target.value) })}
+                placeholder="000.000.000-00"
+                style={errors.cpf ? { borderColor: '#ef4444' } : undefined}
+              />
+            </FormField>
+          </div>
+        </>
+      )}
+
+      {step === 'mae' && (
+        <>
+          <div className="peticao-form-grid-2">
+            <FormField label="RG">
+              <input className="input-glass w-full" value={form.rg || ''} onChange={e => set({ rg: e.target.value })} />
+            </FormField>
+            <FormField label="Data de nascimento" required error={errors.data_nascimento}>
+              <input
+                type="date"
+                className="input-glass w-full"
+                value={form.data_nascimento || ''}
+                onChange={e => set({ data_nascimento: e.target.value })}
+                style={errors.data_nascimento ? { borderColor: '#ef4444' } : undefined}
+              />
+            </FormField>
+          </div>
+          <div className="peticao-form-grid-2">
+            <FormField label="Estado civil" required error={errors.estado_civil}>
+              <select
+                className="input-glass w-full"
+                value={form.estado_civil || ''}
+                onChange={e => set({ estado_civil: e.target.value })}
+              >
+                <option value="" style={optStyle}>Selecione</option>
+                {ESTADOS_CIVIS_SM.map(k => (
+                  <option key={k} value={k} style={optStyle}>{LABELS_ESTADO_CIVIL[k]}</option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Sexo" required error={errors.sexo_parte_autora}>
+              <select
+                className="input-glass w-full"
+                value={form.sexo_parte_autora || ''}
+                onChange={e => set({ sexo_parte_autora: e.target.value })}
+              >
+                <option value="" style={optStyle}>Selecione</option>
+                <option value="feminino" style={optStyle}>Feminino</option>
+                <option value="masculino" style={optStyle}>Masculino</option>
+              </select>
+            </FormField>
+          </div>
+          <FormField label="Profissão / atividade" required error={errors.profissao}>
+            <select
+              className="input-glass w-full"
+              value={
+                /pescador/i.test(form.profession || form.profissao || '')
+                  ? 'pescador'
+                  : /extrativista/i.test(form.profession || form.profissao || '')
+                    ? 'extrativista'
+                    : /agricultor/i.test(form.profession || form.profissao || '')
+                      ? 'agricultor'
+                      : ''
+              }
+              onChange={e => {
+                const fem = form.sexo_parte_autora !== 'masculino'
+                const map: Record<string, string> = {
+                  agricultor: fem ? 'Agricultora' : 'Agricultor',
+                  pescador: fem ? 'Pescadora artesanal' : 'Pescador artesanal',
+                  extrativista: 'Extrativista',
+                }
+                const label = map[e.target.value] || ''
+                set({ profession: label, profissao: label, atividade: label })
+              }}
+            >
+              <option value="" style={optStyle}>Selecione</option>
+              <option value="agricultor" style={optStyle}>Agricultor(a)</option>
+              <option value="pescador" style={optStyle}>Pescador(a) artesanal</option>
+              <option value="extrativista" style={optStyle}>Extrativista</option>
+            </select>
+          </FormField>
+        </>
+      )}
+
+      {step === 'endereco' && (
+        <>
+          <div className="peticao-form-grid-2">
+            <FormField
+              label="CEP"
+              help={cepLoading ? 'Buscando CEP…' : undefined}
+            >
+              <input
+                className="input-glass w-full"
+                value={form.autor_cep || ''}
+                onChange={e => {
+                  const v = mascaraCEP(e.target.value)
+                  set({ autor_cep: v })
+                  if (v.replace(/\D/g, '').length === 8) handlers.buscarCep(v)
+                }}
+              />
+            </FormField>
+            <FormField label="Número">
+              <input
+                className="input-glass w-full"
+                value={form.autor_numero || ''}
+                onChange={e => handlers.atualizarEndereco({ autor_numero: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <FormField label="Logradouro" required error={errors.autor_logradouro}>
+            <input
+              className="input-glass w-full"
+              value={form.autor_logradouro || ''}
+              onChange={e => handlers.atualizarEndereco({ autor_logradouro: e.target.value })}
+              style={errors.autor_logradouro ? { borderColor: '#ef4444' } : undefined}
+            />
+          </FormField>
+          <div className="peticao-form-grid-2">
+            <FormField label="Bairro / povoado">
+              <input
+                className="input-glass w-full"
+                value={form.autor_bairro || ''}
+                onChange={e => handlers.atualizarEndereco({ autor_bairro: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Zona">
+              <select
+                className="input-glass w-full"
+                value={form.autor_zona || 'rural'}
+                onChange={e => handlers.atualizarEndereco({ autor_zona: e.target.value })}
+              >
+                <option value="rural" style={optStyle}>Rural</option>
+                <option value="urbana" style={optStyle}>Urbana</option>
+              </select>
+            </FormField>
+          </div>
+          <div className="peticao-form-grid-2">
+            <FormField label="Município" required error={errors.autor_municipio}>
+              <input
+                className="input-glass w-full"
+                value={form.autor_municipio || ''}
+                onChange={e => handlers.atualizarEndereco({ autor_municipio: e.target.value })}
+                style={errors.autor_municipio ? { borderColor: '#ef4444' } : undefined}
+              />
+            </FormField>
+            <FormField label="UF" required error={errors.autor_uf}>
+              <select
+                className="input-glass w-full"
+                value={form.autor_uf || ''}
+                onChange={e => handlers.atualizarEndereco({ autor_uf: e.target.value })}
+              >
+                <option value="" style={optStyle}>Selecione</option>
+                {ESTADOS_BRASIL.map(e => (
+                  <option key={e.sigla} value={e.sigla} style={optStyle}>{e.sigla}</option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+          <CamposJurisdicaoOab
+            form={form}
+            onChange={(patch) => set(patch)}
+            oabs={oabs}
+            ufCliente={form.autor_uf}
+            subsecaoSemMapeamento={
+              Boolean(form.autor_municipio && form.autor_uf) &&
+              !buscarSubsecao(form.autor_municipio || '', form.autor_uf || '')
+            }
+            optionStyle={optStyle}
+            className="mb-2 space-y-3"
+          />
+          <FormField label="Subseção judiciária" required error={errors.subsecao_judiciaria}>
+            <select
+              className="input-glass w-full mb-2"
+              value={
+                subsecaoManual
+                  ? '__manual__'
+                  : form.subsecao_judiciaria &&
+                      listarSubsecoesUf(form.autor_uf || 'MA').includes(
+                        formatarSubsecaoUf(form.subsecao_judiciaria, form.autor_uf || 'MA'),
+                      )
+                    ? formatarSubsecaoUf(form.subsecao_judiciaria, form.autor_uf || 'MA')
+                    : form.subsecao_judiciaria
+                      ? '__manual__'
+                      : ''
+              }
+              onChange={e => {
+                const v = e.target.value
+                if (v === '__manual__') {
+                  handlers.setSubsecaoManual(true)
+                  return
+                }
+                handlers.setSubsecaoManual(false)
+                handlers.atualizarEndereco({ subsecao_judiciaria: v })
+              }}
+            >
+              <option value="" style={optStyle}>Selecione</option>
+              {listarSubsecoesUf(form.autor_uf || 'MA').map(s => (
+                <option key={s} value={s} style={optStyle}>{s}</option>
+              ))}
+              <option value="__manual__" style={optStyle}>Outra (digitar)</option>
+            </select>
+            {(subsecaoManual || !buscarSubsecao(form.autor_municipio || '', form.autor_uf || '')) && (
+              <input
+                className="input-glass w-full"
+                value={form.subsecao_judiciaria || ''}
+                onChange={e => {
+                  handlers.setSubsecaoManual(true)
+                  set({ subsecao_judiciaria: e.target.value })
+                }}
+                placeholder="Ex.: Bacabal/MA"
+              />
+            )}
+          </FormField>
+        </>
+      )}
+
+      {step === 'atividade_rural' && (
+        <>
+          <FormField label="Período de atividade rural" required error={errors.periodo_segurado}>
+            <input
+              className="input-glass w-full"
+              value={form.periodo_segurado || ''}
+              onChange={e => set({ periodo_segurado: e.target.value })}
+              placeholder="Ex.: 01/2018 até atualmente"
+              style={errors.periodo_segurado ? { borderColor: '#ef4444' } : undefined}
+            />
+          </FormField>
+          <div className="peticao-form-grid-2">
+            <FormField label="Tempo antes do parto">
+              <input className="input-glass w-full" value={form.tempo_trabalho_parto || ''} onChange={e => set({ tempo_trabalho_parto: e.target.value })} />
+            </FormField>
+            <FormField label="Período segurado especial">
+              <input className="input-glass w-full" value={form.periodo_segurado_especial || ''} onChange={e => set({ periodo_segurado_especial: e.target.value })} />
+            </FormField>
+          </div>
+          <div className="peticao-form-grid-2">
+            <FormField label="Forma de exercício">
+              <input className="input-glass w-full" value={form.forma_exercicio || ''} onChange={e => set({ forma_exercicio: e.target.value })} placeholder="Regime de economia familiar" />
+            </FormField>
+            <FormField label="Local da atividade">
+              <input className="input-glass w-full" value={form.local_atividade || ''} onChange={e => set({ local_atividade: e.target.value })} />
+            </FormField>
+          </div>
+        </>
+      )}
+
+      {step === 'filho' && (
+        <div className="peticao-form-grid-2">
+          <FormField label="Nome da criança" required error={errors.nome_crianca}>
+            <input className="input-glass w-full" value={form.nome_crianca || ''} onChange={e => set({ nome_crianca: e.target.value })} style={errors.nome_crianca ? { borderColor: '#ef4444' } : undefined} />
+          </FormField>
+          <FormField label="Nascimento" required error={errors.data_nascimento_crianca}>
+            <input type="date" className="input-glass w-full" value={form.data_nascimento_crianca || ''} onChange={e => set({ data_nascimento_crianca: e.target.value })} />
+          </FormField>
+          <FormField label="CPF da criança">
+            <input className="input-glass w-full" value={form.cpf_crianca || ''} onChange={e => set({ cpf_crianca: mascaraCPF(e.target.value) })} />
+          </FormField>
+          <FormField label="Sexo">
+            <select className="input-glass w-full" value={form.sexo_crianca || ''} onChange={e => set({ sexo_crianca: e.target.value })}>
+              <option value="" style={optStyle}>Não informado</option>
+              <option value="masculino" style={optStyle}>Masculino</option>
+              <option value="feminino" style={optStyle}>Feminino</option>
+            </select>
+          </FormField>
+        </div>
+      )}
+
+      {(step === 'processo' || step === 'dados_gerais') && (
+        <>
+          <div className="peticao-form-grid-2">
+            <FormField label="NB" error={errors.nb}>
+              <input className="input-glass w-full" value={form.nb || ''} onChange={e => set({ nb: e.target.value.replace(/[^\d.\-]/g, '') })} />
+            </FormField>
+            <FormField label="Motivo do indeferimento" required>
+              <input className="input-glass w-full" value={form.motivo_inss || ''} onChange={e => set({ motivo_inss: e.target.value })} />
+            </FormField>
+          </div>
+          <div className="peticao-form-grid-2">
+            <FormField label="Data do requerimento" required error={errors.data_requerimento}>
+              <input type="date" className="input-glass w-full" value={form.data_requerimento || ''} onChange={e => set({ data_requerimento: e.target.value })} />
+            </FormField>
+            <FormField label="Data do indeferimento" required error={errors.data_indeferimento}>
+              <input type="date" className="input-glass w-full" value={form.data_indeferimento || ''} onChange={e => set({ data_indeferimento: e.target.value })} />
+            </FormField>
+          </div>
+        </>
+      )}
+
+      {step === 'provas' && (
+        <ProvasChecklist
+          provas={provas}
+          setProvas={handlers.onSetProvas}
+          provasOpcoes={[...PROVAS_OPCOES_SM_RURAL]}
+          imagensPreview={imagensPreview}
+          handleImagemUpload={handleImagemUpload}
+          removerImagem={handlers.onRemoverImagem}
+          outrasProvas={form.outras_provas}
+          onLimparOutrasProvas={limparOutrasProvas}
+        />
+      )}
+
+      {step === 'complementos' && (
+        <>
+          <FormField label="O que mais você quer na petição">
+            <textarea
+              className="input-glass w-full"
+              style={{ height: 88, resize: 'none' }}
+              value={form.extras || ''}
+              onChange={e => set({ extras: e.target.value })}
+              placeholder="Tutela de urgência, citar ADI 2110, enfatizar economia familiar…"
+            />
+          </FormField>
+          <FormField label="Contexto adicional">
+            <textarea
+              className="input-glass w-full"
+              style={{ height: 72, resize: 'none' }}
+              value={contexto}
+              onChange={e => handlers.onContexto(e.target.value)}
+            />
+          </FormField>
+          <FormField label="Observações do cliente (não entram na peça)">
+            <textarea
+              className="input-glass w-full"
+              style={{ height: 56, resize: 'none' }}
+              value={observacoes}
+              onChange={e => handlers.onObservacoes(e.target.value)}
+            />
+          </FormField>
+        </>
+      )}
+
+      {step === 'personalizacao' && (
+        <EstiloFormatacao
+          estilo={estilo}
+          onEstilo={handlers.onEstilo}
+          cor={cor}
+          onCor={handlers.onCor}
+        />
+      )}
+    </div>
+  )
+}

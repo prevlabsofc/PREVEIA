@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
 import Link from 'next/link'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import { GlassCard } from '@/components/GlassCard'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
@@ -45,6 +46,12 @@ interface Doc {
 }
 
 function docTypeLabel(d: Doc) {
+  if (d.agent_type === 'contrato' || d.agent_type?.startsWith('contrato-honorarios')) {
+    return d.title || 'Contrato'
+  }
+  if (d.agent_type === 'procuracao' || d.agent_type?.startsWith('procuracao')) {
+    return d.title || 'Procuração'
+  }
   return d.title || d.agent_type || d.type || 'Petição'
 }
 
@@ -57,6 +64,9 @@ export default function DocumentosPage() {
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState<Doc | null>(null)
   const [linkingDoc, setLinkingDoc] = useState<Doc | null>(null)
+
+  useEscapeKey(Boolean(selected) && !linkingDoc, () => setSelected(null))
+  useEscapeKey(Boolean(linkingDoc), () => setLinkingDoc(null))
   const [linkClientId, setLinkClientId] = useState('')
   const [linkManualName, setLinkManualName] = useState('')
   const [savingLink, setSavingLink] = useState(false)

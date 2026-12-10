@@ -3,6 +3,8 @@
  * Não altera prompts/IA — só dados cadastrais e estado de erro amigável.
  */
 
+import { trfPorUf } from '@/lib/jurisdicao/trf'
+
 export type ClientePeticaoCampos = {
   id?: string | null
   name?: string | null
@@ -107,5 +109,110 @@ export function extrairContextoDoCaso(notes: string | null | undefined): {
   return {
     contexto: texto,
     motivo_inss: motivoMatch?.[1]?.trim().slice(0, 500) || '',
+  }
+}
+
+export type ClienteParaFormPeticao = ClientePeticaoCampos & {
+  phone?: string | null
+  email?: string | null
+  sexo?: string | null
+  genero?: string | null
+  estado_civil?: string | null
+  cpf_crianca?: string | null
+  profession?: string | null
+  zone?: string | null
+  numero?: string | null
+  bairro?: string | null
+}
+
+export type MapaClienteFormPeticao = {
+  formPatch: Record<string, string>
+  contextoExtra: string
+  motivo_inss: string
+  zona: 'rural' | 'urbana'
+  subsecao?: string
+  trf?: string
+}
+
+/**
+ * Mapeia ficha do cliente → chaves do formulário de petição
+ * (mesmo contrato do modal em /agentes).
+ */
+export function mapearClienteParaFormPeticao(
+  cli: ClienteParaFormPeticao,
+  opts?: {
+    flexionarAtividade?: (profissao: string, sexo: string) => string
+    buscarSubsecao?: (mun: string, uf: string) => string | null
+    formatarEndereco?: (patch: Record<string, string>) => string
+    formatarEnderecoQualificacao?: (cli: ClienteParaFormPeticao) => string
+  },
+): MapaClienteFormPeticao {
+  const sexoCli = String(cli.sexo || cli.genero || '')
+  const zonaCli: 'rural' | 'urbana' =
+    cli.zone === 'urban' || cli.zone === 'urbano' || cli.zone === 'Urbano'
+      ? 'urbana'
+      : 'rural'
+  const mun = String(cli.city || '').trim()
+  const uf = String(cli.state || '').trim().toUpperCase()
+  const subMap = opts?.buscarSubsecao?.(mun, uf) || ''
+  const trfAuto = trfPorUf(uf) || ''
+  const caso = extrairContextoDoCaso(cli.notes)
+  const flex = opts?.flexionarAtividade
+  const nascCli = String(cli.data_nascimento || cli.birth_date || '')
+    .trim()
+    .slice(0, 10)
+
+  const enderecoPatch = {
+    autor_logradouro: String(cli.rua || cli.address || ''),
+    autor_numero: String(cli.numero || ''),
+    autor_bairro: String(cli.bairro || ''),
+    autor_municipio: mun,
+    autor_uf: uf,
+    autor_cep: String(cli.cep || ''),
+    autor_zona: zonaCli,
+  }
+
+  const endereco =
+    opts?.formatarEndereco?.(enderecoPatch) ||
+    opts?.formatarEnderecoQualificacao?.(cli) ||
+    ''
+
+  const profRaw = String(cli.profession || '')
+  const prof = flex ? flex(profRaw, sexoCli) : profRaw
+
+  const formPatch: Record<string, string> = {
+    nome: String(cli.name || cli.nome || ''),
+    cpf: String(cli.cpf || ''),
+    rg: String(cli.rg || ''),
+    data_nascimento: nascCli,
+    estado_civil: String(cli.estado_civil || ''),
+    cpf_crianca: String(cli.cpf_crianca || ''),
+    telefone: String(cli.phone || ''),
+    email: String(cli.email || ''),
+    autor_cep: enderecoPatch.autor_cep,
+    autor_logradouro: enderecoPatch.autor_logradouro,
+    autor_numero: enderecoPatch.autor_numero,
+    autor_bairro: enderecoPatch.autor_bairro,
+    autor_municipio: mun,
+    autor_uf: uf,
+    autor_zona: zonaCli,
+    subsecao_judiciaria: subMap,
+    trf: trfAuto,
+    endereco,
+    sexo_parte_autora: sexoCli,
+    profession: prof,
+    atividade: prof,
+    profissao: prof,
+    motivo_inss: caso.motivo_inss,
+    clienteId: String(cli.id || ''),
+  }
+
+  return {
+    formPatch,
+    contextoExtra: caso.contexto,
+    motivo_inss: caso.motivo_inss,
+    zona: zonaCli,
+    subsecao: subMap || undefined,
+    trf: trfAuto || undefined,
   }
 }

@@ -35,11 +35,14 @@ import {
   ShieldCheck,
   Receipt,
   BarChart3,
+  Building2,
 } from 'lucide-react'
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { SupportChat } from '@/components/SupportChat'
 import { DownloadButtons } from '@/components/DownloadButtons'
+import { BackButton } from '@/components/BackButton'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import {
   filtrarPorModulos,
   isModuloAtivo,
@@ -49,6 +52,8 @@ import {
 } from '@/lib/modulos-escritorio'
 import { ensureLawyerProfileForOAuth } from '@/lib/auth/google-oauth'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
+import { GuidedTour } from '@/components/tutorial/GuidedTour'
+import { TUTORIAL_EVENT } from '@/lib/tutorial'
 
 interface Lawyer {
   id: string
@@ -66,6 +71,7 @@ interface Lawyer {
   office_id?: string | null
   office_role?: string | null
   cargo?: string | null
+  tutorial_concluido?: boolean | null
 }
 
 // Campos opcionais: podem não existir enquanto a migração não for aplicada
@@ -142,6 +148,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
   const [modulosCarregados, setModulosCarregados] = useState(false)
   const [toastModulo, setToastModulo] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
+  const [tourChecked, setTourChecked] = useState(false)
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -175,13 +183,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
       if (!user) { router.push('/login'); return }
 
-      const { created, lawyer } = await ensureLawyerProfileForOAuth(supabase, user)
-      // Primeiro acesso via Google (sem perfil prévio) → onboarding
-      if (created) {
-        router.replace('/onboarding')
-        return
-      }
+      const { lawyer } = await ensureLawyerProfileForOAuth(supabase, user)
       if (!lawyer) { router.push('/login'); return }
+
+      // Sincroniza email confirmado (auth) → tabela lawyers após troca de email
+      if (user.email && user.email !== lawyer.email) {
+        await supabase.from('lawyers').update({ email: user.email }).eq('id', user.id)
+        lawyer.email = user.email
+      }
+
       // super_admin pode usar /dashboard normalmente; /admin e /escolha ficam separados
       setLawyer(lawyer as Lawyer)
       setLoading(false)
@@ -191,12 +201,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {
-        const { created, lawyer } = await ensureLawyerProfileForOAuth(supabase, session.user)
-        if (created) {
-          router.replace('/onboarding')
-          return
-        }
+        const { lawyer } = await ensureLawyerProfileForOAuth(supabase, session.user)
         if (lawyer) {
+          if (session.user.email && session.user.email !== lawyer.email) {
+            await supabase.from('lawyers').update({ email: session.user.email }).eq('id', session.user.id)
+            lawyer.email = session.user.email
+          }
           setLawyer(lawyer as Lawyer)
           setLoading(false)
         }
@@ -263,6 +273,36 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => clearTimeout(t)
   }, [toastModulo])
 
+  // Tour guiado: inicia no primeiro acesso (tutorial_concluido = false)
+  useEffect(() => {
+    if (!lawyer?.id || loading || tourChecked) return
+    setTourChecked(true)
+    if (lawyer.tutorial_concluido === true) return
+    const t = window.setTimeout(() => setTourOpen(true), 600)
+    return () => window.clearTimeout(t)
+  }, [lawyer?.id, lawyer?.tutorial_concluido, loading, tourChecked])
+
+  useEffect(() => {
+    function onReplay() {
+      setTourOpen(true)
+    }
+    window.addEventListener(TUTORIAL_EVENT, onReplay)
+    return () => window.removeEventListener(TUTORIAL_EVENT, onReplay)
+  }, [])
+
+  async function concluirTutorial() {
+    setTourOpen(false)
+    if (!lawyer?.id) return
+    setLawyer((prev) => (prev ? { ...prev, tutorial_concluido: true } : prev))
+    const { error } = await supabase
+      .from('lawyers')
+      .update({ tutorial_concluido: true })
+      .eq('id', lawyer.id)
+    if (error) {
+      console.warn('Falha ao salvar tutorial_concluido:', error.message)
+    }
+  }
+
   useEffect(() => {
     async function loadNotifs() {
       const {
@@ -322,6 +362,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     setNotifDocError('')
     setNotifDocLoading(false)
   }
+
+  useEscapeKey(docModalOpen, fecharDocumento)
+  useEscapeKey(showSobre, () => setShowSobre(false))
+
+  const backFallback =
+    pathname && pathname.split('/').filter(Boolean).length > 1
+      ? `/${pathname.split('/').filter(Boolean).slice(0, -1).join('/')}`
+      : '/dashboard'
 
   async function limparNotificacoes() {
     if (!confirm('Excluir todas as notificações?')) return
@@ -457,6 +505,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       items: filtrarPorModulos(
         [
           { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
+          { href: '/institucional', icon: Building2, label: 'Institucional' },
           { href: '/documentos', icon: FileText, label: 'Documentos' },
           { href: '/clientes', icon: Users, label: 'Clientes' },
           { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
@@ -482,10 +531,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       items: [
         ...filtrarPorModulos(
           [
-            { href: '/agentes', icon: Sparkles, label: 'Agentes IA' },
+            { href: '/agentes', icon: Sparkles, label: 'Petição' },
             { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
             { href: '/processos', icon: Scale, label: 'Processos' },
-            { href: '/honorarios', icon: FileText, label: 'Honorários' },
+            { href: '/contratos', icon: FileText, label: 'Contratos' },
             { href: '/prazos', icon: Clock, label: 'Prazos' },
             { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
             { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
@@ -506,11 +555,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const topNav = filtrarPorModulos(
     [
-      { href: '/dashboard', label: 'Dashboard' },
-      { href: '/ia', label: 'IA Geral' },
-      { href: '/agentes', label: 'IA Previdenciária' },
-      { href: '/clientes', label: 'Clientes' },
-      { href: '/assinatura', label: 'Ajustes' },
+      { href: '/dashboard', label: 'Dashboard', tour: 'dashboard' },
+      { href: '/institucional', label: 'Institucional', tour: 'institucional' },
+      { href: '/ia', label: 'IA Geral', tour: 'ia-geral' },
+      { href: '/agentes', label: 'Petição', tour: 'peticao' },
+      { href: '/clientes', label: 'Clientes', tour: 'clientes' },
+      { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
     ],
     modulosAtivos
   )
@@ -725,6 +775,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <Link
                     key={item.label}
                     href={item.href}
+                    data-tour={'tour' in item ? item.tour : undefined}
                     className="px-4 py-2 rounded-full text-sm font-medium transition-all duration-200"
                     style={{
                       background: active
@@ -1086,7 +1137,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <main className="flex-1 overflow-auto px-3 pb-3" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>{children}</main>
+        <main className="flex-1 overflow-auto px-3 pb-3" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
+          {pathname !== '/dashboard' && (
+            <div className="px-5 pt-4 pb-1 max-w-[1400px]">
+              <BackButton fallbackHref={backFallback} />
+            </div>
+          )}
+          {children}
+        </main>
       </div>
       {menuOpen && (
         <div className="fixed inset-0 z-30 lg:hidden" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={() => setMenuOpen(false)}/>
@@ -1238,6 +1296,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           Este módulo está desativado para o escritório.
         </div>
       )}
+
+      <GuidedTour open={tourOpen} isLight={isLight} onFinish={concluirTutorial} />
     </div>
   )
 }

@@ -10,6 +10,34 @@
 export const ALERTA_SEM_PROVA_ATIVIDADE_RURAL =
   'Nenhum documento de prova de atividade rural foi anexado — considere adicionar antes de protocolar.'
 
+/** Checklist padrão do modal SM rural (fonte única para /agentes e chat IA). */
+export const PROVAS_OPCOES_SM_RURAL: readonly string[] = [
+  'Certidão de Nascido Vivo com profissão da mãe constando como AGRICULTORA',
+  'CadÚnico com endereço rural',
+  'Espelho ou Relatório do Bolsa Família com endereço rural',
+  'Certidão de nascimento da criança (zona rural)',
+  'Certidão eleitoral (endereço rural)',
+  'Declaração de sindicato rural',
+  'Autodeclaração de segurado especial (art. 38-B, §2º, Lei 8.213/91)',
+  'Declaração de associação de moradores',
+  'ITR/INCRA em nome do cônjuge ou pais',
+  'Contrato de arrendamento ou parceria rural',
+  'Homologação de atividade rural',
+  'Notas de venda de produtos rurais',
+  'Fotos de atividade agrícola',
+  'Testemunhas disponíveis',
+]
+
+/** Ordem visual das bolinhas (imagem): amarelo, azul, verde, roxo, laranja, vermelho. */
+export const CORES_BARRA_PETICAO: readonly string[] = [
+  '#D9A21B',
+  '#1d4ed8',
+  '#16a34a',
+  '#7c3aed',
+  '#ea580c',
+  '#dc2626',
+]
+
 export type DocProvaRuralId =
   | 'certidao_nascido_vivo_agricultora'
   | 'cadunico_endereco_rural'

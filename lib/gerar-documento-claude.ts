@@ -1,6 +1,6 @@
 /**
- * Geração Claude com max_tokens alto, continuação se stop_reason=max_tokens,
- * e geração em blocos para SM rural.
+ * Geração Claude com streaming, prompt caching, medição de latência
+ * e continuação se stop_reason=max_tokens.
  */
 
 import Anthropic from '@anthropic-ai/sdk'
@@ -10,82 +10,188 @@ import {
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
 
-/** Máximo de saída do Claude Sonnet 4.x */
-export const MAX_TOKENS_MODELO = 64000
+/** Teto alinhado ao tamanho real de uma petição completa (~8–12k tokens de saída). */
+export const MAX_TOKENS_PETICAO = 16000
+
+/** Modelo principal da redação — não alterar sem confirmação. */
+export const MODELO_PRINCIPAL = 'claude-sonnet-4-6'
+
+/** Modelo rápido para tarefas auxiliares (título, extração, resumo). */
+export const MODELO_RAPIDO = 'claude-haiku-4-5-20251001'
+
+export type SystemPromptInput =
+  | string
+  | Anthropic.TextBlockParam[]
+
+export type GeracaoTiming = {
+  ttftMs: number | null
+  totalIaMs: number
+  inputTokens: number
+  outputTokens: number
+  cacheCreationTokens: number
+  cacheReadTokens: number
+  continuacoes: number
+}
+
+function nowMs() {
+  return typeof performance !== 'undefined' && performance.now
+    ? performance.now()
+    : Date.now()
+}
+
+function asSystemBlocks(system: SystemPromptInput): Anthropic.TextBlockParam[] {
+  if (typeof system === 'string') {
+    return [
+      {
+        type: 'text',
+        text: system,
+        cache_control: { type: 'ephemeral' },
+      },
+    ]
+  }
+  return system
+}
 
 async function streamOnce(
   anthropic: Anthropic,
   opts: {
-    system: string
+    system: SystemPromptInput
     messages: Anthropic.MessageParam[]
     max_tokens: number
     onDelta?: (text: string) => void
+    label?: string
   },
 ): Promise<{
   text: string
   stop_reason: string | null
-  usage: { input_tokens: number; output_tokens: number }
+  usage: {
+    input_tokens: number
+    output_tokens: number
+    cache_creation_input_tokens: number
+    cache_read_input_tokens: number
+  }
+  ttftMs: number | null
+  totalMs: number
 }> {
+  const label = opts.label || 'stream'
+  const t0 = nowMs()
+  let ttftMs: number | null = null
+  let text = ''
+
+  console.time(`[GERAR_DOCUMENTO][IA] ${label}`)
+
   const stream = anthropic.messages.stream({
-    model: 'claude-sonnet-4-6',
+    model: MODELO_PRINCIPAL,
     max_tokens: opts.max_tokens,
-    system: opts.system,
+    system: asSystemBlocks(opts.system),
     messages: opts.messages,
   })
 
-  let text = ''
   stream.on('text', (delta: string) => {
+    if (ttftMs == null) {
+      ttftMs = Math.round(nowMs() - t0)
+      console.log(
+        `[GERAR_DOCUMENTO][IA] ${label} TTFT (até 1º token): ${ttftMs}ms`,
+      )
+    }
     text += delta
     opts.onDelta?.(delta)
   })
 
   const final = await stream.finalMessage()
-  // Se o listener não capturou (API variante), usa content do final
+  const totalMs = Math.round(nowMs() - t0)
+  console.timeEnd(`[GERAR_DOCUMENTO][IA] ${label}`)
+
   if (!text && Array.isArray(final.content)) {
     text = final.content
       .filter((b): b is Anthropic.TextBlock => b.type === 'text')
       .map((b) => b.text)
       .join('')
-    if (text) opts.onDelta?.(text)
+    if (text) {
+      if (ttftMs == null) ttftMs = totalMs
+      opts.onDelta?.(text)
+    }
   }
 
   const stop_reason = (final.stop_reason as string | null) ?? null
-  const usage = {
-    input_tokens: final.usage?.input_tokens ?? 0,
-    output_tokens: final.usage?.output_tokens ?? 0,
+  const usageRaw = final.usage as {
+    input_tokens?: number
+    output_tokens?: number
+    cache_creation_input_tokens?: number
+    cache_read_input_tokens?: number
   }
+  const usage = {
+    input_tokens: usageRaw?.input_tokens ?? 0,
+    output_tokens: usageRaw?.output_tokens ?? 0,
+    cache_creation_input_tokens: usageRaw?.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: usageRaw?.cache_read_input_tokens ?? 0,
+  }
+
   console.log(
-    `[GERAR_DOCUMENTO] stop_reason=${stop_reason} input_tokens=${usage.input_tokens} output_tokens=${usage.output_tokens}`,
+    `[GERAR_DOCUMENTO][IA] ${label} stop=${stop_reason} total=${totalMs}ms ttft=${ttftMs ?? 'n/a'}ms ` +
+      `in=${usage.input_tokens} out=${usage.output_tokens} ` +
+      `cache_write=${usage.cache_creation_input_tokens} cache_read=${usage.cache_read_input_tokens}`,
   )
-  return { text, stop_reason, usage }
+
+  return { text, stop_reason, usage, ttftMs, totalMs }
 }
 
 /** Continua se a geração parou por max_tokens (até maxContinues vezes). */
 async function gerarComContinuacao(
   anthropic: Anthropic,
-  system: string,
+  system: SystemPromptInput,
   userContent: string,
   onDelta?: (text: string) => void,
   maxContinues = 2,
-): Promise<string> {
+): Promise<{ text: string; timing: GeracaoTiming }> {
   let full = ''
   const messages: Anthropic.MessageParam[] = [
     { role: 'user', content: userContent },
   ]
 
+  let ttftMs: number | null = null
+  let totalIaMs = 0
+  let inputTokens = 0
+  let outputTokens = 0
+  let cacheCreationTokens = 0
+  let cacheReadTokens = 0
+  let continuacoes = 0
+
   for (let attempt = 0; attempt <= maxContinues; attempt++) {
-    const { text, stop_reason } = await streamOnce(anthropic, {
-      system,
-      messages,
-      max_tokens: MAX_TOKENS_MODELO,
-      onDelta,
-    })
+    const { text, stop_reason, usage, ttftMs: t, totalMs } = await streamOnce(
+      anthropic,
+      {
+        system,
+        messages,
+        max_tokens: MAX_TOKENS_PETICAO,
+        onDelta,
+        label: attempt === 0 ? 'peticao' : `continuacao_${attempt}`,
+      },
+    )
     full += text
+    totalIaMs += totalMs
+    inputTokens += usage.input_tokens
+    outputTokens += usage.output_tokens
+    cacheCreationTokens += usage.cache_creation_input_tokens
+    cacheReadTokens += usage.cache_read_input_tokens
+    if (ttftMs == null && t != null) ttftMs = t
 
     if (stop_reason !== 'max_tokens') {
-      return full
+      return {
+        text: full,
+        timing: {
+          ttftMs,
+          totalIaMs,
+          inputTokens,
+          outputTokens,
+          cacheCreationTokens,
+          cacheReadTokens,
+          continuacoes,
+        },
+      }
     }
 
+    continuacoes += 1
     console.warn(
       `[GERAR_DOCUMENTO] Truncado por max_tokens (tentativa ${attempt + 1}). Continuando…`,
     )
@@ -97,140 +203,128 @@ async function gerarComContinuacao(
     })
   }
 
-  // Ainda truncado após continuações
   throw new Error(ERRO_GERACAO_INTERROMPIDA)
 }
 
-const BLOCOS_SM: { id: string; instrucao: string; maxTokens: number }[] = [
-  {
-    id: 'cabecalho_preliminares',
-    maxTokens: 12000,
-    instrucao: `Gere APENAS, nesta ordem, os blocos:
-<<<SM_RURAL_V2>>> … <<<META>>>…<<<END_META>>> … <<<ENDERECO>>>…<<<END_ENDERECO>>> …
-<<<QUALIFICACAO>>>…<<<END_QUALIFICACAO>>> … <<<TITULO>>>/<<<SUBTITULO>>>…<<<END_TITULO>>> …
-<<<EM_FACE>>>…<<<END_EM_FACE>>> … <<<I_PRELIMINARES>>>…<<<END_I>>>
-Inclua TODOS os subtítulos "DA …:" necessários em I (gratuidade, prioridade etc.).
-NÃO gere seções II–VI ainda. Feche cada marcador aberto.`,
-  },
-  {
-    id: 'quadro_sintese',
-    maxTokens: 12000,
-    instrucao: `Continue a petição. Gere APENAS:
-<<<II_QUADRO>>>…<<<END_II>>>
-<<<III_SINTESE_ANTES>>>…<<<END_III_ANTES>>>
-<<<TIMELINE>>>…<<<END_TIMELINE>>>
-<<<III_SINTESE_DEPOIS>>>…<<<END_III_DEPOIS>>>
-NÃO liste provas em III_SINTESE_DEPOIS (proibido "Documento — explicação").
-No quadro, na síntese e na timeline use SOMENTE fatos dos DADOS DO CASO; omita o que não foi informado (regra FATOS vs. ARGUMENTAÇÃO).
-NÃO gere IV–VI. Não repita o que já foi gerado.`,
-  },
-  {
-    id: 'provas',
-    maxTokens: 8000,
-    instrucao: `Continue. Gere APENAS:
-<<<IV_PROVAS>>>…<<<END_IV>>>
-<<<IV_FECHO>>>…<<<END_IV_FECHO>>>
-
-Em <<<IV_PROVAS>>> liste CADA prova em linha própria, formato obrigatório:
-✓ Nome do documento — explicação breve
-NUNCA parágrafos corridos de provas. Liste somente as provas marcadas no formulário ou citadas no contexto/extras — se forem poucas, liste só elas; nunca invente documentos.
-O fecho em <<<IV_FECHO>>> é o parágrafo de análise DEPOIS da lista.
-NÃO gere V–VI.`,
-  },
-  {
-    id: 'fundamentacao',
-    maxTokens: 12000,
-    instrucao: `Continue. Gere APENAS:
-<<<V_FUNDAMENTACAO>>>…<<<END_V>>>
-Inclua os trechos fixos de ADI e Tema 533 exigidos no system prompt.
-NÃO gere VI ainda.`,
-  },
-  {
-    id: 'pedidos_fecho',
-    maxTokens: 12000,
-    instrucao: `Continue e FINALIZE. Gere APENAS:
-<<<VI_PEDIDOS>>>…<<<END_VI>>>
-<<<FECHAMENTO>>>…<<<END_FECHAMENTO>>>
-<<<PLANILHA>>>…<<<END_PLANILHA>>>
-
-Em VI obrigatório itens i. até viii. (romanos), cada um completo.
-Feche todos os marcadores.`,
-  },
-]
-
 /**
- * Gera petição SM rural em blocos (cada seção com chamada própria) + validação.
- * Emite deltas via onDelta para o stream HTTP.
+ * Gera petição SM rural em UMA chamada (com continuação se necessário).
+ * Antes: 5 blocos sequenciais (= 5× TTFT). Agora: 1 chamada principal.
  */
+export async function gerarPeticaoSmRural(
+  anthropic: Anthropic,
+  systemPrompt: SystemPromptInput,
+  formDataJson: string,
+  onDelta?: (text: string) => void,
+): Promise<{ text: string; timing: GeracaoTiming }> {
+  const t0 = nowMs()
+  console.time('[GERAR_DOCUMENTO][SM] geracao_unica')
+
+  const userContent = `${formDataJson}
+
+---
+Gere a PETIÇÃO INICIAL COMPLETA de salário-maternidade rural agora.
+Comece com <<<SM_RURAL_V2>>> e preencha TODOS os marcadores do system prompt até <<<END_PLANILHA>>>, sem cortar seções.
+Não peça confirmação — redija a peça completa de uma vez.`
+
+  const { text, timing } = await gerarComContinuacao(
+    anthropic,
+    systemPrompt,
+    userContent,
+    onDelta,
+  )
+
+  let acumulado = canonicalizarMarcadoresSm(text)
+  const validacao = validarCompletudeSmRural(acumulado)
+  if (!validacao.ok) {
+    console.error('[GERAR_DOCUMENTO][SM] validação falhou:', validacao.motivo)
+    throw new Error(validacao.motivo)
+  }
+
+  console.timeEnd('[GERAR_DOCUMENTO][SM] geracao_unica')
+  console.log(
+    `[GERAR_DOCUMENTO][SM] wall=${Math.round(nowMs() - t0)}ms ttft=${timing.ttftMs ?? 'n/a'}ms ia=${timing.totalIaMs}ms`,
+  )
+
+  return { text: acumulado, timing }
+}
+
+/** @deprecated Use gerarPeticaoSmRural — mantido só por compatibilidade de imports. */
 export async function gerarPeticaoSmRuralEmBlocos(
   anthropic: Anthropic,
   systemPrompt: string,
   formDataJson: string,
   onDelta?: (text: string) => void,
 ): Promise<string> {
-  let acumulado = ''
-
-  for (const bloco of BLOCOS_SM) {
-    const messages: Anthropic.MessageParam[] = acumulado
-      ? [
-          { role: 'user', content: formDataJson },
-          { role: 'assistant', content: acumulado },
-          { role: 'user', content: bloco.instrucao },
-        ]
-      : [{ role: 'user', content: `${formDataJson}\n\n---\n${bloco.instrucao}` }]
-
-    console.log(`[GERAR_DOCUMENTO][SM] Bloco: ${bloco.id}`)
-    let parte = ''
-    let stop: string | null = null
-    const msgsBase = messages
-
-    for (let cont = 0; cont <= 1; cont++) {
-      const msgs: Anthropic.MessageParam[] =
-        cont === 0
-          ? msgsBase
-          : [
-              ...msgsBase,
-              { role: 'assistant', content: parte },
-              {
-                role: 'user',
-                content:
-                  'Continue EXATAMENTE de onde parou neste bloco, sem repetir. Feche marcadores abertos.',
-              },
-            ]
-
-      const result = await streamOnce(anthropic, {
-        system: systemPrompt,
-        messages: msgs,
-        max_tokens: Math.min(bloco.maxTokens, MAX_TOKENS_MODELO),
-        onDelta,
-      })
-      parte += result.text
-      stop = result.stop_reason
-      if (stop !== 'max_tokens') break
-      console.warn(`[GERAR_DOCUMENTO][SM] Bloco ${bloco.id} truncado — continuando`)
-    }
-
-    if (stop === 'max_tokens') {
-      throw new Error(ERRO_GERACAO_INTERROMPIDA)
-    }
-
-    acumulado = acumulado ? `${acumulado.trim()}\n\n${parte.trim()}` : parte.trim()
-  }
-
-  acumulado = canonicalizarMarcadoresSm(acumulado)
-  const validacao = validarCompletudeSmRural(acumulado)
-  if (!validacao.ok) {
-    throw new Error(validacao.motivo)
-  }
-  return acumulado
+  const { text } = await gerarPeticaoSmRural(
+    anthropic,
+    systemPrompt,
+    formDataJson,
+    onDelta,
+  )
+  return text
 }
 
 /** Geração genérica (não SM) com continuação automática. */
 export async function gerarDocumentoComContinuacao(
   anthropic: Anthropic,
-  systemPrompt: string,
+  systemPrompt: SystemPromptInput,
   formDataJson: string,
   onDelta?: (text: string) => void,
-): Promise<string> {
+): Promise<{ text: string; timing: GeracaoTiming }> {
   return gerarComContinuacao(anthropic, systemPrompt, formDataJson, onDelta)
+}
+
+/** Título curto via Haiku — roda em paralelo à redação, sem bloquear o stream. */
+export async function gerarTituloPeticaoHaiku(
+  anthropic: Anthropic,
+  opts: { agentType: string; nomeCliente: string; motivo?: string },
+): Promise<string> {
+  const t0 = nowMs()
+  console.time('[GERAR_DOCUMENTO][Haiku] titulo')
+  try {
+    const res = await anthropic.messages.create({
+      model: MODELO_RAPIDO,
+      max_tokens: 40,
+      messages: [
+        {
+          role: 'user',
+          content: `Gere um título curto (máx. 8 palavras) para um documento jurídico.
+Tipo: ${opts.agentType}
+Cliente: ${opts.nomeCliente || 'não informado'}
+Motivo/contexto: ${(opts.motivo || '').slice(0, 200) || 'n/a'}
+Responda só com o título, sem aspas.`,
+        },
+      ],
+    })
+    const bruto =
+      res.content[0]?.type === 'text' ? res.content[0].text.trim() : ''
+    const titulo = bruto.split('\n')[0].replace(/^["']|["']$/g, '').trim()
+    console.timeEnd('[GERAR_DOCUMENTO][Haiku] titulo')
+    console.log(
+      `[GERAR_DOCUMENTO][Haiku] titulo em ${Math.round(nowMs() - t0)}ms → ${titulo || '(fallback)'}`,
+    )
+    return titulo || ''
+  } catch (err) {
+    console.timeEnd('[GERAR_DOCUMENTO][Haiku] titulo')
+    console.warn('[GERAR_DOCUMENTO][Haiku] titulo falhou:', err)
+    return ''
+  }
+}
+
+/** Monta system blocks com cache no template estável. */
+export function montarSystemComCache(parts: {
+  cacheable: string
+  dynamic: string
+}): Anthropic.TextBlockParam[] {
+  const blocks: Anthropic.TextBlockParam[] = [
+    {
+      type: 'text',
+      text: parts.cacheable,
+      cache_control: { type: 'ephemeral' },
+    },
+  ]
+  if (parts.dynamic.trim()) {
+    blocks.push({ type: 'text', text: parts.dynamic })
+  }
+  return blocks
 }

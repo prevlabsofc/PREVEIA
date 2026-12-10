@@ -5,12 +5,14 @@ import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Users, Plus, Search, Upload, Download, Eye, FileText, Archive, X, CheckCircle2, AlertCircle, Loader2, MapPin } from 'lucide-react'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import * as XLSX from 'xlsx'
 import { jsPDF } from 'jspdf'
 import { ClientesViewSelector, useViewMode } from '@/components/clientes/ClientesViewSelector'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
+import { trfPorUf } from '@/lib/jurisdicao/trf'
 import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
 import {
   fetchClientsByLawyer,
@@ -77,6 +79,8 @@ export default function ClientesPage() {
   const [viewMode, setViewMode] = useViewMode()
   const [showExportMenu, setShowExportMenu] = useState(false)
   const exportMenuRef = useRef<HTMLDivElement>(null)
+
+  useEscapeKey(showModal, () => setShowModal(false))
 
   /** Atualização otimista usada pelas visões Tabela e Funil — e também pelo
    *  rollback quando o Supabase recusa a alteração. */
@@ -296,7 +300,10 @@ export default function ClientesPage() {
               await supabase.from('processos').insert({
                 lawyer_id: user.id,
                 numero: obj.processo || obj.numero_processo,
-                tribunal: obj.tribunal || 'TRF1',
+                tribunal:
+                  obj.tribunal ||
+                  trfPorUf(String(obj.uf || obj.estado || obj.state || '')) ||
+                  '',
                 cliente: obj.nome,
                 cliente_id: cli.id,
                 obs: obj.historico || '',

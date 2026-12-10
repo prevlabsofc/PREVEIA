@@ -29,6 +29,7 @@ import {
   formatarMunicipioUfAutor,
 } from '@/lib/formatar-endereco'
 import { buscarSubsecao, formatarSubsecaoUf } from '@/lib/jurisdicao/subsecoes'
+import { labelTrf, trfPorUf } from '@/lib/jurisdicao/trf'
 
 function lerCampo(fd: Record<string, unknown>, ...keys: string[]): string {
   for (const k of keys) {
@@ -38,12 +39,23 @@ function lerCampo(fd: Record<string, unknown>, ...keys: string[]): string {
   return ''
 }
 
-export function getSystemPrompt(
+export type SystemPromptParts = {
+  /** Regras + modelo/template estável (cache Anthropic ephemeral). */
+  cacheable: string
+  /** Advogado, domicílio, valores e variáveis do caso (mudam a cada geração). */
+  dynamic: string
+}
+
+/**
+ * Separa o system prompt em parte cacheável (template) e dinâmica (caso).
+ * Usado por /api/gerar-documento com cache_control: { type: "ephemeral" }.
+ */
+export function getSystemPromptParts(
   agentType: string,
   adv: any,
   cli: any,
   formData?: Record<string, unknown> | null,
-): string {
+): SystemPromptParts {
   const local = resolverLocalAdvogado(adv)
   const exemploLocalData = formatarLocalData(adv)
   const cidadeUfInstrucao = local.cidade
@@ -94,22 +106,33 @@ export function getSystemPrompt(
       ? `${municipioAutor}/${ufAutor}`
       : '[Subseção]/[UF]')
 
+  const oabNumero =
+    lerCampo(fd, 'oab_number') || String(adv?.oab_number || '')
+  const oabUf =
+    lerCampo(fd, 'oab_uf').toUpperCase() || String(adv?.oab_uf || '')
+  const trfForm =
+    lerCampo(fd, 'trf', 'tribunal').toUpperCase() ||
+    trfPorUf(ufAutor) ||
+    ''
+  const trfLabel = trfForm ? labelTrf(trfForm) : '(informar TRF pela UF do cliente)'
+
   const advDados = `
 DADOS DO ADVOGADO (use obrigatoriamente no cabeçalho e pedidos):
   Nome: ${adv?.name || ''}
-  OAB: ${adv?.oab_number || ''}/${adv?.oab_uf || ''}
+  OAB: ${oabNumero}/${oabUf}
   Email: ${adv?.email || ''}
   WhatsApp: ${adv?.whatsapp || ''}
   Cidade do escritório: ${local.cidade || '(não cadastrada)'}
   UF do escritório: ${local.uf || ''}
   Local formatado (escritório): ${local.localFormatado || '(incompleto)'}
   Exemplo de linha de local/data: ${exemploLocalData}
-  Vara: ${adv?.vara_padrao || ''}
+  Tribunal (TRF): ${trfLabel}
   Honorários: ${adv?.honorarios_pct ?? ''}%
 
 SEPARAÇÃO OBRIGATÓRIA — CIDADE DO ESCRITÓRIO vs SUBSEÇÃO COMPETENTE:
   - Cidade do escritório (${local.localFormatado || '[Cidade]/[UF]'}): SOMENTE assinatura (local/data), endereço profissional do advogado para intimações e rodapé.
   - Subseção judiciária COMPETENTE (domicílio da parte autora): "${juizoCompetente}"
+  - Tribunal Regional Federal: ${trfLabel} (competência pela UF do domicílio da parte autora — NÃO use TRF fixo do escritório).
   - Endereçamento JEF (obrigatório, SEM a palavra Comarca) — use EXATAMENTE a subseção do formulário, NUNCA a cidade do escritório:
     "AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${juizoCompetente}"
   - PROIBIDO substituir a subseção competente pela cidade do escritório (${local.localFormatado || 'escritório'}).
@@ -121,12 +144,12 @@ DOMICÍLIO DA PARTE AUTORA (qualificação e competência territorial JEF):
   - Município/UF (menções posteriores à qualificação): ${municipioUfAutor || '(informar)'}
   - Bairro/comunidade/povoado: ${bairroDuplicadoNoLogradouro ? '(já contido no logradouro — NÃO repetir)' : bairroAutor || '(se informado)'}
   - Zona: ${zonaAutor || '(se informada)'}
-  - Subseção judiciária: ${juizoCompetente}`
+  - Subseção judiciária: ${juizoCompetente}
+  - TRF: ${trfLabel}`
 
   const dataParto =
     String(fd.data_nascimento_crianca || fd.data_parto || '').trim() || null
   const sexoCriancaRaw = String(fd.sexo_crianca || '').trim().toLowerCase()
-  // Preferência: form SM; fallback: cadastro do cliente (sexo / genero)
   const sexoAutorRaw = String(
     fd.sexo_parte_autora ||
       fd.sexo_autor ||
@@ -143,10 +166,14 @@ DOMICÍLIO DA PARTE AUTORA (qualificação e competência territorial JEF):
     fd.documentos_anexados,
     fd.anexos_cliente,
   )
-  const prompts: Record<string, string> = {
-    'salario-maternidade-rural':
-      advDados +
-      buildPromptSalMatRural(dataParto, sexoCriancaRaw, sexoAutorRaw, {
+
+  // SM rural: template/regras estáveis em cacheable; variáveis do caso em dynamic.
+  if (agentType === 'salario-maternidade-rural') {
+    const smParts = buildPromptSalMatRuralParts(
+      dataParto,
+      sexoCriancaRaw,
+      sexoAutorRaw,
+      {
         juizoCompetente,
         cidadeEscritorio: local.localFormatado,
         enderecoAutor,
@@ -159,19 +186,136 @@ DOMICÍLIO DA PARTE AUTORA (qualificação e competência territorial JEF):
         motivoInss: lerCampo(fd, 'motivo_inss', 'motivo_indeferimento', 'motivo'),
         nomeParteAutora: lerCampo(fd, 'nome', 'nome_completo', 'name'),
         docsProvaRural,
-      }),
+      },
+    )
+    return {
+      cacheable:
+        REGRAS_FATOS + smParts.cacheable + REGRAS_CITACOES + LEMBRETE_FATOS,
+      dynamic: `${advDados}\n\n${smParts.dynamic}`,
+    }
   }
 
-  const base =
-    prompts[agentType] ??
-    advDados + '\nGere o documento solicitado de forma profissional e completa.'
+  const oabDocNumero =
+    lerCampo(fd, 'oab_number', 'oab_numero') || String(adv?.oab_number || '')
+  const oabDocUf =
+    lerCampo(fd, 'oab_uf').toUpperCase() || String(adv?.oab_uf || '').toUpperCase()
+  const escritorioDoc =
+    lerCampo(fd, 'office_name', 'nome_escritorio') ||
+    String(adv?.office_name || adv?.name || '')
 
-  // SM rural usa marcadores <<<SM_RURAL_V2>>> — hierarquia genérica conflitante
-  if (agentType === 'salario-maternidade-rural') {
-    return REGRAS_FATOS + base + REGRAS_CITACOES + LEMBRETE_FATOS
+  if (
+    agentType === 'contrato' ||
+    agentType.startsWith('contrato-honorarios') ||
+    agentType === 'modelo-contrato-honorarios'
+  ) {
+    const partesContrato = `
+IDENTIDADE PARA ESTE CONTRATO (use exatamente):
+  Advogado(a): ${adv?.name || ''}
+  OAB: ${oabDocNumero}/${oabDocUf || '[UF]'}
+  Escritório: ${escritorioDoc}
+  Email: ${adv?.email || ''}
+  Telefone/WhatsApp: ${adv?.whatsapp || adv?.phone || ''}
+  Cidade do escritório (assinatura): ${local.localFormatado || '[Cidade]/[UF]'}
+`
+    return {
+      cacheable: PROMPT_CONTRATO_HONORARIOS_CACHEABLE,
+      dynamic: `${partesContrato}\n${advDados}`,
+    }
   }
 
-  return REGRAS_FATOS + base + REGRAS_HIERARQUIA + REGRAS_CITACOES + LEMBRETE_FATOS
+  if (
+    agentType === 'procuracao' ||
+    agentType === 'procuracao-inss' ||
+    agentType.startsWith('procuracao')
+  ) {
+    const partesProc = `
+IDENTIDADE PARA ESTA PROCURAÇÃO (use exatamente):
+  Outorgado(a): ${adv?.name || ''}
+  OAB: ${oabDocNumero}/${oabDocUf || '[UF]'}
+  Escritório: ${escritorioDoc}
+  Email: ${adv?.email || ''}
+  Telefone/WhatsApp: ${adv?.whatsapp || adv?.phone || ''}
+  Local de assinatura: ${local.localFormatado || '[Cidade]/[UF]'}
+`
+    return {
+      cacheable: PROMPT_PROCURACAO_CACHEABLE,
+      dynamic: `${partesProc}\n${advDados}`,
+    }
+  }
+
+  return {
+    cacheable:
+      REGRAS_FATOS +
+      '\nGere o documento solicitado de forma profissional e completa.' +
+      REGRAS_HIERARQUIA +
+      REGRAS_CITACOES +
+      LEMBRETE_FATOS,
+    dynamic: advDados,
+  }
+}
+
+const PROMPT_CONTRATO_HONORARIOS_CACHEABLE = `Você é um advogado previdenciarista. Redija um CONTRATO DE HONORÁRIOS ADVOCATÍCIOS completo, formal e juridicamente correto (Estatuto da OAB e Código de Ética).
+
+REGRAS:
+- Use APENAS os dados do formulário (DADOS DO CASO) e a identidade do advogado/escritório fornecida.
+- Não invente CPF, endereço, valores ou cláusulas não pedidas.
+- Linguagem forense clara, em português do Brasil.
+- Não use markdown de títulos de petição (##); use cláusulas numeradas (CLÁUSULA 1ª — …).
+- Inclua espaços para assinaturas das partes ao final.
+- Honorários iniciais, intermediários e finais devem aparecer nas cláusulas conforme informados.
+- Objeto = tipo de benefício/ação informado; forma de pagamento e foro conforme o formulário.
+- Instruções para a IA (campo instrucoes_ia / contexto / observacoes), se houver, têm prioridade sobre o tom padrão.
+
+ESTRUTURA OBRIGATÓRIA:
+1. Título: CONTRATO DE HONORÁRIOS ADVOCATÍCIOS
+2. Qualificação das partes (advogado/escritório e cliente)
+3. Objeto do contrato
+4. Dos honorários (iniciais, intermediários, finais/êxito) e forma de pagamento
+5. Obrigações do advogado
+6. Obrigações do cliente
+7. Rescisão
+8. Disposições gerais
+9. Foro
+10. Local, data e assinaturas
+
+Gere o texto integral do contrato, pronto para revisão e assinatura.`
+
+const PROMPT_PROCURACAO_CACHEABLE = `Você é um advogado previdenciarista. Redija uma PROCURAÇÃO AD JUDICIA ET EXTRA completa e formal.
+
+REGRAS:
+- Use APENAS os dados do formulário (DADOS DO CASO) e a identidade do outorgado.
+- Tipo: ad judicia et extra, com poderes gerais e especiais.
+- Inclua representação perante o INSS (agências e canais digitais) quando indicado.
+- Liste os poderes especiais marcados no formulário (campo poderes_especiais / poderes_especiais_rotulos).
+- Não invente dados cadastrais.
+- Linguagem forense clara, em português do Brasil.
+- Sem markdown de petição (##); texto contínuo com parágrafos e, se útil, alíneas.
+- Instruções para a IA (instrucoes_ia / contexto / observacoes), se houver, têm prioridade sobre o tom padrão.
+
+ESTRUTURA OBRIGATÓRIA:
+1. Título: PROCURAÇÃO AD JUDICIA ET EXTRA
+2. Qualificação do outorgante (cliente)
+3. Qualificação do outorgado (advogado, OAB, escritório)
+4. Outorga de poderes gerais ad judicia et extra
+5. Poderes especiais (somente os marcados)
+6. Representação perante o INSS (quando aplicável)
+7. Local, data e assinatura do outorgante (com espaço para reconhecimento, se cabível)
+
+Gere o texto integral da procuração, pronto para revisão e assinatura.`
+
+export function getSystemPrompt(
+  agentType: string,
+  adv: any,
+  cli: any,
+  formData?: Record<string, unknown> | null,
+): string {
+  const { cacheable, dynamic } = getSystemPromptParts(
+    agentType,
+    adv,
+    cli,
+    formData,
+  )
+  return `${cacheable}\n\n${dynamic}`
 }
 
 /**
@@ -312,25 +456,31 @@ CONCORDÂNCIA EM TODA A PEÇA (sem exceção):
   }
 }
 
-function buildPromptSalMatRural(
+type SmRuralCtx = {
+  juizoCompetente: string
+  cidadeEscritorio: string
+  enderecoAutor: string
+  municipioAutor: string
+  ufAutor: string
+  bairroAutor: string
+  zonaAutor: string
+  bairroDuplicadoNoLogradouro?: boolean
+  municipioUfAutor?: string
+  motivoInss?: string
+  nomeParteAutora?: string
+  docsProvaRural?: readonly DocProvaRural[]
+}
+
+/**
+ * Separa o modelo SM rural em template estável (cache) e variáveis do caso.
+ * O template referencia "DADOS DESTA GERAÇÃO" em vez de interpolar valores.
+ */
+function buildPromptSalMatRuralParts(
   dataParto: string | null,
   sexoCriancaRaw: string,
   sexoAutorRaw: string,
-  ctx: {
-    juizoCompetente: string
-    cidadeEscritorio: string
-    enderecoAutor: string
-    municipioAutor: string
-    ufAutor: string
-    bairroAutor: string
-    zonaAutor: string
-    bairroDuplicadoNoLogradouro?: boolean
-    municipioUfAutor?: string
-    motivoInss?: string
-    nomeParteAutora?: string
-    docsProvaRural?: readonly DocProvaRural[]
-  },
-): string {
+  ctx: SmRuralCtx,
+): { cacheable: string; dynamic: string } {
   if (!dataParto) {
     throw new Error(ERRO_DATA_FATO_AUSENTE)
   }
@@ -388,14 +538,35 @@ TESE DE CARÊNCIA (NÃO APLICAR NESTE CASO):
 - Ainda assim cite o trecho curto fixo das ADIs apenas como proteção à maternidade (não como tese de carência).
 `
 
-  return `
+  const dynamic = `
+=== DADOS DESTA GERAÇÃO (obrigatório — use estes valores nos marcadores) ===
+${generoAutor.bloco}
+
+${generoCrianca}
+
+Subtítulo FIXO em <<<SUBTITULO>>>: ${generoAutor.subtitulo}
+Juízo competente (<<<ENDERECO>>>): ${ctx.juizoCompetente}
+Endereço FIXO da parte autora (qualificação): ${enderecoFixo}
+Município/UF da parte autora: ${munUf}
+Comunidade/povoado (síntese): ${comunidade || '(não repetir / não informado)'}
+Zona: ${zonaTxt || '(não informada)'}
+Nome da parte autora (caixa de título): ${nomeParte || '(ver formulário / DADOS DO CASO)'}
+Salário mínimo na data do parto: ${smValor.mensalFmt} (vigência desde ${smValor.dataVigenciaFmt})
+Valor da causa (4×): ${smValor.totalFmt} (${smValor.total.toLocaleString('pt-BR')} reais)
+Nota da planilha: ${smValor.nota}
+Motivo INSS: ${motivoInss || '(não informado)'}
+Cidade do escritório (somente assinatura — NÃO usar no endereçamento): ${ctx.cidadeEscritorio || '[Cidade]/[UF]'}
+Documentos-chave anexados: ${docsProva.length ? docsProva.map((d) => d.nomePeticao).join('; ') : '(nenhum específico)'}
+${blocoDocsRurais}
+${blocoTeseCarencia}
+`
+
+  const cacheable = `
 Você é um advogado previdenciarista especializado com 20 anos de experiência.
 Gere uma PETIÇÃO INICIAL COMPLETA para Salário-Maternidade — Segurado Especial no JEF.
 Modelo-base editável (conteúdo Fernando): lib/templates/peticao-salario-maternidade.md
 
-${generoAutor.bloco}
-
-${generoCrianca}
+Use SEMPRE os valores de "DADOS DESTA GERAÇÃO" (bloco dinâmico) para juízo, endereço, município/UF, gênero, subtítulo, salário mínimo, valor da causa, motivo INSS, tese de carência e documentos.
 
 ABERTURA DA PEÇA (clareza obrigatória — ordem fixa):
 1) <<<QUALIFICACAO>>>: um único parágrafo corrido com qualificação COMPLETA da autora — nome, nacionalidade, estado civil, profissão, data de nascimento, CPF, RG (só se informado), endereço completo, menção aos procuradores, e pedido para propor a presente ação. Sem frases soltas ou trechos incoerentes.
@@ -407,23 +578,18 @@ QUALIFICAÇÃO FIXA DO INSS (copie em <<<EM_FACE>>>, sem alterar dados cadastrai
 ${textoQualificacaoInssFixa()}
 
 FORMATAÇÃO DE NOMES (obrigatório no texto gerado):
-- Escreva o nome completo da parte autora${nomeParte ? ` ("${nomeParte}")` : ''} em caixa de título (não em CAIXA ALTA), em todas as menções.
+- Escreva o nome completo da parte autora (ver DADOS DESTA GERAÇÃO) em caixa de título (não em CAIXA ALTA), em todas as menções.
 - Escreva "INSS" e "Instituto Nacional do Seguro Social" sempre nessas formas (o sistema aplica negrito na renderização).
 - Texto corrido em caixa de sentença. NUNCA parágrafos inteiros em CAIXA ALTA (exceto título da ação, títulos de seção FATOS/DIREITO/PEDIDOS e subtítulos "DA …:").
 
-SALÁRIO MÍNIMO / VALOR DA CAUSA (obrigatório — valores oficiais do sistema, NÃO invente):
-- Use o salário mínimo vigente na DATA DO PARTO (fato gerador): ${smValor.mensalFmt} (vigência desde ${smValor.dataVigenciaFmt}).
-- Valor da causa = 4 × esse salário = ${smValor.totalFmt}.
-- NÃO use o salário mínimo de ${new Date().getFullYear()} se a data do parto for anterior.
-- Na PLANILHA, a nota deve indicar a data de vigência ${smValor.dataVigenciaFmt} (não só o ano).
+SALÁRIO MÍNIMO / VALOR DA CAUSA (obrigatório — valores oficiais em DADOS DESTA GERAÇÃO, NÃO invente):
+- Use o salário mínimo e o valor da causa informados em DADOS DESTA GERAÇÃO (já calculados na data do parto).
+- NÃO use o salário mínimo do ano corrente se a data do parto for anterior.
+- Na PLANILHA, a nota deve indicar a data de vigência informada (não só o ano).
 - Fonte: lib/legal/salario-minimo.json (já consultada pelo sistema).
 
 CITAÇÕES LEGAIS PERMITIDAS (lista fechada — NÃO invente lei, súmula, tema ou acórdão fora desta lista; catálogo em lib/legal/referencias.ts):
 ${listaCitacoes}
-
-${blocoDocsRurais}
-
-${blocoTeseCarencia}
 
 FORMATO OBRIGATÓRIO (PRIORIDADE MÁXIMA — sobrescreve as regras genéricas de hierarquia/fechamento abaixo):
 A saída DEVE começar com <<<SM_RURAL_V2>>> e usar EXATAMENTE os marcadores abaixo, nesta ordem.
@@ -440,31 +606,30 @@ prioridade_menor: false
 <<<END_META>>>
 
 <<<ENDERECO>>>
-AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${ctx.juizoCompetente}
+AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE [juízo de DADOS DESTA GERAÇÃO]
 <<<END_ENDERECO>>>
 
 <<<QUALIFICACAO>>>
-[Parágrafo corrido na ORDEM FORENSE, flexionando pelo sexo da parte autora:
+[Parágrafo corrido na ORDEM FORENSE, flexionando pelo sexo da parte autora (DADOS DESTA GERAÇÃO):
 "Nome, nacionalidade, estado civil, profissão, nascid[oa] em DD/MM/AAAA, portador[a] do CPF nº … e do RG nº …, residente e domiciliad[oa] em …, por intermédio de seus procuradores, vem … propor a presente."
 - Inclua data de nascimento (campo data_nascimento) e estado civil (campo estado_civil) quando informados.
 - CPF da autora: obrigatório se informado no formulário.
 - RG: só mencione se o RG estiver informado; se vazio, OMITA qualquer menção a RG — nunca "RG não informado".
 - Dados ausentes são OMITIDOS — nunca presumidos.]
-[ENDEREÇO — valor FIXO do sistema: use EXATAMENTE a string abaixo após "residente e domiciliad[oa] na" / "domiciliad[oa] na". NÃO reescreva, NÃO acrescente povoado/bairro se já estiver no logradouro, NÃO altere o CEP (formato Correios 00000-000, sem ponto milhar):
-"${enderecoFixo}"]
+[ENDEREÇO — valor FIXO do sistema: use EXATAMENTE o "Endereço FIXO da parte autora" de DADOS DESTA GERAÇÃO após "residente e domiciliad[oa] na" / "domiciliad[oa] na". NÃO reescreva, NÃO acrescente povoado/bairro se já estiver no logradouro, NÃO altere o CEP (formato Correios 00000-000, sem ponto milhar).]
 [NÃO use o endereço do escritório na qualificação — use o domicílio da parte autora.]
 <<<END_QUALIFICACAO>>>
 
 <<<TITULO>>>
 AÇÃO ORDINÁRIA DE CONCESSÃO DE BENEFÍCIO PREVIDENCIÁRIO — SALÁRIO-MATERNIDADE RURAL
 <<<SUBTITULO>>>
-${generoAutor.subtitulo}
+[subtítulo FIXO de DADOS DESTA GERAÇÃO]
 <<<END_TITULO>>>
 
 IMPORTANTE SOBRE TÍTULO (OBRIGATÓRIO):
 - Em <<<TITULO>>> coloque APENAS a linha da ação (CAIXA ALTA permitida), SEM subtítulo e SEM artefatos << >> ou <<>>.
 - Preferir exatamente: "AÇÃO ORDINÁRIA DE CONCESSÃO DE BENEFÍCIO PREVIDENCIÁRIO — SALÁRIO-MATERNIDADE RURAL"
-- O subtítulo "${generoAutor.subtitulo}" vai SOMENTE em <<<SUBTITULO>>>, UMA única vez.
+- O subtítulo de DADOS DESTA GERAÇÃO vai SOMENTE em <<<SUBTITULO>>>, UMA única vez.
 - NÃO repita o subtítulo dentro de <<<TITULO>>> nem cole título+subtítulo no mesmo bloco.
 - NÃO invente << >> / marcadores extras entre título e subtítulo.
 
@@ -486,7 +651,7 @@ DA PRIORIDADE DE TRAMITAÇÃO:
 | Data de nascimento da autora | [campo data_nascimento — dd/mm/aaaa; omita a linha se vazio] |
 | Estado civil | [campo estado_civil — omita a linha se vazio] |
 | CPF da autora | [campo cpf — omita a linha se vazio] |
-| Município/UF | ${munUf} |
+| Município/UF | [Município/UF de DADOS DESTA GERAÇÃO] |
 | Idade no Req. Adm. | [idade — se desconhecida, use "Não informada"] |
 | Pedido | Salário-Maternidade – Segurado Especial |
 | Criança | [nome da criança; se houver CPF da criança (cpf_crianca), acrescente " — CPF …"; omita CPF se vazio] |
@@ -508,20 +673,20 @@ DA PRIORIDADE DE TRAMITAÇÃO:
 
 <<<III_SINTESE_ANTES>>>
 [1–3 parágrafos narrando SOMENTE os fatos das fontes (formulário, PDF importado, contexto/observações/extras) sobre a parte autora e a atividade rural — respeitando o sexo informado. Use forma_exercicio e local_atividade se informados. Atividade, período, local, cultivo, composição e economia familiar só entram se informados. Com poucos dados, seja breve: apresente a parte autora como segurado(a) especial que pleiteia o benefício, reproduza os períodos informados e deixe o desenvolvimento para a fundamentação jurídica.]
-[OBRIGATÓRIO: cite o município ${munUf}${comunidade ? ` e ${comunidade}` : ''}${zonaTxt ? `, em ${zonaTxt}` : ''} como domicílio da parte autora (só afirme que a atividade rural é exercida nesse local se as fontes indicarem o local da atividade). NÃO use genéricos como "no interior do Estado do Maranhão" sem nomear o município.]
-[ENDEREÇO nas seções III/IV: a qualificação já trouxe o endereço completo. Nas demais menções use APENAS o município (${munUf}) — NÃO repita logradouro/nº/povoado/CEP em toda frase.]
+[OBRIGATÓRIO: cite o município/UF (e comunidade/zona se houver) de DADOS DESTA GERAÇÃO como domicílio da parte autora (só afirme que a atividade rural é exercida nesse local se as fontes indicarem o local da atividade). NÃO use genéricos como "no interior do Estado do Maranhão" sem nomear o município.]
+[ENDEREÇO nas seções III/IV: a qualificação já trouxe o endereço completo. Nas demais menções use APENAS o município/UF — NÃO repita logradouro/nº/povoado/CEP em toda frase.]
 [Último parágrafo deve terminar com: A seguir, a linha do tempo dos fatos relevantes do caso:]
 <<<END_III_ANTES>>>
 
 <<<TIMELINE>>>
-{"nome":"[NOME DA PARTE AUTORA]","atividade":"[OBRIGATÓRIO: 'Agricultor' se sexo masculino; 'Agricultora' se sexo feminino; NUNCA use Agricultora para autor masculino]","local":"${munUf}","estilo":"horizontal","eventos":[{"data":"AAAA ou dd/mm/aaaa (informada nas fontes)","titulo":"Evento curto","detalhe":"detalhe opcional"},{"data":"...","titulo":"...","detalhe":"..."}]}
+{"nome":"[NOME DA PARTE AUTORA]","atividade":"[OBRIGATÓRIO: 'Agricultor' se sexo masculino; 'Agricultora' se sexo feminino; NUNCA use Agricultora para autor masculino]","local":"[Município/UF de DADOS DESTA GERAÇÃO]","estilo":"horizontal","eventos":[{"data":"AAAA ou dd/mm/aaaa (informada nas fontes)","titulo":"Evento curto","detalhe":"detalhe opcional"},{"data":"...","titulo":"...","detalhe":"..."}]}
 <<<END_TIMELINE>>>
 
 <<<III_SINTESE_DEPOIS>>>
 [Parágrafos após a timeline, nesta ordem mínima:
 1) nascimento do filho/filha conforme gênero (data e nome informados);
 2) requerimento administrativo (data/NB se informados);
-3) resumo claro do indeferimento e do motivo informado pelo INSS${motivoInss ? ` ("${motivoInss}")` : ''};
+3) resumo claro do indeferimento e do motivo informado pelo INSS (ver DADOS DESTA GERAÇÃO);
 4) crítica jurídica que ataque ESSE motivo (não outro).]
 [Período gestacional: só afirme trabalho durante a gestação ou nos meses anteriores ao parto se as fontes informarem (ex.: campo tempo_trabalho_parto, contexto). Não narre carência como fato se não estiver nas fontes.]
 [PROIBIDO listar provas aqui. NÃO escreva linhas "Documento — explicação". Provas vão SOMENTE em <<<IV_PROVAS>>>]
@@ -551,8 +716,8 @@ Cite apenas as normas da lista fechada acima. Use obrigatoriamente:
 - ${REF_SM_ART_71}; ${REF_SM_ART_39_PU}; ${REF_SM_CF_7_XVIII}
 - Trecho fixo: "${FUND_ADI_2110_2111}"
 - Trecho fixo: "${FUND_TEMA_533_STJ}"
-${teseCarencia ? `- Desenvolva a TESE DE CARÊNCIA (trecho obrigatório já fornecido neste prompt).` : `- NÃO construa tese de dispensa de carência; ataque o motivo informado.`}
-${docsProva.length ? `- Cite EXPRESSAMENTE na fundamentação os documentos-chave anexados: ${docsProva.map((d) => d.nomePeticao).join('; ')}.` : '- Não cite Certidão de Nascido Vivo / CadÚnico / Bolsa Família se não estiverem anexados.'}
+- Siga a orientação de TESE DE CARÊNCIA em DADOS DESTA GERAÇÃO.
+- Se DADOS DESTA GERAÇÃO listar documentos-chave, cite-os EXPRESSAMENTE; senão não cite Certidão de Nascido Vivo / CadÚnico / Bolsa Família.
 Não invente número de lei, súmula, tema ou acórdão.]
 <<<END_V>>>
 
@@ -570,7 +735,7 @@ viii. [destaque de honorários contratuais de [honorários]% em favor do escrit�
 <<<FECHAMENTO>>>
 Protesta o alegado por todos os meios admitidos em direito, especialmente o depoimento pessoal da parte autora e das testemunhas que comparecerão em audiência, independente de intimação.
 
-Dá-se à causa o valor de ${smValor.totalFmt} (${smValor.total.toLocaleString('pt-BR')} reais), renunciando-se a eventual excedente da alçada do Juizado Especial Federal, especificamente para fins de fixação da competência.
+Dá-se à causa o valor informado em DADOS DESTA GERAÇÃO (valor da causa), renunciando-se a eventual excedente da alçada do Juizado Especial Federal, especificamente para fins de fixação da competência.
 
 Termos em que, pede e espera deferimento.
 
@@ -581,31 +746,31 @@ OAB/[UF] nº [número]
 <<<PLANILHA>>>
 | Campo | Valor |
 | --- | --- |
-| 1º Mês de benefício | ${smValor.mensalFmt} |
-| 2º Mês de benefício | ${smValor.mensalFmt} |
-| 3º Mês de benefício | ${smValor.mensalFmt} |
-| 4º Mês de benefício | ${smValor.mensalFmt} |
-| TOTAL | ${smValor.totalFmt} |
-nota: ${smValor.nota}
+| 1º Mês de benefício | [salário mínimo de DADOS DESTA GERAÇÃO] |
+| 2º Mês de benefício | [idem] |
+| 3º Mês de benefício | [idem] |
+| 4º Mês de benefício | [idem] |
+| TOTAL | [valor da causa de DADOS DESTA GERAÇÃO] |
+nota: [nota da planilha de DADOS DESTA GERAÇÃO]
 <<<END_PLANILHA>>>
 
 REGRAS:
 - Tom formal, humanizado e persuasivo — a humanização vem da redação, NUNCA de fatos acrescentados (ver FATOS vs. ARGUMENTAÇÃO)
 - Usar EXATAMENTE os dados fornecidos pelo usuário, e SOMENTE eles como fatos do caso
-- Endereço da parte autora na qualificação: reproduzir EXATAMENTE "${enderecoFixo}" (sem reescrever). CEP sempre no formato 00000-000 (sem ponto).
-- Após a qualificação (síntese fática, provas, fundamentação): citar só o município ${munUf}; não repetir o endereço completo nem o nome do povoado em toda frase.
-- Endereçamento SEM "Comarca"; juízo = "${ctx.juizoCompetente}" (NUNCA "${ctx.cidadeEscritorio || 'cidade do escritório'}" no endereçamento)
+- Endereço da parte autora na qualificação: reproduzir EXATAMENTE o endereço FIXO de DADOS DESTA GERAÇÃO (sem reescrever). CEP sempre no formato 00000-000 (sem ponto).
+- Após a qualificação (síntese fática, provas, fundamentação): citar só o município/UF; não repetir o endereço completo nem o nome do povoado em toda frase.
+- Endereçamento SEM "Comarca"; juízo = juízo de DADOS DESTA GERAÇÃO (NUNCA a cidade do escritório no endereçamento)
 - Qualificação do INSS: use a redação FIXA fornecida (autarquia federal, sede Brasília/DF, CNPJ/endereço das constantes, Procuradoria Federal) — NUNCA invente agência, CNPJ, endereço ou e-mail
-- Cite STF ADIs 2.110 e 2.111, julgamento 28/03/2024, com o texto fixo acima; ${teseCarencia ? 'desenvolva a tese de carência neste caso' : 'NÃO desenvolva tese de carência neste caso'}
+- Cite STF ADIs 2.110 e 2.111, julgamento 28/03/2024, com o texto fixo acima; siga a tese de carência conforme DADOS DESTA GERAÇÃO
 - Cite SOMENTE normas da lista fechada deste prompt
 - Declaração de sindicato: prova complementar — NÃO mencionar art. 106, III, Lei 8.213
 - Incluir checklist "Autodeclaração de segurado especial (art. 38-B, §2º, Lei 8.213/91)" nas provas
 - Em <<<IV_PROVAS>>>: SOMENTE lista com ✓ no formato "Nome do documento — explicação". Nunca parágrafos. Renderizadas em caixas cinza com check verde DENTRO da seção IV.
 - Em <<<I_PRELIMINARES>>>: cada tema em subtítulo próprio "DA …:" (ex.: DA GRATUIDADE DA JUSTIÇA:, DA PRIORIDADE…).
-- Na TIMELINE: até 7 eventos, SOMENTE com fatos e datas presentes nas fontes (ex.: período rural informado, nascimento da criança, requerimento, indeferimento). Se houver poucos fatos datados, use poucos eventos — NUNCA crie eventos ("início do labor na infância", "casamento", "trabalho na gestação") nem datas estimadas. O sistema pode sobrescrever este bloco com a configuração do usuário (estilo: horizontal | vertical | none). Local da timeline = município da parte autora (${munUf}), NÃO a cidade do escritório.
+- Na TIMELINE: até 7 eventos, SOMENTE com fatos e datas presentes nas fontes (ex.: período rural informado, nascimento da criança, requerimento, indeferimento). Se houver poucos fatos datados, use poucos eventos — NUNCA crie eventos ("início do labor na infância", "casamento", "trabalho na gestação") nem datas estimadas. O sistema pode sobrescrever este bloco com a configuração do usuário (estilo: horizontal | vertical | none). Local da timeline = município da parte autora, NÃO a cidade do escritório.
 - prioridade_menor: true se a parte autora for menor de 18 anos
-- Local/data da assinatura: o sistema completa com a cidade do escritório (${ctx.cidadeEscritorio || '[Cidade]/[UF]'}) — no FECHAMENTO NÃO escreva a linha de cidade/data
-- Valor da causa: ${smValor.totalFmt} (4 × salário mínimo ${smValor.mensalFmt} vigente desde ${smValor.dataVigenciaFmt} na data do parto)
+- Local/data da assinatura: o sistema completa com a cidade do escritório — no FECHAMENTO NÃO escreva a linha de cidade/data
+- Valor da causa: use DADOS DESTA GERAÇÃO
 - Texto corrido em caixa de sentença. NUNCA escreva parágrafos inteiros em CAIXA ALTA (exceto títulos/cabeçalhos).
 - Copie os nomes dos marcadores EXATAMENTE, com underscores: <<<END_III_ANTES>>> (nunca <<<ENDIIANTES>>>). Todo bloco aberto DEVE ser fechado.
 - Os marcadores são instruções internas do sistema: não os explique, não os repita fora do formato e não os deixe no meio do texto jurídico.
@@ -613,6 +778,8 @@ REGRAS:
 - NUNCA deixe seções I–VI vazias (com poucos fatos, apoie-se na argumentação jurídica — nunca em fatos presumidos). NUNCA corte no meio da frase. Pedidos VI devem ter i. até viii. completos.
 - Pedido iii: use exatamente "averbação do período de atividade rural no CNIS" (NÃO diga "carência rural").
 `
+
+  return { cacheable, dynamic }
 }
 
 // Mantém referência para compatibilidade de imports acidentais

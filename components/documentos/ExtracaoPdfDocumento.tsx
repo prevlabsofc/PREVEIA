@@ -343,9 +343,9 @@ export function ExtracaoPdfDocumento({
     })
     const resultado = await inserirNaPeticaoOuCopiar(texto)
     if (resultado === 'inserido') {
-      setFeedback('Contexto enviado à petição ativa. Abrindo Agentes…')
+      setFeedback('Contexto enviado à petição ativa. Abrindo Petição…')
     } else {
-      setFeedback('Nenhuma petição ativa — texto copiado. Abrindo Agentes com pré-preenchimento…')
+      setFeedback('Nenhuma petição ativa — texto copiado. Abrindo Petição com pré-preenchimento…')
     }
     const qs = new URLSearchParams()
     if (clientId) qs.set('clienteId', clientId)

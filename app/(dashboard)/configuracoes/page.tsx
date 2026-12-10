@@ -4,10 +4,13 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink } from 'lucide-react'
+import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { pedirTutorialNovamente } from '@/lib/tutorial'
 import { ModulosEscritorio } from '@/components/configuracoes/ModulosEscritorio'
+import { MeusDadosTab } from '@/components/configuracoes/MeusDadosTab'
 import { GoogleIcon } from '@/components/auth/GoogleSignInButton'
+import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import {
   ASSINATURA_MAX_BYTES,
@@ -22,6 +25,7 @@ import {
   mensagemErroGoogleOAuth,
 } from '@/lib/auth/google-oauth'
 import type { UserIdentity } from '@supabase/supabase-js'
+import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
 
 const PLANO_NOMES: Record<string, string> = {
   trial: 'Trial',
@@ -41,6 +45,7 @@ export default function ConfiguracoesPage() {
   const [me, setMe] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('pessoal')
+  const [highlightCampo, setHighlightCampo] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -76,17 +81,38 @@ export default function ConfiguracoesPage() {
       const params = new URLSearchParams(window.location.search)
       const tabParam = params.get('tab')
       if (tabParam) setTab(tabParam)
+      const campoParam = params.get('campo')
+      if (campoParam) setHighlightCampo(campoParam)
 
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
+
       const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+
+      // Sync email auth → lawyers após confirmação de troca
+      if (user.email && data && data.email !== user.email) {
+        await supabase.from('lawyers').update({ email: user.email }).eq('id', user.id)
+        data.email = user.email
+      }
+
       setMe(data)
+      const wa = data?.whatsapp || data?.phone || ''
       setForm({
         ...(data || {}),
+        email: user.email || data?.email || '',
+        whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
         cor_peticao: data?.cor_peticao || '#1d4ed8',
         estilo_peticao: data?.estilo_peticao === 'classico' ? 'classico' : 'moderno',
         cidade: data?.cidade || '',
-        estado: data?.estado || data?.oab_uf || 'SP',
+        estado: data?.estado || data?.oab_uf || '',
+        endereco_mesmo_escritorio: data?.endereco_mesmo_escritorio !== false,
+        endereco_cep: data?.endereco_cep || '',
+        endereco_logradouro: data?.endereco_logradouro || '',
+        endereco_numero: data?.endereco_numero || '',
+        endereco_complemento: data?.endereco_complemento || '',
+        endereco_bairro: data?.endereco_bairro || '',
+        endereco_cidade: data?.endereco_cidade || '',
+        endereco_uf: data?.endereco_uf || data?.estado || '',
       })
       setCorPeticao(data?.cor_peticao || '#1d4ed8')
       if (data?.signature_url) {
@@ -143,7 +169,12 @@ export default function ConfiguracoesPage() {
     if (!me) return
     setSaving(true)
     const { id, email, role, created_at, ...updatable } = form
-    await supabase.from('lawyers').update(updatable).eq('id', me.id)
+    // OABs são geridas em lawyer_oabs; mantém oab_* só se vieram do sync da principal.
+    const payload = {
+      ...updatable,
+      trfs_atuacao: Array.isArray(form.trfs_atuacao) ? form.trfs_atuacao : [],
+    }
+    await supabase.from('lawyers').update(payload).eq('id', me.id)
     setSaving(false)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -251,12 +282,11 @@ export default function ConfiguracoesPage() {
   )
 
   const tabs = [
-    { id: 'pessoal', label: 'Dados Pessoais', icon: User },
+    { id: 'pessoal', label: 'Meus dados', icon: User },
     { id: 'profissional', label: 'Profissional', icon: Briefcase },
     { id: 'escritorio', label: 'Escritório', icon: Building2 },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
     { id: 'assinatura', label: 'Assinatura Digital', icon: PenTool },
-    { id: 'honorarios', label: 'Honorários', icon: Percent },
     { id: 'plano', label: 'Plano', icon: CreditCard },
     { id: 'seguranca', label: 'Segurança', icon: Lock },
   ]
@@ -273,8 +303,24 @@ export default function ConfiguracoesPage() {
   return (
     <div className="p-8 max-w-4xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1 flex items-center gap-2"><Settings size={28} color="#D4AF37"/> <span className="text-gradient-gold">Configurações</span></h1>
-        <p className="" style={{ color: isLight ? '#5E5E5E' : undefined }}>Gerencie seus dados e preferências</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-black mb-1 flex items-center gap-2"><Settings size={28} color="#D4AF37"/> <span className="text-gradient-gold">Configurações</span></h1>
+            <p className="" style={{ color: isLight ? '#5E5E5E' : undefined }}>Gerencie seus dados e preferências</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => pedirTutorialNovamente()}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
+            style={{
+              border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(212,175,55,0.35)',
+              color: isLight ? '#1E1E1E' : '#D4AF37',
+              background: isLight ? '#fff' : 'rgba(212,175,55,0.08)',
+            }}
+          >
+            <Compass size={15} /> Ver tutorial novamente
+          </button>
+        </div>
       </motion.div>
 
       <div className="flex gap-2 mb-6 flex-wrap">
@@ -291,38 +337,30 @@ export default function ConfiguracoesPage() {
       </div>
 
       <GlassCard intensity={0.3} style={{ padding: 28 }}>
-        {tab === 'pessoal' && (
-          <div className="space-y-4">
-            <div><label className={labelCls} style={{ color: '#bbb' }}>Nome completo</label>
-              <input value={form.name || ''} onChange={e => set('name', e.target.value)} className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
-            <div><label className={labelCls} style={{ color: '#bbb' }}>Email</label>
-              <input value={form.email || ''} disabled className={inputCls} style={{ height: 48, opacity: 0.5 }} spellCheck={true}/></div>
-            <div><label className={labelCls} style={{ color: '#bbb' }}>Telefone / WhatsApp</label>
-              <input value={form.phone || ''} onChange={e => set('phone', e.target.value)} placeholder="(99) 99999-9999" className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
-            <div><label className={labelCls} style={{ color: '#bbb' }}>CPF</label>
-              <input 
-                value={form.cpf ? form.cpf.replace(/(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})/, '$1.***.***-$4') : ''}
-                readOnly
-                onClick={() => {
-                  const real = prompt('Digite o CPF completo para editar:', form.cpf || '')
-                  if (real !== null) set('cpf', real)
-                }}
-                className={inputCls} 
-                style={{ height: 48, cursor: 'pointer' }} spellCheck={true} /></div>
-            <SaveBtn saving={saving} saved={saved} onClick={salvar}/>
-          </div>
+        {tab === 'pessoal' && me && (
+          <MeusDadosTab
+            me={me}
+            form={form}
+            set={set}
+            setForm={setForm}
+            supabase={supabase}
+            isLight={isLight}
+            highlightCampo={highlightCampo}
+          />
         )}
 
         {tab === 'profissional' && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className={labelCls} style={{ color: '#bbb' }}>Número OAB</label>
-                <input value={form.oab_number || ''} onChange={e => set('oab_number', e.target.value)} className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
-              <div><label className={labelCls} style={{ color: '#bbb' }}>UF da OAB</label>
-                <select value={form.oab_uf || 'SP'} onChange={e => set('oab_uf', e.target.value)} className={inputCls} style={{ height: 48 }}>
-                  {UFS.map(uf => <option key={uf} value={uf} style={{ background: '#111' }}>{uf}</option>)}
-                </select></div>
-            </div>
+            {me?.id && (
+              <OabsERegioes
+                lawyerId={me.id}
+                trfsAtuacaoInicial={form.trfs_atuacao}
+                onTrfsChange={(trfs) => set('trfs_atuacao', trfs)}
+                isLight={isLight}
+                labelCls={labelCls}
+                inputCls={inputCls}
+              />
+            )}
             <div><label className={labelCls} style={{ color: '#bbb' }}>Especialidade</label>
               <input value={form.specialty || ''} onChange={e => set('specialty', e.target.value)} placeholder="Direito Previdenciário" className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
             <div>
@@ -587,15 +625,6 @@ export default function ConfiguracoesPage() {
             {assinaturaMsg && (
               <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>{assinaturaMsg}</p>
             )}
-          </div>
-        )}
-
-        {tab === 'honorarios' && (
-          <div className="space-y-4">
-            <div><label className={labelCls} style={{ color: '#bbb' }}>Percentual de honorários contratuais padrão (%)</label>
-              <input type="number" value={form.fee_percent || ''} onChange={e => set('fee_percent', e.target.value)} placeholder="30" className={inputCls} style={{ height: 48 }}/>
-              <p className="text-xs mt-1.5" style={{ color: isLight ? '#5E5E5E' : undefined }}>Este percentual será sugerido automaticamente nas petições geradas.</p></div>
-            <SaveBtn saving={saving} saved={saved} onClick={salvar}/>
           </div>
         )}
 

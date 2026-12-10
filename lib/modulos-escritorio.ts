@@ -5,6 +5,7 @@
 
 export type ModuloId =
   | 'dashboard'
+  | 'institucional'
   | 'documentos'
   | 'clientes'
   | 'modelos'
@@ -51,12 +52,20 @@ export const MODULOS_CATALOGO: DefinicaoModulo[] = [
     motivoLocked: 'Ponto de entrada do sistema',
     secao: 'PRINCIPAL',
   },
+  {
+    id: 'institucional',
+    href: '/institucional',
+    label: 'Institucional',
+    locked: true,
+    motivoLocked: 'Dados do escritório sempre acessíveis',
+    secao: 'PRINCIPAL',
+  },
   { id: 'documentos', href: '/documentos', label: 'Documentos', locked: false, secao: 'PRINCIPAL' },
   { id: 'clientes', href: '/clientes', label: 'Clientes', locked: false, secao: 'PRINCIPAL' },
   { id: 'modelos', href: '/modelos', label: 'Modelos', locked: false, secao: 'PRINCIPAL' },
   { id: 'equipe', href: '/equipe', label: 'Minha Equipe', locked: false, secao: 'GESTÃO' },
   { id: 'chat', href: '/chat', label: 'Chat Interno', locked: false, secao: 'GESTÃO' },
-  { id: 'agentes', href: '/agentes', label: 'Agentes IA', locked: false, secao: 'SISTEMA' },
+  { id: 'agentes', href: '/agentes', label: 'Petição', locked: false, secao: 'SISTEMA' },
   {
     id: 'analise-previdenciaria',
     href: '/analise-previdenciaria',
@@ -67,7 +76,8 @@ export const MODULOS_CATALOGO: DefinicaoModulo[] = [
   { id: 'ia', href: '/ia', label: 'IA Geral', locked: false, secao: 'TOPO' },
   { id: 'ferramentas', href: '/ferramentas', label: 'Ferramentas', locked: false, secao: 'SISTEMA' },
   { id: 'processos', href: '/processos', label: 'Processos', locked: false, secao: 'SISTEMA' },
-  { id: 'honorarios', href: '/honorarios', label: 'Honorários', locked: false, secao: 'SISTEMA' },
+  /** id legado `honorarios`; rota e rótulo atualizados para Contratos. */
+  { id: 'honorarios', href: '/contratos', label: 'Contratos', locked: false, secao: 'SISTEMA' },
   { id: 'prazos', href: '/prazos', label: 'Prazos', locked: false, secao: 'SISTEMA' },
   {
     id: 'assinatura',
@@ -105,6 +115,8 @@ const HREF_PARA_ID: Record<string, ModuloId> = Object.fromEntries(
 
 export function moduloIdPorHref(href: string): ModuloId | null {
   const path = href.split('?')[0].replace(/\/$/, '') || '/'
+  // Rota legada /honorarios → mesmo módulo Contratos
+  if (path === '/honorarios' || path.startsWith('/honorarios/')) return 'honorarios'
   if (HREF_PARA_ID[path]) return HREF_PARA_ID[path]
   // Prefixo: /clientes/xyz → clientes
   const found = MODULOS_CATALOGO.find(

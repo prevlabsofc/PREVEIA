@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Loader2, Save, Shield, Copy, Eye } from 'lucide-react'
+import { Loader2, Save, Shield, Copy, Eye } from 'lucide-react'
 import { ModeloEditor } from '@/components/modelos/ModeloEditor'
 import {
   obterModeloPorId,
@@ -182,9 +182,6 @@ function EditarModeloContent() {
     <div className="p-8 max-w-5xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
         <div className="flex items-center gap-3 mb-6 flex-wrap">
-          <Link href="/modelos" className="flex items-center gap-2 text-sm" style={{ color: '#D4AF37' }}>
-            <ArrowLeft size={16} /> Voltar aos modelos
-          </Link>
           <div className="flex-1" />
           {protegido && (
             <span

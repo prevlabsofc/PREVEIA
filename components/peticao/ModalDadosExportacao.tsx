@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Loader2, Save } from 'lucide-react'
+import { useEscapeKey } from '@/lib/use-escape-key'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { normalizarEstiloPeticao } from '@/lib/peticao-export'
 
@@ -42,6 +43,8 @@ export function ModalDadosExportacao({
     setEstilo(normalizarEstiloPeticao(estiloAtual))
     setSalvarPerfil(false)
   }, [open, initial, estiloAtual])
+
+  useEscapeKey(open, onClose)
 
   if (!open) return null
 
