@@ -56,6 +56,8 @@ export type MetricasMembro = {
   nome: string;
   clientes: number;
   documentos: number;
+  /** Tarefas concluídas no período (quando informado). */
+  tarefasConcluidas: number;
   taxaRetrabalhoPct: number | null;
   permanenciaMediaHoras: number | null;
 };
@@ -124,7 +126,8 @@ export function calcularControladoria(
   clientes: ClienteFunil[],
   documentos: DocumentoFunil[],
   membros: MembroEquipe[],
-  agora: number = Date.now()
+  agora: number = Date.now(),
+  tarefasPorMembro: Record<string, number> = {}
 ): ResumoControladoria {
   // `clients.status` não existe neste schema — todos os clientes entram no funil.
   const ativos = clientes;
@@ -195,6 +198,7 @@ export function calcularControladoria(
         nome: m.name?.trim() || "Sem nome",
         clientes: lista.length,
         documentos: docsPorLawyer.get(m.id) || 0,
+        tarefasConcluidas: tarefasPorMembro[m.id] || 0,
         taxaRetrabalhoPct: pct(comRetrabalho, lista.length),
         permanenciaMediaHoras: media(permanencias),
       };

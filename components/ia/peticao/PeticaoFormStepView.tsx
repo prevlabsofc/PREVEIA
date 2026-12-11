@@ -119,7 +119,11 @@ export function PeticaoFormStepView({
                 <button
                   key={g.id}
                   type="button"
-                  onClick={() => handlers.onEscolherCategoria(g)}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    void handlers.onEscolherCategoria(g)
+                  }}
                   className="text-left p-3 rounded-xl transition-all hover:scale-[1.01]"
                   style={{
                     background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
@@ -158,7 +162,11 @@ export function PeticaoFormStepView({
                 <button
                   key={agente.key}
                   type="button"
-                  onClick={() => grupo && handlers.onEscolherAgente(agente, grupo)}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (grupo) void handlers.onEscolherAgente(agente, grupo)
+                  }}
                   className="w-full text-left p-3 rounded-xl transition-all hover:bg-[rgba(212,175,55,0.08)]"
                   style={{
                     border: '1px solid rgba(212,175,55,0.22)',
@@ -186,7 +194,14 @@ export function PeticaoFormStepView({
   }
 
   if (data.step === 'resultado') {
-    const textoLimpo = (data.resultText || '').replace(/\n\[DOCUMENT_ID\]\s*[^\n]+/g, '').trim()
+    const textoLimpo = (data.resultText || '')
+      .replace(/\n\[DOCUMENT_ID\]\s*[^\n]+/g, '')
+      .replace(/<<<\s*META\s*>>>[\s\S]*?<<<\s*END_META\s*>>>/gi, '')
+      .replace(/<<<\s*SM_RURAL_V2\s*>>>/gi, '')
+      .replace(/^\s*tipo_acao\s*:\s*.+$/gim, '')
+      .replace(/^\s*juizo_digital\s*:\s*.+$/gim, '')
+      .replace(/<<<[^>]*>>>/g, '')
+      .trim()
     return (
       <PeticaoChatCard isLight={isLight} title="Petição gerada" done={!streaming}>
         {streaming && !textoLimpo ? (
@@ -429,7 +444,7 @@ function SecaoCampos({
             </select>
           </FormField>
           <div className="peticao-form-grid-2">
-            <FormField label="Nome completo" required error={errors.nome}>
+            <FormField label="Nome completo" required error={errors.nome} fieldKey="nome">
               <input
                 className="input-glass w-full"
                 value={form.nome || ''}
@@ -438,7 +453,7 @@ function SecaoCampos({
                 style={errors.nome ? { borderColor: '#ef4444' } : undefined}
               />
             </FormField>
-            <FormField label="CPF" required error={errors.cpf}>
+            <FormField label="CPF" required error={errors.cpf} fieldKey="cpf">
               <input
                 className="input-glass w-full"
                 value={form.cpf || ''}
@@ -658,7 +673,7 @@ function SecaoCampos({
 
       {step === 'atividade_rural' && (
         <>
-          <FormField label="Período de atividade rural" required error={errors.periodo_segurado}>
+          <FormField label="Período de atividade rural" required error={errors.periodo_segurado} fieldKey="periodo_segurado">
             <input
               className="input-glass w-full"
               value={form.periodo_segurado || ''}
@@ -752,12 +767,13 @@ function SecaoCampos({
               placeholder="Tutela de urgência, citar ADI 2110, enfatizar economia familiar…"
             />
           </FormField>
-          <FormField label="Contexto adicional">
+          <FormField label="Histórico e contexto do caso">
             <textarea
               className="input-glass w-full"
               style={{ height: 72, resize: 'none' }}
               value={contexto}
               onChange={e => handlers.onContexto(e.target.value)}
+              placeholder="Opcional — informação relevante sobre o caso (ex.: trabalha na roça desde criança…)"
             />
           </FormField>
           <FormField label="Observações do cliente (não entram na peça)">

@@ -26,11 +26,13 @@ import {
 import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 
 type ConviteStatus = 'nenhum' | 'verificando' | 'valido' | 'invalido'
+type ConviteMotivo = 'invalido' | 'usado' | 'revogado' | 'expirado' | null
 
 export default function RegistroPage() {
   const router = useRouter()
   const [conviteCode, setConviteCode] = useState('')
   const [conviteStatus, setConviteStatus] = useState<ConviteStatus>('nenhum')
+  const [conviteMotivo, setConviteMotivo] = useState<ConviteMotivo>(null)
   const [escritorio, setEscritorio] = useState<string | null>(null)
 
   useEffect(() => {
@@ -42,10 +44,27 @@ export default function RegistroPage() {
     fetch(`/api/validar-convite?codigo=${encodeURIComponent(c)}`)
       .then((r) => r.json())
       .then((d) => {
-        setConviteStatus(d?.valido ? 'valido' : 'invalido')
-        setEscritorio(d?.escritorio || null)
+        if (d?.valido) {
+          setConviteStatus('valido')
+          setConviteMotivo(null)
+          setEscritorio(d?.escritorio || null)
+        } else {
+          setConviteStatus('invalido')
+          setConviteMotivo(
+            d?.motivo === 'expirado' ||
+              d?.motivo === 'usado' ||
+              d?.motivo === 'revogado' ||
+              d?.motivo === 'invalido'
+              ? d.motivo
+              : 'invalido'
+          )
+          setEscritorio(null)
+        }
       })
-      .catch(() => setConviteStatus('invalido'))
+      .catch(() => {
+        setConviteStatus('invalido')
+        setConviteMotivo('invalido')
+      })
   }, [])
 
   const supabase = createBrowserClient(
@@ -109,17 +128,61 @@ export default function RegistroPage() {
     if (data.user) {
       let officeRole = 'owner'
       let inviteOfficeId: string | null = null
+      let inviteRoleId: string | null = null
       if (conviteCode && conviteStatus === 'valido') {
+        const revalidar = await fetch(
+          `/api/validar-convite?codigo=${encodeURIComponent(conviteCode)}`
+        )
+          .then((r) => r.json())
+          .catch(() => ({ valido: false, motivo: 'invalido' as const }))
+        if (!revalidar?.valido) {
+          setError(
+            revalidar?.motivo === 'expirado'
+              ? 'Este link de convite expirou. Peça um novo ao dono do escritório.'
+              : 'Este convite não está mais válido.'
+          )
+          setLoading(false)
+          setConviteStatus('invalido')
+          setConviteMotivo(
+            revalidar?.motivo === 'expirado' ||
+              revalidar?.motivo === 'usado' ||
+              revalidar?.motivo === 'revogado'
+              ? revalidar.motivo
+              : 'invalido'
+          )
+          return
+        }
+
         const { data: invite } = await supabase
           .from('office_invites')
           .select('*')
           .eq('code', conviteCode)
           .eq('used', false)
-          .single()
-        if (invite) {
+          .maybeSingle()
+        if (
+          invite &&
+          invite.status !== 'revogado' &&
+          !invite.revoked_at &&
+          !(invite.expires_at && new Date(invite.expires_at).getTime() < Date.now())
+        ) {
           inviteOfficeId = invite.office_id
+          inviteRoleId = invite.role_id || revalidar.role_id || null
           officeRole = 'member'
-          await supabase.from('office_invites').update({ used: true }).eq('id', invite.id)
+          await supabase
+            .from('office_invites')
+            .update({
+              used: true,
+              status: 'aceito',
+              accepted_at: new Date().toISOString(),
+              accepted_by: data.user.id,
+            })
+            .eq('id', invite.id)
+        } else if (invite?.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
+          setError('Este link de convite expirou. Peça um novo ao dono do escritório.')
+          setLoading(false)
+          setConviteStatus('invalido')
+          setConviteMotivo('expirado')
+          return
         }
       }
       // office_id fica nulo até criar/vincular em `offices` (modelo institucional).
@@ -142,7 +205,13 @@ export default function RegistroPage() {
       })
 
       if (inviteOfficeId) {
-        await vincularAoEscritorio(supabase, data.user.id, inviteOfficeId, 'advogado')
+        await vincularAoEscritorio(
+          supabase,
+          data.user.id,
+          inviteOfficeId,
+          'advogado',
+          inviteRoleId,
+        )
       } else {
         await criarEscritorioParaDono(supabase, {
           id: data.user.id,
@@ -212,16 +281,32 @@ export default function RegistroPage() {
             <div
               className="mb-4 p-3.5 rounded-xl text-center"
               style={{
-                background: 'rgba(255,255,255,0.04)',
-                border: '1px solid rgba(255,255,255,0.12)',
+                background:
+                  conviteMotivo === 'expirado'
+                    ? 'rgba(239,68,68,0.08)'
+                    : 'rgba(255,255,255,0.04)',
+                border:
+                  conviteMotivo === 'expirado'
+                    ? '1px solid rgba(239,68,68,0.35)'
+                    : '1px solid rgba(255,255,255,0.12)',
               }}
             >
-              <div className="text-xs font-bold mb-1" style={{ color: '#ddd' }}>
-                Convite indisponível
+              <div
+                className="text-xs font-bold mb-1"
+                style={{ color: conviteMotivo === 'expirado' ? '#f87171' : '#ddd' }}
+              >
+                {conviteMotivo === 'expirado'
+                  ? 'Convite expirado'
+                  : conviteMotivo === 'usado'
+                    ? 'Convite já utilizado'
+                    : conviteMotivo === 'revogado'
+                      ? 'Convite revogado'
+                      : 'Convite indisponível'}
               </div>
               <div className="text-[11px] leading-relaxed" style={{ color: '#888' }}>
-                Este link de convite expirou ou já foi utilizado. Você ainda pode criar sua conta
-                normalmente e começar pelo período de teste.
+                {conviteMotivo === 'expirado'
+                  ? 'Este link de convite expirou (válido por 10 minutos). Peça ao dono do escritório para gerar um novo convite. Você ainda pode criar sua conta no período de teste.'
+                  : 'Este link de convite não está mais disponível. Você ainda pode criar sua conta normalmente e começar pelo período de teste.'}
               </div>
             </div>
           )}

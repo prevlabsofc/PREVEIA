@@ -1,19 +1,40 @@
 import { createClient } from '@supabase/supabase-js'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
-import { Scale, Mail, Phone, MapPin, Star, FileText, Users } from 'lucide-react'
+import { Scale, Mail, Phone, MapPin, FileText, Users } from 'lucide-react'
+import { slugifyNomeAdvogado } from '@/lib/slug-advogado'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
-export default async function PerfilAdvogadoPage({ params }: { params: { slug: string } }) {
-  const { data: lawyer } = await supabase
+async function resolverAdvogadoPorSlug(slugRaw: string) {
+  const slug = String(slugRaw || '').trim().toLowerCase()
+  if (!slug) return null
+
+  // Compat: OAB antiga sem barra (ex.: 886-2016) ou só número
+  const oabNorm = slug.replace(/-/g, '/')
+  const { data: byOab } = await supabase
     .from('lawyers')
     .select('*')
-    .eq('oab_number', params.slug)
-    .single()
+    .or(`oab_number.eq.${slug},oab_number.eq.${oabNorm}`)
+    .maybeSingle()
+  if (byOab) return byOab
+
+  const first = slug.split('-')[0] || ''
+  if (first.length < 2) return null
+  const { data: candidatos } = await supabase
+    .from('lawyers')
+    .select('*')
+    .ilike('name', `${first}%`)
+    .limit(40)
+  return (candidatos || []).find((l) => slugifyNomeAdvogado(l.name) === slug) || null
+}
+
+export default async function PerfilAdvogadoPage({ params }: { params: Promise<{ slug: string }> | { slug: string } }) {
+  const resolved = await Promise.resolve(params)
+  const lawyer = await resolverAdvogadoPorSlug(resolved.slug)
 
   if (!lawyer) notFound()
 
@@ -44,7 +65,6 @@ export default async function PerfilAdvogadoPage({ params }: { params: { slug: s
     <div className="min-h-screen" style={{ background: '#050505' }}>
       <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 70% 50% at 50% 0%, rgba(212,175,55,0.08) 0%, transparent 60%)' }}/>
 
-      {/* HEADER */}
       <div className="border-b px-8 py-4 flex items-center justify-between" style={{ borderColor: 'rgba(255,255,255,0.06)', background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(20px)' }}>
         <Link href="/" className="text-xl font-black">
           <span className="text-white">Mar</span><span style={{ color: '#D4AF37' }}>ple</span>
@@ -53,7 +73,6 @@ export default async function PerfilAdvogadoPage({ params }: { params: { slug: s
       </div>
 
       <div className="max-w-3xl mx-auto px-6 py-12 relative z-10">
-        {/* CARD PRINCIPAL */}
         <div className="rounded-3xl p-8 mb-6" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.2)', backdropFilter: 'blur(20px)' }}>
           <div className="flex items-start gap-6 mb-6">
             <div className="w-24 h-24 rounded-2xl flex items-center justify-center flex-shrink-0 overflow-hidden" style={{ background: lawyer.logo_url ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)' }}>
@@ -74,15 +93,14 @@ export default async function PerfilAdvogadoPage({ params }: { params: { slug: s
                 </span>
               </div>
               {lawyer.specialty && (
-                <p className="text-sm text-gray-400">📚 {lawyer.specialty}</p>
+                <p className="text-sm text-gray-400">{lawyer.specialty}</p>
               )}
               {lawyer.office_name && (
-                <p className="text-sm text-gray-400">🏛 {lawyer.office_name}</p>
+                <p className="text-sm text-gray-400">{lawyer.office_name}</p>
               )}
             </div>
           </div>
 
-          {/* STATS */}
           <div className="grid grid-cols-3 gap-4 mb-6">
             {[
               { label: 'Petições geradas', value: totalDocs || 0, icon: FileText, color: '#D4AF37' },
@@ -97,7 +115,6 @@ export default async function PerfilAdvogadoPage({ params }: { params: { slug: s
             ))}
           </div>
 
-          {/* CONTATO */}
           <div className="space-y-3">
             <h3 className="font-bold text-white mb-3">Entre em contato</h3>
             {lawyer.email && (
@@ -141,7 +158,6 @@ export default async function PerfilAdvogadoPage({ params }: { params: { slug: s
           </div>
         )}
 
-        {/* SOBRE O MARPLE */}
         <div className="text-center p-6 rounded-2xl" style={{ background: 'rgba(212,175,55,0.05)', border: '1px solid rgba(212,175,55,0.15)' }}>
           <p className="text-sm text-gray-400 mb-3">Este advogado utiliza o <strong className="text-white">Marple</strong> — plataforma de inteligência jurídica com IA</p>
           <Link href="/registro" className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all hover:scale-105" style={{ background: 'linear-gradient(135deg, #D4AF37, #F0D060)', color: '#000' }}>

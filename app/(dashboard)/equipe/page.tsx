@@ -2,11 +2,14 @@
 import { useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Users, Copy, Plus, Check, Crown, Link2, FileText, UserCheck, TrendingUp, ShieldCheck, ChevronRight } from 'lucide-react'
+import { Users, Copy, Plus, Check, Crown, Link2, FileText, UserCheck, TrendingUp, ShieldCheck, ChevronRight, RefreshCw } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { MetricaDetalheModal, type MetricaTipo } from '@/components/equipe/MetricaDetalheModal'
 import { EntrarEscritorioCard } from '@/components/equipe/EntrarEscritorioCard'
 import { EspacoIndividual } from '@/components/equipe/EspacoIndividual'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { carregarMembrosEscritorio } from '@/lib/equipe'
+import { formatCountdown, OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -15,18 +18,25 @@ interface Member {
   office_role: string; plan: string; docs_trial_used: number; docs_limit: number
   created_at: string; status: string
 }
-interface Stats { [key: string]: { docs: number; docs30d: number; clients: number } }
+interface Stats {
+  [key: string]: { docs: number; docs30d: number; clients: number; tarefas30d: number }
+}
 
 export default function EquipePage() {
+  const { officeIds, isAllMode, accessible } = useOfficeScope()
   const [me, setMe] = useState<any>(null)
-  const [members, setMembers] = useState<Member[]>([])
+  const [members, setMembers] = useState<(Member & { office_id?: string | null })[]>([])
   const [stats, setStats] = useState<Stats>({})
   const [inviteCode, setInviteCode] = useState('')
+  const [inviteExpiresAt, setInviteExpiresAt] = useState<string | null>(null)
+  const [inviteNowMs, setInviteNowMs] = useState(() => Date.now())
   const [copied, setCopied] = useState(false)
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
   const [isLight, setIsLight] = useState(false)
   const [metricaAberta, setMetricaAberta] = useState<MetricaTipo | null>(null)
+  const nomeOffice = (id?: string | null) =>
+    accessible.find((o) => o.id === id)?.nome || '—'
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -37,56 +47,123 @@ export default function EquipePage() {
   }, [])
 
   useEffect(() => {
+    if (!inviteExpiresAt) return
+    const id = window.setInterval(() => setInviteNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [inviteExpiresAt])
+
+  useEffect(() => {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
       const { data: meData } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
       setMe(meData)
-      if (meData?.office_id) {
-        const { data: team } = await supabase.from('lawyers').select('*').eq('office_id', meData.office_id)
-        const memberList = (team as Member[]) || []
+      const scopeIds = officeIds.length > 0 ? officeIds : meData?.office_id ? [meData.office_id] : []
+      if (scopeIds.length > 0) {
+        const base = await carregarMembrosEscritorio(supabase, user.id, scopeIds)
+        const { data: team } = await supabase.from('lawyers').select('*').in('id', base.map((m) => m.id))
+        const memberList = ((team as Member[]) || []).map((m) => ({
+          ...m,
+          office_id: (m as Member & { office_id?: string }).office_id || meData?.office_id,
+        }))
         setMembers(memberList)
         const statsMap: Stats = {}
-        memberList.forEach(m => { statsMap[m.id] = { docs: 0, docs30d: 0, clients: 0 } })
-        const memberIds = memberList.map(m => m.id)
+        memberList.forEach((m) => {
+          statsMap[m.id] = { docs: 0, docs30d: 0, clients: 0, tarefas30d: 0 }
+        })
+        const memberIds = memberList.map((m) => m.id)
         if (memberIds.length > 0) {
           const limite30d = Date.now() - 30 * 24 * 60 * 60 * 1000
-          const [{ data: docRows }, { data: clientRows }] = await Promise.all([
-            supabase.from('documents').select('lawyer_id, created_at').in('lawyer_id', memberIds),
-            supabase.from('clients').select('lawyer_id').in('lawyer_id', memberIds),
-          ])
-          for (const row of (docRows as { lawyer_id: string; created_at: string }[]) || []) {
+          const desde30 = new Date(limite30d).toISOString()
+          let docsQ = supabase.from('documents').select('lawyer_id, created_at, office_id')
+          let cliQ = supabase.from('clients').select('lawyer_id, office_id')
+          let tasksQ = supabase
+            .from('tasks')
+            .select('responsavel_id, concluida_em')
+            .eq('status', 'concluida')
+            .gte('concluida_em', desde30)
+            .in('responsavel_id', memberIds)
+          if (scopeIds.length === 1) {
+            docsQ = docsQ.eq('office_id', scopeIds[0])
+            cliQ = cliQ.eq('office_id', scopeIds[0])
+            tasksQ = tasksQ.eq('office_id', scopeIds[0])
+          } else {
+            docsQ = docsQ.in('office_id', scopeIds)
+            cliQ = cliQ.in('office_id', scopeIds)
+            tasksQ = tasksQ.in('office_id', scopeIds)
+          }
+          const [
+            { data: docRows, error: dErr },
+            { data: clientRows, error: cErr },
+            { data: taskRows },
+          ] = await Promise.all([docsQ, cliQ, tasksQ])
+          const docs =
+            dErr
+              ? (await supabase.from('documents').select('lawyer_id, created_at').in('lawyer_id', memberIds)).data
+              : docRows
+          const clients =
+            cErr
+              ? (await supabase.from('clients').select('lawyer_id').in('lawyer_id', memberIds)).data
+              : clientRows
+          for (const row of (docs as { lawyer_id: string; created_at: string }[]) || []) {
             const s = statsMap[row.lawyer_id]
             if (!s) continue
             s.docs += 1
             if (new Date(row.created_at).getTime() >= limite30d) s.docs30d += 1
           }
-          for (const row of (clientRows as { lawyer_id: string }[]) || []) {
+          for (const row of (clients as { lawyer_id: string }[]) || []) {
             if (statsMap[row.lawyer_id]) statsMap[row.lawyer_id].clients += 1
+          }
+          for (const row of (taskRows as { responsavel_id: string }[]) || []) {
+            if (statsMap[row.responsavel_id]) statsMap[row.responsavel_id].tarefas30d += 1
           }
         }
         setStats(statsMap)
       }
       setLoading(false)
     }
-    load()
-  }, [])
+    void load()
+  }, [officeIds.join(',')])
 
   async function gerarConvite() {
     if (!me?.office_id) return
     setGenerating(true)
-    const code = Math.random().toString(36).substring(2, 10).toUpperCase()
-    const { error } = await supabase.from('office_invites').insert({ office_id: me.office_id, code, created_by: me.id })
-    if (!error) setInviteCode(code)
-    setGenerating(false)
+    try {
+      const res = await fetch('/api/convites/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ officeId: me.office_id, tipo: 'link' }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Falha ao gerar convite')
+      setInviteCode(data.code || '')
+      setInviteExpiresAt(data.expires_at || null)
+      setInviteNowMs(Date.now())
+      if (data.link) {
+        await navigator.clipboard.writeText(data.link)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      }
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Erro ao gerar convite')
+    } finally {
+      setGenerating(false)
+    }
   }
 
   function copiarLink() {
     const link = `${window.location.origin}/registro?convite=${inviteCode}`
-    navigator.clipboard.writeText(link)
+    void navigator.clipboard.writeText(link)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
+
+  const inviteExpired =
+    !!inviteExpiresAt && new Date(inviteExpiresAt).getTime() <= inviteNowMs
+  const inviteCountdown =
+    inviteExpiresAt && !inviteExpired
+      ? formatCountdown(new Date(inviteExpiresAt).getTime() - inviteNowMs)
+      : null
 
   if (loading) return (
     <div className="min-h-[80vh] flex items-center justify-center">
@@ -169,19 +246,32 @@ export default function EquipePage() {
                   <Link2 size={18} color="#D4AF37"/>
                   <h3 className="font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Convidar Advogado</h3>
                 </div>
-                <p className="text-sm mb-4" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Gere um link de convite para adicionar advogados ao seu escritório.</p>
-                {!inviteCode ? (
-                  <button onClick={gerarConvite} disabled={generating} className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm">
-                    <Plus size={16}/> {generating ? 'Gerando...' : 'Gerar Link de Convite'}
+                <p className="text-sm mb-4" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
+                  Gere um link válido por {OFFICE_INVITE_LINK_TTL_MINUTES} minutos. Após expirar, gere outro com um clique.
+                </p>
+                {!inviteCode || inviteExpired ? (
+                  <button onClick={() => void gerarConvite()} disabled={generating} className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm">
+                    {generating ? (
+                      <>Gerando...</>
+                    ) : inviteExpired ? (
+                      <><RefreshCw size={16}/> Gerar novo convite</>
+                    ) : (
+                      <><Plus size={16}/> Gerar Link de Convite</>
+                    )}
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 p-3 rounded-xl text-sm font-mono truncate" style={{ background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(212,175,55,0.2)', color: '#D4AF37' }}>
-                      {`${typeof window !== 'undefined' ? window.location.origin : ''}/registro?convite=${inviteCode}`}
+                  <div className="space-y-3">
+                    <div className="text-sm font-mono font-semibold" style={{ color: '#D4AF37' }}>
+                      Expira em {inviteCountdown}
                     </div>
-                    <button onClick={copiarLink} className="btn-gold flex items-center gap-2 px-4 py-3 rounded-xl text-sm">
-                      {copied ? <><Check size={16}/> Copiado!</> : <><Copy size={16}/> Copiar</>}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 p-3 rounded-xl text-sm font-mono truncate" style={{ background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(212,175,55,0.2)', color: '#D4AF37' }}>
+                        {`${typeof window !== 'undefined' ? window.location.origin : ''}/registro?convite=${inviteCode}`}
+                      </div>
+                      <button onClick={copiarLink} className="btn-gold flex items-center gap-2 px-4 py-3 rounded-xl text-sm">
+                        {copied ? <><Check size={16}/> Copiado!</> : <><Copy size={16}/> Copiar</>}
+                      </button>
+                    </div>
                   </div>
                 )}
               </GlassCard>
@@ -196,7 +286,7 @@ export default function EquipePage() {
             </div>
             <div className="space-y-3">
               {members.map((m) => {
-                const memberStats = stats[m.id] || { docs: 0, docs30d: 0, clients: 0 }
+                const memberStats = stats[m.id] || { docs: 0, docs30d: 0, clients: 0, tarefas30d: 0 }
                 const docsPercent = m.docs_limit ? Math.min((m.docs_trial_used / m.docs_limit) * 100, 100) : 0
                 return (
                   <div key={m.id} className="p-4 rounded-2xl" style={{ background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)' }}>
@@ -209,7 +299,10 @@ export default function EquipePage() {
                           <span className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{m.name}</span>
                           {m.office_role === 'owner' && <Crown size={13} color="#D4AF37"/>}
                         </div>
-                        <div className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>{m.email} · OAB/{m.oab_uf} {m.oab_number}</div>
+                        <div className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
+                          {m.email} · OAB/{m.oab_uf} {m.oab_number}
+                          {isAllMode ? ` · ${nomeOffice(m.office_id)}` : ''}
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
                         <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: `${planColors[m.plan] || '#888'}18`, color: planColors[m.plan] || '#888' }}>
@@ -220,10 +313,14 @@ export default function EquipePage() {
                         </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div className="text-center p-2 rounded-xl" style={{ background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)' }}>
-                        <div className="text-lg font-bold text-gradient-gold">{memberStats.docs}</div>
-                        <div className="text-[10px]" style={{ color: isLight ? '#5E5E5E' : '#666' }}>Petições</div>
+                        <div className="text-lg font-bold text-gradient-gold">{memberStats.docs30d}</div>
+                        <div className="text-[10px]" style={{ color: isLight ? '#5E5E5E' : '#666' }}>Petições 30d</div>
+                      </div>
+                      <div className="text-center p-2 rounded-xl" style={{ background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)' }}>
+                        <div className="text-lg font-bold text-gradient-gold">{memberStats.tarefas30d}</div>
+                        <div className="text-[10px]" style={{ color: isLight ? '#5E5E5E' : '#666' }}>Tarefas 30d</div>
                       </div>
                       <div className="text-center p-2 rounded-xl" style={{ background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)' }}>
                         <div className="text-lg font-bold text-gradient-gold">{memberStats.clients}</div>

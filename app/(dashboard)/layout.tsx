@@ -36,6 +36,7 @@ import {
   Receipt,
   BarChart3,
   Building2,
+  CheckSquare,
 } from 'lucide-react'
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
@@ -54,6 +55,8 @@ import { ensureLawyerProfileForOAuth } from '@/lib/auth/google-oauth'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
 import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { TUTORIAL_EVENT } from '@/lib/tutorial'
+import { OfficeProvider } from '@/components/office/OfficeProvider'
+import { OfficeSelector } from '@/components/office/OfficeSelector'
 
 interface Lawyer {
   id: string
@@ -330,6 +333,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   async function abrirNotificacao(n: Notif) {
     if (estaEmAndamento(n)) return
 
+    if (n.read !== true) {
+      setNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)))
+      await supabase.from('notifications').update({ read: true }).eq('id', n.id)
+    }
+
     if (n.document_id) {
       setShowNotif(false)
       setNotifDoc(null)
@@ -518,6 +526,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       items: filtrarPorModulos(
         [
           { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
+          { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
           { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
           ...(verControladoria
             ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
@@ -565,9 +574,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     modulosAtivos
   )
 
-  const notifCount = notifs.filter((n) => !n.read).length || notifs.length
+  const notifCount = notifs.filter((n) => n.read !== true).length
 
   return (
+    <OfficeProvider>
     <div className="flex min-h-screen" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
       {/* SIDEBAR */}
       <aside
@@ -767,6 +777,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 }}
               />
             </div>
+            <OfficeSelector isLight={isLight} />
             <div className="w-px h-6" style={{ background: 'rgba(255,255,255,0.1)' }} />
             <nav className="hidden lg:flex items-center gap-1">
               {topNav.map((item) => {
@@ -1299,5 +1310,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <GuidedTour open={tourOpen} isLight={isLight} onFinish={concluirTutorial} />
     </div>
+    </OfficeProvider>
   )
 }

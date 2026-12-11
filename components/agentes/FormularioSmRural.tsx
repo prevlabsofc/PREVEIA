@@ -643,7 +643,7 @@ export function FormularioSmRural({
 
       {/* ATIVIDADE RURAL */}
       <FormSection title="Atividade rural">
-        <FormField label="Período de atividade rural" required error={formErrors.periodo_segurado}>
+        <FormField label="Período de atividade rural" required error={formErrors.periodo_segurado} fieldKey="periodo_segurado">
           <input
             type="text"
             placeholder="Ex.: 01/2018 até atualmente"
@@ -911,7 +911,7 @@ export function FormularioSmRural({
           help="A IA usa estas informações para escrever a petição. Quanto mais detalhe, mais a peça reflete a realidade do cliente."
         >
           <textarea
-            placeholder="Ex.: trabalha na roça com os pais desde criança, nunca teve carteira assinada, o INSS negou dizendo que faltava comprovação."
+            placeholder="Opcional — informação relevante sobre o caso (ex.: trabalha na roça desde criança, INSS negou por falta de prova…)"
             className="input-glass w-full"
             value={contexto}
             onChange={e => setContexto(e.target.value)}

@@ -577,9 +577,9 @@ export function FormularioAgenteGenerico({
       )}
 
       <FormSection title="Complementos">
-        <FormField label="Contexto adicional / observações">
+        <FormField label="Histórico e contexto do caso">
           <textarea
-            placeholder="Descreva detalhes do caso, contexto da cliente, informações relevantes..."
+            placeholder="Opcional — informação relevante sobre o caso (não envie o texto do placeholder)"
             className="input-glass w-full"
             value={contexto}
             onChange={e => setContexto(e.target.value)}

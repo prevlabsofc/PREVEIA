@@ -1,0 +1,656 @@
+'use client'
+
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  Check,
+  Copy,
+  Link2,
+  Loader2,
+  Mail,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
+import { GlassCard } from '@/components/GlassCard'
+import { RoleTag } from '@/components/institucional/RoleTag'
+import type { OfficeRoleRow } from '@/lib/permissions/can'
+import { can, type CanContext } from '@/lib/permissions/can'
+import {
+  formatCountdown,
+  inviteIsExpired,
+  OFFICE_INVITE_LINK_TTL_MINUTES,
+} from '@/lib/office-invites'
+
+export type EquipeMember = {
+  lawyer_id: string
+  name: string
+  email: string
+  oab_number: string
+  oab_uf: string
+  role: 'dono' | 'advogado'
+  role_id: string | null
+  role_nome?: string | null
+  role_cor?: string | null
+}
+
+export type InviteRow = {
+  id: string
+  code: string
+  email: string | null
+  role_id: string | null
+  invite_type: string
+  status: string
+  expires_at: string | null
+  created_at: string
+  used: boolean
+}
+
+type Props = {
+  supabase: SupabaseClient
+  officeId: string
+  meId: string
+  members: EquipeMember[]
+  roles: OfficeRoleRow[]
+  invites: InviteRow[]
+  teamName: string
+  isDono: boolean
+  canCtx: CanContext
+  isLight: boolean
+  onReload: () => void
+  onTeamNameSaved: (name: string) => void
+  onMemberRoleChanged: () => void
+  onOpenMember: (lawyerId: string) => void
+}
+
+function statusLabel(s: string, expiresAt: string | null, nowMs: number): string {
+  if (s === 'aceito') return 'Aceito'
+  if (s === 'revogado') return 'Revogado'
+  if (inviteIsExpired(s, expiresAt, nowMs)) return 'Expirado'
+  return 'Pendente'
+}
+
+function useNowTick(active: boolean, intervalMs = 1000) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs)
+    return () => window.clearInterval(id)
+  }, [active, intervalMs])
+  return now
+}
+
+export function EquipeTab({
+  supabase,
+  officeId,
+  meId,
+  members,
+  roles,
+  invites,
+  teamName,
+  isDono,
+  canCtx,
+  isLight,
+  onReload,
+  onTeamNameSaved,
+  onMemberRoleChanged,
+  onOpenMember,
+}: Props) {
+  const podeConvidar = can(canCtx, 'invite_members')
+  const title = isLight ? '#1E1E1E' : '#fff'
+  const muted = isLight ? '#5E5E5E' : '#9ca3af'
+  const inputCls = 'w-full px-4 rounded-xl text-sm outline-none'
+  const inputStyle: CSSProperties = {
+    height: 44,
+    background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)',
+    border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.08)',
+    color: title,
+  }
+
+  const [editingName, setEditingName] = useState(false)
+  const [nameDraft, setNameDraft] = useState(teamName)
+  const [savingName, setSavingName] = useState(false)
+
+  const rolesNaoCeo = useMemo(() => roles.filter((r) => !r.is_system), [roles])
+  const defaultRoleId =
+    rolesNaoCeo.find((r) => r.nome.toLowerCase() === 'advogado')?.id || rolesNaoCeo[0]?.id || ''
+
+  const [emailInvite, setEmailInvite] = useState('')
+  const [emailRoleId, setEmailRoleId] = useState(defaultRoleId)
+  const [sendingEmail, setSendingEmail] = useState(false)
+
+  const [linkRoleId, setLinkRoleId] = useState(defaultRoleId)
+  const [generating, setGenerating] = useState(false)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null)
+
+  const hasLinkCountdown = invites.some(
+    (i) =>
+      i.invite_type === 'link' &&
+      i.status !== 'aceito' &&
+      i.status !== 'revogado' &&
+      !!i.expires_at
+  )
+  const nowMs = useNowTick(hasLinkCountdown)
+
+  async function salvarNome() {
+    if (!isDono) return
+    setSavingName(true)
+    const nome = nameDraft.trim() || 'Equipe'
+    const { error } = await supabase.from('offices').update({ team_name: nome }).eq('id', officeId)
+    setSavingName(false)
+    if (error) {
+      alert(error.message)
+      return
+    }
+    onTeamNameSaved(nome)
+    setEditingName(false)
+  }
+
+  async function mudarCargo(lawyerId: string, roleId: string) {
+    if (!isDono) return
+    const role = roles.find((r) => r.id === roleId)
+    if (!role) return
+    const memberRole = role.is_system ? 'dono' : 'advogado'
+    if (memberRole !== 'dono') {
+      const donos = members.filter((m) => m.role === 'dono')
+      const alvo = members.find((m) => m.lawyer_id === lawyerId)
+      if (alvo?.role === 'dono' && donos.length <= 1) {
+        alert('Não é possível remover o único dono do escritório.')
+        return
+      }
+    }
+    const { error } = await supabase
+      .from('office_members')
+      .update({ role_id: roleId, role: memberRole })
+      .eq('office_id', officeId)
+      .eq('lawyer_id', lawyerId)
+    if (error) {
+      alert(error.message)
+      return
+    }
+    if (memberRole === 'dono') {
+      await supabase.from('lawyers').update({ office_role: 'owner' }).eq('id', lawyerId)
+      await supabase.from('offices').update({ owner_id: lawyerId }).eq('id', officeId)
+    } else {
+      await supabase.from('lawyers').update({ office_role: 'member' }).eq('id', lawyerId)
+    }
+    onMemberRoleChanged()
+  }
+
+  async function removerMembro(lawyerId: string) {
+    if (!podeConvidar) return
+    if (lawyerId === meId) {
+      alert('Use a opção de sair do escritório na sua conta.')
+      return
+    }
+    const m = members.find((x) => x.lawyer_id === lawyerId)
+    if (m?.role === 'dono') {
+      alert('Não é possível remover o dono.')
+      return
+    }
+    if (!confirm(`Remover ${m?.name || 'membro'} da equipe?`)) return
+    const { error } = await supabase
+      .from('office_members')
+      .delete()
+      .eq('office_id', officeId)
+      .eq('lawyer_id', lawyerId)
+    if (error) {
+      alert(error.message)
+      return
+    }
+    await supabase.from('lawyers').update({ office_id: null, office_role: null }).eq('id', lawyerId)
+    onReload()
+  }
+
+  async function enviarConviteEmail() {
+    if (!podeConvidar) return
+    const email = emailInvite.trim().toLowerCase()
+    if (!email || !email.includes('@')) {
+      alert('Informe um e-mail válido.')
+      return
+    }
+    setSendingEmail(true)
+    try {
+      const res = await fetch('/api/convites/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          officeId,
+          email,
+          roleId: emailRoleId || null,
+          tipo: 'email',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Falha ao enviar')
+      setEmailInvite('')
+      onReload()
+      alert('Convite enviado por e-mail.')
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Erro ao enviar convite')
+    } finally {
+      setSendingEmail(false)
+    }
+  }
+
+  async function gerarLink(opts?: { regenerarDe?: string; roleId?: string | null }) {
+    if (!podeConvidar) return
+    setGenerating(true)
+    if (opts?.regenerarDe) setBusyInviteId(opts.regenerarDe)
+    try {
+      const res = await fetch('/api/convites/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          officeId,
+          roleId: opts?.roleId ?? (linkRoleId || null),
+          tipo: 'link',
+          regenerarDe: opts?.regenerarDe || undefined,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Falha ao gerar link')
+      onReload()
+      if (data.link) {
+        await navigator.clipboard.writeText(data.link)
+        setCopiedId(data.id || 'new')
+        setTimeout(() => setCopiedId(null), 2000)
+      }
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Erro ao gerar link')
+    } finally {
+      setGenerating(false)
+      setBusyInviteId(null)
+    }
+  }
+
+  async function copiarInvite(inv: InviteRow) {
+    const link = `${window.location.origin}/registro?convite=${inv.code}`
+    await navigator.clipboard.writeText(link)
+    setCopiedId(inv.id)
+    setTimeout(() => setCopiedId(null), 2000)
+  }
+
+  async function revogar(inv: InviteRow) {
+    if (!podeConvidar) return
+    setBusyInviteId(inv.id)
+    const { error } = await supabase
+      .from('office_invites')
+      .update({ status: 'revogado', revoked_at: new Date().toISOString() })
+      .eq('id', inv.id)
+    setBusyInviteId(null)
+    if (error) alert(error.message)
+    else onReload()
+  }
+
+  async function reenviar(inv: InviteRow) {
+    if (!podeConvidar || !inv.email) return
+    setBusyInviteId(inv.id)
+    try {
+      const res = await fetch('/api/convites/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          officeId,
+          email: inv.email,
+          roleId: inv.role_id,
+          tipo: 'email',
+          reenviarDe: inv.id,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Falha ao reenviar')
+      onReload()
+      alert('Convite reenviado.')
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Erro ao reenviar')
+    } finally {
+      setBusyInviteId(null)
+    }
+  }
+
+  const lista = invites
+
+  return (
+    <div className="space-y-6">
+      <GlassCard intensity={0.3} style={{ padding: 28 }}>
+        <div className="flex flex-wrap items-center gap-3 mb-5">
+          <Users size={18} color="#D4AF37" />
+          {editingName && isDono ? (
+            <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+              <input
+                className={inputCls}
+                style={{ ...inputStyle, maxWidth: 320 }}
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                autoFocus
+              />
+              <button
+                type="button"
+                disabled={savingName}
+                onClick={() => void salvarNome()}
+                className="btn-gold px-3 py-2 rounded-xl text-sm"
+              >
+                {savingName ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingName(false)
+                  setNameDraft(teamName)
+                }}
+                className="px-3 py-2 rounded-xl text-sm"
+                style={{ border: `1px solid ${isLight ? '#E0E0E0' : 'rgba(255,255,255,0.1)'}` }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ) : (
+            <>
+              <h2 className="font-bold" style={{ color: title }}>
+                {teamName || 'Equipe'}
+              </h2>
+              <span className="text-sm" style={{ color: muted }}>
+                ({members.length} {members.length === 1 ? 'membro' : 'membros'})
+              </span>
+              {isDono && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameDraft(teamName || 'Equipe')
+                    setEditingName(true)
+                  }}
+                  className="p-1.5 rounded-lg"
+                  title="Renomear equipe"
+                  style={{ color: muted }}
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          {members.map((m) => (
+            <div
+              key={m.lawyer_id}
+              className="flex flex-wrap items-center gap-3 p-4 rounded-2xl"
+              style={{
+                background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)',
+                border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)',
+              }}
+            >
+              <div
+                className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0"
+                style={{
+                  background: 'linear-gradient(135deg, #D4AF37, #B8941F)',
+                  color: '#000',
+                }}
+              >
+                {m.name
+                  ?.split(' ')
+                  .map((w) => w[0])
+                  .slice(0, 2)
+                  .join('')
+                  .toUpperCase()}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    className="text-sm font-bold truncate text-left hover:underline"
+                    style={{ color: title }}
+                    onClick={() => onOpenMember(m.lawyer_id)}
+                  >
+                    {m.name}
+                  </button>
+                  <RoleTag nome={m.role_nome} cor={m.role_cor} />
+                </div>
+                <div className="text-xs truncate" style={{ color: muted }}>
+                  {m.email}
+                  {m.oab_number ? ` · OAB/${m.oab_uf} ${m.oab_number}` : ''}
+                </div>
+              </div>
+              {isDono && (
+                <select
+                  className="text-xs rounded-lg px-2 py-1.5 outline-none"
+                  style={inputStyle}
+                  value={m.role_id || ''}
+                  onChange={(e) => void mudarCargo(m.lawyer_id, e.target.value)}
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.nome}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {podeConvidar && m.lawyer_id !== meId && m.role !== 'dono' && (
+                <button
+                  type="button"
+                  onClick={() => void removerMembro(m.lawyer_id)}
+                  className="p-2 rounded-lg"
+                  title="Remover"
+                  style={{ color: '#ef4444' }}
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+          ))}
+          {members.length === 0 && (
+            <p className="text-sm text-center py-6" style={{ color: muted }}>
+              Nenhum membro encontrado
+            </p>
+          )}
+        </div>
+      </GlassCard>
+
+      {podeConvidar && (
+        <>
+          <div className="grid lg:grid-cols-2 gap-6">
+            <GlassCard intensity={0.3} style={{ padding: 24 }}>
+              <div className="flex items-center gap-2 mb-3">
+                <Mail size={16} color="#D4AF37" />
+                <h3 className="font-bold text-sm" style={{ color: title }}>
+                  Convite por e-mail
+                </h3>
+              </div>
+              <p className="text-xs mb-4" style={{ color: muted }}>
+                Envia e-mail via Resend. Válido até ser aceito ou revogado (sem expiração automática).
+              </p>
+              <div className="space-y-3">
+                <input
+                  type="email"
+                  placeholder="email@exemplo.com"
+                  className={inputCls}
+                  style={inputStyle}
+                  value={emailInvite}
+                  onChange={(e) => setEmailInvite(e.target.value)}
+                />
+                <select
+                  className={inputCls}
+                  style={inputStyle}
+                  value={emailRoleId}
+                  onChange={(e) => setEmailRoleId(e.target.value)}
+                >
+                  {rolesNaoCeo.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.nome}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={sendingEmail}
+                  onClick={() => void enviarConviteEmail()}
+                  className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
+                >
+                  {sendingEmail ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />}
+                  Enviar convite
+                </button>
+              </div>
+            </GlassCard>
+
+            <GlassCard intensity={0.3} style={{ padding: 24 }}>
+              <div className="flex items-center gap-2 mb-3">
+                <Link2 size={16} color="#D4AF37" />
+                <h3 className="font-bold text-sm" style={{ color: title }}>
+                  Convite por link
+                </h3>
+              </div>
+              <p className="text-xs mb-4" style={{ color: muted }}>
+                Link aberto, válido por {OFFICE_INVITE_LINK_TTL_MINUTES} minutos. Após expirar, gere
+                outro com um clique.
+              </p>
+              <div className="space-y-3">
+                <select
+                  className={inputCls}
+                  style={inputStyle}
+                  value={linkRoleId}
+                  onChange={(e) => setLinkRoleId(e.target.value)}
+                >
+                  {rolesNaoCeo.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.nome}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void gerarLink()}
+                  className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
+                >
+                  {generating && !busyInviteId ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Plus size={15} />
+                  )}
+                  Gerar link
+                </button>
+              </div>
+            </GlassCard>
+          </div>
+
+          <GlassCard intensity={0.25} style={{ padding: 24 }}>
+            <h3 className="font-bold text-sm mb-4" style={{ color: title }}>
+              Convites
+            </h3>
+            <div className="space-y-2">
+              {lista.length === 0 && (
+                <p className="text-xs" style={{ color: muted }}>
+                  Nenhum convite ainda.
+                </p>
+              )}
+              {lista.map((inv) => {
+                const st = statusLabel(inv.status, inv.expires_at, nowMs)
+                const roleNome = roles.find((r) => r.id === inv.role_id)?.nome || '—'
+                const link = `${typeof window !== 'undefined' ? window.location.origin : ''}/registro?convite=${inv.code}`
+                const isLink = inv.invite_type === 'link'
+                const msLeft = inv.expires_at
+                  ? new Date(inv.expires_at).getTime() - nowMs
+                  : null
+                const countdown =
+                  isLink && st === 'Pendente' && msLeft != null
+                    ? formatCountdown(msLeft)
+                    : null
+
+                return (
+                  <div
+                    key={inv.id}
+                    className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-xs"
+                    style={{
+                      background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
+                      border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
+                    }}
+                  >
+                    <div className="flex-1 min-w-[180px]">
+                      <div style={{ color: title }} className="font-medium">
+                        {inv.email || 'Link aberto'} · {roleNome}
+                      </div>
+                      <div style={{ color: muted }} className="mt-0.5">
+                        {st}
+                        {countdown ? (
+                          <span
+                            className="ml-1 font-mono font-semibold"
+                            style={{ color: msLeft != null && msLeft < 60_000 ? '#ef4444' : '#D4AF37' }}
+                          >
+                            · {countdown}
+                          </span>
+                        ) : null}
+                        {!isLink && st === 'Pendente' ? ' · Sem expiração' : ''}
+                      </div>
+                      {isLink && st === 'Pendente' && (
+                        <div className="font-mono truncate mt-1" style={{ color: '#D4AF37' }}>
+                          {link}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {st === 'Pendente' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void copiarInvite(inv)}
+                            className="px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                            style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
+                          >
+                            {copiedId === inv.id ? <Check size={12} /> : <Copy size={12} />}
+                            Copiar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyInviteId === inv.id}
+                            onClick={() => void revogar(inv)}
+                            className="px-2.5 py-1.5 rounded-lg"
+                            style={{ color: '#ef4444' }}
+                          >
+                            Revogar
+                          </button>
+                        </>
+                      )}
+                      {isLink && st === 'Expirado' && (
+                        <button
+                          type="button"
+                          disabled={busyInviteId === inv.id || generating}
+                          onClick={() =>
+                            void gerarLink({ regenerarDe: inv.id, roleId: inv.role_id })
+                          }
+                          className="btn-gold px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                        >
+                          {busyInviteId === inv.id ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <RefreshCw size={12} />
+                          )}
+                          Gerar novo convite
+                        </button>
+                      )}
+                      {inv.email && (st === 'Pendente' || st === 'Expirado') && (
+                        <button
+                          type="button"
+                          disabled={busyInviteId === inv.id}
+                          onClick={() => void reenviar(inv)}
+                          className="px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                          style={{ color: muted }}
+                        >
+                          <RefreshCw size={12} /> Reenviar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </GlassCard>
+        </>
+      )}
+    </div>
+  )
+}

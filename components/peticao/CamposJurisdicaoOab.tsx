@@ -127,7 +127,7 @@ export function CamposJurisdicaoOab({
 
       {subsecaoSemMapeamento && (
         <p className="text-xs" style={{ color: '#D4AF37' }}>
-          Subseção não mapeada automaticamente para este município. Confira antes de gerar.
+          Subseção não mapeada para este município. Digite manualmente no campo Subseção judiciária — a geração não fica bloqueada.
         </p>
       )}
     </div>

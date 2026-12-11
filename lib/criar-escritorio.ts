@@ -5,6 +5,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { officeRoleToLegacy, type OfficeMemberRole } from '@/lib/escritorio'
+import { ensureDefaultRoles } from '@/lib/permissions/office-roles'
 
 type LawyerSeed = {
   id: string
@@ -18,6 +19,20 @@ type LawyerSeed = {
   phone?: string | null
   whatsapp?: string | null
   endereco?: string | null
+}
+
+async function roleIdPorNome(
+  supabase: SupabaseClient,
+  officeId: string,
+  nome: string,
+): Promise<string | null> {
+  const { data } = await supabase
+    .from('office_roles')
+    .select('id')
+    .eq('office_id', officeId)
+    .ilike('nome', nome)
+    .maybeSingle()
+  return (data?.id as string) || null
 }
 
 export async function criarEscritorioParaDono(
@@ -42,6 +57,7 @@ export async function criarEscritorioParaDono(
       telefone: lawyer.phone || lawyer.whatsapp || null,
       logradouro: lawyer.endereco || null,
       owner_id: lawyer.id,
+      team_name: 'Equipe',
     })
     .select('id')
     .single()
@@ -50,10 +66,14 @@ export async function criarEscritorioParaDono(
     return { officeId: null, error: officeErr?.message || 'Falha ao criar escritório' }
   }
 
+  await ensureDefaultRoles(supabase, office.id)
+  const ceoId = await roleIdPorNome(supabase, office.id, 'CEO / Dono')
+
   const { error: memErr } = await supabase.from('office_members').insert({
     office_id: office.id,
     lawyer_id: lawyer.id,
     role: 'dono' satisfies OfficeMemberRole,
+    role_id: ceoId,
   })
   if (memErr) {
     return { officeId: office.id, error: memErr.message }
@@ -72,15 +92,31 @@ export async function vincularAoEscritorio(
   lawyerId: string,
   officeId: string,
   role: OfficeMemberRole = 'advogado',
+  roleId?: string | null,
 ): Promise<{ error: string | null }> {
-  // Sai de memberships anteriores (escritório solo, etc.)
-  await supabase.from('office_members').delete().eq('lawyer_id', lawyerId)
+  // Multi-escritório: não remove memberships de outros offices.
+  let resolvedRoleId = roleId ?? null
+  if (!resolvedRoleId) {
+    await ensureDefaultRoles(supabase, officeId)
+    resolvedRoleId =
+      role === 'dono' || role === 'gestor'
+        ? await roleIdPorNome(
+            supabase,
+            officeId,
+            role === 'gestor' ? 'Gestor' : 'CEO / Dono',
+          )
+        : await roleIdPorNome(supabase, officeId, 'Advogado')
+  }
 
-  const { error: memErr } = await supabase.from('office_members').insert({
-    office_id: officeId,
-    lawyer_id: lawyerId,
-    role,
-  })
+  const { error: memErr } = await supabase.from('office_members').upsert(
+    {
+      office_id: officeId,
+      lawyer_id: lawyerId,
+      role,
+      role_id: resolvedRoleId,
+    },
+    { onConflict: 'office_id,lawyer_id' },
+  )
   if (memErr) return { error: memErr.message }
 
   const { error: updErr } = await supabase

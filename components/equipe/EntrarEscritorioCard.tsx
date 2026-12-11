@@ -90,9 +90,14 @@ export function EntrarEscritorioCard({ isLight }: Props) {
         setErro('Não foi possível validar o convite. Tente novamente em instantes.')
         return
       }
-      const data = await res.json() as { valido?: boolean }
+      const data = await res.json() as { valido?: boolean; motivo?: string; mensagem?: string }
       if (!data.valido) {
-        setErro('Este convite é inválido, expirou ou já foi utilizado.')
+        setErro(
+          data.motivo === 'expirado'
+            ? data.mensagem ||
+                'Este link de convite expirou. Peça ao dono do escritório para gerar um novo.'
+            : 'Este convite é inválido, expirou ou já foi utilizado.'
+        )
         return
       }
       window.location.assign(`/onboarding?invite=${encodeURIComponent(result.token)}`)

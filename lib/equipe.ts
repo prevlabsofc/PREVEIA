@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { nomeExibicao } from '@/lib/nome-exibicao'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Db = SupabaseClient<any, any, any>
@@ -7,73 +8,168 @@ export interface MembroEquipe {
   id: string
   name: string | null
   office_role?: string | null
+  role_id?: string | null
+  role_nome?: string | null
+  role_cor?: string | null
+  display_name?: string | null
 }
 
 export const ROTULO_SEM_RESPONSAVEL = 'Sem responsável'
 
 /**
- * Membros do escritório do usuário, mesmo escopo usado em /equipe e /chat:
- * `lawyers.office_id` do próprio usuário. Conta sem escritório (advogado
- * individual) tem equipe de uma pessoa só.
+ * Membros do(s) escritório(s) do escopo atual.
+ * Usa display_name do membership (nunca o nome do escritório como fallback).
  */
-export async function carregarMembrosEscritorio(db: Db, userId: string): Promise<MembroEquipe[]> {
+export async function carregarMembrosEscritorio(
+  db: Db,
+  userId: string,
+  officeIds?: string[] | null,
+): Promise<MembroEquipe[]> {
   const { data: eu } = await db
     .from('lawyers')
-    .select('id, name, office_id, office_role')
+    .select('id, name, email, office_id, office_role, office_name')
     .eq('id', userId)
     .maybeSingle()
   if (!eu) return []
 
-  if (!eu.office_id) {
-    return [{ id: eu.id, name: eu.name, office_role: eu.office_role }]
+  const ids =
+    officeIds && officeIds.length > 0
+      ? officeIds
+      : eu.office_id
+        ? [eu.office_id as string]
+        : []
+
+  if (ids.length === 0) {
+    return [
+      {
+        id: eu.id,
+        name: nomeExibicao({
+          name: eu.name,
+          email: eu.email,
+          office_name: eu.office_name,
+        }),
+        office_role: eu.office_role,
+      },
+    ]
   }
 
-  const { data: time } = await db
-    .from('lawyers')
-    .select('id, name, office_role')
-    .eq('office_id', eu.office_id)
-    .order('name')
+  const [{ data: fromMembers }, { data: offices }] = await Promise.all([
+    db
+      .from('office_members')
+      .select('lawyer_id, role, role_id, display_name, office_id')
+      .in('office_id', ids),
+    db.from('offices').select('id, nome').in('id', ids),
+  ])
 
-  const membros = (time as MembroEquipe[]) || []
-  // O próprio usuário pode não constar caso office_id ainda não tenha sido
-  // gravado no registro dele; sem isso ele não conseguiria se atribuir.
-  if (!membros.some(m => m.id === eu.id)) {
-    membros.unshift({ id: eu.id, name: eu.name, office_role: eu.office_role })
+  const officeNomeById = new Map((offices || []).map((o) => [o.id as string, o.nome as string]))
+  const memByLawyer = new Map(
+    (fromMembers || []).map((m) => [m.lawyer_id as string, m]),
+  )
+  const lawyerIds = Array.from(new Set((fromMembers || []).map((m) => m.lawyer_id as string)))
+
+  const roleIds = Array.from(
+    new Set((fromMembers || []).map((m) => m.role_id as string | null).filter(Boolean)),
+  ) as string[]
+
+  const rolesById = new Map<string, { nome: string; cor: string }>()
+  if (roleIds.length > 0) {
+    const { data: roles } = await db
+      .from('office_roles')
+      .select('id, nome, cor')
+      .in('id', roleIds)
+    for (const r of roles || []) {
+      rolesById.set(r.id as string, { nome: r.nome as string, cor: r.cor as string })
+    }
+  }
+
+  let lawyers: {
+    id: string
+    name: string | null
+    email: string | null
+    office_role: string | null
+    office_id: string | null
+    office_name: string | null
+  }[] = []
+
+  if (lawyerIds.length > 0) {
+    const { data: time } = await db
+      .from('lawyers')
+      .select('id, name, email, office_role, office_id, office_name')
+      .in('id', lawyerIds)
+      .order('name')
+    lawyers = time || []
+  } else {
+    const { data: time } = await db
+      .from('lawyers')
+      .select('id, name, email, office_role, office_id, office_name')
+      .in('office_id', ids)
+      .order('name')
+    lawyers = time || []
+  }
+
+  const membros: MembroEquipe[] = lawyers.map((l) => {
+    const mem = memByLawyer.get(l.id)
+    const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
+    const officeName =
+      (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
+      l.office_name ||
+      null
+    return {
+      id: l.id,
+      name: nomeExibicao({
+        display_name: (mem?.display_name as string) || null,
+        name: l.name,
+        email: l.email,
+        office_name: officeName,
+      }),
+      office_role: l.office_role,
+      role_id: (mem?.role_id as string) || null,
+      role_nome: role?.nome || null,
+      role_cor: role?.cor || null,
+      display_name: (mem?.display_name as string) || null,
+    }
+  })
+
+  if (!membros.some((m) => m.id === eu.id)) {
+    membros.unshift({
+      id: eu.id,
+      name: nomeExibicao({
+        name: eu.name,
+        email: eu.email,
+        office_name: eu.office_name,
+      }),
+      office_role: eu.office_role,
+    })
   }
   return membros
 }
 
-/**
- * Nomes de advogados que não estão na equipe atual. Cobre o responsável que
- * saiu do escritório: o vínculo continua válido no banco (a conta existe), mas
- * o id não aparece mais na listagem — sem isso a ficha mostraria um id solto.
- */
 export async function carregarNomesForaDaEquipe(
   db: Db,
-  ids: string[]
+  ids: string[],
 ): Promise<Record<string, string>> {
   const unicos = Array.from(new Set(ids.filter(Boolean)))
   if (unicos.length === 0) return {}
-  const { data } = await db.from('lawyers').select('id, name').in('id', unicos)
+  const { data } = await db.from('lawyers').select('id, name, email, office_name').in('id', unicos)
   const mapa: Record<string, string> = {}
-  for (const l of (data as { id: string; name: string | null }[]) || []) {
-    mapa[l.id] = l.name?.trim() || 'Membro sem nome'
+  for (const l of data || []) {
+    mapa[l.id] = nomeExibicao({
+      name: l.name,
+      email: l.email,
+      office_name: l.office_name,
+    })
   }
   return mapa
 }
 
-/**
- * Rótulo do responsável pelo atendimento. Trata os três estados possíveis:
- * sem responsável, membro atual da equipe e conta que não está mais na equipe.
- */
 export function rotuloResponsavel(
   lawyerId: string | null | undefined,
   membros: MembroEquipe[],
-  nomesExtras: Record<string, string> = {}
+  nomesExtras: Record<string, string> = {},
 ): { texto: string; foraDaEquipe: boolean; atribuido: boolean } {
   if (!lawyerId) return { texto: ROTULO_SEM_RESPONSAVEL, foraDaEquipe: false, atribuido: false }
 
-  const membro = membros.find(m => m.id === lawyerId)
+  const membro = membros.find((m) => m.id === lawyerId)
   if (membro) {
     return { texto: membro.name?.trim() || 'Membro sem nome', foraDaEquipe: false, atribuido: true }
   }

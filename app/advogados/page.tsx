@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { Scale, Mail, Phone, MapPin, Search } from 'lucide-react'
+import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -42,7 +43,7 @@ export default async function DiretorioAdvogadosPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {(advogados || []).map(adv => (
-            <Link key={adv.id} href={`/advogado/${adv.oab_number}`}
+            <Link key={adv.id} href={pathPerfilAdvogado(adv.name, adv.oab_number)}
               className="block p-5 rounded-2xl transition-all hover:scale-[1.02]"
               style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', backdropFilter: 'blur(10px)' }}>
               <div className="flex items-start gap-3 mb-3">

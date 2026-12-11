@@ -49,23 +49,48 @@ export default function OnboardingPage() {
               `/api/validar-convite?codigo=${encodeURIComponent(inviteToken)}`
             )
             const d = await res.json()
-            if (d?.valido) {
-              const { data: invite } = await supabase
-                .from('office_invites')
-                .select('*')
-                .eq('code', inviteToken)
-                .eq('used', false)
-                .maybeSingle()
-
-              if (invite) {
-                await supabase
-                  .from('lawyers')
-                  .update({ office_id: invite.office_id, office_role: 'member' })
-                  .eq('id', user.id)
-                await supabase
+            if (!d?.valido) {
+              if (d?.motivo === 'expirado') {
+                setMsg(
+                  'Este link de convite expirou. Peça um novo ao dono do escritório.'
+                )
+                await new Promise((r) => setTimeout(r, 2500))
+              }
+            } else {
+              const { data: accept } = await supabase.rpc('accept_office_invite', {
+                p_code: inviteToken,
+              })
+              if (!accept?.ok) {
+                const { data: invite } = await supabase
                   .from('office_invites')
-                  .update({ used: true })
-                  .eq('id', invite.id)
+                  .select('*')
+                  .eq('code', inviteToken)
+                  .eq('used', false)
+                  .maybeSingle()
+
+                if (
+                  invite &&
+                  !(invite.expires_at && new Date(invite.expires_at).getTime() < Date.now())
+                ) {
+                  await supabase
+                    .from('lawyers')
+                    .update({ office_id: invite.office_id, office_role: 'member' })
+                    .eq('id', user.id)
+                  await supabase
+                    .from('office_invites')
+                    .update({
+                      used: true,
+                      status: 'aceito',
+                      accepted_at: new Date().toISOString(),
+                      accepted_by: user.id,
+                    })
+                    .eq('id', invite.id)
+                } else if (invite?.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
+                  setMsg(
+                    'Este link de convite expirou. Peça um novo ao dono do escritório.'
+                  )
+                  await new Promise((r) => setTimeout(r, 2500))
+                }
               }
             }
           }

@@ -1,63 +1,49 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
+import { Building2, Shield, UserRound, Users } from 'lucide-react'
+import { AdvogadoTab } from '@/components/institucional/AdvogadoTab'
+import { CargosPermissoesTab } from '@/components/institucional/CargosPermissoesTab'
 import {
-  Building2,
-  Check,
-  Copy,
-  Crown,
-  Link2,
-  Loader2,
-  Plus,
-  Upload,
-  Users,
-} from 'lucide-react'
-import { GlassCard } from '@/components/GlassCard'
+  EscritorioForm,
+  type EscritorioFormState,
+} from '@/components/institucional/EscritorioForm'
+import {
+  EquipeTab,
+  type EquipeMember,
+  type InviteRow,
+} from '@/components/institucional/EquipeTab'
+import {
+  MembroPerfilPanel,
+  type MembroPerfil,
+} from '@/components/institucional/MembroPerfilPanel'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
-  buscarCnpjBrasilApi,
   cnpjSomenteDigitos,
   legacyToOfficeRole,
   mascaraCNPJ,
   type Office,
-  type OfficeMemberRole,
 } from '@/lib/escritorio'
-import { UFS_BRASIL } from '@/lib/estados-brasil'
+import { mascaraWhatsApp } from '@/lib/mascaras-contato'
+import { nomeExibicao } from '@/lib/nome-exibicao'
+import { can, type CanContext, type OfficeRoleRow } from '@/lib/permissions/can'
+import {
+  carregarPermissoesUsuario,
+  ensureDefaultRoles,
+  listarCargosEscritorio,
+} from '@/lib/permissions/office-roles'
+import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
 
-type MemberRow = {
-  lawyer_id: string
-  role: OfficeMemberRole
-  name: string
-  email: string
-  oab_number: string
-  oab_uf: string
-}
+type TabId = 'escritorio' | 'advogado' | 'equipe' | 'cargos'
 
-type FormState = {
-  nome: string
-  cnpj: string
-  oab_sociedade: string
-  logo_url: string
-  cep: string
-  logradouro: string
-  numero: string
-  complemento: string
-  bairro: string
-  cidade: string
-  uf: string
-  email_intimacao: string
-  email_comercial: string
-  telefone: string
-}
-
-const emptyForm: FormState = {
+const emptyForm: EscritorioFormState = {
   nome: '',
   cnpj: '',
   oab_sociedade: '',
@@ -74,7 +60,7 @@ const emptyForm: FormState = {
   telefone: '',
 }
 
-function officeToForm(o: Office): FormState {
+function officeToForm(o: Office): EscritorioFormState {
   return {
     nome: o.nome || '',
     cnpj: o.cnpj ? mascaraCNPJ(o.cnpj) : '',
@@ -99,21 +85,22 @@ export default function InstitucionalPage() {
   const [saved, setSaved] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [isLight, setIsLight] = useState(false)
+  const [tab, setTab] = useState<TabId>('escritorio')
   const [isDono, setIsDono] = useState(false)
+  const [canCtx, setCanCtx] = useState<CanContext>({ isDono: false, permissions: {} })
   const [officeId, setOfficeId] = useState<string | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm)
+  const [officeNome, setOfficeNome] = useState('')
+  const [teamName, setTeamName] = useState('Equipe')
+  const [form, setForm] = useState<EscritorioFormState>(emptyForm)
   const [mesmoEmail, setMesmoEmail] = useState(true)
-  const [members, setMembers] = useState<MemberRow[]>([])
-  const [cnpjBuscando, setCnpjBuscando] = useState(false)
-  const [cnpjMsg, setCnpjMsg] = useState('')
-  const [cepBuscando, setCepBuscando] = useState(false)
-  const [dragOver, setDragOver] = useState(false)
-  const [inviteCode, setInviteCode] = useState('')
-  const [generating, setGenerating] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [members, setMembers] = useState<EquipeMember[]>([])
+  const [perfis, setPerfis] = useState<Record<string, MembroPerfil>>({})
+  const [roles, setRoles] = useState<OfficeRoleRow[]>([])
+  const [invites, setInvites] = useState<InviteRow[]>([])
   const [meId, setMeId] = useState<string | null>(null)
-  const logoInputRef = useRef<HTMLInputElement>(null)
-  const lastCnpjBuscado = useRef('')
+  const [meLawyer, setMeLawyer] = useState<Record<string, unknown> | null>(null)
+  const [advForm, setAdvForm] = useState<Record<string, unknown>>({})
+  const [perfilAberto, setPerfilAberto] = useState<string | null>(null)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -123,11 +110,20 @@ export default function InstitucionalPage() {
     return () => observer.disconnect()
   }, [])
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const t = params.get('tab') as TabId | null
+    if (t && ['escritorio', 'advogado', 'equipe', 'cargos'].includes(t)) setTab(t)
+  }, [])
+
   const load = useCallback(async () => {
     const {
       data: { user },
     } = await supabase.auth.getUser()
-    if (!user) return
+    if (!user) {
+      setLoading(false)
+      return
+    }
     setMeId(user.id)
 
     const { data: me } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
@@ -136,12 +132,25 @@ export default function InstitucionalPage() {
       return
     }
 
-    let oid = me.office_id as string | null
-    const role = legacyToOfficeRole(me.office_role)
-    setIsDono(role === 'dono')
+    setMeLawyer(me)
+    const wa = me.whatsapp || me.phone || ''
+    setAdvForm({
+      ...me,
+      email: user.email || me.email || '',
+      whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
+      endereco_mesmo_escritorio: me.endereco_mesmo_escritorio !== false,
+      endereco_cep: me.endereco_cep || '',
+      endereco_logradouro: me.endereco_logradouro || '',
+      endereco_numero: me.endereco_numero || '',
+      endereco_complemento: me.endereco_complemento || '',
+      endereco_bairro: me.endereco_bairro || '',
+      endereco_cidade: me.endereco_cidade || '',
+      endereco_uf: me.endereco_uf || me.estado || '',
+    })
 
-    // Legado: office_id = id do advogado (antes da tabela offices).
-    // Também cria se office_id apontar para um id que não existe em offices.
+    let oid = me.office_id as string | null
+    setIsDono(legacyToOfficeRole(me.office_role) === 'dono')
+
     let precisaCriarOffice = !oid || oid === me.id
     if (oid && oid !== me.id) {
       const { data: officeExiste } = await supabase
@@ -153,36 +162,9 @@ export default function InstitucionalPage() {
     }
 
     if (precisaCriarOffice) {
-      const { data: office, error } = await supabase
-        .from('offices')
-        .insert({
-          nome: me.office_name || me.name || 'Escritório',
-          logo_url: me.logo_url || null,
-          email_intimacao: me.email || null,
-          email_comercial: me.email || null,
-          telefone: me.phone || me.whatsapp || null,
-          cidade: me.cidade || me.city || null,
-          uf: me.estado || me.oab_uf || null,
-          owner_id: me.id,
-        })
-        .select('*')
-        .single()
-      if (!error && office) {
-        oid = office.id
-        await supabase.from('office_members').upsert(
-          {
-            office_id: office.id,
-            lawyer_id: me.id,
-            role: 'dono',
-          },
-          { onConflict: 'office_id,lawyer_id' },
-        )
-        await supabase
-          .from('lawyers')
-          .update({ office_id: office.id, office_role: 'owner' })
-          .eq('id', me.id)
-        setIsDono(true)
-      }
+      const { officeId: created } = await criarEscritorioParaDono(supabase, me)
+      oid = created
+      if (created) setIsDono(true)
     }
 
     if (!oid) {
@@ -191,15 +173,37 @@ export default function InstitucionalPage() {
     }
 
     setOfficeId(oid)
+    await ensureDefaultRoles(supabase, oid)
 
-    const [{ data: office }, { data: memRows }] = await Promise.all([
-      supabase.from('offices').select('*').eq('id', oid).maybeSingle(),
-      supabase.from('office_members').select('office_id, lawyer_id, role').eq('office_id', oid),
-    ])
+    const perms = await carregarPermissoesUsuario(supabase, user.id)
+    setIsDono(perms.isDono)
+    setCanCtx(perms.context)
+
+    const [{ data: office }, { data: memRows }, rolesList, { data: inviteRows }] =
+      await Promise.all([
+        supabase.from('offices').select('*').eq('id', oid).maybeSingle(),
+        supabase
+          .from('office_members')
+          .select('office_id, lawyer_id, role, role_id, display_name, created_at')
+          .eq('office_id', oid),
+        listarCargosEscritorio(supabase, oid),
+        supabase
+          .from('office_invites')
+          .select(
+            'id, code, email, role_id, invite_type, status, expires_at, created_at, used',
+          )
+          .eq('office_id', oid)
+          .order('created_at', { ascending: false }),
+      ])
+
+    setRoles(rolesList)
+    setInvites((inviteRows || []) as InviteRow[])
 
     if (office) {
       const f = officeToForm(office as Office)
       setForm(f)
+      setOfficeNome(f.nome)
+      setTeamName((office as Office).team_name || 'Equipe')
       setMesmoEmail(
         !f.email_comercial ||
           !f.email_intimacao ||
@@ -209,28 +213,80 @@ export default function InstitucionalPage() {
       if (meuPapel) setIsDono(meuPapel.role === 'dono')
     }
 
+    const rolesById = new Map(rolesList.map((r) => [r.id, r]))
     const lawyerIds = (memRows || []).map((m) => m.lawyer_id)
+    const perfilMap: Record<string, MembroPerfil> = {}
+    const memberList: EquipeMember[] = []
+
     if (lawyerIds.length > 0) {
-      const { data: lawyers } = await supabase
-        .from('lawyers')
-        .select('id, name, email, oab_number, oab_uf')
-        .in('id', lawyerIds)
+      const [{ data: lawyers }, { data: oabs }] = await Promise.all([
+        supabase
+          .from('lawyers')
+          .select(
+            'id, name, email, whatsapp, phone, oab_number, oab_uf, selfie_url, logo_url, office_name',
+          )
+          .in('id', lawyerIds),
+        supabase
+          .from('lawyer_oabs')
+          .select('lawyer_id, numero, uf, is_principal')
+          .in('lawyer_id', lawyerIds),
+      ])
       const byId = new Map((lawyers || []).map((l) => [l.id, l]))
-      setMembers(
-        (memRows || []).map((m) => {
-          const l = byId.get(m.lawyer_id)
-          return {
-            lawyer_id: m.lawyer_id,
-            role: (m.role === 'dono' ? 'dono' : 'advogado') as OfficeMemberRole,
-            name: l?.name || '—',
-            email: l?.email || '',
-            oab_number: l?.oab_number || '',
-            oab_uf: l?.oab_uf || '',
-          }
-        }),
-      )
+      const oabsByLawyer = new Map<string, { numero: string; uf: string; principal?: boolean }[]>()
+      for (const o of oabs || []) {
+        const list = oabsByLawyer.get(o.lawyer_id) || []
+        list.push({
+          numero: String(o.numero || ''),
+          uf: String(o.uf || ''),
+          principal: !!o.is_principal,
+        })
+        oabsByLawyer.set(o.lawyer_id, list)
+      }
+
+      for (const m of memRows || []) {
+        const l = byId.get(m.lawyer_id)
+        const role = m.role_id ? rolesById.get(m.role_id) : undefined
+        const display = nomeExibicao({
+          display_name: m.display_name,
+          name: l?.name,
+          email: l?.email,
+          office_name: office?.nome || l?.office_name,
+        })
+        memberList.push({
+          lawyer_id: m.lawyer_id,
+          role: m.role === 'dono' ? 'dono' : 'advogado',
+          role_id: m.role_id || null,
+          role_nome: role?.nome || null,
+          role_cor: role?.cor || null,
+          name: display,
+          email: l?.email || '',
+          oab_number: l?.oab_number || '',
+          oab_uf: l?.oab_uf || '',
+        })
+        perfilMap[m.lawyer_id] = {
+          lawyer_id: m.lawyer_id,
+          name: l?.name || '',
+          display_name: m.display_name || null,
+          email: l?.email || '',
+          whatsapp: l?.whatsapp || l?.phone || null,
+          selfie_url: l?.selfie_url || null,
+          logo_url: l?.logo_url || null,
+          oab_number: l?.oab_number || '',
+          oab_uf: l?.oab_uf || '',
+          oabs: oabsByLawyer.get(m.lawyer_id) || [],
+          role: m.role === 'dono' ? 'dono' : 'advogado',
+          role_id: m.role_id || null,
+          role_nome: role?.nome || null,
+          role_cor: role?.cor || null,
+          joined_at: m.created_at || null,
+          office_nome: office?.nome || null,
+          team_name: (office as Office | null)?.team_name || null,
+        }
+      }
     }
 
+    setMembers(memberList)
+    setPerfis(perfilMap)
     setLoading(false)
   }, [])
 
@@ -238,81 +294,20 @@ export default function InstitucionalPage() {
     void load()
   }, [load])
 
-  function setField<K extends keyof FormState>(k: K, v: FormState[K]) {
+  function setField<K extends keyof EscritorioFormState>(k: K, v: EscritorioFormState[K]) {
     setForm((f) => {
       const next = { ...f, [k]: v }
-      if (k === 'email_intimacao' && mesmoEmail) {
-        next.email_comercial = String(v)
-      }
+      if (k === 'email_intimacao' && mesmoEmail) next.email_comercial = String(v)
       return next
     })
   }
 
-  async function onCnpjChange(raw: string) {
-    const masked = mascaraCNPJ(raw)
-    setField('cnpj', masked)
-    setCnpjMsg('')
-    const digits = cnpjSomenteDigitos(masked)
-    if (digits.length !== 14 || digits === lastCnpjBuscado.current) return
-    lastCnpjBuscado.current = digits
-    setCnpjBuscando(true)
-    try {
-      const data = await buscarCnpjBrasilApi(digits)
-      if (!data) {
-        setCnpjMsg('CNPJ não encontrado na BrasilAPI.')
-        return
-      }
-      setForm((f) => ({
-        ...f,
-        cnpj: mascaraCNPJ(digits),
-        nome: data.razao_social || data.nome_fantasia || f.nome,
-        cep: data.cep ? mascaraCEP(data.cep) : f.cep,
-        logradouro: data.logradouro || f.logradouro,
-        numero: data.numero || f.numero,
-        complemento: data.complemento || f.complemento,
-        bairro: data.bairro || f.bairro,
-        cidade: data.municipio || f.cidade,
-        uf: (data.uf || f.uf).toUpperCase(),
-        telefone: data.ddd_telefone_1 || f.telefone,
-        email_intimacao: data.email || f.email_intimacao,
-        email_comercial: mesmoEmail
-          ? data.email || f.email_comercial
-          : f.email_comercial || data.email || '',
-      }))
-      setCnpjMsg('Dados preenchidos pela BrasilAPI.')
-    } catch {
-      setCnpjMsg('Falha ao consultar o CNPJ.')
-    } finally {
-      setCnpjBuscando(false)
-    }
-  }
-
-  async function onCepChange(raw: string) {
-    const masked = mascaraCEP(raw)
-    setField('cep', masked)
-    const n = masked.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepBuscando(true)
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
-      const data = await res.json()
-      if (data?.erro) return
-      setForm((f) => ({
-        ...f,
-        cep: mascaraCEP(n),
-        logradouro: data.logradouro || f.logradouro,
-        bairro: data.bairro || f.bairro,
-        cidade: data.localidade || f.cidade,
-        uf: (data.uf || f.uf).toUpperCase(),
-        complemento: data.complemento || f.complemento,
-      }))
-    } finally {
-      setCepBuscando(false)
-    }
+  function setAdv(k: string, v: unknown) {
+    setAdvForm((f) => ({ ...f, [k]: v }))
   }
 
   async function uploadLogo(file: File) {
-    if (!officeId || !isDono || !meId) return
+    if (!officeId || !meId || !can(canCtx, 'edit_office')) return
     if (!file.type.startsWith('image/')) {
       alert('Envie uma imagem (PNG, JPG, WebP…).')
       return
@@ -334,7 +329,7 @@ export default function InstitucionalPage() {
   }
 
   async function salvar() {
-    if (!officeId || !isDono) return
+    if (!officeId || !can(canCtx, 'edit_office')) return
     setSaving(true)
     const emailComercial = mesmoEmail ? form.email_intimacao : form.email_comercial
     const { error } = await supabase
@@ -357,13 +352,10 @@ export default function InstitucionalPage() {
       })
       .eq('id', officeId)
 
-    // Espelha nome/logo no perfil do dono (compatibilidade com telas legadas)
     if (!error && meId) {
       await supabase
         .from('lawyers')
-        .update({
-          office_name: form.nome.trim() || null,
-        })
+        .update({ office_name: form.nome.trim() || null })
         .eq('id', meId)
     }
 
@@ -372,43 +364,29 @@ export default function InstitucionalPage() {
       alert('Erro ao salvar: ' + error.message)
       return
     }
+    setOfficeNome(form.nome.trim())
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
 
-  async function gerarConvite() {
-    if (!officeId || !meId || !isDono) return
-    setGenerating(true)
-    const code = Math.random().toString(36).substring(2, 10).toUpperCase()
-    const { error } = await supabase.from('office_invites').insert({
-      office_id: officeId,
-      code,
-      created_by: meId,
-    })
-    if (!error) setInviteCode(code)
-    else alert('Erro ao gerar convite: ' + error.message)
-    setGenerating(false)
-  }
-
-  function copiarLink() {
-    const link = `${window.location.origin}/registro?convite=${inviteCode}`
-    void navigator.clipboard.writeText(link)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
+  const memberCounts = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const m of members) {
+      if (m.role_id) map[m.role_id] = (map[m.role_id] || 0) + 1
+    }
+    return map
+  }, [members])
 
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
-  const inputCls =
-    'w-full px-4 rounded-xl text-sm outline-none disabled:opacity-70'
-  const inputStyle: CSSProperties = {
-    height: 48,
-    background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)',
-    border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.08)',
-    color: title,
-  }
-  const labelCls = 'block text-xs font-medium mb-1.5'
-  const readOnly = !isDono
+  const canEditOffice = can(canCtx, 'edit_office')
+
+  const tabs: { id: TabId; label: string; icon: typeof Building2; show?: boolean }[] = [
+    { id: 'escritorio', label: 'Escritório', icon: Building2 },
+    { id: 'advogado', label: 'Advogado', icon: UserRound },
+    { id: 'equipe', label: 'Equipe', icon: Users },
+    { id: 'cargos', label: 'Cargos e permissões', icon: Shield, show: isDono },
+  ]
 
   if (loading) {
     return (
@@ -422,461 +400,129 @@ export default function InstitucionalPage() {
   }
 
   return (
-    <div className="p-8 max-w-4xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
+    <div
+      className="p-4 md:p-8 w-full max-w-none"
+      style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
+    >
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
         <h1 className="text-3xl font-black mb-1" style={{ color: title }}>
           Dados <span className="text-gradient-gold">Institucionais</span>
         </h1>
         <p style={{ color: muted }}>
-          {isDono
-            ? 'Gerencie o cadastro do escritório usado no cabeçalho das petições.'
-            : 'Visualização do escritório (somente leitura — apenas o dono edita).'}
+          Escritório, perfil, equipe e permissões em um só lugar.
         </p>
       </motion.div>
 
-      <GlassCard intensity={0.4} style={{ padding: 28 }} className="mb-6">
-        <div className="flex items-center gap-2 mb-5">
-          <Building2 size={18} color="#D4AF37" />
-          <h2 className="font-bold" style={{ color: title }}>
-            Escritório
-          </h2>
-        </div>
-
-        <div className="space-y-4">
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              Nome do escritório
-            </label>
-            <input
-              className={inputCls}
-              style={inputStyle}
-              value={form.nome}
-              disabled={readOnly}
-              onChange={(e) => setField('nome', e.target.value)}
-            />
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls} style={{ color: muted }}>
-                CNPJ {cnpjBuscando && <Loader2 size={12} className="inline animate-spin ml-1" />}
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.cnpj}
-                disabled={readOnly}
-                placeholder="00.000.000/0000-00"
-                onChange={(e) => void onCnpjChange(e.target.value)}
-              />
-              {cnpjMsg && (
-                <p className="text-[11px] mt-1" style={{ color: '#D4AF37' }}>
-                  {cnpjMsg}
-                </p>
-              )}
-            </div>
-            <div>
-              <label className={labelCls} style={{ color: muted }}>
-                OAB da sociedade (opcional)
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.oab_sociedade}
-                disabled={readOnly}
-                placeholder="Ex.: 12345/SP"
-                onChange={(e) => setField('oab_sociedade', e.target.value)}
-              />
-            </div>
-          </div>
-
-          {/* Logo drag & drop */}
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              Logo
-            </label>
-            <div
-              onDragOver={(e) => {
-                if (readOnly) return
-                e.preventDefault()
-                setDragOver(true)
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                if (readOnly) return
-                e.preventDefault()
-                setDragOver(false)
-                const file = e.dataTransfer.files?.[0]
-                if (file) void uploadLogo(file)
-              }}
-              className="rounded-2xl p-5 flex items-center gap-5 transition-colors"
-              style={{
-                background: dragOver
-                  ? 'rgba(212,175,55,0.12)'
-                  : isLight
-                    ? '#F8F8F8'
-                    : 'rgba(255,255,255,0.03)',
-                border: `1px dashed ${dragOver ? '#D4AF37' : isLight ? '#E0E0E0' : 'rgba(212,175,55,0.25)'}`,
-              }}
-            >
-              <div
-                className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
-                style={{
-                  background: '#fff',
-                  border: '1px solid rgba(212,175,55,0.25)',
-                }}
-              >
-                {form.logo_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={form.logo_url}
-                    alt="Logo do escritório"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                ) : (
-                  <Building2 size={28} color="#999" />
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm mb-2" style={{ color: title }}>
-                  {readOnly
-                    ? 'Logo do escritório'
-                    : 'Arraste e solte uma imagem ou clique para enviar'}
-                </p>
-                {!readOnly && (
-                  <>
-                    <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0]
-                        e.target.value = ''
-                        if (f) void uploadLogo(f)
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={uploading}
-                      onClick={() => logoInputRef.current?.click()}
-                      className="btn-gold flex items-center gap-2 px-4 py-2 rounded-xl text-sm"
-                    >
-                      {uploading ? (
-                        <>
-                          <Loader2 size={15} className="animate-spin" /> Enviando...
-                        </>
-                      ) : (
-                        <>
-                          <Upload size={15} /> Enviar logo
-                        </>
-                      )}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Endereço */}
-          <div className="grid md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls} style={{ color: muted }}>
-                CEP {cepBuscando && <Loader2 size={12} className="inline animate-spin ml-1" />}
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.cep}
-                disabled={readOnly}
-                placeholder="00000-000"
-                onChange={(e) => void onCepChange(e.target.value)}
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className={labelCls} style={{ color: muted }}>
-                Logradouro
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.logradouro}
-                disabled={readOnly}
-                onChange={(e) => setField('logradouro', e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="grid md:grid-cols-4 gap-4">
-            <div>
-              <label className={labelCls} style={{ color: muted }}>
-                Número
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.numero}
-                disabled={readOnly}
-                onChange={(e) => setField('numero', e.target.value)}
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className={labelCls} style={{ color: muted }}>
-                Complemento
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.complemento}
-                disabled={readOnly}
-                onChange={(e) => setField('complemento', e.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelCls} style={{ color: muted }}>
-                Bairro
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.bairro}
-                disabled={readOnly}
-                onChange={(e) => setField('bairro', e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="md:col-span-2">
-              <label className={labelCls} style={{ color: muted }}>
-                Cidade
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.cidade}
-                disabled={readOnly}
-                onChange={(e) => setField('cidade', e.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelCls} style={{ color: muted }}>
-                UF
-              </label>
-              <select
-                className={inputCls}
-                style={inputStyle}
-                value={form.uf}
-                disabled={readOnly}
-                onChange={(e) => setField('uf', e.target.value)}
-              >
-                {UFS_BRASIL.map((uf) => (
-                  <option key={uf} value={uf}>
-                    {uf}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              E-mail para intimação
-            </label>
-            <input
-              type="email"
-              className={inputCls}
-              style={inputStyle}
-              value={form.email_intimacao}
-              disabled={readOnly}
-              onChange={(e) => setField('email_intimacao', e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              E-mail comercial
-            </label>
-            <label className="flex items-center gap-2 mb-2 text-xs cursor-pointer" style={{ color: muted }}>
-              <input
-                type="checkbox"
-                checked={mesmoEmail}
-                disabled={readOnly}
-                onChange={(e) => {
-                  const checked = e.target.checked
-                  setMesmoEmail(checked)
-                  if (checked) setField('email_comercial', form.email_intimacao)
-                }}
-              />
-              Mesmo e-mail de intimação
-            </label>
-            <input
-              type="email"
-              className={inputCls}
-              style={inputStyle}
-              value={mesmoEmail ? form.email_intimacao : form.email_comercial}
-              disabled={readOnly || mesmoEmail}
-              onChange={(e) => setField('email_comercial', e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              Telefone
-            </label>
-            <input
-              className={inputCls}
-              style={inputStyle}
-              value={form.telefone}
-              disabled={readOnly}
-              onChange={(e) => setField('telefone', e.target.value)}
-            />
-          </div>
-
-          {isDono && (
-            <button
-              type="button"
-              onClick={() => void salvar()}
-              disabled={saving}
-              className="btn-gold flex items-center gap-2 px-6 py-3 rounded-xl text-sm mt-2"
-            >
-              {saving ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" /> Salvando...
-                </>
-              ) : saved ? (
-                <>
-                  <Check size={16} /> Salvo
-                </>
-              ) : (
-                'Salvar escritório'
-              )}
-            </button>
-          )}
-        </div>
-      </GlassCard>
-
-      {/* Equipe */}
-      <GlassCard intensity={0.3} style={{ padding: 28 }}>
-        <div className="flex items-center gap-2 mb-5">
-          <Users size={18} color="#D4AF37" />
-          <h2 className="font-bold" style={{ color: title }}>
-            Equipe ({members.length})
-          </h2>
-        </div>
-
-        <div className="space-y-3 mb-6">
-          {members.map((m) => (
-            <div
-              key={m.lawyer_id}
-              className="flex items-center gap-3 p-4 rounded-2xl"
-              style={{
-                background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)',
-                border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)',
-              }}
-            >
-              <div
-                className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0"
-                style={{
-                  background: 'linear-gradient(135deg, #D4AF37, #B8941F)',
-                  color: '#000',
-                }}
-              >
-                {m.name
-                  ?.split(' ')
-                  .map((w) => w[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold truncate" style={{ color: title }}>
-                    {m.name}
-                  </span>
-                  {m.role === 'dono' && <Crown size={13} color="#D4AF37" />}
-                </div>
-                <div className="text-xs truncate" style={{ color: muted }}>
-                  {m.email}
-                  {m.oab_number ? ` · OAB/${m.oab_uf} ${m.oab_number}` : ''}
-                </div>
-              </div>
-              <span
-                className="text-[10px] px-2.5 py-1 rounded-full font-bold flex-shrink-0"
-                style={{
-                  background:
-                    m.role === 'dono' ? 'rgba(212,175,55,0.12)' : 'rgba(59,130,246,0.12)',
-                  color: m.role === 'dono' ? '#D4AF37' : '#3B82F6',
-                }}
-              >
-                {m.role === 'dono' ? 'Dono' : 'Advogado'}
-              </span>
-            </div>
-          ))}
-          {members.length === 0 && (
-            <p className="text-sm text-center py-6" style={{ color: muted }}>
-              Nenhum membro encontrado
-            </p>
-          )}
-        </div>
-
-        {isDono && (
-          <div
-            className="p-5 rounded-2xl"
-            style={{
-              background: 'rgba(212,175,55,0.06)',
-              border: '1px solid rgba(212,175,55,0.2)',
-            }}
-          >
-            <div className="flex items-center gap-2 mb-2">
-              <Link2 size={16} color="#D4AF37" />
-              <h3 className="font-bold text-sm" style={{ color: title }}>
-                Convidar advogado
-              </h3>
-            </div>
-            <p className="text-xs mb-4" style={{ color: muted }}>
-              Gere um link de convite para adicionar advogados ao escritório.
-            </p>
-            {!inviteCode ? (
+      <div className="flex flex-wrap gap-2 mb-6">
+        {tabs
+          .filter((t) => t.show !== false)
+          .map((t) => {
+            const active = tab === t.id
+            const Icon = t.icon
+            return (
               <button
+                key={t.id}
                 type="button"
-                onClick={() => void gerarConvite()}
-                disabled={generating}
-                className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
+                onClick={() => {
+                  setTab(t.id)
+                  const url = new URL(window.location.href)
+                  url.searchParams.set('tab', t.id)
+                  window.history.replaceState({}, '', url.toString())
+                }}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors"
+                style={{
+                  background: active ? 'rgba(212,175,55,0.15)' : isLight ? '#FFFFFF' : 'rgba(255,255,255,0.03)',
+                  border: active
+                    ? '1px solid rgba(212,175,55,0.45)'
+                    : isLight
+                      ? '1px solid #EDEDED'
+                      : '1px solid rgba(255,255,255,0.06)',
+                  color: active ? '#D4AF37' : muted,
+                }}
               >
-                <Plus size={16} />
-                {generating ? 'Gerando...' : 'Convidar advogado'}
+                <Icon size={15} />
+                {t.label}
               </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <div
-                  className="flex-1 p-3 rounded-xl text-sm font-mono truncate"
-                  style={{
-                    background: 'rgba(0,0,0,0.35)',
-                    border: '1px solid rgba(212,175,55,0.2)',
-                    color: '#D4AF37',
-                  }}
-                >
-                  {`${typeof window !== 'undefined' ? window.location.origin : ''}/registro?convite=${inviteCode}`}
-                </div>
-                <button
-                  type="button"
-                  onClick={copiarLink}
-                  className="btn-gold flex items-center gap-2 px-4 py-3 rounded-xl text-sm"
-                >
-                  {copied ? (
-                    <>
-                      <Check size={16} /> Copiado!
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={16} /> Copiar
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
+            )
+          })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-6">
+        {tab === 'escritorio' && (
+          <EscritorioForm
+            form={form}
+            setForm={setForm}
+            setField={setField}
+            mesmoEmail={mesmoEmail}
+            setMesmoEmail={setMesmoEmail}
+            readOnly={!canEditOffice}
+            isLight={isLight}
+            uploading={uploading}
+            onUploadLogo={(f) => void uploadLogo(f)}
+            saving={saving}
+            saved={saved}
+            onSalvar={() => void salvar()}
+            canEdit={canEditOffice}
+          />
         )}
-      </GlassCard>
+
+        {tab === 'advogado' && meLawyer && (
+          <AdvogadoTab
+            me={meLawyer}
+            form={advForm}
+            set={setAdv}
+            setForm={setAdvForm}
+            supabase={supabase}
+            isLight={isLight}
+          />
+        )}
+
+        {tab === 'equipe' && officeId && meId && (
+          <EquipeTab
+            supabase={supabase}
+            officeId={officeId}
+            meId={meId}
+            members={members}
+            roles={roles}
+            invites={invites}
+            teamName={teamName}
+            isDono={isDono}
+            canCtx={canCtx}
+            isLight={isLight}
+            onReload={() => void load()}
+            onTeamNameSaved={setTeamName}
+            onMemberRoleChanged={() => void load()}
+            onOpenMember={(id) => setPerfilAberto(id)}
+          />
+        )}
+
+        {tab === 'cargos' && isDono && officeId && (
+          <CargosPermissoesTab
+            supabase={supabase}
+            officeId={officeId}
+            roles={roles}
+            memberCounts={memberCounts}
+            isLight={isLight}
+            onReload={() => void load()}
+          />
+        )}
+      </div>
+
+      {officeId && meId && (
+        <MembroPerfilPanel
+          open={!!perfilAberto}
+          onClose={() => setPerfilAberto(null)}
+          membro={perfilAberto ? perfis[perfilAberto] || null : null}
+          supabase={supabase}
+          officeId={officeId}
+          meId={meId}
+          isDono={isDono}
+          roles={roles}
+          isLight={isLight}
+          officeName={officeNome}
+          onChanged={() => void load()}
+        />
+      )}
     </div>
   )
 }

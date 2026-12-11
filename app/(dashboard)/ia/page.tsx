@@ -109,6 +109,9 @@ export default function IAPage() {
   const [activeQuestionIdx, setActiveQuestionIdx] = useState<number | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const abortRef = useRef<AbortController | null>(null)
+  /** Evita race: saves antigos não sobrescrevem mensagens mais novas no estado local. */
+  const saveGenRef = useRef<Record<string, number>>({})
+  const activeIdRef = useRef<string | null>(null)
 
   const [petForm, setPetForm] = useState<Record<string, string>>({})
   const [petProvas, setPetProvas] = useState<string[]>([])
@@ -132,6 +135,9 @@ export default function IAPage() {
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
+  useEffect(() => {
+    activeIdRef.current = activeId
+  }, [activeId])
   const fluxoAtivo = useMemo(() => ultimoFluxoAtivo(messages), [messages])
   const checklistItems = useMemo(
     () => secoesDoAgente(agentMeta?.key || fluxoAtivo?.agentKey),
@@ -357,19 +363,38 @@ export default function IAPage() {
   }
 
   async function salvarConversa(id: string, msgs: IaMessage[], titulo?: string) {
-    const updates: Record<string, unknown> = { messages: msgs, updated_at: new Date().toISOString() }
+    const gen = (saveGenRef.current[id] || 0) + 1
+    saveGenRef.current[id] = gen
+    const updatedAt = new Date().toISOString()
+    // Optimistic: aplica mensagens imediatamente; NÃO reaplica após o await
+    // (evita race que apagava o avanço categoria→agente e voltava à tela inicial).
+    setConversas(prev =>
+      prev.map(c =>
+        c.id === id
+          ? ({
+              ...c,
+              messages: msgs,
+              updated_at: updatedAt,
+              ...(titulo ? { title: titulo } : {}),
+            } as Conversa)
+          : c,
+      ),
+    )
+    const updates: Record<string, unknown> = { messages: msgs, updated_at: updatedAt }
     if (titulo) updates.title = titulo
     await supabase.from('ia_conversations').update(updates).eq('id', id)
-    setConversas(prev => prev.map(c => c.id === id ? { ...c, ...updates } as Conversa : c))
+    if (saveGenRef.current[id] !== gen) return
   }
 
   async function ensureConvId(): Promise<string | null> {
+    if (activeIdRef.current) return activeIdRef.current
     if (activeId) return activeId
     if (!userId) return null
     const { data } = await supabase.from('ia_conversations').insert({ lawyer_id: userId, title: 'Nova conversa', messages: [] }).select().single()
     if (!data) return null
     setConversas(prev => [data as Conversa, ...prev])
     setActiveId(data.id)
+    activeIdRef.current = data.id
     return data.id
   }
 
@@ -392,18 +417,19 @@ export default function IAPage() {
   }
 
   async function appendMessages(convId: string, next: IaMessage[], titulo?: string) {
-    setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: next } : c))
     await salvarConversa(convId, next, titulo)
   }
 
   async function pushFormStep(convId: string, step: PeticaoFormStepData, userText?: string) {
+    // Lê o estado atual via functional update e persiste a mesma snapshot
+    // (evita fechar sobre `conversas` obsoleto / double-setState).
     let next: IaMessage[] = []
     let eraVazia = false
     setConversas(prev => {
       const cur = prev.find(c => c.id === convId)
-      let base = cur?.messages || []
+      const base = cur?.messages || []
       eraVazia = base.length === 0
-      base = base.map((m, idx, arr) => {
+      const marked = base.map((m, idx, arr) => {
         if (idx === arr.length - 1 && isFormStepMessage(m) && m.formStep.status === 'active') {
           return {
             ...m,
@@ -412,7 +438,7 @@ export default function IAPage() {
         }
         return m
       })
-      next = [...base]
+      next = [...marked]
       if (userText) next.push({ role: 'user', content: userText })
       const payload = snapshotFormStep({ ...step, status: 'active', kind: 'peticao_flow' })
       next.push({
@@ -421,9 +447,16 @@ export default function IAPage() {
         content: labelDaSecao(step.step, step.agentKey || agentMeta?.key),
         formStep: payload,
       })
-      return prev.map(c => c.id === convId ? { ...c, messages: next } : c)
+      return prev.map(c => (c.id === convId ? { ...c, messages: next } : c))
     })
-    await salvarConversa(convId, next, userText && eraVazia ? userText.slice(0, 40) : undefined)
+    const gen = (saveGenRef.current[convId] || 0) + 1
+    saveGenRef.current[convId] = gen
+    const updatedAt = new Date().toISOString()
+    const titulo = userText && eraVazia ? userText.slice(0, 40) : undefined
+    const updates: Record<string, unknown> = { messages: next, updated_at: updatedAt }
+    if (titulo) updates.title = titulo
+    await supabase.from('ia_conversations').update(updates).eq('id', convId)
+    if (saveGenRef.current[convId] !== gen) return
   }
 
   async function iniciarFluxoPeticao(textoUsuario?: string) {
@@ -535,25 +568,83 @@ export default function IAPage() {
     }
   }
 
+  function rolarEDestacarErro(erros: ErrosFormSm, toastMsg?: string) {
+    setPetErrors(erros)
+    const primeiro = Object.keys(erros).find(k => erros[k as keyof ErrosFormSm])
+    if (primeiro) {
+      requestAnimationFrame(() => {
+        const el =
+          document.querySelector(`[data-field="${primeiro}"]`) ||
+          document.querySelector('.peticao-form-error')
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      })
+    }
+    if (toastMsg) {
+      // Toast leve via elemento fixo (sem alert nativo)
+      const existing = document.getElementById('marple-toast-validacao')
+      existing?.remove()
+      const toast = document.createElement('div')
+      toast.id = 'marple-toast-validacao'
+      toast.textContent = toastMsg
+      Object.assign(toast.style, {
+        position: 'fixed',
+        bottom: '24px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: '9999',
+        background: 'rgba(20,18,12,0.96)',
+        color: '#F5F3EA',
+        border: '1px solid rgba(239,68,68,0.55)',
+        borderRadius: '12px',
+        padding: '10px 16px',
+        fontSize: '13px',
+        fontWeight: '600',
+        boxShadow: '0 8px 28px rgba(0,0,0,0.35)',
+        maxWidth: '90vw',
+      })
+      document.body.appendChild(toast)
+      window.setTimeout(() => toast.remove(), 4500)
+    }
+  }
+
   function validarSecaoAtual(step: PeticaoChatStepId): boolean {
     if (!agentMeta) return true
     if (step === 'cliente' || step === 'mae' || step === 'dados_gerais') {
       if (!(petForm.nome || '').trim()) {
-        setPetErrors({ nome: 'Informe o nome completo' })
+        rolarEDestacarErro({ nome: 'Informe o nome completo' }, 'Preencha: Nome completo')
         return false
       }
     }
     if (isAgenteSalarioMaternidade(agentMeta.key) && step === 'resumo') {
       const erros = validarFormularioSm(petForm, { rural: isAgenteSmRural(agentMeta.key) })
       if (formSmTemErros(erros)) {
-        setPetErrors(erros)
-        alert('Corrija os campos destacados antes de gerar.')
+        const labels: Record<string, string> = {
+          nome: 'Nome completo',
+          cpf: 'CPF',
+          data_nascimento: 'Data de nascimento',
+          estado_civil: 'Estado civil',
+          profissao: 'Profissão',
+          sexo_parte_autora: 'Sexo',
+          autor_logradouro: 'Logradouro',
+          autor_municipio: 'Município',
+          autor_uf: 'UF',
+          subsecao_judiciaria: 'Subseção judiciária',
+          periodo_segurado: 'Período de atividade rural',
+          nome_crianca: 'Nome da criança',
+          data_nascimento_crianca: 'Nascimento da criança',
+          data_requerimento: 'Data do requerimento',
+          data_indeferimento: 'Data do indeferimento',
+          nb: 'NB',
+        }
+        const key = Object.keys(erros).find(k => erros[k as keyof ErrosFormSm]) || ''
+        const nomeCampo = labels[key] || key || 'campo pendente'
+        rolarEDestacarErro(erros, `Preencha: ${nomeCampo}`)
         return false
       }
     }
     if (step === 'filho' && isAgenteSalarioMaternidade(agentMeta.key)) {
       if (!(petForm.nome_crianca || '').trim()) {
-        setPetErrors(p => ({ ...p, nome_crianca: 'Informe o nome da criança' }))
+        rolarEDestacarErro({ nome_crianca: 'Informe o nome da criança' }, 'Preencha: Nome da criança')
         return false
       }
     }
@@ -568,7 +659,7 @@ export default function IAPage() {
 
     const nomeManual = (petForm.nome || '').trim()
     if (!petClientId && !nomeManual) {
-      alert('Selecione um cliente ou informe o nome.')
+      rolarEDestacarErro({ nome: 'Informe o nome completo' }, 'Preencha: Nome completo')
       return
     }
 
@@ -727,7 +818,8 @@ export default function IAPage() {
 
   const handlers: PeticaoFormStepHandlers = {
     onEscolherCategoria: async (grupo) => {
-      const convId = activeId || (await ensureConvId())
+      // Sempre a conversa atual — nunca criar outra no meio do fluxo.
+      const convId = activeIdRef.current || activeId
       if (!convId) return
       setAgentMeta(prev => prev ? { ...prev, grupoId: grupo.id, grupoLabel: grupo.label } : {
         key: '', nome: '', grupoId: grupo.id, grupoLabel: grupo.label,
@@ -741,7 +833,7 @@ export default function IAPage() {
       }, `Categoria: ${grupo.label}`)
     },
     onEscolherAgente: async (agente, grupo) => {
-      const convId = activeId || (await ensureConvId())
+      const convId = activeIdRef.current || activeId
       if (!convId) return
       setAgentMeta({
         key: agente.key,
@@ -761,7 +853,7 @@ export default function IAPage() {
       }, `Agente: ${agente.nome}`)
     },
     onContinuarSecao: async () => {
-      const convId = activeId
+      const convId = activeIdRef.current || activeId
       if (!convId || !fluxoAtivo || !agentMeta?.key) return
       if (!validarSecaoAtual(fluxoAtivo.step)) return
       const next = proximaSecao(agentMeta.key, fluxoAtivo.step)
@@ -777,7 +869,7 @@ export default function IAPage() {
       })
     },
     onEditarSecao: async (step) => {
-      const convId = activeId
+      const convId = activeIdRef.current || activeId
       if (!convId || !agentMeta?.key) return
       await pushFormStep(convId, {
         kind: 'peticao_flow',

@@ -4,12 +4,11 @@
  * Fonte oficial TRF1:
  * https://www.trf1.jus.br/trf1/secoes-judiciarias/jurisdicao
  *
- * Política: NÃO inventar vínculos. Só entram municípios com mapeamento
- * confirmado (revisor / sede óbvia da própria subseção). Município fora
- * da tabela exige preenchimento manual da subseção no formulário.
+ * Política: NÃO inventar vínculos município→sede além das sedes óbvias
+ * e mapeamentos confirmados. Município fora da tabela exige preenchimento
+ * manual da subseção no formulário (não trava a geração).
  *
- * Confirmado pelo revisor: Lago da Pedra/MA → Subseção de Bacabal/MA.
- * Sedes de subseção do MA mapeiam para si mesmas (óbvio).
+ * Persistência espelhada em `public.subsecoes_judiciarias` (migration).
  */
 
 export type MapeamentoSubsecao = {
@@ -18,6 +17,10 @@ export type MapeamentoSubsecao = {
   uf: string
   /** Nome da cidade-sede da subseção (sem "/UF"). */
   subsecao: string
+  /** TRF responsável (ex.: TRF1). */
+  trf: string
+  /** Código IBGE do município quando conhecido (opcional). */
+  municipio_ibge?: string | null
   /** Origem do vínculo. */
   fonte: string
 }
@@ -27,37 +30,83 @@ const FONTE_TRF1 =
 const FONTE_REVISOR = 'Confirmado pelo revisor do produto (Lago da Pedra → Bacabal)'
 const FONTE_SEDE = `Sede da própria subseção — ${FONTE_TRF1}`
 
-/**
- * Sedes de Subseção Judiciária da SJMA (TRF1) — cada uma responde por si.
- * Lista conservadora das sedes publicadas pela SJ do Maranhão.
- */
-const SEDES_SUBSECAO_MA = [
-  'São Luís',
-  'Imperatriz',
-  'Caxias',
-  'Bacabal',
-  'Balsas',
-  'Pinheiro',
-  'Santa Inês',
-  'Chapadinha',
-  'Presidente Dutra',
-] as const
+/** Sedes de Subseção Judiciária por UF do TRF1 (lista conservadora das sedes). */
+const SEDES_TRF1: Record<string, readonly string[]> = {
+  AC: ['Rio Branco', 'Cruzeiro do Sul'],
+  AM: ['Manaus', 'Tabatinga'],
+  AP: ['Macapá'],
+  BA: [
+    'Salvador',
+    'Feira de Santana',
+    'Ilhéus',
+    'Vitória da Conquista',
+    'Barreiras',
+    'Juazeiro',
+    'Eunápolis',
+    'Guanambi',
+    'Itabuna',
+    'Jequié',
+  ],
+  DF: ['Brasília'],
+  GO: ['Goiânia', 'Anápolis', 'Rio Verde', 'Luziânia', 'Itumbiara'],
+  MA: [
+    'São Luís',
+    'Imperatriz',
+    'Caxias',
+    'Bacabal',
+    'Balsas',
+    'Pinheiro',
+    'Santa Inês',
+    'Chapadinha',
+    'Presidente Dutra',
+  ],
+  MT: ['Cuiabá', 'Rondonópolis', 'Sinop', 'Cáceres', 'Barra do Garças'],
+  PA: [
+    'Belém',
+    'Santarém',
+    'Marabá',
+    'Castanhal',
+    'Altamira',
+    'Redenção',
+    'Paragominas',
+    'Itaituba',
+  ],
+  PI: ['Teresina', 'Parnaíba', 'Picos', 'Floriano'],
+  RO: ['Porto Velho', 'Ji-Paraná', 'Vilhena', 'Cacoal'],
+  RR: ['Boa Vista'],
+  TO: ['Palmas', 'Araguaína', 'Gurupi'],
+}
 
-/** Tabela município → subseção (somente vínculos confirmados). */
-export const MAPEAMENTO_SUBSECOES: MapeamentoSubsecao[] = [
-  ...SEDES_SUBSECAO_MA.map((sede) => ({
-    municipio: sede,
-    uf: 'MA',
-    subsecao: sede,
-    fonte: FONTE_SEDE,
-  })),
-  {
-    municipio: 'Lago da Pedra',
-    uf: 'MA',
-    subsecao: 'Bacabal',
-    fonte: FONTE_REVISOR,
-  },
+/** Vínculos município → subseção confirmados além das sedes. */
+const EXTRAS_CONFIRMADOS: Omit<MapeamentoSubsecao, 'trf' | 'fonte'>[] = [
+  { municipio: 'Lago da Pedra', uf: 'MA', subsecao: 'Bacabal' },
 ]
+
+function sedesParaMapeamento(): MapeamentoSubsecao[] {
+  const out: MapeamentoSubsecao[] = []
+  for (const [uf, sedes] of Object.entries(SEDES_TRF1)) {
+    for (const sede of sedes) {
+      out.push({
+        municipio: sede,
+        uf,
+        subsecao: sede,
+        trf: 'TRF1',
+        fonte: FONTE_SEDE,
+      })
+    }
+  }
+  for (const e of EXTRAS_CONFIRMADOS) {
+    out.push({
+      ...e,
+      trf: 'TRF1',
+      fonte: FONTE_REVISOR,
+    })
+  }
+  return out
+}
+
+/** Tabela município → subseção (somente vínculos confirmados / sedes). */
+export const MAPEAMENTO_SUBSECOES: MapeamentoSubsecao[] = sedesParaMapeamento()
 
 function stripAccents(s: string): string {
   return s.normalize('NFD').replace(/\p{M}/gu, '')
@@ -118,4 +167,9 @@ export function nomeSubsecaoSemUf(subsecaoUf: string): string {
   const s = String(subsecaoUf || '').trim()
   const i = s.indexOf('/')
   return i >= 0 ? s.slice(0, i).trim() : s
+}
+
+/** True se a UF tem ao menos uma subseção mapeada no catálogo. */
+export function ufTemSubsecoesMapeadas(uf: string): boolean {
+  return listarSubsecoesUf(uf).length > 0
 }

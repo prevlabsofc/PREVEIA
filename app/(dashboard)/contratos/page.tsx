@@ -2,12 +2,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
-import { FileText, Loader2, Download, Calculator, AlertCircle } from 'lucide-react'
+import { FileText, Loader2, Calculator, AlertCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { ScrollFade } from '@/components/ScrollFade'
+import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { digitosParaCentavos, formatarCentavosBRL } from '@/lib/formatar-moeda'
 import { juntarEnderecoLegado } from '@/lib/formatar-endereco'
+import { mascaraCPF } from '@/lib/validar-form-peticao'
 import {
   agentTypeContratoHonorarios,
   PROCURACAO_AGENT_TYPE,
@@ -22,6 +24,10 @@ import {
   poderesPadraoIds,
   rotulosPoderes,
 } from '@/lib/contratos/poderes-procuracao'
+import {
+  escolherOabParaPeticao,
+  type LawyerOab,
+} from '@/lib/lawyer-oabs'
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 
@@ -38,7 +44,7 @@ type AbaContratos = 'contrato' | 'procuracao'
  * Endereço usa `juntarEnderecoLegado` (rua/número/bairro) com fallback para o
  * campo legado `address` — ver migração 20260801_clients_endereco_estruturado.
  *
- * `estadoCivil` não é preenchido: a tabela `clients` não tem essa coluna.
+ * Estado civil vem de `clients.estado_civil` quando cadastrado.
  */
 function camposQualificacaoCliente(client: any) {
   const enderecoEstruturado = juntarEnderecoLegado({
@@ -47,6 +53,7 @@ function camposQualificacaoCliente(client: any) {
     bairro: client.bairro,
   })
   return {
+    estadoCivil: client.estado_civil || '',
     profissao: client.profession || '',
     endereco: enderecoEstruturado || client.address || '',
     cep: client.cep || '',
@@ -55,22 +62,48 @@ function camposQualificacaoCliente(client: any) {
   }
 }
 
-/** Placeholder padrão do contrato quando o dado não está cadastrado. */
-function av(valor: string): string {
-  return valor && valor.trim() ? valor.trim() : '[a preencher]'
+function formatarEnderecoEscritorio(office: any): string {
+  if (!office) return ''
+  const partes = [
+    [office.logradouro, office.numero].filter(Boolean).join(', '),
+    office.complemento,
+    office.bairro,
+    [office.cidade, office.uf].filter(Boolean).join('/'),
+    office.cep ? `CEP ${office.cep}` : '',
+  ].filter((p) => String(p || '').trim())
+  return partes.join(' — ')
 }
 
 const CAMPOS_QUALIFICACAO = ['estadoCivil', 'profissao', 'endereco', 'cep', 'cidade', 'estado']
+
+/** Textos de exemplo / placeholder que nunca devem ir para a IA. */
+const TEXTOS_EXEMPLO_CONTEXTO = [
+  'opcional — informação relevante',
+  'opcional – informação relevante',
+  'informação relevante sobre o caso',
+  'descreva detalhes do caso',
+]
+
+function contextoLimpoParaIa(texto: string): string {
+  const t = String(texto || '').trim()
+  if (!t) return ''
+  const lower = t.toLowerCase()
+  if (TEXTOS_EXEMPLO_CONTEXTO.some((p) => lower === p || lower.startsWith(p))) return ''
+  return t
+}
 
 export default function ContratosPage() {
   const [isLight, setIsLight] = useState(false)
   const [aba, setAba] = useState<AbaContratos>('contrato')
   const [clientes, setClientes] = useState<any[]>([])
   const [lawyer, setLawyer] = useState<any>(null)
+  const [office, setOffice] = useState<any>(null)
+  const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
   const [loading, setLoading] = useState(false)
   const [contrato, setContrato] = useState('')
   const [valorCausaDisplay, setValorCausaDisplay] = useState('')
   const valorCausaRef = useRef<HTMLInputElement>(null)
+  const percentualRef = useRef<HTMLInputElement>(null)
   const [form, setForm] = useState({
     clienteId: '',
     clienteNome: '',
@@ -85,7 +118,7 @@ export default function ContratosPage() {
     estado: '',
     tipoAcao: '',
     tipoHonorario: 'percentual',
-    percentual: '30',
+    percentual: '',
     valorFixo: '',
     valorCausa: '',
     descricaoServico: '',
@@ -124,14 +157,59 @@ export default function ContratosPage() {
       setLawyerId(user.id)
       const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
       setLawyer(l)
-      // select('*') — mesmo formato de query de /analise-previdenciaria e
-      // /agentes, necessário para ter todos os campos de qualificação do
-      // cliente disponíveis localmente ao selecioná-lo (sem round-trip extra).
-      const { data: cli } = await supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name')
+      const [{ data: cli }, { data: oabsRaw }, { data: membership }] = await Promise.all([
+        supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
+        supabase.from('lawyer_oabs').select('*').eq('lawyer_id', user.id).order('is_principal', { ascending: false }),
+        supabase.from('office_members').select('office_id').eq('lawyer_id', user.id).maybeSingle(),
+      ])
       setClientes(cli || [])
+      setLawyerOabs((oabsRaw || []) as LawyerOab[])
+      const officeId = membership?.office_id || l?.office_id
+      if (officeId) {
+        const { data: ofc } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
+        setOffice(ofc)
+      }
     }
     load()
   }, [])
+
+  function enderecoEscritorioResolvido(): string {
+    const fromOffice = formatarEnderecoEscritorio(office)
+    if (fromOffice) return fromOffice
+    const log = [
+      lawyer?.endereco_logradouro,
+      lawyer?.endereco_numero,
+      lawyer?.endereco_bairro,
+      [lawyer?.endereco_cidade || lawyer?.city || lawyer?.cidade, lawyer?.endereco_uf || lawyer?.state || lawyer?.estado]
+        .filter(Boolean)
+        .join('/'),
+      lawyer?.endereco_cep,
+    ]
+      .filter((p) => String(p || '').trim())
+      .join(' — ')
+    return log
+  }
+
+  function dadosAdvogadoObrigatorios(): string[] {
+    const faltando: string[] = []
+    if (!(lawyer?.name || '').trim()) faltando.push('Nome do advogado (Meus dados)')
+    if (!enderecoEscritorioResolvido()) faltando.push('Endereço do escritório (Institucional)')
+    const cpfAdv = String(lawyer?.cpf || '').replace(/\D/g, '')
+    if (cpfAdv.length !== 11) faltando.push('CPF do advogado (Meus dados)')
+    return faltando
+  }
+
+  function oabParaDocumento(): { numero: string; uf: string } {
+    const oab = escolherOabParaPeticao(
+      lawyerOabs,
+      form.estado,
+      { oab_number: lawyer?.oab_number, oab_uf: lawyer?.oab_uf },
+    )
+    return {
+      numero: oab?.numero || String(lawyer?.oab_number || '').trim(),
+      uf: oab?.uf || String(lawyer?.oab_uf || '').trim().toUpperCase(),
+    }
+  }
 
   function set(k: string, v: string) {
     // Edição manual de um campo de qualificação desfaz o aviso de autofill,
@@ -204,43 +282,77 @@ export default function ContratosPage() {
 
   async function gerarContrato() {
     setTentouGerar(true)
-    if (!form.clienteNome) { alert('Preencha o nome do cliente'); return }
+    if (!form.clienteNome) {
+      mostrarFeedback('erro', 'Preencha: Nome do cliente')
+      return
+    }
+    if (!(form.estadoCivil || '').trim()) {
+      mostrarFeedback('erro', 'Preencha: Estado civil do cliente (cadastro ou campo abaixo)')
+      return
+    }
+    const faltandoAdv = dadosAdvogadoObrigatorios()
+    if (faltandoAdv.length) {
+      mostrarFeedback('erro', `Antes de gerar, preencha: ${faltandoAdv.join('; ')}`)
+      return
+    }
     const erroTipoAcao = validarTipoAcao(form.tipoAcao)
-    if (erroTipoAcao) { alert(erroTipoAcao); return }
+    if (erroTipoAcao) {
+      mostrarFeedback('erro', erroTipoAcao)
+      return
+    }
+    if (form.tipoHonorario !== 'fixo' && !(form.percentual || '').trim()) {
+      mostrarFeedback('erro', 'Preencha: Percentual de honorários')
+      percentualRef.current?.focus()
+      return
+    }
     setLoading(true)
     setContrato('')
 
     const honorarioCalc = calcularHonorario()
     const hoje = new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+    const oab = oabParaDocumento()
+    const endEscritorio = enderecoEscritorioResolvido()
+    const cpfAdvFmt = mascaraCPF(String(lawyer?.cpf || ''))
+    const obsIa = contextoLimpoParaIa(form.observacoes)
 
-    const prompt = `Você é um advogado previdenciarista especializado. Gere um contrato de honorários advocatícios COMPLETO e FORMAL seguindo as normas do Estatuto da OAB e Código de Ética, com a seguinte estrutura:
+    // REVISÃO JURÍDICA: Fernando
+    // Honorários de sucumbência NÃO entram na base cobrada do cliente:
+    // pertencem ao advogado e são pagos pela parte vencida (art. 23 EAOAB).
+    const prompt = `Você é um advogado previdenciarista especializado. Gere um contrato de honorários advocatícios COMPLETO e FORMAL seguindo as normas do Estatuto da OAB e Código de Ética.
+
+REGRAS OBRIGATÓRIAS:
+- Use EXATAMENTE os dados abaixo — nunca invente nem use colchetes/placeholders ([NOME], [a preencher], etc.).
+- Sem markdown de petição (##); use cláusulas numeradas (CLÁUSULA 1ª — …). Negrito (**) só se necessário em títulos curtos.
+- Inclua cláusula expressa de que os honorários de SUCUMBÊNCIA pertencem ao(à) Advogado(a), são pagos pela parte vencida e NÃO integram a base de cálculo dos honorários contratuais cobrados do cliente (art. 23 do Estatuto da Advocacia — Lei 8.906/94).
 
 DADOS DO CONTRATO:
-- Advogado: ${lawyer?.name || 'Dr(a). [Nome]'}
-- OAB: ${lawyer?.oab_number || '[Número]'}/${lawyer?.oab_uf || 'MA'}
-- Escritório: ${lawyer?.office_name || 'Escritório de Advocacia'}
-- Email: ${lawyer?.email || ''}
-- Telefone: ${lawyer?.phone || ''}
+- Advogado: ${lawyer.name}
+- CPF do Advogado: ${cpfAdvFmt}
+- OAB: ${oab.numero}/${oab.uf}
+- Escritório: ${office?.nome || lawyer.office_name || lawyer.name}
+- Endereço do escritório: ${endEscritorio}
+- Email: ${lawyer?.email || office?.email_comercial || ''}
+- Telefone: ${lawyer?.phone || office?.telefone || ''}
 - Cliente: ${form.clienteNome}
 - CPF do Cliente: ${form.clienteCPF || 'Não informado'}
-- Estado Civil: ${av(form.estadoCivil)}
-- Profissão: ${av(form.profissao)}
-- Endereço: ${av(form.endereco)}
-- CEP: ${av(form.cep)}
-- Cidade: ${av(form.cidade)}
-- Estado: ${av(form.estado)}
+- Estado Civil: ${form.estadoCivil}
+- Profissão: ${form.profissao || 'Não informado'}
+- Endereço: ${form.endereco || 'Não informado'}
+- CEP: ${form.cep || 'Não informado'}
+- Cidade: ${form.cidade || 'Não informado'}
+- Estado: ${form.estado || 'Não informado'}
 - Tipo de Ação: ${form.tipoAcao}
-- Tipo de Honorário: ${form.tipoHonorario === 'percentual' ? `${form.percentual}% sobre o valor da condenação` : `Valor fixo de ${form.valorFixo}`}
-- Valor estimado dos honorários: ${honorarioCalc || 'A definir'}
+- Tipo de Honorário: ${form.tipoHonorario === 'percentual' ? `${form.percentual}% sobre o valor da condenação (excluída a sucumbência)` : form.tipoHonorario === 'misto' ? `Misto — fixo ${form.valorFixo} + ${form.percentual}% (excluída a sucumbência)` : `Valor fixo de ${form.valorFixo}`}
+- Valor estimado dos honorários contratuais: ${honorarioCalc || 'A definir'}
 - Prazo estimado: ${form.prazo} meses
 - Descrição dos serviços: ${form.descricaoServico || 'Patrocínio da causa previdenciária acima indicada, incluindo elaboração de petição inicial, acompanhamento processual, recursos e atos necessários'}
 - Data: ${hoje}
-- Observações: ${form.observacoes || 'Nenhuma'}
+- Observações: ${obsIa || 'Nenhuma'}
 
 Gere o contrato COMPLETO com:
 1. QUALIFICAÇÃO DAS PARTES
 2. OBJETO DO CONTRATO
-3. DOS HONORÁRIOS ADVOCATÍCIOS
+3. DOS HONORÁRIOS ADVOCATÍCIOS (contratuais) + parágrafo de SUCUMBÊNCIA (advogado / parte vencida / fora da base do cliente)
 4. DAS OBRIGAÇÕES DO ADVOGADO
 5. DAS OBRIGAÇÕES DO CLIENTE
 6. DA RESCISÃO
@@ -327,11 +439,20 @@ O contrato deve ser formal, juridicamente correto e seguir as normas da OAB.`
 
   async function gerarProcuracao() {
     if (!form.clienteNome) {
-      alert('Preencha o nome do cliente')
+      mostrarFeedback('erro', 'Preencha: Nome do cliente')
+      return
+    }
+    if (!(form.estadoCivil || '').trim()) {
+      mostrarFeedback('erro', 'Preencha: Estado civil do cliente (cadastro ou campo abaixo)')
+      return
+    }
+    const faltandoAdv = dadosAdvogadoObrigatorios()
+    if (faltandoAdv.length) {
+      mostrarFeedback('erro', `Antes de gerar, preencha: ${faltandoAdv.join('; ')}`)
       return
     }
     if (poderesIds.length === 0) {
-      alert('Marque ao menos um poder especial.')
+      mostrarFeedback('erro', 'Marque ao menos um poder especial.')
       return
     }
     setLoading(true)
@@ -342,28 +463,40 @@ O contrato deve ser formal, juridicamente correto e seguir as normas da OAB.`
       year: 'numeric',
     })
     const rotulos = rotulosPoderes(poderesIds)
-    const prompt = `Você é um advogado previdenciarista. Gere uma PROCURAÇÃO AD JUDICIA ET EXTRA COMPLETA e FORMAL.
+    const oab = oabParaDocumento()
+    const endEscritorio = enderecoEscritorioResolvido()
+    const cpfAdvFmt = mascaraCPF(String(lawyer?.cpf || ''))
+    const obsIa = contextoLimpoParaIa(form.observacoes)
+    const prompt = `Você é um advogado previdenciarista. Redija uma PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA (instrumento PARTICULAR — NUNCA público / tabelionato).
+
+REGRAS OBRIGATÓRIAS:
+- Tipo: procuração PARTICULAR ad judicia et extra.
+- PROIBIDO usar linguagem de instrumento público (ex.: "compareceu perante mim, tabelião", "lavro este instrumento público", "cartório", "tabelionato").
+- Use EXATAMENTE os dados abaixo — nunca invente nem use colchetes/placeholders ([NOME COMPLETO DO ADVOGADO], [ENDEREÇO COMPLETO DO ESCRITÓRIO], etc.).
+- Sem markdown de petição (##); texto contínuo forense. Negrito (**) só se necessário em títulos.
 
 DADOS:
-- Outorgado: ${lawyer?.name || 'Dr(a). [Nome]'}
-- OAB: ${lawyer?.oab_number || '[Número]'}/${lawyer?.oab_uf || 'UF'}
-- Escritório: ${lawyer?.office_name || 'Escritório de Advocacia'}
-- Email: ${lawyer?.email || ''}
-- Telefone: ${lawyer?.phone || lawyer?.whatsapp || ''}
+- Outorgado: ${lawyer.name}
+- CPF do Outorgado: ${cpfAdvFmt}
+- OAB: ${oab.numero}/${oab.uf}
+- Escritório: ${office?.nome || lawyer.office_name || lawyer.name}
+- Endereço do escritório: ${endEscritorio}
+- Email: ${lawyer?.email || office?.email_comercial || ''}
+- Telefone: ${lawyer?.phone || lawyer?.whatsapp || office?.telefone || ''}
 - Outorgante: ${form.clienteNome}
 - CPF: ${form.clienteCPF || 'Não informado'}
-- Estado Civil: ${av(form.estadoCivil)}
-- Profissão: ${av(form.profissao)}
-- Endereço: ${av(form.endereco)}
-- CEP: ${av(form.cep)}
-- Cidade: ${av(form.cidade)}
-- Estado: ${av(form.estado)}
+- Estado Civil: ${form.estadoCivil}
+- Profissão: ${form.profissao || 'Não informado'}
+- Endereço: ${form.endereco || 'Não informado'}
+- CEP: ${form.cep || 'Não informado'}
+- Cidade: ${form.cidade || 'Não informado'}
+- Estado: ${form.estado || 'Não informado'}
 - Tipo de ação/benefício (objeto): ${form.tipoAcao || 'previdenciário / INSS'}
 - Poderes especiais (liste exatamente estes): ${rotulos.join('; ')}
 - Data: ${hoje}
-- Observações: ${form.observacoes || 'Nenhuma'}
+- Observações: ${obsIa || 'Nenhuma'}
 
-Estrutura: título PROCURAÇÃO AD JUDICIA ET EXTRA; qualificação do outorgante; qualificação do outorgado; poderes gerais; poderes especiais listados; representação perante o INSS; local, data e assinatura.`
+Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação do outorgante; qualificação do outorgado; outorga de poderes gerais ad judicia et extra; poderes especiais listados; representação perante o INSS; local, data e assinatura do outorgante (sem tabelião).`
 
     try {
       const res = await fetch('/api/ia-consultora', {
@@ -556,8 +689,16 @@ Estrutura: título PROCURAÇÃO AD JUDICIA ET EXTRA; qualificação do outorgant
                   {form.tipoHonorario !== 'fixo' && (
                     <div>
                       <label className="block text-xs text-gray-400 mb-1">Percentual (%)</label>
-                      <input type="number" value={form.percentual} onChange={e => set('percentual', e.target.value)}
-                        placeholder="Ex: 30" className={inputCls} style={{ height: 44 }}/>
+                      <input
+                        ref={percentualRef}
+                        type="number"
+                        value={form.percentual}
+                        onChange={e => set('percentual', e.target.value)}
+                        onFocus={e => e.currentTarget.select()}
+                        placeholder="Ex.: 30"
+                        className={inputCls}
+                        style={{ height: 44 }}
+                      />
                     </div>
                   )}
                   {form.tipoHonorario !== 'percentual' && (
@@ -704,8 +845,14 @@ Estrutura: título PROCURAÇÃO AD JUDICIA ET EXTRA; qualificação do outorgant
 
             {contrato && (
               <ScrollFade className="pr-1" style={{ maxHeight: 520 }}>
-                <div className="text-sm leading-relaxed whitespace-pre-wrap font-mono" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
-                  {contrato}
+                <div
+                  className="text-sm leading-relaxed"
+                  style={{
+                    color: isLight ? '#1E1E1E' : '#ccc',
+                    fontFamily: 'Georgia, "Times New Roman", serif',
+                  }}
+                >
+                  <MarkdownMessage content={contrato} isLight={isLight} streaming={loading} />
                 </div>
               </ScrollFade>
             )}

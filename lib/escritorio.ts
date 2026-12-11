@@ -2,11 +2,12 @@
  * Tipos e helpers do escritório institucional (tabela `offices`).
  */
 
-export type OfficeMemberRole = 'dono' | 'advogado'
+export type OfficeMemberRole = 'dono' | 'gestor' | 'advogado'
 
 export type Office = {
   id: string
   nome: string
+  team_name?: string | null
   cnpj: string | null
   oab_sociedade: string | null
   logo_url: string | null
@@ -22,22 +23,42 @@ export type Office = {
   telefone: string | null
   created_at?: string
   owner_id: string
+  parent_office_id?: string | null
+  is_active?: boolean | null
 }
 
 export type OfficeMember = {
   office_id: string
   lawyer_id: string
   role: OfficeMemberRole
+  role_id?: string | null
   created_at?: string
 }
 
 /** office_role legado em lawyers ↔ role em office_members */
 export function officeRoleToLegacy(role: OfficeMemberRole): 'owner' | 'member' {
-  return role === 'dono' ? 'owner' : 'member'
+  return role === 'dono' || role === 'gestor' ? 'owner' : 'member'
 }
 
 export function legacyToOfficeRole(role: string | null | undefined): OfficeMemberRole {
-  return role === 'owner' || role === 'dono' ? 'dono' : 'advogado'
+  if (role === 'owner' || role === 'dono') return 'dono'
+  if (role === 'gestor') return 'gestor'
+  return 'advogado'
+}
+
+export function isGestaoRole(role: OfficeMemberRole | string | null | undefined): boolean {
+  return role === 'dono' || role === 'gestor' || role === 'owner'
+}
+
+/** Logo do sub; se vazio, usa o da matriz. */
+export function logoEscritorioComFallback(
+  office: Partial<Office> | null | undefined,
+  matriz: Partial<Office> | null | undefined,
+): string | null {
+  const logoSub = String(office?.logo_url || '').trim()
+  if (logoSub) return logoSub
+  const logoMatriz = String(matriz?.logo_url || '').trim()
+  return logoMatriz || null
 }
 
 export function mascaraCNPJ(valor: string): string {
@@ -95,21 +116,24 @@ export type DadosEscritorioPeticao = {
 export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
   lawyer: T,
   office: Partial<Office> | null | undefined,
+  matriz?: Partial<Office> | null | undefined,
 ): T & DadosEscritorioPeticao {
-  const logoEscritorio = String(office?.logo_url || '').trim()
+  const logoEscritorio = logoEscritorioComFallback(office, matriz)
   const logoAdvogado = String(lawyer.logo_url || '').trim()
   const emailIntimacao = String(office?.email_intimacao || '').trim()
   const telefone = String(office?.telefone || '').trim()
+  const fonte = office || matriz
 
   return {
     ...lawyer,
-    office_name: office?.nome || (lawyer.office_name as string) || (lawyer.name as string) || null,
+    office_name:
+      office?.nome || matriz?.nome || (lawyer.office_name as string) || (lawyer.name as string) || null,
     logo_url: logoEscritorio || logoAdvogado || null,
     email: emailIntimacao || (lawyer.email as string) || null,
     phone: telefone || (lawyer.phone as string) || null,
     whatsapp: telefone || (lawyer.whatsapp as string) || (lawyer.phone as string) || null,
-    cidade: office?.cidade || (lawyer.cidade as string) || (lawyer.city as string) || null,
-    estado: office?.uf || (lawyer.estado as string) || (lawyer.state as string) || null,
-    oab_sociedade: office?.oab_sociedade || null,
+    cidade: fonte?.cidade || (lawyer.cidade as string) || (lawyer.city as string) || null,
+    estado: fonte?.uf || (lawyer.estado as string) || (lawyer.state as string) || null,
+    oab_sociedade: office?.oab_sociedade || matriz?.oab_sociedade || null,
   }
 }

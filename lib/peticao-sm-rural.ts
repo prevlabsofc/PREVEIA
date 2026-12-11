@@ -294,7 +294,13 @@ function limparTextoEntreMarcadores(text: string): string {
 
 /** Remove qualquer <<<TAG>>> residual do texto/HTML. */
 export function stripMarcadoresSm(text: string): string {
-  return String(text || '')
+  // Remove metadados internos antes dos marcadores (tipo_acao, juizo_digital…).
+  let s = String(text || '')
+    .replace(/<<<\s*META\s*>>>[\s\S]*?<<<\s*END_META\s*>>>/gi, '')
+    .replace(/^\s*tipo_acao\s*:\s*.+$/gim, '')
+    .replace(/^\s*juizo_digital\s*:\s*.+$/gim, '')
+    .replace(/^\s*prioridade_(idoso|deficiente|menor)\s*:\s*.+$/gim, '')
+  return s
     .replace(/<<<[^>]*>>>/g, '')
     .replace(/<<\s*\/?\s*[A-Z0-9_]*\s*>>/gi, '')
     .replace(/<<\s*>>/g, '')
@@ -614,10 +620,11 @@ export function normalizarEnderecoJef(texto: string, subsecaoUf?: string): strin
         .replace(/\[CIDADE\]\s*\/\s*\[UF\]/gi, local)
         .replace(/\[Subse[cç][aã]o\]\s*\/\s*\[UF\]/gi, local)
     }
-    // Força a subseção informada no formulário (nunca cidade do escritório).
+    // Força a subseção informada no formulário (nunca cidade do escritório), em CAIXA ALTA.
+    const localUpper = local.toLocaleUpperCase('pt-BR')
     s = s.replace(
       /(AO\s+JU[IÍ]ZO\s+FEDERAL\s+DO\s+JUIZADO\s+ESPECIAL\s+FEDERAL\s+DA\s+SUBSE[CÇ][AÃ]O\s+JUDICI[AÁ]RIA\s+DE)\s+[^\n<]+/gi,
-      `$1 ${local}`,
+      `$1 ${localUpper}`,
     )
   }
   return s
@@ -670,8 +677,9 @@ export function garantirEnderecamentoSubsecao(
   text: string,
   subsecaoUf: string,
 ): string {
-  const sub = String(subsecaoUf || '').trim()
+  const sub = String(subsecaoUf || '').trim().toLocaleUpperCase('pt-BR')
   if (!sub) return text
+  // Endereçamento forense: município/UF da subseção em CAIXA ALTA.
   const linha = `AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${sub}`
   const base = canonicalizarMarcadoresSm(text)
   const re = /<<<ENDERECO>>>([\s\S]*?)<<<END_ENDERECO>>>/i

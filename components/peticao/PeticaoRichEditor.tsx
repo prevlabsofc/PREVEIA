@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import {
   labelMarcador,
+  marcadorVisivelNoEditor,
   remontarPeticao,
   segmentarPeticao,
   type SegmentoPeticao,
@@ -271,6 +272,31 @@ export function PeticaoRichEditor({
 
   const temMarcadores = localSegs.some((s) => s.tipo === 'marcador')
 
+  /** Índices ocultos: META…END_META e tags internas (não apaga do valor salvo). */
+  const indicesOcultos = useMemo(() => {
+    const hide = new Set<number>()
+    let insideMeta = false
+    localSegs.forEach((seg, idx) => {
+      if (seg.tipo === 'marcador') {
+        const tag = seg.tag.toUpperCase()
+        if (tag === 'META') {
+          insideMeta = true
+          hide.add(idx)
+          return
+        }
+        if (tag === 'END_META') {
+          insideMeta = false
+          hide.add(idx)
+          return
+        }
+        if (!marcadorVisivelNoEditor(tag) || insideMeta) hide.add(idx)
+        return
+      }
+      if (insideMeta) hide.add(idx)
+    })
+    return hide
+  }, [localSegs])
+
   return (
     <div className="flex flex-col h-full min-h-0">
       {!readOnly && !streaming && (
@@ -391,6 +417,7 @@ export function PeticaoRichEditor({
           />
         ) : (
           localSegs.map((seg, idx) => {
+            if (indicesOcultos.has(idx)) return null
             if (seg.tipo === 'marcador') {
               return (
                 <div
@@ -453,11 +480,12 @@ export function PeticaoRichEditor({
                 }}
                 onKeyDown={(e) => onKeyDownTexto(e, idx)}
                 readOnly={readOnly || streaming}
-                className="w-full font-mono text-xs leading-relaxed resize-none outline-none bg-transparent overflow-hidden"
+                className="w-full text-xs leading-relaxed resize-none outline-none bg-transparent overflow-hidden"
                 style={{
                   color: isLight ? '#374151' : '#ccc',
                   opacity: streaming ? 0.85 : 1,
                   minHeight: seg.texto.trim() ? undefined : 8,
+                  fontFamily: 'Georgia, "Times New Roman", serif',
                 }}
                 spellCheck={true}
                 rows={1}

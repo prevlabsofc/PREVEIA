@@ -13,8 +13,8 @@ export const DESTINOS_PUBLICACAO: {
     label: 'Perfil público Marple',
     descricao: ({ oab }) =>
       oab
-        ? `Será publicado em: Perfil público (/advogado/${oab})`
-        : 'Será publicado em: Perfil público do advogado (configure a OAB em Configurações)',
+        ? `Será publicado em: Perfil público do advogado (slug pelo nome em /advogado/…; OAB ${oab})`
+        : 'Será publicado em: Perfil público do advogado (configure nome/OAB em Configurações)',
     disponivel: () => true,
   },
   {

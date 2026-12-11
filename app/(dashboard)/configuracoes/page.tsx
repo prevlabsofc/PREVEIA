@@ -26,6 +26,7 @@ import {
 } from '@/lib/auth/google-oauth'
 import type { UserIdentity } from '@supabase/supabase-js'
 import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
+import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 
 const PLANO_NOMES: Record<string, string> = {
   trial: 'Trial',
@@ -392,14 +393,14 @@ export default function ConfiguracoesPage() {
                 Padrão do escritório. Pode ser alterado na hora de gerar/exportar a petição.
               </p>
             </div>
-              {me?.oab_number && (
+              {me?.name && (
                 <div className="p-3 rounded-xl mt-2" style={{ background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.2)' }}>
                   <p className="text-xs text-gray-400 mb-1">Seu perfil público:</p>
                   <div className="flex items-center gap-2">
                     <code className="text-xs flex-1 truncate" style={{ color: '#D4AF37' }}>
-                      {typeof window !== 'undefined' ? window.location.origin : ''}/advogado/{me.oab_number}
+                      {typeof window !== 'undefined' ? window.location.origin : ''}{pathPerfilAdvogado(me.name, me.oab_number)}
                     </code>
-                    <button onClick={() => navigator.clipboard.writeText(`${window.location.origin}/advogado/${me.oab_number}`)}
+                    <button onClick={() => navigator.clipboard.writeText(`${window.location.origin}${pathPerfilAdvogado(me.name, me.oab_number)}`)}
                       className="text-[10px] px-2 py-1 rounded-lg" style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}>
                       Copiar
                     </button>

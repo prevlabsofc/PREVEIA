@@ -6,6 +6,7 @@ import { motion } from 'framer-motion'
 import {
   AlertTriangle,
   BarChart3,
+  CheckSquare,
   Clock,
   FileText,
   RefreshCw,
@@ -30,6 +31,8 @@ import {
   formatarPct,
   type ResumoControladoria,
 } from '@/lib/controladoria-metrics'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { carregarMembrosEscritorio } from '@/lib/equipe'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -93,6 +96,7 @@ const RESUMO_ZERADO = calcularControladoria([], [], [])
 
 export function ControladoriaDashboard() {
   const isLight = useIsLight()
+  const { officeIds, loadMemberIdsOfScope } = useOfficeScope()
   const [loading, setLoading] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
   const [resumo, setResumo] = useState<ResumoControladoria>(RESUMO_ZERADO)
@@ -129,7 +133,9 @@ export function ControladoriaDashboard() {
           }
           return
         }
-        if (!me.office_id) {
+
+        const scopeIds = officeIds.length > 0 ? officeIds : me.office_id ? [me.office_id] : []
+        if (scopeIds.length === 0) {
           if (!cancelado) {
             setResumo(
               calcularControladoria([], [], [{ id: me.id, name: (me.name as string) || 'Você' }])
@@ -138,28 +144,13 @@ export function ControladoriaDashboard() {
           return
         }
 
-        let team: { id: string; name: string | null }[] = []
-        const { data: teamData, error: teamErr } = await supabase
-          .from('lawyers')
-          .select('id, name')
-          .eq('office_id', me.office_id)
-          .order('name')
-
-        if (teamErr) {
-          console.error('[controladoria] team order:', teamErr.message)
-          const { data: teamFallback, error: teamFallbackErr } = await supabase
-            .from('lawyers')
-            .select('id, name')
-            .eq('office_id', me.office_id)
-          if (teamFallbackErr) {
-            console.error('[controladoria] team fallback:', teamFallbackErr.message)
-            team = [{ id: me.id, name: (me.name as string) || 'Você' }]
-            setAviso('Equipe indisponível. Exibindo métricas do seu usuário.')
-          } else {
-            team = (teamFallback as typeof team) || []
-          }
-        } else {
-          team = (teamData as typeof team) || []
+        const base = await carregarMembrosEscritorio(supabase, user.id, scopeIds)
+        let team: { id: string; name: string | null }[] = base.map((m) => ({
+          id: m.id,
+          name: m.name,
+        }))
+        if (team.length === 0) {
+          team = [{ id: me.id, name: (me.name as string) || 'Você' }]
         }
 
         const membros = team.map((m) => ({
@@ -172,7 +163,8 @@ export function ControladoriaDashboard() {
           return
         }
 
-        const [clientes, documentos] = await Promise.all([
+        const desde30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+        const [clientes, documentos, taskRows] = await Promise.all([
           Promise.resolve(
             supabase
               .from('clients')
@@ -209,6 +201,23 @@ export function ControladoriaDashboard() {
               console.error('[controladoria] documents catch:', err)
               return [] as any[]
             }),
+          Promise.resolve(
+            supabase
+              .from('tasks')
+              .select('responsavel_id')
+              .in('office_id', scopeIds)
+              .eq('status', 'concluida')
+              .gte('concluida_em', desde30)
+              .in('responsavel_id', memberIds)
+          )
+            .then(({ data, error }) => {
+              if (error) {
+                console.warn('[controladoria] tasks:', error.message)
+                return [] as { responsavel_id: string }[]
+              }
+              return (data as { responsavel_id: string }[]) || []
+            })
+            .catch(() => [] as { responsavel_id: string }[]),
         ])
 
         if (cancelado) return
@@ -217,6 +226,11 @@ export function ControladoriaDashboard() {
           setAviso((prev) => prev || 'Sem dados operacionais ou consultas indisponíveis.')
         } else if (documentos.length === 0) {
           setAviso((prev) => prev || 'Documentos indisponíveis. Petições exibidas como 0.')
+        }
+
+        const tarefasPorMembro: Record<string, number> = {}
+        for (const t of taskRows) {
+          tarefasPorMembro[t.responsavel_id] = (tarefasPorMembro[t.responsavel_id] || 0) + 1
         }
 
         setResumo(
@@ -230,6 +244,8 @@ export function ControladoriaDashboard() {
             })),
             documentos,
             membros,
+            Date.now(),
+            tarefasPorMembro,
           ),
         )
       } catch (err) {
@@ -243,11 +259,11 @@ export function ControladoriaDashboard() {
       }
     }
 
-    load()
+    void load()
     return () => {
       cancelado = true
     }
-  }, [])
+  }, [officeIds.join(','), loadMemberIdsOfScope])
 
   if (loading) {
     return (
@@ -303,19 +319,19 @@ export function ControladoriaDashboard() {
       color: '#D4AF37',
     },
     {
+      icon: CheckSquare,
+      label: 'Tarefas concluídas',
+      value: resumo.porMembro.reduce((s, m) => s + (m.tarefasConcluidas || 0), 0),
+      growth: 'Últimos 30 dias',
+      color: '#22C55E',
+    },
+    {
       icon: RefreshCw,
       label: 'Retrabalho geral',
       value: formatarPct(resumo.taxaRetrabalhoGeralPct ?? 0),
       growth: 'Clientes com 2+ petições',
       color: '#F59E0B',
       growthColor: '#F59E0B',
-    },
-    {
-      icon: Clock,
-      label: 'Permanência média',
-      value: resumo.permanenciaMediaGeralHoras == null ? '0 h' : formatarHoras(resumo.permanenciaMediaGeralHoras),
-      growth: 'Casos abertos (≠ concluído)',
-      color: '#A855F7',
     },
   ]
 
@@ -539,6 +555,7 @@ export function ControladoriaDashboard() {
                   >
                     <th className="font-semibold pb-2 pl-1">Membro</th>
                     <th className="font-semibold pb-2 text-right">Petições</th>
+                    <th className="font-semibold pb-2 text-right">Tarefas 30d</th>
                     <th className="font-semibold pb-2 text-right">Clientes</th>
                     <th className="font-semibold pb-2 text-right">Retrabalho</th>
                     <th className="font-semibold pb-2 text-right pr-1">Permanência</th>
@@ -561,6 +578,9 @@ export function ControladoriaDashboard() {
                       </td>
                       <td className="py-3 text-right tabular-nums font-semibold" style={{ color: '#D4AF37' }}>
                         {m.documentos}
+                      </td>
+                      <td className="py-3 text-right tabular-nums font-semibold" style={{ color: '#22C55E' }}>
+                        {m.tarefasConcluidas || 0}
                       </td>
                       <td className="py-3 text-right tabular-nums" style={{ color: isLight ? '#4F4F4F' : '#bbb' }}>
                         {m.clientes}

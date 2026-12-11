@@ -653,11 +653,83 @@ function AgentesPageContent() {
     setImagensPreview(prev => prev.filter((_, idx) => idx !== i))
   }
 
+  function toastValidacao(msg: string) {
+    const existing = document.getElementById('marple-toast-validacao')
+    existing?.remove()
+    const toast = document.createElement('div')
+    toast.id = 'marple-toast-validacao'
+    toast.textContent = msg
+    Object.assign(toast.style, {
+      position: 'fixed',
+      bottom: '24px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      zIndex: '9999',
+      background: 'rgba(20,18,12,0.96)',
+      color: '#F5F3EA',
+      border: '1px solid rgba(239,68,68,0.55)',
+      borderRadius: '12px',
+      padding: '10px 16px',
+      fontSize: '13px',
+      fontWeight: '600',
+      boxShadow: '0 8px 28px rgba(0,0,0,0.35)',
+      maxWidth: '90vw',
+    })
+    document.body.appendChild(toast)
+    window.setTimeout(() => toast.remove(), 4500)
+  }
+
+  const LABELS_ERRO_PETICAO: Record<string, string> = {
+    nome: 'Nome completo',
+    cpf: 'CPF',
+    data_nascimento: 'Data de nascimento',
+    estado_civil: 'Estado civil',
+    profissao: 'Profissão',
+    sexo_parte_autora: 'Sexo',
+    autor_logradouro: 'Logradouro',
+    autor_municipio: 'Município',
+    autor_uf: 'UF',
+    subsecao_judiciaria: 'Subseção judiciária',
+    periodo_segurado: 'Período de atividade rural',
+    nome_crianca: 'Nome da criança',
+    data_nascimento_crianca: 'Nascimento da criança',
+    data_requerimento: 'Data do requerimento',
+    data_indeferimento: 'Data do indeferimento',
+    nb: 'NB',
+  }
+
+  function aplicarErrosEToast(erros: ErrosFormSm) {
+    setFormErrors(erros)
+    const key = Object.keys(erros).find((k) => erros[k as keyof ErrosFormSm]) || ''
+    const nomeCampo = LABELS_ERRO_PETICAO[key] || key || 'campo pendente'
+    toastValidacao(`Preencha: ${nomeCampo}`)
+    requestAnimationFrame(() => {
+      const el =
+        document.querySelector(`[data-field="${key}"]`) ||
+        document.querySelector('.peticao-form-error')
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }
+
+  function contextoParaIa(raw: string): string {
+    const t = String(raw || '').trim()
+    if (!t) return ''
+    const lower = t.toLowerCase()
+    const exemplos = [
+      'opcional — informação relevante',
+      'opcional – informação relevante',
+      'descreva detalhes do caso',
+      'informação relevante sobre o caso',
+    ]
+    if (exemplos.some((p) => lower === p || lower.startsWith(p))) return ''
+    return t
+  }
+
   function iniciarGeracao() {
     if (!selectedAgent) return
     const nomeManual = (formData.nome || '').trim()
     if (!selectedClient && !nomeManual) {
-      alert('Selecione um cliente cadastrado ou informe o nome do cliente no formulário.')
+      aplicarErrosEToast({ nome: 'Informe o nome completo' })
       return
     }
     // Valida campos SM antes de gerar (bloqueia lixo de teclado)
@@ -665,9 +737,8 @@ function AgentesPageContent() {
       const erros = validarFormularioSm(formData, {
         rural: selectedAgent.key === 'salario-maternidade-rural',
       })
-      setFormErrors(erros)
       if (formSmTemErros(erros)) {
-        alert('Corrija os campos destacados em vermelho antes de gerar o documento.')
+        aplicarErrosEToast(erros)
         return
       }
       if (!confirmarPrescricaoSeNecessario()) return
@@ -684,17 +755,16 @@ function AgentesPageContent() {
     if (!selectedAgent) return
     const nomeManual = (formData.nome || '').trim()
     if (!selectedClient && !nomeManual) {
-      alert('Selecione um cliente cadastrado ou informe o nome do cliente no formulário.')
+      aplicarErrosEToast({ nome: 'Informe o nome completo' })
       return
     }
     if (selectedAgent.key.includes('salario-maternidade')) {
       const erros = validarFormularioSm(formData, {
         rural: selectedAgent.key === 'salario-maternidade-rural',
       })
-      setFormErrors(erros)
       if (formSmTemErros(erros)) {
         setShowTimelineConfig(false)
-        alert('Corrija os campos destacados em vermelho antes de gerar o documento.')
+        aplicarErrosEToast(erros)
         return
       }
       if (!confirmarPrescricaoSeNecessario()) {
@@ -751,7 +821,7 @@ function AgentesPageContent() {
           formData: {
             ...formData,
             provas,
-            contexto: contexto + (imagensPreview.length > 0 ? `\n\n[${imagensPreview.length} imagem(ns) de prova anexada(s) pelo advogado]` : ''),
+            contexto: contextoParaIa(contexto) + (imagensPreview.length > 0 ? `\n\n[${imagensPreview.length} imagem(ns) de prova anexada(s) pelo advogado]` : ''),
             ...(timeline
               ? {
                   timeline_estilo: timeline.estilo || 'horizontal',

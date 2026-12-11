@@ -12,6 +12,7 @@ import {
   ROTULO_SEM_RESPONSAVEL,
   type MembroEquipe,
 } from '@/lib/equipe'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -35,8 +36,9 @@ const ROTULO_TODOS_RESPONSAVEIS = 'todos'
 const ROTULO_FILTRO_SEM_RESPONSAVEL = 'sem_responsavel'
 
 export default function PrazosPage() {
+  const { officeIds, isAllMode, accessible, loadMemberIdsOfScope } = useOfficeScope()
   const [isLight, setIsLight] = useState(false)
-  const [prazos, setPrazos] = useState<Prazo[]>([])
+  const [prazos, setPrazos] = useState<(Prazo & { office_id?: string | null })[]>([])
   const [clientes, setClientes] = useState<any[]>([])
   const [showForm, setShowForm] = useState(false)
   const [showBusca, setShowBusca] = useState(false)
@@ -51,6 +53,8 @@ export default function PrazosPage() {
     titulo: '', tipo: '', data_prazo: '', processo: '',
     cliente: '', prioridade: 'normal',
   })
+  const nomeOffice = (id?: string | null) =>
+    accessible.find((o) => o.id === id)?.nome || '—'
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -64,19 +68,37 @@ export default function PrazosPage() {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const time = await carregarMembrosEscritorio(supabase, user.id)
+      const time = await carregarMembrosEscritorio(supabase, user.id, officeIds)
       setMembros(time)
-      const memberIds = time.map((m) => m.id)
-      const [{ data: p }, { data: cli }] = await Promise.all([
-        supabase.from('prazos').select('*').in('lawyer_id', memberIds).order('data_prazo', { ascending: true }),
-        supabase.from('clients').select('id, name').in('lawyer_id', memberIds).order('name'),
-      ])
-      const listaPrazos = (p as Prazo[]) || []
-      setPrazos(listaPrazos)
-      setClientes(cli || [])
+      const memberIds = await loadMemberIdsOfScope()
 
-      // Responsáveis que já não fazem mais parte da equipe atual, mas ainda
-      // constam em prazos antigos — sem isso a ficha mostraria um id solto.
+      let prazosQ = supabase.from('prazos').select('*').order('data_prazo', { ascending: true })
+      let cliQ = supabase.from('clients').select('id, name').order('name')
+      if (officeIds.length === 1) {
+        prazosQ = prazosQ.eq('office_id', officeIds[0])
+        cliQ = cliQ.eq('office_id', officeIds[0])
+      } else if (officeIds.length > 1) {
+        prazosQ = prazosQ.in('office_id', officeIds)
+        cliQ = cliQ.in('office_id', officeIds)
+      } else {
+        prazosQ = prazosQ.in('lawyer_id', memberIds)
+        cliQ = cliQ.in('lawyer_id', memberIds)
+      }
+
+      const [{ data: p, error: pErr }, { data: cli, error: cErr }] = await Promise.all([prazosQ, cliQ])
+      let listaPrazos = (p as Prazo[]) || []
+      let listaCli = cli || []
+      if (pErr || cErr) {
+        const [{ data: p2 }, { data: c2 }] = await Promise.all([
+          supabase.from('prazos').select('*').in('lawyer_id', memberIds).order('data_prazo', { ascending: true }),
+          supabase.from('clients').select('id, name').in('lawyer_id', memberIds).order('name'),
+        ])
+        listaPrazos = (p2 as Prazo[]) || []
+        listaCli = c2 || []
+      }
+      setPrazos(listaPrazos)
+      setClientes(listaCli)
+
       const idsForaDaEquipe = listaPrazos
         .map((pr) => pr.assigned_lawyer_id)
         .filter((id): id is string => Boolean(id) && !time.some((m) => m.id === id))
@@ -84,8 +106,8 @@ export default function PrazosPage() {
         setNomesExtras(await carregarNomesForaDaEquipe(supabase, idsForaDaEquipe))
       }
     }
-    load()
-  }, [])
+    void load()
+  }, [officeIds.join(','), loadMemberIdsOfScope])
 
   function handleImportado(novos: Prazo[]) {
     setPrazos(prev => {
@@ -128,8 +150,10 @@ export default function PrazosPage() {
     setSalvando(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
+    const officeIdInsert = officeIds.length === 1 ? officeIds[0] : officeIds[0] || null
     const { data } = await supabase.from('prazos').insert({
       lawyer_id: user.id, ...form, concluido: false,
+      office_id: officeIdInsert,
     }).select().single()
     if (data) setPrazos(prev => [...prev, data as Prazo].sort((a, b) => a.data_prazo.localeCompare(b.data_prazo)))
     setForm({ titulo: '', tipo: '', data_prazo: '', processo: '', cliente: '', prioridade: 'normal' })
@@ -294,6 +318,9 @@ export default function PrazosPage() {
                       {p.cliente && <span>👤 {p.cliente}</span>}
                       {p.processo && <span>📁 {p.processo}</span>}
                       <span>📅 {new Date(p.data_prazo + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
+                      {isAllMode && (
+                        <span>🏢 {nomeOffice((p as Prazo & { office_id?: string }).office_id)}</span>
+                      )}
                       {p.origem === 'djen' && (
                         <span className="flex items-center gap-1" style={{ color: '#3B82F6' }}><Search size={9}/> DJEN</span>
                       )}

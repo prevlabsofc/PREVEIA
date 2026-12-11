@@ -25,6 +25,8 @@ import { SupportChat } from '@/components/SupportChat'
 import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
 import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { carregarMembrosEscritorio } from '@/lib/equipe'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -60,9 +62,10 @@ interface Notificacao {
 }
 
 export default function Dashboard() {
+  const { officeIds, isAllMode, accessible, loadMemberIdsOfScope } = useOfficeScope()
   const [lawyer, setLawyer] = useState<Lawyer | null>(null)
-  const [teamDocs, setTeamDocs] = useState<Doc[]>([])
-  const [teamClients, setTeamClients] = useState<{ id: string; lawyer_id: string }[]>([])
+  const [teamDocs, setTeamDocs] = useState<(Doc & { office_id?: string | null })[]>([])
+  const [teamClients, setTeamClients] = useState<{ id: string; lawyer_id: string; office_id?: string | null }[]>([])
   const [membros, setMembros] = useState<Membro[]>([])
   const [membroFiltro, setMembroFiltro] = useState<string>('todos')
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([])
@@ -96,30 +99,41 @@ export default function Dashboard() {
       setLawyer(l as Lawyer)
       setProgressoCadastro(calcularProgressoCadastro(l as Record<string, unknown>))
 
-      let memberIds = [user.id]
-      if (l?.office_id) {
-        const { data: team } = await supabase
-          .from('lawyers')
-          .select('id, name')
-          .eq('office_id', l.office_id)
-          .order('name')
-        if (team && team.length > 0) {
-          setMembros(team as Membro[])
-          memberIds = (team as Membro[]).map(m => m.id)
-        }
+      const memberIds = await loadMemberIdsOfScope()
+      const time = await carregarMembrosEscritorio(supabase, user.id, officeIds)
+      setMembros(time.map((m) => ({ id: m.id, name: m.name || '—' })))
+
+      let docsQuery = supabase.from('documents').select('*').order('created_at', { ascending: false })
+      let clientsQuery = supabase.from('clients').select('id, lawyer_id, office_id')
+      if (officeIds.length === 1) {
+        docsQuery = docsQuery.eq('office_id', officeIds[0])
+        clientsQuery = clientsQuery.eq('office_id', officeIds[0])
+      } else if (officeIds.length > 1) {
+        docsQuery = docsQuery.in('office_id', officeIds)
+        clientsQuery = clientsQuery.in('office_id', officeIds)
+      } else {
+        docsQuery = docsQuery.in('lawyer_id', memberIds)
+        clientsQuery = clientsQuery.in('lawyer_id', memberIds)
       }
 
       const [{ data: d, error: docsErr }, { data: c, error: clientsErr }, { data: n, error: notifErr }] = await Promise.all([
-        supabase.from('documents').select('*').in('lawyer_id', memberIds).order('created_at', { ascending: false }),
-        supabase.from('clients').select('id, lawyer_id').in('lawyer_id', memberIds),
+        docsQuery,
+        clientsQuery,
         supabase.from('notifications').select('*').eq('lawyer_id', user.id).order('created_at', { ascending: false }).limit(6),
       ])
 
       let docsData = d
       if (docsErr) {
-        console.error('[dashboard] documents order:', docsErr.message)
+        console.error('[dashboard] documents:', docsErr.message)
         const { data: fallback } = await supabase.from('documents').select('*').in('lawyer_id', memberIds)
         docsData = fallback
+      }
+
+      let clientsData = c
+      if (clientsErr) {
+        console.error('[dashboard] clients:', clientsErr.message)
+        const { data: fallbackC } = await supabase.from('clients').select('id, lawyer_id, office_id').in('lawyer_id', memberIds)
+        clientsData = fallbackC
       }
 
       let notifData = n
@@ -129,17 +143,13 @@ export default function Dashboard() {
         notifData = fallbackN
       }
 
-      if (clientsErr) {
-        console.error('[dashboard] clients:', clientsErr.message)
-      }
-
       setTeamDocs((docsData as Doc[]) || [])
-      setTeamClients((c as { id: string; lawyer_id: string }[]) || [])
+      setTeamClients((clientsData as { id: string; lawyer_id: string; office_id?: string | null }[]) || [])
       setNotificacoes((notifData as Notificacao[]) || [])
       setLoading(false)
     }
-    load()
-  }, [])
+    void load()
+  }, [officeIds.join(','), loadMemberIdsOfScope])
 
   async function apagarNotificacao(id: string) {
     setNotificacoes(prev => prev.filter(n => n.id !== id))
@@ -208,7 +218,7 @@ export default function Dashboard() {
   const stats = [
     { icon: FileText, label: 'Peças Geradas', value: totalDocs, growth: totalDocs > 0 ? `${totalDocs} no total` : 'Comece agora', color: '#D4AF37' },
     { icon: Users, label: 'Clientes Ativos', value: clientCount, growth: clientCount > 0 ? `${clientCount} cadastrados` : 'Nenhum ainda', color: '#3B82F6' },
-    { icon: Bot, label: 'Petição', value: '200+', growth: '✓ Atualizados', color: '#A855F7' },
+    { icon: Bot, label: 'Agentes de IA', value: '200+', growth: '✓ Atualizados', color: '#A855F7' },
     { icon: Target, label: 'Precisão Jurídica', value: '99%', growth: '✓ Zero erros', color: '#22C55E' },
     { icon: Clock, label: 'Tempo Economizado', value: `${tempoEconomizado}h`, growth: totalDocs > 0 ? 'Baseado no uso' : 'Comece agora', color: '#F59E0B' },
   ]
@@ -660,7 +670,12 @@ export default function Dashboard() {
                     <div className="text-sm font-medium text-white truncate">
                       {d.title || d.type || 'Petição'}
                     </div>
-                    <div className="text-[11px] text-gray-500">{d.client_name || 'Cliente'}</div>
+                    <div className="text-[11px] text-gray-500">
+                      {d.client_name || 'Cliente'}
+                      {isAllMode && (d as Doc & { office_id?: string }).office_id
+                        ? ` · ${accessible.find((o) => o.id === (d as Doc & { office_id?: string }).office_id)?.nome || 'Escritório'}`
+                        : ''}
+                    </div>
                   </div>
                   <span className="text-[11px] text-gray-500">
                     {new Date(d.created_at).toLocaleDateString('pt-BR')}

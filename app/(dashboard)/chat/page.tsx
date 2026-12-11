@@ -4,6 +4,8 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { AlertCircle, MessageSquare, Send, Users, WifiOff, X } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { carregarMembrosEscritorio } from '@/lib/equipe'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -30,6 +32,7 @@ function mesclar(anteriores: Msg[], novas: Msg[]): Msg[] {
 }
 
 export default function ChatPage() {
+  const { currentOffice, officeIds, isMatrizGestor } = useOfficeScope()
   const [isLight, setIsLight] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [input, setInput] = useState('')
@@ -89,16 +92,27 @@ export default function ChatPage() {
         return
       }
       setMe(lawyer)
-      if (!lawyer?.office_id) { setLoading(false); return }
-      setOfficeId(lawyer.office_id)
 
-      const [team, history] = await Promise.all([
-        supabase.from('lawyers').select('id, name, logo_url').eq('office_id', lawyer.office_id),
-        supabase.from('chat_escritorio').select('*').eq('office_id', lawyer.office_id).order('created_at', { ascending: true }).limit(100),
-      ])
+      // Chat por escritório selecionado (não consolida "Todos")
+      const oid = currentOffice?.id || officeIds[0] || lawyer?.office_id || null
+      if (!oid) { setLoading(false); return }
+      setOfficeId(oid)
+
+      const scopeIds = isMatrizGestor ? officeIds : [oid]
+      const team = await carregarMembrosEscritorio(supabase, user.id, scopeIds)
+      const history = await supabase
+        .from('chat_escritorio')
+        .select('*')
+        .eq('office_id', oid)
+        .order('created_at', { ascending: true })
+        .limit(100)
       if (cancelado) return
 
-      setMembers(team.data || [])
+      const { data: logos } = await supabase
+        .from('lawyers')
+        .select('id, name, logo_url')
+        .in('id', team.map((m) => m.id))
+      setMembers(logos || team.map((m) => ({ id: m.id, name: m.name, logo_url: null })))
       if (history.error) {
         console.error('[chat] falha ao carregar o histórico', history.error)
         setErro(traduzirErro(history.error, 'Não foi possível carregar as mensagens.'))
@@ -108,9 +122,9 @@ export default function ChatPage() {
       setLoading(false)
     }
 
-    load()
+    void load()
     return () => { cancelado = true }
-  }, [])
+  }, [currentOffice?.id, officeIds.join(','), isMatrizGestor])
 
   useEffect(() => {
     if (!officeId) return
@@ -177,13 +191,13 @@ export default function ChatPage() {
     </div>
   )
 
-  if (!me?.office_id) return (
+  if (!officeId) return (
     <div className="p-8 max-w-2xl mx-auto text-center">
       <GlassCard intensity={0.3} style={{ padding: 48 }}>
         <MessageSquare size={40} color="#333" className="mx-auto mb-4"/>
         <h2 className="text-xl font-bold text-white mb-2">Chat do Escritório</h2>
         <p className="text-gray-400 mb-4">
-          {erro || 'Você precisa fazer parte de um escritório para usar o chat interno.'}
+          {erro || 'Você precisa fazer parte de um escritório para usar o chat interno. Selecione um escritório no topo.'}
         </p>
         <a href="/equipe" className="btn-gold px-5 py-2.5 rounded-xl text-sm inline-block">Ir para Minha Equipe →</a>
       </GlassCard>

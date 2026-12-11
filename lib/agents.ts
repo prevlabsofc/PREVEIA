@@ -280,26 +280,27 @@ ESTRUTURA OBRIGATÓRIA:
 
 Gere o texto integral do contrato, pronto para revisão e assinatura.`
 
-const PROMPT_PROCURACAO_CACHEABLE = `Você é um advogado previdenciarista. Redija uma PROCURAÇÃO AD JUDICIA ET EXTRA completa e formal.
+const PROMPT_PROCURACAO_CACHEABLE = `Você é um advogado previdenciarista. Redija uma PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA completa e formal.
 
 REGRAS:
 - Use APENAS os dados do formulário (DADOS DO CASO) e a identidade do outorgado.
-- Tipo: ad judicia et extra, com poderes gerais e especiais.
+- Tipo: instrumento PARTICULAR ad judicia et extra (NUNCA público / tabelionato).
+- PROIBIDO: "compareceu perante mim, tabelião", "instrumento público", "lavro este", linguagem de cartório.
 - Inclua representação perante o INSS (agências e canais digitais) quando indicado.
 - Liste os poderes especiais marcados no formulário (campo poderes_especiais / poderes_especiais_rotulos).
-- Não invente dados cadastrais.
+- Não invente dados cadastrais nem use placeholders ([NOME], [ENDEREÇO], etc.).
 - Linguagem forense clara, em português do Brasil.
 - Sem markdown de petição (##); texto contínuo com parágrafos e, se útil, alíneas.
 - Instruções para a IA (instrucoes_ia / contexto / observacoes), se houver, têm prioridade sobre o tom padrão.
 
 ESTRUTURA OBRIGATÓRIA:
-1. Título: PROCURAÇÃO AD JUDICIA ET EXTRA
+1. Título: PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA
 2. Qualificação do outorgante (cliente)
-3. Qualificação do outorgado (advogado, OAB, escritório)
+3. Qualificação do outorgado (advogado, OAB, escritório, endereço)
 4. Outorga de poderes gerais ad judicia et extra
 5. Poderes especiais (somente os marcados)
 6. Representação perante o INSS (quando aplicável)
-7. Local, data e assinatura do outorgante (com espaço para reconhecimento, se cabível)
+7. Local, data e assinatura do outorgante (sem tabelião)
 
 Gere o texto integral da procuração, pronto para revisão e assinatura.`
 

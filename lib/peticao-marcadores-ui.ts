@@ -5,6 +5,13 @@
 
 export const MARCADOR_RE = /<<<\s*([A-Z0-9_]+)\s*>>>/g
 
+/** Tags internas que NÃO devem aparecer no editor nem como divisor. */
+export const MARCADORES_OCULTOS = new Set([
+  'SM_RURAL_V2',
+  'META',
+  'END_META',
+])
+
 /** Rótulos amigáveis (abertura e fim). */
 export const LABEL_MARCADOR: Record<string, string> = {
   SM_RURAL_V2: 'SM Rural v2',
@@ -45,6 +52,29 @@ export const LABEL_MARCADOR: Record<string, string> = {
   END_CLOSING: 'Fim · Fecho',
 }
 
+/**
+ * Remove bloco <<<META>>>…<<<END_META>>> e linhas internas
+ * (tipo_acao, juizo_digital, prioridade_*) do texto exibido/exportado.
+ */
+export function filtrarMetadadosInternosPeticao(text: string): string {
+  let s = String(text || '')
+  s = s.replace(/<<<\s*META\s*>>>[\s\S]*?<<<\s*END_META\s*>>>/gi, '')
+  s = s.replace(/<<<\s*SM_RURAL_V2\s*>>>/gi, '')
+  // Linhas soltas de metadado (caso o bloco META tenha vazado)
+  s = s.replace(/^\s*tipo_acao\s*:\s*.+$/gim, '')
+  s = s.replace(/^\s*juizo_digital\s*:\s*.+$/gim, '')
+  s = s.replace(/^\s*prioridade_(idoso|deficiente|menor)\s*:\s*.+$/gim, '')
+  s = s.replace(/\n{3,}/g, '\n\n')
+  return s.trim()
+}
+
+export function marcadorVisivelNoEditor(tag: string): boolean {
+  const key = tag.replace(/^\//, '').toUpperCase()
+  if (MARCADORES_OCULTOS.has(key)) return false
+  if (key.startsWith('END_') && MARCADORES_OCULTOS.has(key.slice(4))) return false
+  return true
+}
+
 export function labelMarcador(tag: string): string {
   const key = tag.replace(/^\//, '').toUpperCase()
   return LABEL_MARCADOR[key] || key.replace(/_/g, ' ')
@@ -73,6 +103,43 @@ export function segmentarPeticao(value: string): SegmentoPeticao[] {
   if (out.length === 0) {
     out.push({ tipo: 'texto', texto: value })
   }
+  return out
+}
+
+/**
+ * Segmentos para UI do editor: oculta META/SM_RURAL_V2 e o corpo do META
+ * (tipo_acao, juizo_digital…), mas `remontarPeticao` dos segmentos originais
+ * preserva os metadados no valor salvo.
+ */
+export function segmentarPeticaoParaEditor(value: string): SegmentoPeticao[] {
+  const segs = segmentarPeticao(value)
+  const out: SegmentoPeticao[] = []
+  let ocultarAteEndMeta = false
+  for (const seg of segs) {
+    if (seg.tipo === 'marcador') {
+      const tag = seg.tag.toUpperCase()
+      if (tag === 'META') {
+        ocultarAteEndMeta = true
+        continue
+      }
+      if (tag === 'END_META') {
+        ocultarAteEndMeta = false
+        continue
+      }
+      if (!marcadorVisivelNoEditor(tag)) continue
+      if (ocultarAteEndMeta) continue
+      out.push(seg)
+      continue
+    }
+    if (ocultarAteEndMeta) continue
+    // Linhas soltas de metadado (bloco META já aberto/fechado irregular)
+    const texto = seg.texto
+      .replace(/^\s*tipo_acao\s*:\s*.+$/gim, '')
+      .replace(/^\s*juizo_digital\s*:\s*.+$/gim, '')
+      .replace(/^\s*prioridade_(idoso|deficiente|menor)\s*:\s*.+$/gim, '')
+    out.push({ tipo: 'texto', texto })
+  }
+  if (out.length === 0) out.push({ tipo: 'texto', texto: '' })
   return out
 }
 

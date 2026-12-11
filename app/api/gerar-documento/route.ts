@@ -26,6 +26,7 @@ import {
   formatarEnderecoAutorPeticao,
   formatarMunicipioUfAutor,
 } from '@/lib/formatar-endereco'
+import { autoConcluirTarefasPorPeticao } from '@/lib/tasks-auto-concluir'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -311,7 +312,7 @@ export async function POST(request: Request) {
             ? supabaseAdmin
                 .from('offices')
                 .select(
-                  'nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade',
+                  'nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade, parent_office_id',
                 )
                 .eq('id', officeId)
                 .maybeSingle()
@@ -332,9 +333,21 @@ export async function POST(request: Request) {
             docsPromise,
           ])
 
-          // Logo do escritório com fallback para a do advogado
+          let matrizRow: Record<string, any> | null = null
+          const parentId = officeRow?.parent_office_id as string | null | undefined
+          if (parentId) {
+            const { data: matriz } = await supabaseAdmin
+              .from('offices')
+              .select('nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade')
+              .eq('id', parentId)
+              .maybeSingle()
+            matrizRow = matriz
+          }
+
+          // Logo: escritório atual → matriz (se sub sem logo) → advogado
           const logoUrl =
             (officeRow?.logo_url as string | null) ||
+            (matrizRow?.logo_url as string | null) ||
             (lawyer?.logo_url as string | null) ||
             null
 
@@ -807,6 +820,21 @@ ${JSON.stringify(formComSexo ?? {})}`
 
           if (resolvedClientId) {
             await registrarContato(resolvedClientId, { db: supabaseAdmin })
+          }
+
+          if (novoDoc?.id && resolvedClientId && officeId) {
+            try {
+              await autoConcluirTarefasPorPeticao({
+                db: supabaseAdmin,
+                officeId,
+                lawyerId: userId,
+                clientId: resolvedClientId,
+                tipoPeticao: agentType,
+                documentId: novoDoc.id,
+              })
+            } catch (errTask) {
+              console.error('[gerar-documento] auto-concluir tarefas:', errTask)
+            }
           }
 
           const tituloNotif =

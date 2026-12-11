@@ -8,6 +8,9 @@
  * Variáveis no formato {{snake_case}}. Lista canônica: lib/modelos/variaveis.ts
  */
 
+// REVISÃO JURÍDICA: Fernando
+// Honorários de sucumbência pertencem ao advogado, pagos pela parte vencida,
+// e NÃO entram na base de cálculo cobrada do cliente (art. 23 EAOAB).
 export const CONTEUDO_CONTRATO_HONORARIOS = `
 CONTRATO DE HONORÁRIOS ADVOCATÍCIOS
 
@@ -35,7 +38,7 @@ Quando aplicável:
 - Forma de pagamento: {{forma_pagamento}}
 - Prazo: {{prazo}}
 
-Parágrafo único. Os honorários de sucumbência, quando deferidos judicialmente, pertencem ao(à) Advogado(a), nos termos do art. 23 do Estatuto da Advocacia (Lei nº 8.906/94), sem prejuízo do avençado entre as partes.
+Parágrafo único. Os honorários de sucumbência, quando deferidos judicialmente, pertencem exclusivamente ao(à) Advogado(a) e são pagos pela parte vencida, nos termos do art. 23 do Estatuto da Advocacia (Lei nº 8.906/94). Tais verbas NÃO integram a base de cálculo dos honorários contratuais cobrados do(a) Cliente neste instrumento, sem prejuízo do avençado quanto aos honorários advocatícios contratuais.
 
 CLÁUSULA 3ª — DO PRAZO E CONDIÇÕES
 

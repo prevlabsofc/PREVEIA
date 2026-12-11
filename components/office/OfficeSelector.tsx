@@ -1,0 +1,129 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
+import { Building2, Check, ChevronDown } from 'lucide-react'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { ALL_OFFICES_ID, pageSupportsAllOffices } from '@/lib/office-scope'
+
+export function OfficeSelector({ isLight }: { isLight: boolean }) {
+  const pathname = usePathname()
+  const {
+    loading,
+    accessible,
+    selectedOfficeId,
+    setSelectedOfficeId,
+    isMatrizGestor,
+    isAllMode,
+    currentOffice,
+  } = useOfficeScope()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    function onDoc(e: MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [])
+
+  // Fora das páginas com "Todos", força um office concreto se estava em all
+  useEffect(() => {
+    if (!pageSupportsAllOffices(pathname) && isAllMode && accessible[0]) {
+      setSelectedOfficeId(accessible[0].id)
+    }
+  }, [pathname, isAllMode, accessible, setSelectedOfficeId])
+
+  if (loading || accessible.length === 0) return null
+  // Só mostra seletor se há mais de um escritório OU matriz com visão Todos
+  if (accessible.length < 2 && !isMatrizGestor) return null
+
+  const label = isAllMode
+    ? 'Todos os escritórios'
+    : currentOffice?.nome || 'Escritório'
+
+  const muted = isLight ? '#5E5E5E' : '#999'
+  const title = isLight ? '#1E1E1E' : '#fff'
+  const showAll = isMatrizGestor && pageSupportsAllOffices(pathname)
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium max-w-[200px]"
+        style={{
+          background: isLight ? '#F5F5F5' : 'rgba(255,255,255,0.04)',
+          border: isLight ? '1px solid #E8E8E8' : '1px solid rgba(212,175,55,0.2)',
+          color: title,
+        }}
+        aria-label="Trocar escritório"
+      >
+        <Building2 size={14} color="#D4AF37" className="flex-shrink-0" />
+        <span className="truncate">{label}</span>
+        <ChevronDown size={14} style={{ color: muted }} className="flex-shrink-0" />
+      </button>
+
+      {open && (
+        <div
+          className="absolute left-0 top-full mt-2 z-50 min-w-[240px] max-w-[320px] rounded-2xl py-2 shadow-xl"
+          style={{
+            background: isLight ? '#FFFFFF' : 'rgba(24,22,16,0.98)',
+            border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)',
+          }}
+        >
+          {showAll && (
+            <button
+              type="button"
+              className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm hover:opacity-90"
+              style={{ color: title }}
+              onClick={() => {
+                setSelectedOfficeId(ALL_OFFICES_ID)
+                setOpen(false)
+              }}
+            >
+              <span className="flex-1 font-medium">Todos os escritórios</span>
+              {isAllMode && <Check size={14} color="#D4AF37" />}
+            </button>
+          )}
+          {accessible.map((o) => {
+            const active = !isAllMode && selectedOfficeId === o.id
+            const sub = o.parent_office_id
+              ? 'Filial'
+              : o.is_matriz
+                ? 'Matriz'
+                : ''
+            return (
+              <button
+                key={o.id}
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm hover:opacity-90"
+                style={{
+                  color: title,
+                  background: active
+                    ? isLight
+                      ? '#FFF8E7'
+                      : 'rgba(212,175,55,0.1)'
+                    : 'transparent',
+                }}
+                onClick={() => {
+                  setSelectedOfficeId(o.id)
+                  setOpen(false)
+                }}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium truncate">{o.nome || 'Escritório'}</div>
+                  <div className="text-[10px]" style={{ color: muted }}>
+                    {[sub, o.cidade, o.uf].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+                {active && <Check size={14} color="#D4AF37" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
