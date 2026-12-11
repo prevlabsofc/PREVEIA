@@ -366,7 +366,7 @@ export async function POST(request: Request) {
           }
           if (!lawyerRow) {
             console.warn(
-              '[GERAR_DOCUMENTO] Perfil do advogado não encontrado; usando defaults.',
+              '[GERAR_DOCUMENTO] perfil ausente; usando defaults.',
             )
           }
 

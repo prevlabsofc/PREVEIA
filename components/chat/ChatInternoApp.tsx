@@ -8,7 +8,6 @@ import {
   Plus,
   Search,
   Send,
-  Users,
   AlertCircle,
   X,
   Loader2,
@@ -19,6 +18,9 @@ import {
   CheckCheck,
   ChevronDown,
   Paperclip,
+  Camera,
+  BellOff,
+  Users,
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { GlassCard } from '@/components/GlassCard'
@@ -28,17 +30,28 @@ import { nomeExibicao, iniciaisNome } from '@/lib/nome-exibicao'
 import {
   agruparMensagens,
   cargoExibicaoMembro,
+  conversaVisivelParaMim,
   formatarDataCurta,
   formatarHora,
   iniciais,
+  isMensagemSistema,
   mesclarMensagens,
   nomeConversa,
   type ChatConversation,
+  type ChatMemberRole,
   type ChatMessage,
+  type ChatUserPrefs,
   type ConvMember,
   type ConversationWithDetails,
   useChatLayoutMobile,
 } from '@/lib/chat'
+import {
+  erroChatGrupo,
+  rpcApagarConversa,
+  rpcCriarGrupo,
+  uploadFotoGrupo,
+} from '@/lib/chat-grupos'
+import { ConversaInfoPainel } from '@/components/chat/ConversaInfoPainel'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import {
   iniciarPresencaConversa,
@@ -50,6 +63,7 @@ import { ChatAttachmentBubble } from '@/components/anexos/ChatAttachmentBubble'
 import { useFileAttachments } from '@/components/anexos/useFileAttachments'
 import { ACCEPT_ATTR, type AnexoMeta } from '@/lib/anexos/types'
 import { urlAssinadaAnexo } from '@/lib/anexos/upload'
+import { ContactCard, type ContactCardMember } from '@/components/chat/ContactCard'
 
 type OfficeMemberUI = {
   id: string
@@ -76,11 +90,17 @@ function traduzirErro(error: ErroSupabase, fallback: string) {
   return error.message ? `${fallback} (${error.message})` : fallback
 }
 
-function corAutor(userId: string, roleCor?: string | null) {
-  if (roleCor) return roleCor
+/** Cores distintas por autor (estilo WhatsApp) — não usa cor do cargo. */
+function corAutor(userId: string) {
   let h = 0
   for (let i = 0; i < userId.length; i++) h = (h * 31 + userId.charCodeAt(i)) >>> 0
   return AUTHOR_COLORS[h % AUTHOR_COLORS.length]
+}
+
+function pareceNomeEscritorioLocal(nome: string | null | undefined, officeName: string | null | undefined) {
+  const n = String(nome || '').trim().toLocaleLowerCase('pt-BR')
+  const o = String(officeName || '').trim().toLocaleLowerCase('pt-BR')
+  return !!n && !!o && n === o
 }
 
 function Avatar({
@@ -203,8 +223,20 @@ export function ChatInternoApp() {
   const [mobileShowChat, setMobileShowChat] = useState(false)
   const [peerReads, setPeerReads] = useState<Record<string, string>>({})
   const [criandoGrupo, setCriandoGrupo] = useState(false)
+  const [grupoStep, setGrupoStep] = useState<1 | 2>(1)
   const [grupoNome, setGrupoNome] = useState('')
+  const [grupoDesc, setGrupoDesc] = useState('')
   const [grupoMembros, setGrupoMembros] = useState<string[]>([])
+  const [grupoFotoFile, setGrupoFotoFile] = useState<File | null>(null)
+  const [grupoFotoPreview, setGrupoFotoPreview] = useState<string | null>(null)
+  const [criandoGrupoBusy, setCriandoGrupoBusy] = useState(false)
+  const [erroGrupo, setErroGrupo] = useState<string | null>(null)
+  const [buscaPrivada, setBuscaPrivada] = useState('')
+  const [contatoAberto, setContatoAberto] = useState<ContactCardMember | null>(null)
+  const [contatoAnchor, setContatoAnchor] = useState<DOMRect | null>(null)
+  const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [menuConversaAberto, setMenuConversaAberto] = useState(false)
+  const grupoFotoRef = useRef<HTMLInputElement>(null)
 
   const { isMobile, composerSafePad } = useChatLayoutMobile()
 
@@ -263,10 +295,72 @@ export function ChatInternoApp() {
   const carregarMembrosConv = useCallback(
     async (convIds: string[], teamMap: Map<string, OfficeMemberUI>) => {
       if (convIds.length === 0) return new Map<string, ConvMember[]>()
-      const { data } = await supabase
-        .from('chat_conversation_members')
-        .select('conversation_id, user_id')
-        .in('conversation_id', convIds)
+      let data:
+        | { conversation_id: string; user_id: string; role?: string | null; joined_at?: string | null }[]
+        | null = null
+      {
+        const res = await supabase
+          .from('chat_conversation_members')
+          .select('conversation_id, user_id, role, joined_at')
+          .in('conversation_id', convIds)
+        if (res.error) {
+          const fallback = await supabase
+            .from('chat_conversation_members')
+            .select('conversation_id, user_id')
+            .in('conversation_id', convIds)
+          data = (fallback.data || []) as {
+            conversation_id: string
+            user_id: string
+          }[]
+        } else {
+          data = (res.data || []) as {
+            conversation_id: string
+            user_id: string
+            role?: string | null
+            joined_at?: string | null
+          }[]
+        }
+      }
+
+      const missingIds = Array.from(
+        new Set(
+          (data || [])
+            .map((r) => r.user_id as string)
+            .filter((id) => id && !teamMap.has(id))
+        )
+      )
+      if (missingIds.length > 0) {
+        const [{ data: laws }, { data: profiles }] = await Promise.all([
+          supabase
+            .from('lawyers')
+            .select('id, name, email, logo_url, selfie_url, office_name, office_role')
+            .in('id', missingIds),
+          supabase.from('profiles').select('id, nome').in('id', missingIds),
+        ])
+        const profileById = new Map<string, string>()
+        for (const p of profiles || []) {
+          if (p?.id && p?.nome) profileById.set(p.id as string, String(p.nome))
+        }
+        for (const l of laws || []) {
+          const nome = nomeExibicao({
+            name: l.name,
+            email: l.email,
+            office_name: l.office_name,
+            profile_nome: profileById.get(l.id as string) || null,
+          })
+          teamMap.set(l.id as string, {
+            id: l.id as string,
+            name: nome,
+            cargo: (l.office_role as string) || null,
+            roleNome: cargoExibicaoMembro({ membershipRole: l.office_role as string }) || null,
+            roleCor: null,
+            logo_url: (l.selfie_url as string) || (l.logo_url as string) || null,
+            email: (l.email as string) || null,
+            display_name: null,
+          })
+        }
+      }
+
       const map = new Map<string, ConvMember[]>()
       for (const row of data || []) {
         const t = teamMap.get(row.user_id as string)
@@ -279,6 +373,8 @@ export function ChatInternoApp() {
             membershipRole: t?.cargo,
           }) || null,
           logo_url: t?.logo_url || null,
+          role: ((row.role as ChatMemberRole | null) || 'member') as ChatMemberRole,
+          joined_at: (row.joined_at as string | null) || null,
         })
         map.set(row.conversation_id as string, list)
       }
@@ -303,26 +399,57 @@ export function ChatInternoApp() {
 
       const lista = (convs || []) as ChatConversation[]
       const ids = lista.map((c) => c.id)
-      const [membersMap, unreadRows] = await Promise.all([
+      const prefsPromise = ids.length
+        ? supabase
+            .from('chat_user_prefs')
+            .select('conversation_id, user_id, hidden_at, muted')
+            .eq('user_id', userId)
+            .in('conversation_id', ids)
+        : Promise.resolve({ data: [] as ChatUserPrefs[], error: null })
+
+      const [membersMap, unreadRows, prefsRes] = await Promise.all([
         carregarMembrosConv(ids, teamMap),
         supabase.rpc('chat_unread_per_conv'),
+        prefsPromise,
       ])
+
+      // Se a migration de prefs ainda não foi aplicada, segue sem hide/mute
+      if (prefsRes && 'error' in prefsRes && prefsRes.error) {
+        // ignora PGRST205/42P01
+      }
+
+      // Incorpora membros descobertos nas conversas à equipe local (lista privada)
+      if (teamMap.size > teamList.length) {
+        const merged = Array.from(teamMap.values())
+        setTeam(merged)
+      }
 
       const unreadMap = new Map<string, number>()
       for (const row of (unreadRows.data || []) as { conversation_id: string; unread_count: number }[]) {
         unreadMap.set(row.conversation_id, Number(row.unread_count) || 0)
       }
 
+      const prefsMap = new Map<string, ChatUserPrefs>()
+      if (!('error' in prefsRes && prefsRes.error)) {
+        for (const row of (prefsRes.data || []) as ChatUserPrefs[]) {
+          prefsMap.set(row.conversation_id, row)
+        }
+      }
+
       const detalhadas: ConversationWithDetails[] = lista
         .map((c) => {
           const members = membersMap.get(c.id) || []
+          const pref = prefsMap.get(c.id)
           return {
             ...c,
             members,
             unreadCount: unreadMap.get(c.id) || 0,
+            muted: Boolean(pref?.muted),
+            hidden_at: pref?.hidden_at || null,
           }
         })
         .filter((c) => c.members.some((m) => m.user_id === userId) || c.type === 'general')
+        .filter((c) => conversaVisivelParaMim(c))
 
       detalhadas.sort((a, b) => {
         if (a.type === 'general' && b.type !== 'general') return -1
@@ -450,42 +577,150 @@ export function ChatInternoApp() {
     [supabase, recarregarConversas]
   )
 
+  const resetWizardGrupo = useCallback(() => {
+    setGrupoStep(1)
+    setGrupoNome('')
+    setGrupoDesc('')
+    setGrupoMembros([])
+    setGrupoFotoFile(null)
+    if (grupoFotoPreview) URL.revokeObjectURL(grupoFotoPreview)
+    setGrupoFotoPreview(null)
+    setErroGrupo(null)
+    setCriandoGrupoBusy(false)
+  }, [grupoFotoPreview])
+
   const criarGrupo = useCallback(async () => {
     if (!meId || !officeId) return
     const nome = grupoNome.trim()
-    if (!nome || grupoMembros.length === 0) {
-      setErro('Informe o nome do grupo e ao menos um participante.')
+    if (grupoMembros.length === 0) {
+      setErroGrupo('Selecione ao menos um participante.')
+      setGrupoStep(1)
       return
     }
-    const { data: criada, error } = await supabase
-      .from('chat_conversations')
-      .insert({
-        office_id: officeId,
-        type: 'group',
+    if (!nome) {
+      setErroGrupo('Informe o nome do grupo.')
+      setGrupoStep(2)
+      return
+    }
+    setErroGrupo(null)
+    setCriandoGrupoBusy(true)
+    try {
+      let photoUrl: string | null = null
+      if (grupoFotoFile) {
+        photoUrl = await uploadFotoGrupo(supabase, officeId, grupoFotoFile)
+      }
+      const { id, error } = await rpcCriarGrupo(supabase, {
+        officeId,
         name: nome,
-        created_by: meId,
+        memberIds: grupoMembros,
+        photoUrl,
+        description: grupoDesc.trim() || null,
       })
-      .select()
-      .single()
-    if (error || !criada) {
-      setErro(traduzirErro(error, 'Não foi possível criar o grupo.'))
-      return
+      if (error || !id) {
+        // Fallback sem RPC (migration ainda não aplicada): insert direto
+        if (error && (error.code === 'PGRST202' || String(error.message || '').includes('chat_create_group'))) {
+          const { data: criada, error: insErr } = await supabase
+            .from('chat_conversations')
+            .insert({
+              office_id: officeId,
+              type: 'group',
+              name: nome,
+              description: grupoDesc.trim() || null,
+              photo_url: photoUrl,
+              created_by: meId,
+            })
+            .select()
+            .single()
+          if (insErr || !criada) {
+            setErroGrupo(erroChatGrupo(insErr, 'Não foi possível criar o grupo.'))
+            return
+          }
+          const membros = Array.from(new Set([meId, ...grupoMembros]))
+          const { error: memErr } = await supabase.from('chat_conversation_members').insert(
+            membros.map((user_id) => ({
+              conversation_id: criada.id,
+              user_id,
+              role: user_id === meId ? 'admin' : 'member',
+            }))
+          )
+          if (memErr) {
+            setErroGrupo(erroChatGrupo(memErr, 'Grupo criado, mas falhou ao adicionar membros.'))
+            return
+          }
+          await supabase.from('chat_messages').insert({
+            conversation_id: criada.id,
+            sender_id: meId,
+            sender_name: meName,
+            content: `${meName} criou o grupo`,
+            message_type: 'system',
+          })
+          await recarregarConversas(meId, officeId, team)
+          setActiveId(criada.id as string)
+        } else {
+          setErroGrupo(erroChatGrupo(error, 'Não foi possível criar o grupo.'))
+          return
+        }
+      } else {
+        await recarregarConversas(meId, officeId, team)
+        setActiveId(id)
+      }
+      setMobileShowChat(true)
+      resetWizardGrupo()
+      setCriandoGrupo(false)
+      setBuscaPrivada('')
+      setNovaAberta(false)
+    } catch (e) {
+      setErroGrupo(e instanceof Error ? e.message : 'Não foi possível criar o grupo.')
+    } finally {
+      setCriandoGrupoBusy(false)
     }
-    const membros = Array.from(new Set([meId, ...grupoMembros]))
-    const { error: memErr } = await supabase.from('chat_conversation_members').insert(
-      membros.map((user_id) => ({ conversation_id: criada.id, user_id }))
-    )
-    if (memErr) {
-      setErro(traduzirErro(memErr, 'Grupo criado, mas falhou ao adicionar membros.'))
-    }
-    await recarregarConversas(meId, officeId, team)
-    setActiveId(criada.id as string)
-    setMobileShowChat(true)
-    setCriandoGrupo(false)
-    setGrupoNome('')
-    setGrupoMembros([])
-    setNovaAberta(false)
-  }, [meId, officeId, grupoNome, grupoMembros, supabase, recarregarConversas, team])
+  }, [
+    meId,
+    meName,
+    officeId,
+    grupoNome,
+    grupoDesc,
+    grupoMembros,
+    grupoFotoFile,
+    supabase,
+    recarregarConversas,
+    team,
+    resetWizardGrupo,
+  ])
+
+  const apagarConversaLocal = useCallback(
+    async (conversationId: string) => {
+      if (!meId || !officeId) return
+      if (!confirm('Apagar esta conversa só da sua lista? As outras pessoas continuam vendo.')) return
+      const { error } = await rpcApagarConversa(supabase, conversationId)
+      if (error) {
+        // Fallback direto na tabela de prefs
+        const { error: upErr } = await supabase.from('chat_user_prefs').upsert(
+          {
+            conversation_id: conversationId,
+            user_id: meId,
+            hidden_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'conversation_id,user_id' }
+        )
+        if (upErr) {
+          setErro(erroChatGrupo(error, 'Não foi possível apagar a conversa.'))
+          return
+        }
+      }
+      setCtxMenu(null)
+      setMenuConversaAberto(false)
+      if (activeIdRef.current === conversationId) {
+        setActiveId(null)
+        setInfoOpen(false)
+        setMobileShowChat(false)
+        setMsgs([])
+      }
+      await recarregarConversas(meId, officeId, team)
+    },
+    [meId, officeId, supabase, recarregarConversas, team]
+  )
 
   // Bootstrap
   useEffect(() => {
@@ -510,7 +745,35 @@ export function ChatInternoApp() {
         .eq('id', user.id)
         .maybeSingle()
 
-      const oid = currentOffice?.id || officeIds[0] || lawyer?.office_id || null
+      // Escritório "de chat": o atual + officeIds do escopo + sub-escritórios
+      let scopeIds =
+        officeIds.length > 0
+          ? [...officeIds]
+          : currentOffice?.id
+            ? [currentOffice.id]
+            : lawyer?.office_id
+              ? [lawyer.office_id as string]
+              : []
+
+      if (scopeIds.length === 0) {
+        setMeId(user.id)
+        meIdRef.current = user.id
+        setLoading(false)
+        return
+      }
+
+      // Inclui filiais (sub-escritórios) dos IDs do escopo
+      const { data: childOffices } = await supabase
+        .from('offices')
+        .select('id')
+        .in('parent_office_id', scopeIds)
+      for (const c of childOffices || []) {
+        if (c?.id && !scopeIds.includes(c.id as string)) scopeIds.push(c.id as string)
+      }
+      scopeIds = Array.from(new Set(scopeIds))
+
+      const oid: string =
+        currentOffice?.id || scopeIds[0] || (lawyer?.office_id as string | undefined) || ''
       if (!oid) {
         setMeId(user.id)
         meIdRef.current = user.id
@@ -518,25 +781,43 @@ export function ChatInternoApp() {
         return
       }
 
-      const membros = await carregarMembrosEscritorio(supabase, user.id, [oid])
+      // Mesma fonte de membros que Minha Equipe (+ sub-escritórios)
+      const membros = await carregarMembrosEscritorio(supabase, user.id, scopeIds)
       const ids = membros.map((m) => m.id)
       const { data: logos } = ids.length
-        ? await supabase.from('lawyers').select('id, logo_url, email, name').in('id', ids)
+        ? await supabase
+            .from('lawyers')
+            .select('id, logo_url, selfie_url, email, name')
+            .in('id', ids)
         : {
             data: [] as {
               id: string
               logo_url: string | null
+              selfie_url: string | null
               email: string | null
               name: string | null
             }[],
           }
       const logoById = new Map((logos || []).map((l) => [l.id, l]))
 
-      // Reforço: cargos reais de office_members + office_roles deste escritório
+      const profileNomeById = new Map<string, string>()
+      if (ids.length > 0) {
+        const { data: profiles, error: profilesErr } = await supabase
+          .from('profiles')
+          .select('id, nome')
+          .in('id', ids)
+        if (!profilesErr) {
+          for (const p of profiles || []) {
+            if (p?.id && p?.nome) profileNomeById.set(p.id as string, String(p.nome))
+          }
+        }
+      }
+
+      // Reforço: cargos reais de office_members + office_roles do escopo
       const { data: memRows } = await supabase
         .from('office_members')
-        .select('lawyer_id, role, role_id, display_name')
-        .eq('office_id', oid)
+        .select('lawyer_id, role, role_id, display_name, office_id')
+        .in('office_id', scopeIds)
       const roleIds = Array.from(
         new Set((memRows || []).map((m) => m.role_id as string | null).filter(Boolean))
       ) as string[]
@@ -550,7 +831,29 @@ export function ChatInternoApp() {
           rolesById.set(r.id as string, { nome: r.nome as string, cor: r.cor as string })
         }
       }
-      const memById = new Map((memRows || []).map((m) => [m.lawyer_id as string, m]))
+      // Preferência: membership do escritório atual; senão qualquer do escopo
+      const memById = new Map<
+        string,
+        { lawyer_id: string; role: string | null; role_id: string | null; display_name: string | null; office_id: string }
+      >()
+      for (const m of memRows || []) {
+        const lid = m.lawyer_id as string
+        const row = {
+          lawyer_id: lid,
+          role: (m.role as string) || null,
+          role_id: (m.role_id as string) || null,
+          display_name: (m.display_name as string) || null,
+          office_id: m.office_id as string,
+        }
+        if (!memById.has(lid) || m.office_id === oid) memById.set(lid, row)
+      }
+
+      const officeNomeExibicao = currentOffice?.nome || lawyer?.office_name || null
+      const meta = user.user_metadata || {}
+      const meuFullName =
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        null
 
       const teamList: OfficeMemberUI[] = membros.map((m) => {
         const extra = logoById.get(m.id)
@@ -562,22 +865,23 @@ export function ChatInternoApp() {
           membershipRole,
           isDono: membershipRole === 'dono' || membershipRole === 'owner',
         })
+        const nomeReal = nomeExibicao({
+          display_name: mem?.display_name || m.display_name,
+          name: extra?.name || m.name,
+          email: extra?.email,
+          office_name: officeNomeExibicao,
+          profile_nome: profileNomeById.get(m.id) || null,
+          full_name: m.id === user.id ? meuFullName : null,
+        })
         return {
           id: m.id,
-          name:
-            m.name ||
-            nomeExibicao({
-              display_name: m.display_name,
-              name: extra?.name,
-              email: extra?.email,
-              office_name: currentOffice?.nome || lawyer?.office_name,
-            }),
-          cargo: (mem?.role as string) || m.office_role || null,
+          name: nomeReal,
+          cargo: mem?.role || m.office_role || null,
           roleNome: roleNome || null,
           roleCor: role?.cor || m.role_cor || null,
-          logo_url: extra?.logo_url || null,
+          logo_url: extra?.selfie_url || extra?.logo_url || null,
           email: extra?.email || null,
-          display_name: m.display_name || null,
+          display_name: mem?.display_name || m.display_name || null,
         }
       })
 
@@ -588,6 +892,7 @@ export function ChatInternoApp() {
           name: lawyer?.name,
           email: lawyer?.email,
           office_name: lawyer?.office_name,
+          full_name: meuFullName,
         })
 
       if (cancelado) return
@@ -662,16 +967,24 @@ export function ChatInternoApp() {
         { event: 'INSERT', schema: 'public', table: 'chat_messages' },
         (payload) => {
           const msg = payload.new as ChatMessage
+          const isSystem = isMensagemSistema(msg)
+          // Conversa ocultada: nova mensagem deve trazê-la de volta
+          setConversas((prev) => {
+            if (!prev.some((c) => c.id === msg.conversation_id) && meIdRef.current && officeId) {
+              void recarregarConversas(meIdRef.current, officeId, team)
+            }
+            return prev
+          })
           if (msg.conversation_id === activeIdRef.current) {
             setMsgs((prev) => mesclarMensagens(prev, [msg]))
-            if (msg.sender_id !== meIdRef.current && meIdRef.current) {
+            if (!isSystem && msg.sender_id !== meIdRef.current && meIdRef.current) {
               if (atBottomRef.current) {
                 void marcarLida(msg.conversation_id, meIdRef.current)
               } else {
                 setNovasAbaixo((n) => n + 1)
               }
             }
-          } else if (msg.sender_id !== meIdRef.current) {
+          } else if (!isSystem && msg.sender_id !== meIdRef.current) {
             setConversas((prev) =>
               prev.map((c) =>
                 c.id === msg.conversation_id
@@ -682,6 +995,7 @@ export function ChatInternoApp() {
                       last_message_sender: msg.sender_name,
                       last_message_at: msg.created_at,
                       updated_at: msg.created_at,
+                      hidden_at: null,
                     }
                   : c
               )
@@ -697,6 +1011,7 @@ export function ChatInternoApp() {
                       last_message_sender: msg.sender_name,
                       last_message_at: msg.created_at,
                       updated_at: msg.created_at,
+                      hidden_at: null,
                     }
                   : c
               )
@@ -876,12 +1191,73 @@ export function ChatInternoApp() {
     openMemberProfile(userId)
   }
 
+  function membroParaCartao(userId: string): ContactCardMember | null {
+    if (!userId) return null
+    const t = team.find((x) => x.id === userId)
+    const convM = active?.members.find((m) => m.user_id === userId)
+    const nomeBruto = t?.name || convM?.name || null
+    const officeNome = currentOffice?.nome || null
+    const nome =
+      nomeBruto && !pareceNomeEscritorioLocal(nomeBruto, officeNome)
+        ? nomeBruto
+        : nomeExibicao({
+            name: nomeBruto,
+            email: t?.email,
+            office_name: officeNome,
+          })
+    return {
+      id: userId,
+      name: nome,
+      cargo: cargoDe(userId, t?.roleNome || convM?.cargo) || t?.roleNome || convM?.cargo || null,
+      email: t?.email || null,
+      logo_url: t?.logo_url || convM?.logo_url || null,
+      roleCor: t?.roleCor || null,
+    }
+  }
+
+  function abrirCartaoContato(userId: string, anchorEl?: HTMLElement | null) {
+    if (!userId) return
+    const card = membroParaCartao(userId)
+    if (!card) return
+    setContatoAnchor(anchorEl?.getBoundingClientRect?.() || null)
+    setContatoAberto(card)
+  }
+
+  function fecharCartaoContato() {
+    setContatoAberto(null)
+    setContatoAnchor(null)
+  }
+
+  async function conversarPrivadoDoCartao(userId: string) {
+    fecharCartaoContato()
+    if (!meId || !officeId || userId === meId) return
+    await abrirOuCriarPrivada(userId, meId, officeId, team)
+  }
+
+  function verPerfilDoCartao(userId: string) {
+    fecharCartaoContato()
+    abrirPerfilMembro(userId)
+  }
+
   function selecionarConversa(id: string) {
     setActiveId(id)
     setMobileShowChat(true)
     setInfoOpen(false)
     setMostrarBuscaConversa(false)
     setBuscaNaConversa('')
+  }
+
+  function nomeRemetente(senderId: string, senderName: string | null, isMe: boolean): string {
+    const membro = team.find((t) => t.id === senderId)
+    const officeNome = currentOffice?.nome || null
+    if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
+    if (isMe && meName && !pareceNomeEscritorioLocal(meName, officeNome)) return meName
+    if (senderName && !pareceNomeEscritorioLocal(senderName, officeNome)) return senderName
+    return nomeExibicao({
+      name: membro?.name || senderName,
+      email: membro?.email,
+      office_name: officeNome,
+    })
   }
 
   function voltarListaMobile() {
@@ -911,6 +1287,15 @@ export function ChatInternoApp() {
   })
 
   const membrosNova = team.filter((t) => t.id !== meId)
+  const buscaPrivadaNorm = buscaPrivada.trim().toLowerCase()
+  const membrosPrivada = buscaPrivadaNorm
+    ? membrosNova.filter(
+        (m) =>
+          m.name.toLowerCase().includes(buscaPrivadaNorm) ||
+          (m.email || '').toLowerCase().includes(buscaPrivadaNorm) ||
+          (m.roleNome || '').toLowerCase().includes(buscaPrivadaNorm)
+      )
+    : membrosNova
   const msgsVisiveis = buscaNaConversa.trim()
     ? msgs.filter((m) => m.content.toLowerCase().includes(buscaNaConversa.trim().toLowerCase()))
     : msgs
@@ -939,7 +1324,11 @@ export function ChatInternoApp() {
       const t = team.find((x) => x.id === outro?.user_id)
       return { nome: activeNome, logo: t?.logo_url || outro?.logo_url || null, cor: t?.roleCor || '#D4AF37' }
     }
-    return { nome: activeNome, logo: null, cor: '#D4AF37' }
+    return {
+      nome: activeNome,
+      logo: active.photo_url || null,
+      cor: '#D4AF37',
+    }
   })()
 
   const chips: { id: FiltroLista; label: string }[] = [
@@ -1011,6 +1400,8 @@ export function ChatInternoApp() {
           onClick={() => {
             setNovaAberta((v) => !v)
             setCriandoGrupo(false)
+            setErroGrupo(null)
+            setBuscaPrivada('')
             setMenuMaisAberto(false)
           }}
         >
@@ -1048,6 +1439,8 @@ export function ChatInternoApp() {
                   setMenuMaisAberto(false)
                   setNovaAberta(true)
                   setCriandoGrupo(true)
+                  resetWizardGrupo()
+                  setBuscaPrivada('')
                 }}
               >
                 Novo grupo
@@ -1101,7 +1494,7 @@ export function ChatInternoApp() {
       {/* Nova conversa / grupo */}
       {novaAberta && (
         <div
-          className="mx-3 mb-2 rounded-xl p-2 flex-shrink-0 max-h-56 overflow-y-auto"
+          className="mx-3 mb-2 rounded-xl p-2 flex-shrink-0 max-h-72 overflow-y-auto"
           style={{ background: surface, border: `1px solid ${border}` }}
         >
           <div className="flex items-center justify-between mb-1.5 px-1">
@@ -1112,7 +1505,11 @@ export function ChatInternoApp() {
               type="button"
               className="text-[11px] font-medium"
               style={{ color: '#D4AF37' }}
-              onClick={() => setCriandoGrupo((v) => !v)}
+              onClick={() => {
+                setCriandoGrupo((v) => !v)
+                resetWizardGrupo()
+                setBuscaPrivada('')
+              }}
             >
               {criandoGrupo ? 'Privada' : 'Grupo'}
             </button>
@@ -1120,69 +1517,193 @@ export function ChatInternoApp() {
 
           {criandoGrupo ? (
             <div className="space-y-2">
-              <input
-                value={grupoNome}
-                onChange={(e) => setGrupoNome(e.target.value)}
-                placeholder="Nome do grupo"
-                className="w-full px-2 py-1.5 text-sm rounded-lg outline-none"
-                style={{ background: surfaceAlt, color: text, border: `1px solid ${border}` }}
-              />
-              {membrosNova.map((m) => {
-                const checked = grupoMembros.includes(m.id)
-                return (
-                  <label key={m.id} className="flex items-center gap-2 px-1 py-1 cursor-pointer">
+              <div className="flex items-center gap-2 px-1 text-[10px]" style={{ color: muted }}>
+                <span style={{ color: grupoStep === 1 ? '#D4AF37' : muted }}>1. Pessoas</span>
+                <span>→</span>
+                <span style={{ color: grupoStep === 2 ? '#D4AF37' : muted }}>2. Nome e foto</span>
+              </div>
+              {grupoStep === 1 ? (
+                <>
+                  <div className="relative">
+                    <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2" style={{ color: muted }} />
                     <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setGrupoMembros((prev) =>
-                          checked ? prev.filter((id) => id !== m.id) : [...prev, m.id]
-                        )
-                      }
+                      value={buscaPrivada}
+                      onChange={(e) => setBuscaPrivada(e.target.value)}
+                      placeholder="Buscar participante"
+                      className="w-full pl-7 pr-2 py-1.5 text-xs rounded-lg outline-none"
+                      style={{ background: surfaceAlt, color: text, border: `1px solid ${border}` }}
                     />
-                    <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
-                    <span className="text-xs truncate" style={{ color: text }}>
-                      {m.name}
-                    </span>
-                  </label>
-                )
-              })}
-              <button
-                type="button"
-                onClick={() => void criarGrupo()}
-                className="btn-gold w-full py-2 rounded-lg text-xs font-semibold"
-              >
-                Criar grupo
-              </button>
+                  </div>
+                  {membrosPrivada.map((m) => {
+                    const checked = grupoMembros.includes(m.id)
+                    return (
+                      <label key={m.id} className="flex items-center gap-2 px-1 py-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setGrupoMembros((prev) =>
+                              checked ? prev.filter((id) => id !== m.id) : [...prev, m.id]
+                            )
+                            if (erroGrupo) setErroGrupo(null)
+                          }}
+                        />
+                        <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
+                        <span className="text-xs truncate" style={{ color: text }}>
+                          {m.name}
+                        </span>
+                      </label>
+                    )
+                  })}
+                  {erroGrupo && (
+                    <p className="text-[11px] px-1" style={{ color: '#F87171' }}>
+                      {erroGrupo}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (grupoMembros.length === 0) {
+                        setErroGrupo('Selecione ao menos um participante.')
+                        return
+                      }
+                      setErroGrupo(null)
+                      setGrupoStep(2)
+                    }}
+                    className="btn-gold w-full py-2 rounded-lg text-xs font-semibold"
+                  >
+                    Avançar ({grupoMembros.length})
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-3 px-1">
+                    <button
+                      type="button"
+                      onClick={() => grupoFotoRef.current?.click()}
+                      className="relative w-14 h-14 rounded-full flex items-center justify-center overflow-hidden flex-shrink-0"
+                      style={{
+                        background: surfaceAlt,
+                        border: `1px dashed ${border}`,
+                        color: muted,
+                      }}
+                      aria-label="Foto do grupo (opcional)"
+                    >
+                      {grupoFotoPreview ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={grupoFotoPreview} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <Camera size={18} />
+                      )}
+                    </button>
+                    <input
+                      ref={grupoFotoRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null
+                        e.target.value = ''
+                        if (grupoFotoPreview) URL.revokeObjectURL(grupoFotoPreview)
+                        setGrupoFotoFile(file)
+                        setGrupoFotoPreview(file ? URL.createObjectURL(file) : null)
+                      }}
+                    />
+                    <div className="text-[11px]" style={{ color: muted }}>
+                      Foto opcional · {grupoMembros.length} selecionado{grupoMembros.length === 1 ? '' : 's'}
+                    </div>
+                  </div>
+                  <input
+                    value={grupoNome}
+                    onChange={(e) => {
+                      setGrupoNome(e.target.value)
+                      if (erroGrupo) setErroGrupo(null)
+                    }}
+                    placeholder="Nome do grupo (obrigatório)"
+                    className="w-full px-2 py-1.5 text-sm rounded-lg outline-none"
+                    style={{ background: surfaceAlt, color: text, border: `1px solid ${border}` }}
+                  />
+                  <textarea
+                    value={grupoDesc}
+                    onChange={(e) => setGrupoDesc(e.target.value)}
+                    placeholder="Descrição (opcional)"
+                    rows={2}
+                    className="w-full px-2 py-1.5 text-xs rounded-lg outline-none resize-none"
+                    style={{ background: surfaceAlt, color: text, border: `1px solid ${border}` }}
+                  />
+                  {erroGrupo && (
+                    <p className="text-[11px] px-1" style={{ color: '#F87171' }}>
+                      {erroGrupo}
+                    </p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGrupoStep(1)}
+                      className="flex-1 py-2 rounded-lg text-xs"
+                      style={{ border: `1px solid ${border}`, color: muted }}
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={criandoGrupoBusy}
+                      onClick={() => void criarGrupo()}
+                      className="btn-gold flex-[2] py-2 rounded-lg text-xs font-semibold disabled:opacity-50"
+                    >
+                      {criandoGrupoBusy ? 'Criando…' : 'Criar'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           ) : membrosNova.length === 0 ? (
             <p className="text-xs px-1 py-2" style={{ color: muted }}>
               Nenhum outro membro no escritório.
             </p>
           ) : (
-            membrosNova.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setNovaAberta(false)
-                  if (meId && officeId) void abrirOuCriarPrivada(m.id, meId, officeId, team)
-                }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-black/5"
-              >
-                <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium truncate" style={{ color: text }}>
-                    {m.name}
-                  </div>
-                  {m.roleNome && (
-                    <div className="text-[10px] truncate" style={{ color: '#D4AF37' }}>
-                      {m.roleNome}
+            <div className="space-y-1">
+              <div className="relative mb-1">
+                <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2" style={{ color: muted }} />
+                <input
+                  value={buscaPrivada}
+                  onChange={(e) => setBuscaPrivada(e.target.value)}
+                  placeholder="Buscar por nome"
+                  className="w-full pl-7 pr-2 py-1.5 text-xs rounded-lg outline-none"
+                  style={{ background: surfaceAlt, color: text, border: `1px solid ${border}` }}
+                />
+              </div>
+              {membrosPrivada.length === 0 ? (
+                <p className="text-xs px-1 py-2" style={{ color: muted }}>
+                  Nenhum membro encontrado.
+                </p>
+              ) : (
+                membrosPrivada.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setNovaAberta(false)
+                      setBuscaPrivada('')
+                      if (meId && officeId) void abrirOuCriarPrivada(m.id, meId, officeId, team)
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-black/5"
+                  >
+                    <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium truncate" style={{ color: text }}>
+                        {m.name}
+                      </div>
+                      {m.roleNome && (
+                        <div className="text-[10px] truncate" style={{ color: '#D4AF37' }}>
+                          {m.roleNome}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </button>
-            ))
+                  </button>
+                ))
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1200,8 +1721,8 @@ export function ChatInternoApp() {
           const outro =
             c.type === 'private' ? c.members.find((m) => m.user_id !== meId) : null
           const logo =
-            c.type === 'general'
-              ? null
+            c.type === 'group' || c.type === 'general'
+              ? c.photo_url || null
               : outro?.logo_url || c.members.find((m) => m.user_id !== meId)?.logo_url
           const lastMine =
             !!c.last_message_sender &&
@@ -1212,7 +1733,26 @@ export function ChatInternoApp() {
             <button
               key={c.id}
               type="button"
-              onClick={() => selecionarConversa(c.id)}
+              onClick={() => {
+                setCtxMenu(null)
+                selecionarConversa(c.id)
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setCtxMenu({ id: c.id, x: e.clientX, y: e.clientY })
+              }}
+              onPointerDown={(e) => {
+                if (e.pointerType !== 'touch') return
+                const target = e.currentTarget
+                const timer = window.setTimeout(() => {
+                  const rect = target.getBoundingClientRect()
+                  setCtxMenu({ id: c.id, x: rect.left + 24, y: rect.top + 24 })
+                }, 550)
+                const clear = () => window.clearTimeout(timer)
+                target.addEventListener('pointerup', clear, { once: true })
+                target.addEventListener('pointerleave', clear, { once: true })
+                target.addEventListener('pointercancel', clear, { once: true })
+              }}
               className="w-full flex items-center gap-3 px-3 text-left transition-colors"
               style={{
                 height: 72,
@@ -1237,6 +1777,9 @@ export function ChatInternoApp() {
                 <div className="flex items-center gap-2">
                   <span className="text-[15px] font-semibold truncate flex-1" style={{ color: text }}>
                     {c.type === 'general' ? c.name || 'Geral do escritório' : nome}
+                    {c.muted && (
+                      <BellOff size={12} className="inline ml-1 opacity-70" style={{ color: muted }} />
+                    )}
                   </span>
                   {c.last_message_at && (
                     <span className="text-[11px] flex-shrink-0" style={{ color: c.unreadCount ? '#D4AF37' : muted }}>
@@ -1258,6 +1801,34 @@ export function ChatInternoApp() {
           )
         })}
       </div>
+      {ctxMenu && (
+        <div
+          className="fixed z-50 min-w-[180px] rounded-xl py-1 shadow-lg"
+          style={{
+            left: Math.min(ctxMenu.x, typeof window !== 'undefined' ? window.innerWidth - 200 : ctxMenu.x),
+            top: Math.min(ctxMenu.y, typeof window !== 'undefined' ? window.innerHeight - 80 : ctxMenu.y),
+            background: surface,
+            border: `1px solid ${border}`,
+          }}
+        >
+          <button
+            type="button"
+            className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+            style={{ color: text }}
+            onClick={() => void apagarConversaLocal(ctxMenu.id)}
+          >
+            Apagar conversa
+          </button>
+          <button
+            type="button"
+            className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+            style={{ color: muted }}
+            onClick={() => setCtxMenu(null)}
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
     </div>
   )
 
@@ -1320,7 +1891,7 @@ export function ChatInternoApp() {
                 {activeSubtitulo}
               </div>
             </div>
-            <div className="flex items-center" onClick={(e) => e.stopPropagation()}>
+            <div className="relative flex items-center" onClick={(e) => e.stopPropagation()}>
               <IconBtn
                 label="Buscar na conversa"
                 muted={muted}
@@ -1328,9 +1899,42 @@ export function ChatInternoApp() {
               >
                 <Search size={18} />
               </IconBtn>
-              <IconBtn label="Dados da conversa" muted={muted} onClick={() => setInfoOpen(true)}>
+              <IconBtn
+                label="Mais opções da conversa"
+                muted={muted}
+                onClick={() => setMenuConversaAberto((v) => !v)}
+              >
                 <MoreVertical size={18} />
               </IconBtn>
+              {menuConversaAberto && (
+                <div
+                  className="absolute right-0 top-10 z-30 min-w-[190px] rounded-xl py-1 shadow-lg"
+                  style={{ background: surface, border: `1px solid ${border}` }}
+                >
+                  <button
+                    type="button"
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+                    style={{ color: text }}
+                    onClick={() => {
+                      setMenuConversaAberto(false)
+                      setInfoOpen(true)
+                    }}
+                  >
+                    Dados da conversa
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+                    style={{ color: text }}
+                    onClick={() => {
+                      setMenuConversaAberto(false)
+                      if (activeId) void apagarConversaLocal(activeId)
+                    }}
+                  >
+                    Apagar conversa
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1373,9 +1977,10 @@ export function ChatInternoApp() {
               {grupos.map((g) => {
                 const isMe = g.senderId === meId
                 const membro = team.find((t) => t.id === g.senderId)
-                const nome = membro?.name || g.senderName || (isMe ? meName : 'Membro')
-                const authorColor = corAutor(g.senderId, membro?.roleCor)
+                const nome = nomeRemetente(g.senderId, g.senderName, isMe)
+                const authorColor = corAutor(g.senderId)
                 const showAuthor = !isMe && (active.type === 'group' || active.type === 'general')
+                const sistema = isMensagemSistema(g.items[0])
 
                 return (
                   <div key={g.key}>
@@ -1392,14 +1997,47 @@ export function ChatInternoApp() {
                         </span>
                       </div>
                     )}
-                    <div className={`flex ${isMe ? 'justify-end' : 'justify-start'} mb-0.5`}>
+                    {sistema ? (
+                      <div className="flex items-center justify-center my-2">
+                        <span
+                          className="text-[11px] px-3 py-1 rounded-lg text-center max-w-[85%]"
+                          style={{
+                            background: isLight ? 'rgba(255,255,255,0.85)' : 'rgba(30,30,30,0.85)',
+                            color: muted,
+                          }}
+                        >
+                          {g.items[0]?.content}
+                        </span>
+                      </div>
+                    ) : (
+                    <div className={`flex ${isMe ? 'justify-end' : 'justify-start'} gap-2 mb-0.5`}>
+                      {showAuthor && (
+                        <button
+                          type="button"
+                          className="self-end mb-1 flex-shrink-0 rounded-full p-0 border-0 bg-transparent"
+                          aria-label={`Contato ${nome}`}
+                          onClick={(e) => abrirCartaoContato(g.senderId, e.currentTarget)}
+                        >
+                          <Avatar
+                            nome={nome}
+                            logo={membro?.logo_url}
+                            size={28}
+                            cor={authorColor}
+                          />
+                        </button>
+                      )}
                       <div className="max-w-[65%] min-w-[80px]">
                         {showAuthor && (
                           <button
                             type="button"
                             className="text-[12px] font-semibold mb-0.5 ml-1 hover:underline"
-                            style={{ color: authorColor, background: 'transparent', border: 'none', padding: 0 }}
-                            onClick={() => abrirPerfilMembro(g.senderId)}
+                            style={{
+                              color: authorColor,
+                              background: 'transparent',
+                              border: 'none',
+                              padding: 0,
+                            }}
+                            onClick={(e) => abrirCartaoContato(g.senderId, e.currentTarget)}
                           >
                             {nome}
                           </button>
@@ -1466,6 +2104,7 @@ export function ChatInternoApp() {
                         })}
                       </div>
                     </div>
+                    )}
                   </div>
                 )
               })}
@@ -1585,92 +2224,40 @@ export function ChatInternoApp() {
     </FileDropZone>
   )
 
-  const infoPainel = infoOpen && active && (
-    <div
-      className="absolute inset-0 md:static md:inset-auto z-20 flex flex-col min-h-0 h-full w-full md:w-[320px] md:flex-shrink-0 border-l"
-      style={{ background: panelBg, borderColor: border }}
-    >
-      <div className="flex items-center gap-2 px-3 h-14 flex-shrink-0" style={{ borderBottom: `1px solid ${border}` }}>
-        <button
-          type="button"
-          onClick={() => setInfoOpen(false)}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full"
-          style={{ color: muted }}
-          aria-label="Fechar"
-        >
-          <X size={18} />
-        </button>
-        <h3 className="text-[15px] font-semibold" style={{ color: text }}>
-          Dados da conversa
-        </h3>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="flex flex-col items-center py-6 px-4" style={{ borderBottom: `1px solid ${border}` }}>
-          <Avatar nome={activeAvatar.nome} logo={activeAvatar.logo} size={88} cor={activeAvatar.cor} />
-          <div className="mt-3 text-lg font-semibold text-center" style={{ color: text }}>
-            {activeNome}
-          </div>
-          <div className="text-sm mt-0.5" style={{ color: muted }}>
-            {activeSubtitulo}
-          </div>
-        </div>
-
-        <div className="px-4 py-3">
-          <div className="text-[11px] font-bold tracking-widest mb-2 flex items-center gap-2" style={{ color: muted }}>
-            <Users size={12} /> PARTICIPANTES
-          </div>
-          <div className="space-y-1">
-            {(active.members.length
-              ? active.members
-              : team.map((t) => ({
-                  user_id: t.id,
-                  name: t.name,
-                  cargo: t.roleNome,
-                  logo_url: t.logo_url,
-                }))
-            ).map((m) => {
-              const t = team.find((x) => x.id === m.user_id)
-              const nome = t?.name || m.name || 'Membro'
-              const cargo = cargoDe(m.user_id, m.cargo)
-              return (
-                <button
-                  key={m.user_id}
-                  type="button"
-                  onClick={() => abrirPerfilMembro(m.user_id)}
-                  onDoubleClick={() => {
-                    if (meId && officeId && m.user_id !== meId) {
-                      void abrirOuCriarPrivada(m.user_id, meId, officeId, team)
-                    }
-                  }}
-                  className="w-full flex items-center gap-3 p-2 rounded-xl text-left transition-colors hover:bg-black/5"
-                  style={{
-                    background: m.user_id === meId ? 'rgba(212,175,55,0.1)' : 'transparent',
-                  }}
-                >
-                  <Avatar nome={nome} logo={t?.logo_url || m.logo_url} size={40} cor={t?.roleCor} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate" style={{ color: text }}>
-                      {nome}
-                      {m.user_id === meId ? ' (você)' : ''}
-                    </div>
-                    {cargo && (
-                      <div className="text-[12px] truncate" style={{ color: '#D4AF37' }}>
-                        {cargo}
-                      </div>
-                    )}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-          <p className="text-[10px] mt-3" style={{ color: muted }}>
-            Clique para ver o perfil · duplo clique abre conversa privada
-          </p>
-        </div>
-      </div>
-    </div>
-  )
+  const infoPainel =
+    infoOpen && active && meId && officeId ? (
+      <ConversaInfoPainel
+        active={active}
+        meId={meId}
+        team={team}
+        officeId={officeId}
+        supabase={supabase}
+        isLight={isLight}
+        text={text}
+        muted={muted}
+        border={border}
+        panelBg={panelBg}
+        surface={surface}
+        surfaceAlt={surfaceAlt}
+        onClose={() => setInfoOpen(false)}
+        onRefresh={async () => {
+          if (meId && officeId) await recarregarConversas(meId, officeId, team)
+          if (activeId) await carregarMensagens(activeId)
+        }}
+        onLeftOrDeleted={() => {
+          setInfoOpen(false)
+          setActiveId(null)
+          setMobileShowChat(false)
+          setMsgs([])
+          if (meId && officeId) void recarregarConversas(meId, officeId, team)
+        }}
+        onOpenMember={(userId, el) => abrirCartaoContato(userId, el)}
+        nomeExibir={(userId, fallback) =>
+          nomeRemetente(userId, fallback ?? null, userId === meId)
+        }
+        cargoDe={cargoDe}
+      />
+    ) : null
 
   return (
     <PageContainer
@@ -1685,7 +2272,27 @@ export function ChatInternoApp() {
         {listaColuna}
         {conversaPainel}
         {infoPainel}
+        {ctxMenu && (
+          <button
+            type="button"
+            className="fixed inset-0 z-40"
+            aria-label="Fechar menu"
+            onClick={() => setCtxMenu(null)}
+          />
+        )}
       </div>
+      {contatoAberto && (
+        <ContactCard
+          member={contatoAberto}
+          meId={meId}
+          isMobile={isMobile}
+          isLight={isLight}
+          anchorRect={contatoAnchor}
+          onClose={fecharCartaoContato}
+          onConversar={(id) => void conversarPrivadoDoCartao(id)}
+          onVerPerfil={verPerfilDoCartao}
+        />
+      )}
     </PageContainer>
   )
 }

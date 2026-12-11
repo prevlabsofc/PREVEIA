@@ -52,11 +52,16 @@ export function useChatLayoutMobile() {
 
 export type ConversationType = 'private' | 'group' | 'general'
 
+export type ChatMemberRole = 'admin' | 'member'
+export type ChatMessageType = 'user' | 'system'
+
 export interface ChatConversation {
   id: string
   office_id: string
   type: ConversationType
   name: string | null
+  description?: string | null
+  photo_url?: string | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -70,6 +75,8 @@ export interface ConvMember {
   name: string | null
   cargo: string | null
   logo_url: string | null
+  role?: ChatMemberRole | null
+  joined_at?: string | null
 }
 
 export type ChatAttachment = {
@@ -90,12 +97,22 @@ export interface ChatMessage {
   sender_name: string | null
   content: string
   created_at: string
+  message_type?: ChatMessageType | null
   attachments?: ChatAttachment[] | null
+}
+
+export interface ChatUserPrefs {
+  conversation_id: string
+  user_id: string
+  hidden_at: string | null
+  muted: boolean
 }
 
 export interface ConversationWithDetails extends ChatConversation {
   members: ConvMember[]
   unreadCount: number
+  muted?: boolean
+  hidden_at?: string | null
 }
 
 /** Exibe iniciais de um nome (máx. 2 letras). */
@@ -221,12 +238,37 @@ export type MensagemGrupo = {
   items: ChatMessage[]
 }
 
+export function isMensagemSistema(m: ChatMessage): boolean {
+  return (m.message_type || 'user') === 'system'
+}
+
+export function conversaVisivelParaMim(
+  conv: Pick<ConversationWithDetails, 'last_message_at' | 'updated_at' | 'hidden_at'>
+): boolean {
+  if (!conv.hidden_at) return true
+  const last = conv.last_message_at || conv.updated_at
+  if (!last) return false
+  return last > conv.hidden_at
+}
+
 export function agruparMensagens(msgs: ChatMessage[]): MensagemGrupo[] {
   const grupos: MensagemGrupo[] = []
   for (const m of msgs) {
     const day = rotuloDiaMensagem(m.created_at)
     const ultimo = grupos[grupos.length - 1]
-    const mesmoAutor = ultimo && ultimo.senderId === m.sender_id
+    // Mensagens de sistema ficam sozinhas (centradas na UI)
+    if (isMensagemSistema(m)) {
+      grupos.push({
+        key: m.id,
+        senderId: m.sender_id,
+        senderName: m.sender_name,
+        dayLabel: !ultimo || rotuloDiaMensagem(ultimo.items[0].created_at) !== day ? day : null,
+        items: [m],
+      })
+      continue
+    }
+    const ultimoEhSistema = ultimo && isMensagemSistema(ultimo.items[0])
+    const mesmoAutor = !ultimoEhSistema && ultimo && ultimo.senderId === m.sender_id
     const mesmoDia =
       ultimo &&
       ultimo.items[0] &&

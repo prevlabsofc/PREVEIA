@@ -63,6 +63,7 @@ import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
 import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
+import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import {
   buildCadastroNotice,
@@ -138,7 +139,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     setThemePref(readStoredThemePreference())
   }, [])
-  const [showProfile, setShowProfile] = useState(false)
   const [searchResults, setSearchResults] = useState<any[]>([])
   const [isLight, setIsLight] = useState(false)
   const [showSobre, setShowSobre] = useState(false)
@@ -165,7 +165,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const layoutModalOpen =
     showSearch ||
-    showProfile ||
     showNotif ||
     showSobre ||
     menuOpen ||
@@ -882,41 +881,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <ConsumoSidebar collapsed={sidebarCollapsed} isLight={isLight} />
 
         {/* Usuário */}
-        <div
-          className={`mx-2 mb-3 rounded-2xl flex items-center ${sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 p-2.5'}`}
-          style={{
-            background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)',
-            border: isLight ? '1px solid #EDEDED' : 'none',
+        <UserAvatarMenu
+          variant="sidebar"
+          collapsed={sidebarCollapsed}
+          isLight={isLight}
+          initials={initials}
+          name={lawyer?.name}
+          email={lawyer?.email}
+          logoUrl={lawyer?.logo_url}
+          showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
+          themePref={themePref}
+          onThemeChange={(pref) => void persistThemePreference(pref)}
+          roleLabel={isAdmin ? 'Administrador' : 'Advogado'}
+          onSignOut={async () => {
+            await supabase.auth.signOut()
+            router.push('/login')
           }}
-        >
-          <div
-            className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0"
-            style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)', color: '#000' }}
-            title={lawyer?.name || ''}
-          >
-            {initials}
-          </div>
-          {!sidebarCollapsed && (
-            <>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-bold text-white truncate">{lawyer?.name}</div>
-                <div className="text-[9px] truncate" style={{ color: '#666' }}>
-                  {isAdmin ? 'Administrador' : 'Advogado'}
-                </div>
-              </div>
-              <button
-                onClick={async () => {
-                  await supabase.auth.signOut()
-                  router.push('/login')
-                }}
-                style={{ color: '#666' }}
-                aria-label="Sair"
-              >
-                <LogOut size={15} />
-              </button>
-            </>
-          )}
-        </div>
+        />
       </aside>
 
       {/* MAIN */}
@@ -1057,7 +1038,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 onClick={() => {
                   setShowSearch((s) => !s)
                   setShowNotif(false)
-                  setShowProfile(false)
                 }}
                 className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
                 style={{ color: isLight ? '#2C2C2C' : '#999' }}
@@ -1082,7 +1062,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 onOpenChange={setShowNotif}
                 onCloseOthers={() => {
                   setShowSearch(false)
-                  setShowProfile(false)
                 }}
                 systemNotices={systemNotices}
                 onDismissSystemNotice={(id) => {
@@ -1094,127 +1073,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 }}
               />
 
-              <div className="relative">
-                <button
-                  aria-label="Perfil"
-                  onClick={() => {
-                    setShowProfile((s) => !s)
-                    setShowSearch(false)
-                    setShowNotif(false)
-                  }}
-                  className="relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs transition-all hover:scale-105 overflow-hidden"
-                  style={{ background: lawyer?.logo_url ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)', color: '#000', border: lawyer?.logo_url ? '1px solid rgba(212,175,55,0.3)' : 'none' }}
-                >
-                  {lawyer?.logo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={lawyer.logo_url} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
-                  ) : initials}
-                  {progressoCadastro && !progressoCadastro.completo && (
-                    <span
-                      className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full"
-                      style={{
-                        background: '#D9A21B',
-                        boxShadow: `0 0 0 2px ${isLight ? '#FFFFFF' : '#14120C'}`,
-                      }}
-                      aria-label="Cadastro incompleto"
-                    />
-                  )}
-                </button>
-                {showProfile && (
-                  <div
-                    className="absolute right-0 top-12 w-64 rounded-2xl p-4 z-30 max-h-[calc(100vh-7rem)] overflow-y-auto"
-                    style={{ background: isLight ? '#FFFFFF' : '#141410', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)', boxShadow: isLight ? '0 10px 30px rgba(0,0,0,0.10)' : '0 12px 40px rgba(0,0,0,0.6)' }}
-                  >
-                    <div
-                      className="flex items-center gap-3 mb-3 pb-3"
-                      style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
-                    >
-                      <div
-                        className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 overflow-hidden"
-                        style={{ background: lawyer?.logo_url ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)', color: '#000', border: lawyer?.logo_url ? '1px solid rgba(212,175,55,0.3)' : 'none' }}
-                      >
-                        {lawyer?.logo_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={lawyer.logo_url} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
-                        ) : initials}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{lawyer?.name}</div>
-                        <div className="text-[10px] truncate" style={{ color: isLight ? '#6B7280' : '#666' }}>{lawyer?.email}</div>
-                      </div>
-                    </div>
-                    <div className="space-y-1 text-xs mb-3">
-                      <div className="flex justify-between">
-                        <span style={{ color: isLight ? '#6B7280' : '#666' }}>OAB</span>
-                        <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                          {lawyer?.oab_uf} {lawyer?.oab_number}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span style={{ color: isLight ? '#6B7280' : '#666' }}>Plano</span>
-                        <span className="capitalize" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{lawyer?.plan}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span style={{ color: isLight ? '#6B7280' : '#666' }}>Documentos</span>
-                        <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                          {cotaResumo?.ilimitado
-                            ? 'Uso ilimitado'
-                            : `${cotaResumo?.usado ?? '—'}/${cotaResumo?.limite ?? '—'}`}
-                        </span>
-                      </div>
-                    </div>
-                    <div
-                      className="pt-2 mb-1 space-y-0.5"
-                      style={{ borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
-                    >
-                      <div className="px-3 py-1.5 text-[10px] font-bold tracking-wide uppercase" style={{ color: isLight ? '#9E9E9E' : '#666' }}>
-                        Tema: {themeMenuLabel(themePref)}
-                      </div>
-                      {THEME_MENU_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => void persistThemePreference(opt.id)}
-                          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(212,175,55,0.25)] hover:bg-[rgba(212,175,55,0.08)]"
-                          style={{
-                            color: themePref === opt.id ? '#D4AF37' : isLight ? '#374151' : '#aaa',
-                            background: themePref === opt.id ? 'rgba(212,175,55,0.08)' : 'transparent',
-                          }}
-                        >
-                          {opt.id === 'light' ? <Sun size={14} /> : opt.id === 'dark' ? <Moon size={14} /> : <Settings size={14} />}
-                          {opt.label}
-                        </button>
-                      ))}
-                      {[
-                        { href: '/equipe', icon: Briefcase, label: 'Gerenciar equipe' },
-                        { href: '/institucional?tab=cargos', icon: ShieldCheck, label: 'Permissões' },
-                        { href: '/configuracoes', icon: Settings, label: 'Configurações da conta' },
-                        { href: '/assinatura#historico', icon: Receipt, label: 'Emissões e faturas' },
-                      ].map(({ href, icon: Icon, label }) => (
-                        <Link
-                          key={label}
-                          href={href}
-                          onClick={() => setShowProfile(false)}
-                          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(212,175,55,0.25)] hover:bg-[rgba(212,175,55,0.08)]"
-                          style={{ color: isLight ? '#374151' : '#aaa' }}
-                        >
-                          <Icon size={14} /> {label}
-                        </Link>
-                      ))}
-                    </div>
-                    <button
-                      onClick={async () => {
-                        await supabase.auth.signOut()
-                        router.push('/login')
-                      }}
-                      className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(239,68,68,0.25)] hover:bg-red-500/10"
-                      style={{ color: isLight ? '#DC2626' : '#EF4444' }}
-                    >
-                      <LogOut size={14} /> Sair
-                    </button>
-                  </div>
-                )}
-              </div>
+              <UserAvatarMenu
+                variant="header"
+                isLight={isLight}
+                initials={initials}
+                name={lawyer?.name}
+                email={lawyer?.email}
+                logoUrl={lawyer?.logo_url}
+                showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
+                themePref={themePref}
+                onThemeChange={(pref) => void persistThemePreference(pref)}
+                onSignOut={async () => {
+                  await supabase.auth.signOut()
+                  router.push('/login')
+                }}
+              />
             </div>
           </div>
         </header>

@@ -1,33 +1,22 @@
 /**
  * GET /api/consumo — resumo de cotas do usuário logado (barra lateral + avisos).
- * Usa lib/supabase/admin + obterPlanoEfetivo (via cota).
+ * Usa obterPerfilAdvogado + obterResumoCota (obterPlanoEfetivo via cota).
  */
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { obterResumoCota } from '@/lib/planos/cota'
 import { PACOTES_AVULSOS, normalizarPlano } from '@/lib/planos/limites'
+import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
 import {
   SupabaseAdminConfigError,
   SupabaseAdminKeyError,
   createAdminClient,
   normalizeAdminSupabaseError,
 } from '@/lib/supabase/admin'
+import { ALL_OFFICES_ID, isAllOfficesSelection } from '@/lib/office-scope'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-async function souSuperAdmin(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: { from: (...args: any[]) => any },
-  userId: string,
-): Promise<boolean> {
-  const { data } = await supabase
-    .from('lawyers')
-    .select('is_super_admin')
-    .eq('id', userId)
-    .maybeSingle()
-  return Boolean(data?.is_super_admin)
-}
 
 function motivoCurtoDeErro(err: Error & { codigo?: string; code?: string }): string {
   const codigo = String(err.codigo || err.code || '')
@@ -44,8 +33,17 @@ function motivoCurtoDeErro(err: Error & { codigo?: string; code?: string }): str
   ) {
     return 'Erro de chave do Supabase'
   }
-  if (/plano|plan/i.test(err.message) || codigo === 'plano_nao_encontrado') {
+  if (
+    /plano|plan/i.test(err.message) ||
+    codigo === 'plano_nao_encontrado'
+  ) {
     return 'Plano não encontrado'
+  }
+  if (
+    codigo === 'perfil_indisponivel' ||
+    codigo === 'consumo_indisponivel'
+  ) {
+    return 'Consumo indisponível'
   }
   return 'Consumo indisponível'
 }
@@ -56,25 +54,41 @@ export async function GET(req: Request) {
     return Response.json({ error: 'unauthorized' }, { status: 401 })
   }
 
-  const isSuperAdmin = await souSuperAdmin(
-    contexto.sessao.supabase,
-    contexto.sessao.user.id,
-  )
+  const userId = contexto.sessao.user.id
+  const headerOffice = (req.headers.get('x-office-id') || '').trim()
+  const officePreferido =
+    headerOffice &&
+    !isAllOfficesSelection(headerOffice) &&
+    headerOffice !== ALL_OFFICES_ID
+      ? headerOffice
+      : contexto.acesso.officeId
+
+  let isSuperAdmin = false
 
   try {
     // Valida admin client (URL/chave) — falha explícita
-    createAdminClient()
+    const admin = createAdminClient()
 
-    const resumo = await obterResumoCota(
-      contexto.sessao.user.id,
-      contexto.acesso.officeId,
-      { throwOnError: true },
-    )
+    const perfil = await obterPerfilAdvogado(userId, {
+      supabase: admin,
+      officeIdPreferido: officePreferido,
+      email: contexto.sessao.user.email,
+      name:
+        (contexto.sessao.user.user_metadata?.full_name as string) ||
+        (contexto.sessao.user.user_metadata?.name as string) ||
+        contexto.acesso.nome,
+    })
+
+    isSuperAdmin = Boolean(perfil.lawyer.is_super_admin)
+
+    const resumo = await obterResumoCota(userId, perfil.officeId, {
+      throwOnError: true,
+    })
 
     if (!resumo) {
       console.error('[api/consumo] resumo null', {
-        userId: contexto.sessao.user.id,
-        officeId: contexto.acesso.officeId,
+        temOffice: Boolean(perfil.officeId),
+        created: perfil.created,
       })
       const motivo = 'Plano não encontrado'
       return Response.json(
@@ -89,18 +103,21 @@ export async function GET(req: Request) {
     }
 
     const plan = normalizarPlano(resumo.plan)
-    const podeComprarPacote = plan !== 'trial' && !resumo.ilimitado
+    const ilimitado = Boolean(resumo.ilimitado) || plan === 'enterprise'
+    const podeComprarPacote = plan !== 'trial' && !ilimitado
 
     return Response.json({
       ...resumo.consumo,
       usado: resumo.usado,
       limite: resumo.limite,
-      ilimitado: resumo.ilimitado,
+      ilimitado,
       isSuperAdmin: resumo.isSuperAdmin || isSuperAdmin,
       plan: resumo.consumo.plan || plan,
       planNome: resumo.planNome,
       podeComprarPacote,
       pacotes: podeComprarPacote ? PACOTES_AVULSOS : null,
+      officeId: perfil.officeId,
+      officeNome: perfil.office?.nome || null,
     })
   } catch (e: unknown) {
     const normalized = normalizeAdminSupabaseError(e) as Error & {
@@ -111,7 +128,6 @@ export async function GET(req: Request) {
       '[api/consumo] erro real:',
       normalized.message,
       normalized.codigo || normalized.code,
-      e,
     )
     const motivo = motivoCurtoDeErro(normalized)
     return Response.json(

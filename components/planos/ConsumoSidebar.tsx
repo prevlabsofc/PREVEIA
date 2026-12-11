@@ -6,6 +6,8 @@ import { Zap } from 'lucide-react'
 import type { CotaConsumoResumo } from '@/lib/planos/cota'
 import { fetchJson } from '@/lib/http'
 import { LimiteCotaModal, useLimiteCotaModal } from '@/components/planos/LimiteCotaModal'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { isAllOfficesSelection } from '@/lib/office-scope'
 
 type ConsumoApi = CotaConsumoResumo & {
   podeComprarPacote?: boolean
@@ -21,18 +23,25 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const [consumoIndisponivel, setConsumoIndisponivel] = useState(false)
   const [consumoMotivo, setConsumoMotivo] = useState('Consumo indisponível')
   const modal = useLimiteCotaModal()
+  const { selectedOfficeId } = useOfficeScope()
 
   const carregar = useCallback(async () => {
     try {
+      const officeHeader =
+        selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
+          ? { 'x-office-id': selectedOfficeId }
+          : undefined
       const result = await fetchJson<
         ConsumoApi & {
           motivoCurto?: string
           isSuperAdmin?: boolean
           erro?: string
+          ilimitado?: boolean
         }
       >('/api/consumo', {
         friendlyError: 'Não foi possível carregar o consumo.',
         toast: false,
+        headers: officeHeader,
       })
       if (!result.ok) {
         const body = (result.data || {}) as {
@@ -54,7 +63,7 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
       setConsumoMotivo('Consumo indisponível')
       setConsumoIndisponivel(true)
     }
-  }, [])
+  }, [selectedOfficeId])
 
   useEffect(() => {
     void carregar()
@@ -81,7 +90,7 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
       window.removeEventListener('marple:limite-cota', onLimite)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- modal estável via event bus
-  }, [carregar])
+  }, [carregar, selectedOfficeId])
 
   useEffect(() => {
     if (!consumo) return

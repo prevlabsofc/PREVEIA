@@ -162,16 +162,23 @@ export function detectaIntencaoPeticao(texto: string): boolean {
     .trim()
   if (!t) return false
   if (t === 'gerar peticao' || t === 'gerar petição') return true
-  if (
-    /\bgerar\s+(uma\s+)?peti[cç]?[aã]?o\b/.test(t) ||
+
+  const pedidoExplicito =
+    /\b(gerar|fazer|redigir|montar|escrever|elaborar)\s+(uma\s+)?peti/.test(t) ||
     /\bquero\s+(uma\s+)?peti/.test(t) ||
-    /\bfazer\s+(uma\s+)?peti/.test(t) ||
-    /\bmontar\s+(uma\s+)?peti/.test(t) ||
-    /\bpeticao\s+inicial\b/.test(t) ||
-    /\bpedir\s+peti/.test(t)
-  ) {
-    return true
-  }
+    /\bpedir\s+(uma\s+)?peti/.test(t) ||
+    /\bpeticao\s+inicial\b/.test(t)
+
+  if (pedidoExplicito) return true
+
+  // Perguntas informativas (carência, requisitos, documentos…) → texto, não fluxo de petição
+  const parecePergunta =
+    /\?$/.test(t) ||
+    /^(qual|quais|como|quando|quanto|onde|por\s*que|porque|o\s+que|me\s+explica|explique|requisitos|documentos|carencia|prazo)\b/.test(
+      t,
+    )
+  if (parecePergunta) return false
+
   // Texto livre com benefício + (CPF ou nome de cliente)
   const temBeneficio =
     /salario[\s-]*maternidade/.test(t) ||
@@ -179,12 +186,24 @@ export function detectaIntencaoPeticao(texto: string): boolean {
     /aposentadoria\s+rural/.test(t) ||
     /\bbpc\b|\bloas\b/.test(t) ||
     /auxilio[\s-]*doenca/.test(t)
+  const beneficioWord =
+    'auxilio|aposentadoria|salario|beneficio|bpc|loas|sm|doenca|inss|carencia|requisito'
   const temDados =
     /\bcpf\b/.test(t) ||
     /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(t) ||
-    /(?:pra|para|cliente|autora)\s+[a-zà-ü]{2,}/.test(t) ||
+    /(?:cliente|autora|autor)\s+[a-zà-ü]{2,}/.test(t) ||
+    new RegExp(`(?:pra|para)\\s+(?:a\\s+|o\\s+|da\\s+|do\\s+)?(?!${beneficioWord})[a-zà-ü]{2,}`).test(
+      t,
+    ) ||
     /nasc(?:eu|imento)/.test(t)
   return temBeneficio && temDados
+}
+
+/** Texto sem conteúdo útil (só espaços/pontuação) — não enviar à IA. */
+export function mensagemSemConteudoUtil(texto: string): boolean {
+  const t = String(texto || '').trim()
+  if (!t) return true
+  return !/[0-9A-Za-zÀ-ÿ]/.test(t)
 }
 
 export const CHIP_GERAR_PETICAO = 'Gerar petição'

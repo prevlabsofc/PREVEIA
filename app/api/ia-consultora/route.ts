@@ -22,6 +22,8 @@ import {
   ipDaRequisicao,
 } from '@/lib/planos/anti-abuso'
 import { LIMITES_CHAMADA } from '@/lib/planos/limites'
+import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -87,7 +89,30 @@ export async function POST(req: Request) {
     }
 
     const userId = contexto.sessao.user.id
-    const officeId = contexto.acesso.officeId
+    const headerOffice = (req.headers.get('x-office-id') || '').trim() || null
+
+    // Garante perfil mínimo; perguntas gerais NÃO exigem OAB/endereço completos.
+    let officeId = contexto.acesso.officeId
+    try {
+      const admin = createAdminClient()
+      const perfil = await obterPerfilAdvogado(userId, {
+        supabase: admin,
+        officeIdPreferido: headerOffice || officeId,
+        email: contexto.sessao.user.email,
+        name:
+          (contexto.sessao.user.user_metadata?.full_name as string) ||
+          (contexto.sessao.user.user_metadata?.name as string) ||
+          contexto.acesso.nome,
+      })
+      officeId = perfil.officeId
+    } catch (e) {
+      const err = e as Error & { codigo?: string }
+      console.error(
+        '[ia-consultora] perfil:',
+        err.codigo || err.message,
+      )
+      // Segue para checagem de cota (também tenta obterPerfil); resposta amigável se falhar.
+    }
 
     const rate = await checarRateMensagensUsuario(userId)
     if (!rate.ok) {
@@ -112,7 +137,24 @@ export async function POST(req: Request) {
       ip,
     })
     if (!cota.ok) {
-      return respostaCotaEsgotada(cota as CotaErro)
+      const err = cota as CotaErro
+      if (
+        err.codigo === 'cota_indisponivel' ||
+        err.codigo === 'config_ausente' ||
+        /perfil/i.test(err.message)
+      ) {
+        return Response.json(
+          {
+            error: 'perfil_indisponivel',
+            codigo: 'perfil_indisponivel',
+            message:
+              'Não foi possível processar sua mensagem agora. Complete seu perfil e tente novamente.',
+            completarPerfilHref: '/configuracoes?tab=pessoal',
+          },
+          { status: 503 },
+        )
+      }
+      return respostaCotaEsgotada(err)
     }
 
     const body = await req.json()

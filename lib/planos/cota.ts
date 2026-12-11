@@ -26,6 +26,7 @@ import {
   ehEmailDescartavel,
   registrarOuChecarTrialIp,
 } from '@/lib/planos/anti-abuso'
+import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
 
 export type { TipoCota }
 
@@ -121,49 +122,88 @@ type ContextoCota = {
   officeIdAtual: string | null
 }
 
+function lawyerRowDoPerfil(lawyer: {
+  id: string
+  plan?: string | null
+  status?: string | null
+  email?: string | null
+  office_id?: string | null
+  trial_expires_at?: string | null
+  docs_trial_used?: number | null
+  docs_used?: number | null
+  docs_limit?: number | null
+  is_super_admin?: boolean | null
+}): LawyerRow {
+  return {
+    id: lawyer.id,
+    plan: lawyer.plan ?? null,
+    status: lawyer.status ?? null,
+    email: lawyer.email ?? null,
+    office_id: lawyer.office_id ?? null,
+    trial_expires_at: lawyer.trial_expires_at ?? null,
+    docs_trial_used: lawyer.docs_trial_used ?? null,
+    docs_used: lawyer.docs_used ?? null,
+    docs_limit: lawyer.docs_limit ?? null,
+    is_super_admin: lawyer.is_super_admin ?? null,
+  }
+}
+
+/** Carrega (e se preciso cria) o perfil via obterPerfilAdvogado. */
 async function carregarLawyer(
   supabase: SupabaseClient,
   userId: string,
+  officeIdPreferido?: string | null,
 ): Promise<LawyerRow | null> {
-  const { data, error } = await supabase
-    .from('lawyers')
-    .select(
-      'id, plan, status, email, office_id, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin',
+  try {
+    const perfil = await obterPerfilAdvogado(userId, {
+      supabase,
+      officeIdPreferido,
+    })
+    return lawyerRowDoPerfil({
+      ...perfil.lawyer,
+      office_id: perfil.officeId ?? perfil.lawyer.office_id,
+    })
+  } catch (e) {
+    const err = e as Error & { codigo?: string; code?: string }
+    console.error(
+      '[cota] perfil:',
+      err.codigo || err.code || err.message,
     )
-    .eq('id', userId)
-    .maybeSingle()
-  if (error) {
-    console.error('[cota] lawyers select:', error.message, error.code)
     return null
   }
-  return (data as LawyerRow) || null
 }
 
-/** Como carregarLawyer, mas propaga erro do Supabase (para /api/consumo). */
+/** Como carregarLawyer, mas propaga erro (para /api/consumo). */
 async function carregarLawyerOuErro(
   supabase: SupabaseClient,
   userId: string,
+  officeIdPreferido?: string | null,
 ): Promise<LawyerRow> {
-  const { data, error } = await supabase
-    .from('lawyers')
-    .select(
-      'id, plan, status, email, office_id, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin',
+  try {
+    const perfil = await obterPerfilAdvogado(userId, {
+      supabase,
+      officeIdPreferido,
+    })
+    return lawyerRowDoPerfil({
+      ...perfil.lawyer,
+      office_id: perfil.officeId ?? perfil.lawyer.office_id,
+    })
+  } catch (e) {
+    const err = e as Error & { codigo?: string; code?: string }
+    console.error(
+      '[cota] perfil (throw):',
+      err.codigo || err.code || err.message,
     )
-    .eq('id', userId)
-    .maybeSingle()
-  if (error) {
-    throw Object.assign(new Error(error.message), {
-      code: error.code,
-      codigo: 'cota_indisponivel',
-    })
+    throw Object.assign(
+      new Error(
+        err.message || 'Não foi possível carregar o consumo agora.',
+      ),
+      {
+        code: err.code || 'perfil_indisponivel',
+        codigo: err.codigo || 'consumo_indisponivel',
+      },
+    )
   }
-  if (!data) {
-    throw Object.assign(new Error('Perfil do advogado não encontrado.'), {
-      code: 'PGRST116',
-      codigo: 'consumo_indisponivel',
-    })
-  }
-  return data as LawyerRow
 }
 
 /** Resolve office_id da assinatura (matriz): filial → parent_office_id. */
@@ -524,8 +564,8 @@ export async function obterConsumoCota(opts: {
 
   try {
     const lawyer = opts.throwOnError
-      ? await carregarLawyerOuErro(supabase, opts.userId)
-      : await carregarLawyer(supabase, opts.userId)
+      ? await carregarLawyerOuErro(supabase, opts.userId, opts.officeId)
+      : await carregarLawyer(supabase, opts.userId, opts.officeId)
     if (!lawyer) return null
 
     const ctx = await resolverContextoCota(supabase, lawyer, opts.officeId)
@@ -592,14 +632,14 @@ export async function obterResumoCota(
   }
 
   const lawyer = opts?.throwOnError
-    ? await carregarLawyerOuErro(supabase, userId)
-    : await carregarLawyer(supabase, userId)
+    ? await carregarLawyerOuErro(supabase, userId, officeId)
+    : await carregarLawyer(supabase, userId, officeId)
   if (!lawyer) return null
 
   const isSuperAdmin = Boolean(lawyer.is_super_admin)
   const consumo = await obterConsumoCota({
     userId,
-    officeId,
+    officeId: officeId ?? lawyer.office_id,
     throwOnError: opts?.throwOnError,
   })
   if (!consumo) return null
@@ -651,13 +691,15 @@ export async function checarEConsumirCota(
     }
   }
 
-  const lawyer = await carregarLawyer(supabase, opts.userId)
+  const lawyer = await carregarLawyer(supabase, opts.userId, opts.officeId)
   if (!lawyer) {
+    console.error('[cota] checarEConsumirCota: perfil indisponível')
     return {
       ok: false,
-      codigo: 'config_ausente',
+      codigo: 'cota_indisponivel',
       tipo,
-      message: 'Perfil do advogado não encontrado.',
+      message:
+        'Não foi possível verificar seu uso agora. Complete o perfil ou tente novamente.',
     }
   }
 
@@ -1065,7 +1107,11 @@ export async function creditarPacote(opts: {
   const supabase = adminClient()
   if (!supabase) return { ok: false, error: 'config' }
 
-  const lawyer = await carregarLawyer(supabase, opts.userId)
+  const lawyer = await carregarLawyer(
+    supabase,
+    opts.userId,
+    opts.officeId,
+  )
   if (!lawyer) return { ok: false, error: 'lawyer' }
 
   const ctx = await resolverContextoCota(

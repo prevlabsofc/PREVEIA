@@ -6,7 +6,16 @@ export function ehErroTecnicoCota(codigo: string | null | undefined): boolean {
   return (
     codigo === 'cota_indisponivel' ||
     codigo === 'config_ausente' ||
-    codigo === 'consumo_indisponivel'
+    codigo === 'consumo_indisponivel' ||
+    codigo === 'perfil_indisponivel'
+  )
+}
+
+/** Mensagem amigável + CTA — nunca expor "Perfil do advogado não encontrado". */
+export function mensagemErroPerfilAmigavel(): string {
+  return (
+    'Não foi possível processar sua mensagem agora. Complete seu perfil e tente novamente.\n\n' +
+    '[Completar perfil](/configuracoes?tab=pessoal)'
   )
 }
 

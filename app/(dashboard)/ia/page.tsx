@@ -36,6 +36,7 @@ import {
   CHIP_GERAR_PETICAO,
   detectaIntencaoPeticao,
   labelDaSecao,
+  mensagemSemConteudoUtil,
   proximaSecao,
   secaoDoCampo,
   secoesDoAgente,
@@ -71,7 +72,11 @@ import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaA
 import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
 import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
-import { ehErroLimiteCota, ehErroTecnicoCota } from '@/lib/planos/cota-erros'
+import {
+  ehErroLimiteCota,
+  ehErroTecnicoCota,
+  mensagemErroPerfilAmigavel,
+} from '@/lib/planos/cota-erros'
 import { emitirLimiteCota, refreshConsumo } from '@/components/planos/ConsumoSidebar'
 import { mapearToolResultParaCard } from '@/lib/ia/mapear-tool-card'
 import {
@@ -1836,9 +1841,16 @@ export default function IAPage() {
   }
 
   async function enviar(texto?: string) {
-    const msg = (texto || input).trim()
+    const raw = texto || input
+    const msg = raw.trim()
     const temAnexos = anexos.pending.length > 0
     if ((!msg && !temAnexos) || loading || petStreaming) return
+
+    // Bloqueia balões vazios / só pontuação (ex.: ".")
+    if (msg && mensagemSemConteudoUtil(msg) && !temAnexos) {
+      setInput('')
+      return
+    }
 
     // Lista colada em texto → oferecer cadastro
     if (msg && !temAnexos) {
@@ -1977,12 +1989,16 @@ export default function IAPage() {
       const token = session?.access_token
       if (!token) throw new Error('Sessão expirada')
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      }
+      if (selectedOfficeId && selectedOfficeId !== '__all__') {
+        headers['x-office-id'] = selectedOfficeId
+      }
       const res = await fetch('/api/ia-consultora', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers,
         signal: controller.signal,
         body: JSON.stringify({
           messages: messagesParaConsultora(currentMsgs),
@@ -2023,7 +2039,20 @@ export default function IAPage() {
           )
           throw new Error(String(err.message || 'Limite de uso atingido'))
         }
-        throw new Error(String(err.message || err.error || 'Erro na resposta'))
+        const codigo = String(err.codigo || err.error || '')
+        const msgRaw = String(err.message || err.error || '')
+        if (
+          ehErroTecnicoCota(codigo) ||
+          /perfil do advogado não encontrado/i.test(msgRaw) ||
+          /perfil/i.test(codigo)
+        ) {
+          throw new Error(mensagemErroPerfilAmigavel())
+        }
+        throw new Error(
+          msgRaw && !/perfil do advogado não encontrado/i.test(msgRaw)
+            ? msgRaw
+            : 'Desculpe, ocorreu um erro. Tente novamente.',
+        )
       }
       if (!res.body) throw new Error('Erro na resposta')
 
@@ -2147,10 +2176,13 @@ export default function IAPage() {
         await salvarConversa(convId, errMsgs)
         if (primeiraTroca) void gerarTitulo(convId, msg, '', { messages: errMsgs })
       } else {
-        const msgErro =
+        let msgErro =
           e instanceof Error && e.message.trim()
             ? e.message
             : 'Desculpe, ocorreu um erro. Tente novamente.'
+        if (/perfil do advogado não encontrado/i.test(msgErro)) {
+          msgErro = mensagemErroPerfilAmigavel()
+        }
         const errMsgs: IaMessage[] = [
           ...currentMsgs,
           { role: 'assistant', content: msgErro },
@@ -2999,7 +3031,12 @@ export default function IAPage() {
               />
               <motion.button
                 onClick={() => enviar()}
-                disabled={loading || petStreaming || (!input.trim() && !anexos.pending.length)}
+                disabled={
+                  loading ||
+                  petStreaming ||
+                  ((!input.trim() || mensagemSemConteudoUtil(input)) &&
+                    !anexos.pending.length)
+                }
                 className="btn-gold w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
                 animate={
                   isEmptyState && (input.trim() || anexos.pending.length)
@@ -3213,7 +3250,10 @@ export default function IAPage() {
                 >
                   <Square size={14} fill="currentColor" />
                 </button>
-              ) : (input.trim() || anexos.pending.length > 0) ? (
+              ) : (
+                  (input.trim() && !mensagemSemConteudoUtil(input)) ||
+                  anexos.pending.length > 0
+                ) ? (
                 <button
                   type="button"
                   aria-label="Enviar"
