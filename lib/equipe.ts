@@ -107,6 +107,20 @@ export async function carregarMembrosEscritorio(
     lawyers = time || []
   }
 
+  const profileNomeById = new Map<string, string>()
+  const idsParaPerfil = lawyers.map((l) => l.id)
+  if (idsParaPerfil.length > 0) {
+    const { data: profiles, error: profilesErr } = await db
+      .from('profiles')
+      .select('id, nome')
+      .in('id', idsParaPerfil)
+    if (!profilesErr) {
+      for (const p of profiles || []) {
+        if (p?.id && p?.nome) profileNomeById.set(p.id as string, String(p.nome))
+      }
+    }
+  }
+
   const membros: MembroEquipe[] = lawyers.map((l) => {
     const mem = memByLawyer.get(l.id)
     const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
@@ -119,7 +133,9 @@ export async function carregarMembrosEscritorio(
     const isDonoMem = membershipRole === 'dono'
     const roleNome = isDonoMem
       ? role?.nome || 'CEO / Dono'
-      : role?.nome && role.nome.toLowerCase() !== 'ceo / dono' && role.nome.toLowerCase() !== 'dono'
+      : role?.nome &&
+          role.nome.toLowerCase() !== 'ceo / dono' &&
+          role.nome.toLowerCase() !== 'dono'
         ? role.nome
         : membershipRole === 'gestor'
           ? 'Gestor'
@@ -137,6 +153,7 @@ export async function carregarMembrosEscritorio(
         name: l.name,
         email: l.email,
         office_name: officeName,
+        profile_nome: profileNomeById.get(l.id) || null,
       }),
       office_role: membershipRole || l.office_role,
       role_id: (mem?.role_id as string) || null,

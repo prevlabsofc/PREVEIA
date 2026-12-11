@@ -19,20 +19,39 @@ type Props = {
 export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const [consumo, setConsumo] = useState<ConsumoApi | null>(null)
   const [consumoIndisponivel, setConsumoIndisponivel] = useState(false)
+  const [consumoMotivo, setConsumoMotivo] = useState('Consumo indisponível')
   const modal = useLimiteCotaModal()
 
   const carregar = useCallback(async () => {
     try {
-      const result = await fetchJson<ConsumoApi>('/api/consumo', {
+      const result = await fetchJson<
+        ConsumoApi & {
+          motivoCurto?: string
+          isSuperAdmin?: boolean
+          erro?: string
+        }
+      >('/api/consumo', {
         friendlyError: 'Não foi possível carregar o consumo.',
+        toast: false,
       })
       if (!result.ok) {
+        const body = (result.data || {}) as {
+          motivoCurto?: string
+          isSuperAdmin?: boolean
+          erro?: string
+        }
+        const motivo =
+          body.isSuperAdmin && (body.motivoCurto || body.erro)
+            ? String(body.motivoCurto || body.erro)
+            : 'Consumo indisponível'
+        setConsumoMotivo(motivo)
         setConsumoIndisponivel(true)
         return
       }
       setConsumo(result.data)
       setConsumoIndisponivel(false)
     } catch {
+      setConsumoMotivo('Consumo indisponível')
       setConsumoIndisponivel(true)
     }
   }, [])
@@ -168,7 +187,7 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
 
         <div className="text-[10px] mb-1 leading-relaxed" style={{ color: '#999' }}>
           {consumoIndisponivel && !consumo ? (
-            'Consumo indisponível'
+            consumoMotivo
           ) : ilimitado ? (
             <>Uso ilimitado{trialLine ? ` · ${trialLine}` : ''}</>
           ) : (

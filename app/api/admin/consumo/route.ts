@@ -9,6 +9,7 @@ import {
   LIMITES_POR_PLANO,
   limitesDoPlano,
   normalizarPlano,
+  obterPlanoEfetivo,
   periodoAtualYm,
 } from '@/lib/planos/limites'
 
@@ -55,6 +56,28 @@ export async function GET(req: Request) {
     ),
   )
 
+  // Plano efetivo por escritório (assinatura do dono); cache por office_id.
+  const planoPorOffice = new Map<
+    string,
+    Awaited<ReturnType<typeof obterPlanoEfetivo>>
+  >()
+  for (const oid of officeIds) {
+    try {
+      planoPorOffice.set(oid, await obterPlanoEfetivo(oid, admin))
+    } catch (e) {
+      console.error('[admin/consumo] obterPlanoEfetivo', oid, e)
+    }
+  }
+
+  const officeIdsCota = Array.from(
+    new Set([
+      ...officeIds,
+      ...Array.from(planoPorOffice.values())
+        .map((p) => p.officeIdRaiz)
+        .filter(Boolean),
+    ]),
+  )
+
   const { data: usosUser } = await admin
     .from('cota_uso')
     .select('user_id, office_id, escopo, peticoes, mensagens, anexos, contratos_ia')
@@ -62,7 +85,7 @@ export async function GET(req: Request) {
     .eq('escopo', 'user')
     .in('user_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])
 
-  const { data: usosOffice } = officeIds.length
+  const { data: usosOffice } = officeIdsCota.length
     ? await admin
         .from('cota_uso')
         .select(
@@ -70,7 +93,7 @@ export async function GET(req: Request) {
         )
         .eq('periodo', periodo)
         .eq('escopo', 'office')
-        .in('office_id', officeIds)
+        .in('office_id', officeIdsCota)
     : { data: [] as Array<Record<string, unknown>> }
 
   const usoMap = new Map(
@@ -95,11 +118,13 @@ export async function GET(req: Request) {
 
   // Mesma regra de obterResumoCota, em lote (mês atual + limites canônicos).
   const rows = (lawyers || []).map((l) => {
-    const plan = normalizarPlano(l.plan)
+    const efetivo = l.office_id ? planoPorOffice.get(l.office_id as string) : null
+    const plan = efetivo?.planId || normalizarPlano(l.plan)
     const limites = limitesDoPlano(plan)
     const escopo = limites.escopoCota
     const usoUser = usoMap.get(l.id)
-    const usoOffice = l.office_id ? usoOfficeMap.get(l.office_id) : undefined
+    const officeCotaId = efetivo?.officeIdRaiz || l.office_id
+    const usoOffice = officeCotaId ? usoOfficeMap.get(officeCotaId as string) : undefined
     const uso = escopo === 'office' ? usoOffice || usoUser : usoUser
     const peticoesMes = Number(uso?.peticoes) || 0
     const peticoesUsado =
@@ -126,7 +151,7 @@ export async function GET(req: Request) {
       name: l.name,
       email: l.email,
       plan,
-      planNome: LIMITES_POR_PLANO[plan].nome,
+      planNome: efetivo?.planNome || LIMITES_POR_PLANO[plan].nome,
       escopoCota: escopo,
       officeId: l.office_id,
       status: l.status,

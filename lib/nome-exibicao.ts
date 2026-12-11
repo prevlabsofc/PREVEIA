@@ -2,13 +2,14 @@
  * Nome mostrado na equipe, chat e tarefas.
  *
  * Prioridade:
- * 1. display_name do membership (editável pelo CEO)
- * 2. lawyers.name — se NÃO for o nome do escritório
- * 3. parte local do e-mail
- * 4. "Membro"
+ * 1. display_name do membership (editável pelo CEO), se não for nome do escritório
+ * 2. lawyers.nome → lawyers.name
+ * 3. profiles.nome
+ * 4. user_metadata.full_name
+ * 5. e-mail
  *
- * Corrige o bug em que `lawyers.name` foi preenchido com o nome do escritório
- * (ex.: "PREV LABS") e os dois membros apareciam iguais.
+ * Nunca retorna "Membro" genérico.
+ * Corrige o bug em que `lawyers.name` foi preenchido com o nome do escritório.
  */
 
 export type NomeExibicaoInput = {
@@ -18,6 +19,10 @@ export type NomeExibicaoInput = {
   name?: string | null
   email?: string | null
   office_name?: string | null
+  /** profiles.nome */
+  profile_nome?: string | null
+  /** auth.user_metadata.full_name */
+  full_name?: string | null
 }
 
 /** Nome civil no cadastro (`nome` ou `name`). */
@@ -60,13 +65,22 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
   // Nunca usar nome do escritório como nome da pessoa (nem via display_name).
   if (display && !pareceNomeEscritorio(display, office)) return display
 
-  const name = nomeCadastroLawyer(input)
-  if (name && !pareceNomeEscritorio(name, office)) return name
+  const candidatos = [
+    limpar(input.nome),
+    limpar(input.name),
+    limpar(input.profile_nome),
+    limpar(input.full_name),
+  ]
+  for (const c of candidatos) {
+    if (c && !pareceNomeEscritorio(c, office)) return c
+  }
 
-  const fromEmail = nomeDoEmail(limpar(input.email))
+  const email = limpar(input.email)
+  const fromEmail = nomeDoEmail(email)
   if (fromEmail) return fromEmail
+  if (email) return email
 
-  return 'Membro'
+  return 'Sem nome'
 }
 
 /**

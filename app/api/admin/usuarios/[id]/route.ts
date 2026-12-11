@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
-import { docsLimitDoPlano } from '@/lib/planos/limites'
+import { docsLimitDoPlano, normalizarPlano } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -35,10 +35,12 @@ export async function PATCH(
   if (body.status === 'active' || body.status === 'suspended') {
     patch.status = body.status
   }
+  let planoNormalizado: string | null = null
   if (typeof body.plan === 'string' && body.plan.trim()) {
-    const plan = body.plan.trim()
+    const plan = normalizarPlano(body.plan.trim())
+    planoNormalizado = plan
     patch.plan = plan
-    patch.docs_limit = DOCS_LIMITS[plan] ?? 100
+    patch.docs_limit = DOCS_LIMITS[plan] ?? docsLimitDoPlano(plan)
   }
 
   if (Object.keys(patch).length === 0) {
@@ -51,11 +53,25 @@ export async function PATCH(
     .from('lawyers')
     .update(patch)
     .eq('id', id)
-    .select('id, status, plan, docs_limit')
+    .select('id, status, plan, docs_limit, office_id')
     .maybeSingle()
 
   if (error) {
     return Response.json({ error: error.message }, { status: 500 })
+  }
+
+  // Mantém assinatura ativa alinhada ao plano do dono (fonte de obterPlanoEfetivo).
+  if (planoNormalizado && data) {
+    await admin.from('assinaturas').upsert(
+      {
+        lawyer_id: id,
+        office_id: data.office_id || null,
+        plano: planoNormalizado,
+        status: 'ativa',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'lawyer_id' },
+    )
   }
 
   return Response.json({ ok: true, lawyer: data })

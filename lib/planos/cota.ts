@@ -16,6 +16,7 @@ import {
   docsLimitDoPlano,
   limitesDoPlano,
   normalizarPlano,
+  obterPlanoEfetivo,
   periodoAtualYm,
   type EscopoCota,
   type TipoCota,
@@ -181,8 +182,8 @@ export async function resolverOfficeAssinatura(
 }
 
 /**
- * Plano efetivo + escopo: se o escritório da assinatura tem plano com
- * escopoCota=office (ex.: Médio), todos os membros compartilham essa cota.
+ * Plano efetivo + escopo: plano do ESCRITÓRIO via obterPlanoEfetivo
+ * (assinatura do dono). Sem office_id, cai no plano individual do advogado.
  */
 async function resolverContextoCota(
   supabase: SupabaseClient,
@@ -190,51 +191,29 @@ async function resolverContextoCota(
   officeIdOpt?: string | null,
 ): Promise<ContextoCota> {
   const officeIdAtual = officeIdOpt ?? lawyer.office_id
-  const officeIdRaiz = await resolverOfficeAssinatura(supabase, officeIdAtual)
 
-  let planAssinatura = String(lawyer.plan || 'trial')
-
-  if (officeIdRaiz) {
-    const { data: office } = await supabase
-      .from('offices')
-      .select('owner_id')
-      .eq('id', officeIdRaiz)
-      .maybeSingle()
-
-    const ownerId = (office?.owner_id as string) || null
-    if (ownerId) {
-      const { data: owner } = await supabase
-        .from('lawyers')
-        .select('plan')
-        .eq('id', ownerId)
-        .maybeSingle()
-      if (owner?.plan && limitesDoPlano(owner.plan).escopoCota === 'office') {
-        planAssinatura = String(owner.plan)
-      }
+  if (officeIdAtual) {
+    const efetivo = await obterPlanoEfetivo(officeIdAtual, supabase)
+    let escopo: EscopoCota = LIMITES_POR_PLANO[efetivo.planId].escopoCota
+    if (escopo === 'office' && !efetivo.officeIdRaiz) {
+      escopo = 'user'
     }
-
-    if (limitesDoPlano(lawyer.plan).escopoCota === 'office') {
-      planAssinatura = String(lawyer.plan || planAssinatura)
+    return {
+      plan: efetivo.planId,
+      planId: efetivo.planId,
+      escopo,
+      officeIdCota: escopo === 'office' ? efetivo.officeIdRaiz : officeIdAtual,
+      officeIdAtual,
     }
   }
 
-  let planId = normalizarPlano(planAssinatura)
-  let limites = LIMITES_POR_PLANO[planId]
-  let escopo: EscopoCota = limites.escopoCota
-
-  if (escopo === 'office' && !officeIdRaiz) {
-    escopo = 'user'
-    planAssinatura = String(lawyer.plan || 'trial')
-    planId = normalizarPlano(planAssinatura)
-    limites = LIMITES_POR_PLANO[planId]
-  }
-
+  const planId = normalizarPlano(lawyer.plan)
   return {
-    plan: planAssinatura,
+    plan: planId,
     planId,
-    escopo,
-    officeIdCota: escopo === 'office' ? officeIdRaiz : officeIdAtual,
-    officeIdAtual,
+    escopo: 'user',
+    officeIdCota: null,
+    officeIdAtual: null,
   }
 }
 
@@ -599,15 +578,30 @@ export type ResumoCota = {
 export async function obterResumoCota(
   userId: string,
   officeId?: string | null,
+  opts?: { throwOnError?: boolean },
 ): Promise<ResumoCota | null> {
   const supabase = adminClient()
-  if (!supabase) return null
+  if (!supabase) {
+    if (opts?.throwOnError) {
+      throw Object.assign(new Error('Chave secreta do Supabase ausente'), {
+        code: 'config_ausente',
+        codigo: 'config_ausente',
+      })
+    }
+    return null
+  }
 
-  const lawyer = await carregarLawyer(supabase, userId)
+  const lawyer = opts?.throwOnError
+    ? await carregarLawyerOuErro(supabase, userId)
+    : await carregarLawyer(supabase, userId)
   if (!lawyer) return null
 
   const isSuperAdmin = Boolean(lawyer.is_super_admin)
-  const consumo = await obterConsumoCota({ userId, officeId })
+  const consumo = await obterConsumoCota({
+    userId,
+    officeId,
+    throwOnError: opts?.throwOnError,
+  })
   if (!consumo) return null
 
   const planId = normalizarPlano(consumo.plan)

@@ -45,8 +45,15 @@ export async function POST(req: Request) {
 
     const admin = supabaseAdmin
 
+    const { data: meLawyer } = await admin
+      .from('lawyers')
+      .select('is_super_admin')
+      .eq('id', sessao.user.id)
+      .maybeSingle()
+
     const limiteAssentos = await checarLimiteUsuariosConvite(admin, officeId, {
       excluirInviteId: revogarId,
+      isSuperAdmin: Boolean(meLawyer?.is_super_admin),
     })
     if (!limiteAssentos.ok) {
       const msg = limiteAssentos.message || 'Limite de usuários do plano atingido'

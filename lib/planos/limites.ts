@@ -144,7 +144,7 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
   },
 }
 
-/** Alias comerciais → id interno. */
+/** Alias comerciais → id interno (chaves sempre em minúsculas). */
 export const PLANO_ALIAS: Record<string, PlanoLimiteId> = {
   trial: 'trial',
   teste: 'trial',
@@ -157,6 +157,21 @@ export const PLANO_ALIAS: Record<string, PlanoLimiteId> = {
   medio: 'premium',
   'médio': 'premium',
   enterprise: 'enterprise',
+  'plano enterprise': 'enterprise',
+  plano_enterprise: 'enterprise',
+  planoenterprise: 'enterprise',
+}
+
+/** Resolve alias conhecido sem fallback silencioso. */
+export function planoAliasConhecido(
+  plan: string | null | undefined,
+): PlanoLimiteId | null {
+  if (plan == null || String(plan).trim() === '') return null
+  const key = String(plan).trim().toLowerCase()
+  if ((LIMITES_POR_PLANO as Record<string, LimitesPlano>)[key]) {
+    return key as PlanoLimiteId
+  }
+  return PLANO_ALIAS[key] ?? null
 }
 
 /** Planos comerciais pagos (ordem de exibição). */
@@ -228,19 +243,175 @@ export const LIMITES_CHAMADA = {
   anexoMaxBytesPago: 20 * MB,
 }
 
+/**
+ * Normaliza id de plano. Valor desconhecido NÃO vira Autônomo em silêncio:
+ * loga `plano desconhecido` e usa `fallback` (padrão: Teste).
+ * Preferir `obterPlanoEfetivo` para o plano do escritório.
+ */
 export function normalizarPlano(
   plan: string | null | undefined,
+  opts?: { fallback?: PlanoLimiteId; silencioso?: boolean },
 ): PlanoLimiteId {
-  const key = String(plan || 'trial')
-    .trim()
-    .toLowerCase()
-  return PLANO_ALIAS[key] ?? 'trial'
+  const fallback = opts?.fallback ?? 'trial'
+  if (plan == null || String(plan).trim() === '') return fallback
+  const known = planoAliasConhecido(plan)
+  if (known) return known
+  if (!opts?.silencioso) {
+    console.error('plano desconhecido', plan)
+  }
+  return fallback
 }
 
 export function limitesDoPlano(
   plan: string | null | undefined,
 ): LimitesPlano {
   return LIMITES_POR_PLANO[normalizarPlano(plan)]
+}
+
+export type OrigemPlanoEfetivo = 'assinatura' | 'owner_plan' | 'trial'
+
+export type PlanoEfetivo = {
+  planId: PlanoLimiteId
+  planRaw: string
+  planNome: string
+  officeIdRaiz: string
+  ownerId: string | null
+  origem: OrigemPlanoEfetivo
+}
+
+/**
+ * Plano efetivo do ESCRITÓRIO (não do usuário logado).
+ * Fonte: assinatura ativa do dono → lawyers.plan do dono → Teste.
+ * Sub-escritórios herdam o plano do escritório pai (matriz).
+ */
+export async function obterPlanoEfetivo(
+  officeId: string,
+  adminClient?: import('@supabase/supabase-js').SupabaseClient,
+): Promise<PlanoEfetivo> {
+  const admin =
+    adminClient ??
+    (await import('@/lib/supabase/admin')).getAdminClient()
+
+  let officeIdRaiz = officeId
+  const { data: officeRow } = await admin
+    .from('offices')
+    .select('id, parent_office_id, owner_id')
+    .eq('id', officeId)
+    .maybeSingle()
+
+  if (officeRow?.parent_office_id) {
+    officeIdRaiz = officeRow.parent_office_id as string
+  } else if (officeRow?.id) {
+    officeIdRaiz = officeRow.id as string
+  }
+
+  let ownerId =
+    (officeRow?.parent_office_id
+      ? null
+      : (officeRow?.owner_id as string | null)) || null
+
+  if (officeRow?.parent_office_id || !ownerId) {
+    const { data: raiz } = await admin
+      .from('offices')
+      .select('id, owner_id')
+      .eq('id', officeIdRaiz)
+      .maybeSingle()
+    ownerId = (raiz?.owner_id as string | null) || ownerId
+  }
+
+  // 1) Assinatura ativa do escritório / dono
+  let planoAssinatura: string | null = null
+  if (ownerId || officeIdRaiz) {
+    let q = admin
+      .from('assinaturas')
+      .select('plano, lawyer_id, office_id, updated_at, status')
+      .eq('status', 'ativa')
+      .order('updated_at', { ascending: false })
+      .limit(5)
+
+    if (ownerId && officeIdRaiz) {
+      q = q.or(`lawyer_id.eq.${ownerId},office_id.eq.${officeIdRaiz}`)
+    } else if (ownerId) {
+      q = q.eq('lawyer_id', ownerId)
+    } else {
+      q = q.eq('office_id', officeIdRaiz)
+    }
+
+    const { data: subs } = await q
+    const match =
+      (subs || []).find(
+        (s) =>
+          (ownerId && s.lawyer_id === ownerId) ||
+          (s.office_id && s.office_id === officeIdRaiz),
+      ) || (subs || [])[0]
+    if (match?.plano) planoAssinatura = String(match.plano)
+  }
+
+  if (planoAssinatura) {
+    const known = planoAliasConhecido(planoAssinatura)
+    const planId = known ?? normalizarPlanoDeAssinaturaDesconhecida(planoAssinatura)
+    return {
+      planId,
+      planRaw: planoAssinatura,
+      planNome: LIMITES_POR_PLANO[planId].nome,
+      officeIdRaiz,
+      ownerId,
+      origem: 'assinatura',
+    }
+  }
+
+  // 2) Fallback: lawyers.plan do dono
+  if (ownerId) {
+    const { data: owner } = await admin
+      .from('lawyers')
+      .select('plan')
+      .eq('id', ownerId)
+      .maybeSingle()
+    if (owner?.plan) {
+      const raw = String(owner.plan)
+      const known = planoAliasConhecido(raw)
+      if (known) {
+        return {
+          planId: known,
+          planRaw: raw,
+          planNome: LIMITES_POR_PLANO[known].nome,
+          officeIdRaiz,
+          ownerId,
+          origem: 'owner_plan',
+        }
+      }
+      console.error('plano desconhecido', raw)
+      // Sem assinatura ativa e plano do dono desconhecido → Teste
+    }
+  }
+
+  return {
+    planId: 'trial',
+    planRaw: 'trial',
+    planNome: LIMITES_POR_PLANO.trial.nome,
+    officeIdRaiz,
+    ownerId,
+    origem: 'trial',
+  }
+}
+
+/**
+ * Assinatura ativa com valor não mapeado: nunca vira Autônomo/Teste em silêncio.
+ * Heurística + log; prioriza Enterprise se o texto indicar.
+ */
+function normalizarPlanoDeAssinaturaDesconhecida(raw: string): PlanoLimiteId {
+  console.error('plano desconhecido', raw)
+  const k = String(raw).trim().toLowerCase()
+  if (k.includes('enter')) return 'enterprise'
+  if (k.includes('prem') || k.includes('méd') || k.includes('medio')) {
+    return 'premium'
+  }
+  if (k.includes('plus') || k.includes('pequ')) return 'plus'
+  if (k.includes('start') || k.includes('auton') || k.includes('autôn')) {
+    return 'starter'
+  }
+  // Assinatura paga ativa sem alias: trata como Enterprise (não bloqueia assentos).
+  return 'enterprise'
 }
 
 /** Preço mensal (R$). */

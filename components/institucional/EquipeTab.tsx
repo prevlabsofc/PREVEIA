@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { RoleTag } from '@/components/institucional/RoleTag'
+import { LargeModal } from '@/components/ui/LargeModal'
 import { iniciaisNome } from '@/lib/nome-exibicao'
 import type { OfficeRoleRow } from '@/lib/permissions/can'
 import { can, type CanContext } from '@/lib/permissions/can'
@@ -36,6 +37,8 @@ type LimiteUsuariosAviso = {
   usados?: number
   limite?: number
   upgradeNome?: string
+  planNome?: string
+  codigo?: string
 }
 
 function toastEquipe(msg: string, tipo: 'ok' | 'aviso' | 'erro' = 'ok') {
@@ -135,6 +138,11 @@ export function EquipeTab({
         message: String(data.message || fallback),
         usados: typeof data.usados === 'number' ? data.usados : undefined,
         limite: typeof data.limite === 'number' ? data.limite : undefined,
+        planNome:
+          typeof data.planNome === 'string' && data.planNome
+            ? data.planNome
+            : undefined,
+        codigo: String(data.codigo || data.error || data.erro || ''),
         upgradeNome: String(
           data.upgradeNome ||
             (data.codigo === 'equipe_plano_indisponivel' ||
@@ -825,47 +833,18 @@ export function EquipeTab({
         </>
       )}
 
-      {limiteUsuarios && (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)' }}
-          onClick={() => setLimiteUsuarios(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-2xl p-5"
-            style={{
-              background: isLight ? '#fff' : '#141414',
-              border: '1px solid rgba(212,175,55,0.35)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 mb-3">
-              <h2 className="text-sm font-bold" style={{ color: title }}>
-                {limiteUsuarios.message === 'Disponível a partir do plano Pequeno'
-                  ? 'Equipe'
-                  : 'Limite de usuários do plano'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setLimiteUsuarios(null)}
-                className="p-1 rounded-lg"
-                style={{ color: muted }}
-                aria-label="Fechar"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <p className="text-sm mb-2" style={{ color: muted }}>
-              {limiteUsuarios.message}
-            </p>
-            {typeof limiteUsuarios.usados === 'number' &&
-              typeof limiteUsuarios.limite === 'number' && (
-                <p className="text-xs mb-4" style={{ color: muted }}>
-                  Assentos: {limiteUsuarios.usados}/{limiteUsuarios.limite}
-                </p>
-              )}
+      <LargeModal
+        open={Boolean(limiteUsuarios)}
+        onClose={() => setLimiteUsuarios(null)}
+        title={
+          limiteUsuarios?.codigo === 'equipe_plano_indisponivel' ||
+          limiteUsuarios?.message?.includes('Disponível a partir do plano Pequeno')
+            ? 'Equipe'
+            : 'Limite de usuários do plano'
+        }
+        isLight={isLight}
+        footer={
+          limiteUsuarios ? (
             <Link
               href={
                 limiteUsuarios.upgradeNome === 'Pequeno'
@@ -876,13 +855,32 @@ export function EquipeTab({
               onClick={() => setLimiteUsuarios(null)}
             >
               <Zap size={13} />{' '}
-              {limiteUsuarios.message === 'Disponível a partir do plano Pequeno'
+              {limiteUsuarios.upgradeNome === 'Pequeno'
                 ? 'Upgrade para Pequeno'
                 : `Upgrade para ${limiteUsuarios.upgradeNome || 'Médio'}`}
             </Link>
+          ) : null
+        }
+      >
+        {limiteUsuarios && (
+          <div className="space-y-3">
+            {limiteUsuarios.planNome && (
+              <p className="text-sm" style={{ color: muted }}>
+                Plano atual: <strong style={{ color: title }}>{limiteUsuarios.planNome}</strong>
+              </p>
+            )}
+            <p className="text-sm" style={{ color: muted }}>
+              {limiteUsuarios.message}
+            </p>
+            {typeof limiteUsuarios.usados === 'number' &&
+              typeof limiteUsuarios.limite === 'number' && (
+                <p className="text-xs" style={{ color: muted }}>
+                  Assentos: {limiteUsuarios.usados}/{limiteUsuarios.limite}
+                </p>
+              )}
           </div>
-        </div>
-      )}
+        )}
+      </LargeModal>
     </div>
   )
 }

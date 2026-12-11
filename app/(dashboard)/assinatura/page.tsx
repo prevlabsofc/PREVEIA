@@ -6,10 +6,12 @@ import { createBrowserClient } from '@supabase/ssr'
 import { Check } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
 import { showToast } from '@/lib/ui/toast'
+import { fetchJson } from '@/lib/http'
 import {
   LIMITES_POR_PLANO,
   PLANOS_COMERCIAIS,
   beneficiosComerciaisDoPlano,
+  normalizarPlano,
   precoAnualDoPlano,
   precoMensalDoPlano,
   type PlanoLimiteId,
@@ -31,6 +33,8 @@ export default function AssinaturaPage() {
     asaas_subscription_id?: string
     stripe_subscription_id?: string
   } | null>(null)
+  const [planoEfetivoId, setPlanoEfetivoId] = useState<PlanoLimiteId | null>(null)
+  const [planoEfetivoNome, setPlanoEfetivoNome] = useState<string | null>(null)
   const [anual, setAnual] = useState(false)
   const [pagamentos, setPagamentos] = useState<
     { plan?: string; amount?: number; created_at: string }[]
@@ -68,6 +72,22 @@ export default function AssinaturaPage() {
         .order('created_at', { ascending: false })
         .limit(10)
       setPagamentos(pays || [])
+
+      const consumo = await fetchJson<{
+        plan?: string
+        planNome?: string
+      }>('/api/consumo', { toast: false, friendlyError: 'consumo' })
+      if (consumo.ok) {
+        const id = normalizarPlano(consumo.data.plan || data?.plan)
+        setPlanoEfetivoId(id)
+        setPlanoEfetivoNome(
+          consumo.data.planNome || LIMITES_POR_PLANO[id]?.nome || id,
+        )
+      } else if (data?.plan) {
+        const id = normalizarPlano(data.plan)
+        setPlanoEfetivoId(id)
+        setPlanoEfetivoNome(LIMITES_POR_PLANO[id]?.nome || id)
+      }
     }
     void load()
   }, [])
@@ -121,12 +141,16 @@ export default function AssinaturaPage() {
           Escolha seu Plano
         </h1>
         <p style={{ color: textMuted, fontSize: 13 }}>
-          {lawyer?.plan === 'trial'
+          {(planoEfetivoId || normalizarPlano(lawyer?.plan)) === 'trial'
             ? `Você está no trial — ${trialDays} dias restantes.`
             : `Plano atual: ${
+                planoEfetivoNome ||
                 LIMITES_POR_PLANO[
-                  (lawyer?.plan as PlanoLimiteId) || 'trial'
-                ]?.nome || lawyer?.plan
+                  planoEfetivoId ||
+                    normalizarPlano(lawyer?.plan) ||
+                    'trial'
+                ]?.nome ||
+                lawyer?.plan
               }`}
         </p>
 
@@ -170,7 +194,8 @@ export default function AssinaturaPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-6 items-stretch">
         {PLANOS_COMERCIAIS.map((id, i) => {
           const L = LIMITES_POR_PLANO[id]
-          const isAtual = lawyer?.plan === id
+          const isAtual =
+            (planoEfetivoId || normalizarPlano(lawyer?.plan)) === id
           const preco = anual ? precoAnualDoPlano(id) : precoMensalDoPlano(id)
           const features = beneficiosComerciaisDoPlano(id)
           const destaque = id === 'plus'
