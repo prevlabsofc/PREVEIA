@@ -2,7 +2,7 @@
 
 /**
  * Tipos e utilitários para o Chat Interno v2.
- * Conversas privadas (1×1), grupos e canal Geral.
+ * Conversas pessoais/DM (1×1), grupos e canal Geral.
  */
 
 import { useEffect, useState } from 'react'
@@ -101,18 +101,45 @@ export interface ChatMessage {
   attachments?: ChatAttachment[] | null
 }
 
+/** Sentinel de “silenciar sempre” (compatível com JSON / PostgREST). */
+export const CHAT_SILENCIO_SEMPRE = '9999-12-31T23:59:59.999Z'
+
 export interface ChatUserPrefs {
   conversation_id: string
   user_id: string
+  /** @deprecated use oculta_em */
   hidden_at: string | null
+  /** @deprecated use silenciada_ate */
   muted: boolean
+  silenciada_ate?: string | null
+  oculta_em?: string | null
 }
 
 export interface ConversationWithDetails extends ChatConversation {
   members: ConvMember[]
   unreadCount: number
   muted?: boolean
+  silenciada_ate?: string | null
   hidden_at?: string | null
+  oculta_em?: string | null
+}
+
+export function conversaEstaSilenciada(
+  conv: Pick<ConversationWithDetails, 'muted' | 'silenciada_ate'> | ChatUserPrefs | null | undefined
+): boolean {
+  if (!conv) return false
+  if (conv.silenciada_ate) {
+    const t = new Date(conv.silenciada_ate).getTime()
+    if (!Number.isNaN(t) && t > Date.now()) return true
+  }
+  return Boolean(conv.muted) && !conv.silenciada_ate
+}
+
+export function ocultaEmDe(
+  conv: Pick<ConversationWithDetails, 'hidden_at' | 'oculta_em'> | ChatUserPrefs | null | undefined
+): string | null {
+  if (!conv) return null
+  return conv.oculta_em || conv.hidden_at || null
 }
 
 /** Exibe iniciais de um nome (máx. 2 letras). */
@@ -155,7 +182,7 @@ export function nomeConversa(
   if (conv.type === 'group') return conv.name || 'Grupo sem nome'
   // private: nome do outro participante
   const outro = members.find(m => m.user_id !== meId)
-  return outro?.name || 'Conversa privada'
+  return outro?.name || 'Conversa pessoal'
 }
 
 /** Rótulo de cargo legível (legado office_members.role / lawyers.office_role). */
@@ -188,18 +215,16 @@ function pareceCargoCeoDono(nome: string): boolean {
   )
 }
 
-/** Prefere nome do cargo em office_roles; só o dono pode aparecer como CEO/Dono. */
+/** Prefere nome do cargo em office_roles; só o owner_id do escritório é CEO/Dono. */
 export function cargoExibicaoMembro(opts: {
   roleNome?: string | null
   membershipRole?: string | null
   legacyRole?: string | null
+  /** Fonte da verdade: lawyer_id === offices.owner_id */
   isDono?: boolean
 }): string {
-  const isDono =
-    opts.isDono === true ||
-    opts.membershipRole === 'dono' ||
-    opts.legacyRole === 'dono' ||
-    opts.legacyRole === 'owner'
+  // NÃO inferir dono por membershipRole/legacy — só isDono explícito (owner_id).
+  const isDono = opts.isDono === true
 
   const nome = opts.roleNome?.trim()
   if (nome) {
@@ -243,12 +268,13 @@ export function isMensagemSistema(m: ChatMessage): boolean {
 }
 
 export function conversaVisivelParaMim(
-  conv: Pick<ConversationWithDetails, 'last_message_at' | 'updated_at' | 'hidden_at'>
+  conv: Pick<ConversationWithDetails, 'last_message_at' | 'updated_at' | 'hidden_at' | 'oculta_em'>
 ): boolean {
-  if (!conv.hidden_at) return true
+  const oculta = ocultaEmDe(conv)
+  if (!oculta) return true
   const last = conv.last_message_at || conv.updated_at
   if (!last) return false
-  return last > conv.hidden_at
+  return last > oculta
 }
 
 export function agruparMensagens(msgs: ChatMessage[]): MensagemGrupo[] {

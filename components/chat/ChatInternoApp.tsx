@@ -30,6 +30,7 @@ import { nomeExibicao, iniciaisNome } from '@/lib/nome-exibicao'
 import {
   agruparMensagens,
   cargoExibicaoMembro,
+  conversaEstaSilenciada,
   conversaVisivelParaMim,
   formatarDataCurta,
   formatarHora,
@@ -37,6 +38,7 @@ import {
   isMensagemSistema,
   mesclarMensagens,
   nomeConversa,
+  ocultaEmDe,
   type ChatConversation,
   type ChatMemberRole,
   type ChatMessage,
@@ -49,6 +51,9 @@ import {
   erroChatGrupo,
   rpcApagarConversa,
   rpcCriarGrupo,
+  rpcSetSilenciada,
+  silenciadaAteDeOpcao,
+  type OpcaoSilencio,
   uploadFotoGrupo,
 } from '@/lib/chat-grupos'
 import { ConversaInfoPainel } from '@/components/chat/ConversaInfoPainel'
@@ -76,18 +81,36 @@ type OfficeMemberUI = {
   display_name?: string | null
 }
 
-type FiltroLista = 'tudo' | 'nao_lidas' | 'grupos' | 'privadas'
+type FiltroLista = 'tudo' | 'nao_lidas' | 'grupos' | 'pessoais'
 type ErroSupabase = { code?: string; message?: string } | null
+
+/** Linha da lista lateral: conversa existente ou pessoa ainda sem DM. */
+type ItemLista =
+  | { key: string; kind: 'conv'; c: ConversationWithDetails }
+  | { key: string; kind: 'pessoa'; m: OfficeMemberUI }
 
 const AUTHOR_COLORS = ['#D4AF37', '#5B7C99', '#8B7355', '#6B8E9F', '#A67C52', '#4A6FA5', '#9A7B4F']
 
 function traduzirErro(error: ErroSupabase, fallback: string) {
   if (!error) return fallback
+  // Detalhe técnico só no console — UI fica amigável
+  if (typeof console !== 'undefined') {
+    console.error('[chat]', fallback, error.code || '', error.message || error)
+  }
   if (error.code === 'PGRST205' || error.code === '42P01')
-    return 'O Chat Interno ainda não está migrado no banco. Aplique a migração 20261210_chat_v2.sql.'
-  if (error.code === '42501')
-    return 'Sem permissão para esta ação no chat. Verifique as políticas RLS.'
-  return error.message ? `${fallback} (${error.message})` : fallback
+    return 'Não foi possível carregar o chat. Tente novamente em instantes.'
+  if (error.code === '42501') return 'Você não tem permissão para esta ação.'
+  const msg = (error.message || '').toLowerCase()
+  if (msg.includes('permission') || msg.includes('rls') || msg.includes('policy') || msg.includes('sem permissão'))
+    return 'Você não tem permissão para esta ação.'
+  return fallback
+}
+
+function erroEnvioMensagem(error: ErroSupabase) {
+  if (typeof console !== 'undefined') {
+    console.error('[chat] envio bloqueado', error?.code || '', error?.message || error)
+  }
+  return 'Não foi possível enviar. Tente novamente.'
 }
 
 /** Cores distintas por autor (estilo WhatsApp) — não usa cor do cargo. */
@@ -204,6 +227,8 @@ export function ChatInternoApp() {
   const [meName, setMeName] = useState('')
   const [officeId, setOfficeId] = useState<string | null>(null)
   const [team, setTeam] = useState<OfficeMemberUI[]>([])
+  /** lawyer_ids que são offices.owner_id no escopo (fonte da verdade do CEO). */
+  const [ownerIds, setOwnerIds] = useState<Set<string>>(() => new Set())
   const [conversas, setConversas] = useState<ConversationWithDetails[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [msgs, setMsgs] = useState<ChatMessage[]>([])
@@ -212,10 +237,13 @@ export function ChatInternoApp() {
   const [filtro, setFiltro] = useState<FiltroLista>('tudo')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const [silencioMenuId, setSilencioMenuId] = useState<string | null>(null)
   const anexos = useFileAttachments()
   const [infoOpen, setInfoOpen] = useState(false)
   const [novaAberta, setNovaAberta] = useState(false)
+  const [menuPlusAberto, setMenuPlusAberto] = useState(false)
   const [menuMaisAberto, setMenuMaisAberto] = useState(false)
+  const [scopeOfficeIds, setScopeOfficeIds] = useState<string[]>([])
   const [buscaNaConversa, setBuscaNaConversa] = useState('')
   const [mostrarBuscaConversa, setMostrarBuscaConversa] = useState(false)
   const [atBottom, setAtBottom] = useState(true)
@@ -245,6 +273,7 @@ export function ChatInternoApp() {
   const meIdRef = useRef<string | null>(null)
   const activeIdRef = useRef<string | null>(null)
   const atBottomRef = useRef(true)
+  const conversasRef = useRef<ConversationWithDetails[]>([])
   const paraProcessado = useRef<string | null>(null)
 
   useEffect(() => {
@@ -262,6 +291,10 @@ export function ChatInternoApp() {
   useEffect(() => {
     atBottomRef.current = atBottom
   }, [atBottom])
+
+  useEffect(() => {
+    conversasRef.current = conversas
+  }, [conversas])
 
   const text = isLight ? '#1E1E1E' : '#F5F5F5'
   const muted = isLight ? '#6B6B6B' : '#9A9A9A'
@@ -285,11 +318,11 @@ export function ChatInternoApp() {
           roleNome: t?.roleNome,
           membershipRole: t?.cargo,
           legacyRole: fallback,
-          isDono: t?.cargo === 'dono' || t?.cargo === 'owner',
+          isDono: ownerIds.has(userId),
         }) || fallback || ''
       )
     },
-    [team]
+    [team, ownerIds]
   )
 
   const carregarMembrosConv = useCallback(
@@ -342,17 +375,23 @@ export function ChatInternoApp() {
           if (p?.id && p?.nome) profileById.set(p.id as string, String(p.nome))
         }
         for (const l of laws || []) {
+          const lid = l.id as string
+          const isDono = ownerIds.has(lid)
           const nome = nomeExibicao({
             name: l.name,
             email: l.email,
             office_name: l.office_name,
-            profile_nome: profileById.get(l.id as string) || null,
+            profile_nome: profileById.get(lid) || null,
           })
-          teamMap.set(l.id as string, {
-            id: l.id as string,
+          teamMap.set(lid, {
+            id: lid,
             name: nome,
-            cargo: (l.office_role as string) || null,
-            roleNome: cargoExibicaoMembro({ membershipRole: l.office_role as string }) || null,
+            cargo: isDono ? 'dono' : (l.office_role as string) || null,
+            roleNome:
+              cargoExibicaoMembro({
+                membershipRole: l.office_role as string,
+                isDono,
+              }) || null,
             roleCor: null,
             logo_url: (l.selfie_url as string) || (l.logo_url as string) || null,
             email: (l.email as string) || null,
@@ -363,15 +402,18 @@ export function ChatInternoApp() {
 
       const map = new Map<string, ConvMember[]>()
       for (const row of data || []) {
-        const t = teamMap.get(row.user_id as string)
+        const uid = row.user_id as string
+        const t = teamMap.get(uid)
         const list = map.get(row.conversation_id as string) || []
         list.push({
-          user_id: row.user_id as string,
+          user_id: uid,
           name: t?.name || null,
-          cargo: cargoExibicaoMembro({
-            roleNome: t?.roleNome,
-            membershipRole: t?.cargo,
-          }) || null,
+          cargo:
+            cargoExibicaoMembro({
+              roleNome: t?.roleNome,
+              membershipRole: t?.cargo,
+              isDono: ownerIds.has(uid),
+            }) || null,
           logo_url: t?.logo_url || null,
           role: ((row.role as ChatMemberRole | null) || 'member') as ChatMemberRole,
           joined_at: (row.joined_at as string | null) || null,
@@ -380,7 +422,7 @@ export function ChatInternoApp() {
       }
       return map
     },
-    [supabase]
+    [supabase, ownerIds]
   )
 
   const recarregarConversas = useCallback(
@@ -402,9 +444,18 @@ export function ChatInternoApp() {
       const prefsPromise = ids.length
         ? supabase
             .from('chat_user_prefs')
-            .select('conversation_id, user_id, hidden_at, muted')
+            .select('conversation_id, user_id, hidden_at, muted, silenciada_ate, oculta_em')
             .eq('user_id', userId)
             .in('conversation_id', ids)
+            .then(async (res) => {
+              if (!res.error) return res
+              // Colunas novas ainda não aplicadas: fallback legado
+              return supabase
+                .from('chat_user_prefs')
+                .select('conversation_id, user_id, hidden_at, muted')
+                .eq('user_id', userId)
+                .in('conversation_id', ids)
+            })
         : Promise.resolve({ data: [] as ChatUserPrefs[], error: null })
 
       const [membersMap, unreadRows, prefsRes] = await Promise.all([
@@ -418,7 +469,7 @@ export function ChatInternoApp() {
         // ignora PGRST205/42P01
       }
 
-      // Incorpora membros descobertos nas conversas à equipe local (lista privada)
+      // Incorpora membros descobertos nas conversas à equipe local (lista pessoais)
       if (teamMap.size > teamList.length) {
         const merged = Array.from(teamMap.values())
         setTeam(merged)
@@ -440,20 +491,24 @@ export function ChatInternoApp() {
         .map((c) => {
           const members = membersMap.get(c.id) || []
           const pref = prefsMap.get(c.id)
+          const silenciadaAte = pref?.silenciada_ate || null
+          const oculta = pref?.oculta_em || pref?.hidden_at || null
+          const muted = conversaEstaSilenciada(pref)
           return {
             ...c,
             members,
             unreadCount: unreadMap.get(c.id) || 0,
-            muted: Boolean(pref?.muted),
-            hidden_at: pref?.hidden_at || null,
+            muted,
+            silenciada_ate: silenciadaAte,
+            hidden_at: oculta,
+            oculta_em: oculta,
           }
         })
         .filter((c) => c.members.some((m) => m.user_id === userId) || c.type === 'general')
         .filter((c) => conversaVisivelParaMim(c))
 
+      // Ordem estilo WhatsApp: mensagem mais recente no topo (Geral entra no fluxo)
       detalhadas.sort((a, b) => {
-        if (a.type === 'general' && b.type !== 'general') return -1
-        if (b.type === 'general' && a.type !== 'general') return 1
         const ta = a.last_message_at || a.updated_at
         const tb = b.last_message_at || b.updated_at
         return tb.localeCompare(ta)
@@ -499,7 +554,7 @@ export function ChatInternoApp() {
   )
 
   const carregarMensagens = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, ocultaEm?: string | null) => {
       const { data, error } = await supabase
         .from('chat_messages')
         .select('*')
@@ -510,7 +565,10 @@ export function ChatInternoApp() {
         setErro(traduzirErro(error, 'Não foi possível carregar as mensagens.'))
         return
       }
-      const lista = ((data as ChatMessage[]) || []).slice()
+      let lista = ((data as ChatMessage[]) || []).slice()
+      if (ocultaEm) {
+        lista = lista.filter((m) => m.created_at > ocultaEm)
+      }
       for (const m of lista) {
         if (!m.attachments?.length) continue
         for (const a of m.attachments) {
@@ -555,7 +613,7 @@ export function ChatInternoApp() {
         .single()
 
       if (error || !criada) {
-        setErro(traduzirErro(error, 'Não foi possível abrir a conversa privada.'))
+        setErro(traduzirErro(error, 'Não foi possível abrir a conversa pessoal.'))
         return null
       }
 
@@ -691,25 +749,17 @@ export function ChatInternoApp() {
   const apagarConversaLocal = useCallback(
     async (conversationId: string) => {
       if (!meId || !officeId) return
-      if (!confirm('Apagar esta conversa só da sua lista? As outras pessoas continuam vendo.')) return
-      const { error } = await rpcApagarConversa(supabase, conversationId)
+      if (
+        !confirm('Apagar esta conversa só para você? As outras pessoas continuam vendo.')
+      )
+        return
+      const { error } = await rpcApagarConversa(supabase, conversationId, meId)
       if (error) {
-        // Fallback direto na tabela de prefs
-        const { error: upErr } = await supabase.from('chat_user_prefs').upsert(
-          {
-            conversation_id: conversationId,
-            user_id: meId,
-            hidden_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'conversation_id,user_id' }
-        )
-        if (upErr) {
-          setErro(erroChatGrupo(error, 'Não foi possível apagar a conversa.'))
-          return
-        }
+        setErro(erroChatGrupo(error, 'Não foi possível apagar a conversa.'))
+        return
       }
       setCtxMenu(null)
+      setSilencioMenuId(null)
       setMenuConversaAberto(false)
       if (activeIdRef.current === conversationId) {
         setActiveId(null)
@@ -717,6 +767,41 @@ export function ChatInternoApp() {
         setMobileShowChat(false)
         setMsgs([])
       }
+      await recarregarConversas(meId, officeId, team)
+    },
+    [meId, officeId, supabase, recarregarConversas, team]
+  )
+
+  const silenciarConversaLocal = useCallback(
+    async (conversationId: string, opcao: OpcaoSilencio) => {
+      if (!meId || !officeId) return
+      const ate = silenciadaAteDeOpcao(opcao)
+      const { error } = await rpcSetSilenciada(supabase, conversationId, ate, meId)
+      if (error) {
+        setErro(
+          erroChatGrupo(
+            error,
+            opcao === 'reativar'
+              ? 'Não foi possível reativar o som.'
+              : 'Não foi possível silenciar a conversa.'
+          )
+        )
+        return
+      }
+      setCtxMenu(null)
+      setSilencioMenuId(null)
+      setMenuConversaAberto(false)
+      setConversas((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                muted: Boolean(ate),
+                silenciada_ate: ate,
+              }
+            : c
+        )
+      )
       await recarregarConversas(meId, officeId, team)
     },
     [meId, officeId, supabase, recarregarConversas, team]
@@ -758,11 +843,12 @@ export function ChatInternoApp() {
       if (scopeIds.length === 0) {
         setMeId(user.id)
         meIdRef.current = user.id
+        setScopeOfficeIds([])
         setLoading(false)
         return
       }
 
-      // Inclui filiais (sub-escritórios) dos IDs do escopo
+      // Inclui filiais (sub-escritórios) dos IDs do escopo + owner_id
       const { data: childOffices } = await supabase
         .from('offices')
         .select('id')
@@ -781,24 +867,44 @@ export function ChatInternoApp() {
         return
       }
 
+      const { data: officesScope } = await supabase
+        .from('offices')
+        .select('id, nome, owner_id')
+        .in('id', scopeIds)
+      const owners = new Set(
+        (officesScope || [])
+          .map((o) => o.owner_id as string | null)
+          .filter(Boolean) as string[]
+      )
+      if (!cancelado) setOwnerIds(owners)
+
       // Mesma fonte de membros que Minha Equipe (+ sub-escritórios)
       const membros = await carregarMembrosEscritorio(supabase, user.id, scopeIds)
       const ids = membros.map((m) => m.id)
-      const { data: logos } = ids.length
-        ? await supabase
+      let logos: {
+        id: string
+        logo_url: string | null
+        selfie_url: string | null
+        email: string | null
+        name: string | null
+        nome?: string | null
+      }[] = []
+      if (ids.length) {
+        const withNome = await supabase
+          .from('lawyers')
+          .select('id, logo_url, selfie_url, email, name, nome')
+          .in('id', ids)
+        if (withNome.error) {
+          const semNome = await supabase
             .from('lawyers')
             .select('id, logo_url, selfie_url, email, name')
             .in('id', ids)
-        : {
-            data: [] as {
-              id: string
-              logo_url: string | null
-              selfie_url: string | null
-              email: string | null
-              name: string | null
-            }[],
-          }
-      const logoById = new Map((logos || []).map((l) => [l.id, l]))
+          logos = (semNome.data || []) as typeof logos
+        } else {
+          logos = (withNome.data || []) as typeof logos
+        }
+      }
+      const logoById = new Map(logos.map((l) => [l.id, l]))
 
       const profileNomeById = new Map<string, string>()
       if (ids.length > 0) {
@@ -860,13 +966,16 @@ export function ChatInternoApp() {
         const mem = memById.get(m.id)
         const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
         const membershipRole = (mem?.role as string) || m.office_role
+        const isDono = owners.has(m.id)
         const roleNome = cargoExibicaoMembro({
           roleNome: role?.nome || m.role_nome,
           membershipRole,
-          isDono: membershipRole === 'dono' || membershipRole === 'owner',
+          isDono,
         })
+        // Nome: lawyers.nome → lawyers.name → profiles.nome → full_name; e-mail só se não houver nome
         const nomeReal = nomeExibicao({
           display_name: mem?.display_name || m.display_name,
+          nome: extra?.nome || null,
           name: extra?.name || m.name,
           email: extra?.email,
           office_name: officeNomeExibicao,
@@ -876,7 +985,7 @@ export function ChatInternoApp() {
         return {
           id: m.id,
           name: nomeReal,
-          cargo: mem?.role || m.office_role || null,
+          cargo: isDono ? 'dono' : mem?.role || m.office_role || null,
           roleNome: roleNome || null,
           roleCor: role?.cor || m.role_cor || null,
           logo_url: extra?.selfie_url || extra?.logo_url || null,
@@ -900,6 +1009,7 @@ export function ChatInternoApp() {
       meIdRef.current = user.id
       setMeName(meuNome)
       setOfficeId(oid)
+      setScopeOfficeIds(scopeIds)
       setTeam(teamList)
 
       const lista = await recarregarConversas(user.id, oid, teamList)
@@ -943,7 +1053,8 @@ export function ChatInternoApp() {
 
   useEffect(() => {
     if (!activeId || !meId) return
-    void carregarMensagens(activeId)
+    const conv = conversas.find((c) => c.id === activeId)
+    void carregarMensagens(activeId, ocultaEmDe(conv))
     void carregarLeituras(activeId)
     void marcarLida(activeId, meId)
     void supabase.rpc('notifications_mark_chat_read', {
@@ -956,6 +1067,8 @@ export function ChatInternoApp() {
       stop()
       setConversaAtivaAtual(null)
     }
+    // conversas omitido de deps de propósito: só recarrega msgs ao trocar activeId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, meId, carregarMensagens, carregarLeituras, marcarLida, supabase])
 
   useEffect(() => {
@@ -976,7 +1089,12 @@ export function ChatInternoApp() {
             return prev
           })
           if (msg.conversation_id === activeIdRef.current) {
-            setMsgs((prev) => mesclarMensagens(prev, [msg]))
+            setMsgs((prev) => {
+              const conv = conversasRef.current.find((c) => c.id === msg.conversation_id)
+              const oculta = ocultaEmDe(conv)
+              if (oculta && msg.created_at <= oculta) return prev
+              return mesclarMensagens(prev, [msg])
+            })
             if (!isSystem && msg.sender_id !== meIdRef.current && meIdRef.current) {
               if (atBottomRef.current) {
                 void marcarLida(msg.conversation_id, meIdRef.current)
@@ -986,19 +1104,19 @@ export function ChatInternoApp() {
             }
           } else if (!isSystem && msg.sender_id !== meIdRef.current) {
             setConversas((prev) =>
-              prev.map((c) =>
-                c.id === msg.conversation_id
-                  ? {
-                      ...c,
-                      unreadCount: c.unreadCount + 1,
-                      last_message_content: msg.content,
-                      last_message_sender: msg.sender_name,
-                      last_message_at: msg.created_at,
-                      updated_at: msg.created_at,
-                      hidden_at: null,
-                    }
-                  : c
-              )
+              prev.map((c) => {
+                if (c.id !== msg.conversation_id) return c
+                // Silenciada: sem som/notificação no cliente; não lidas continuam
+                return {
+                  ...c,
+                  unreadCount: c.unreadCount + 1,
+                  last_message_content: msg.content,
+                  last_message_sender: msg.sender_name,
+                  last_message_at: msg.created_at,
+                  updated_at: msg.created_at,
+                  // Mantém oculta_em: a conversa volta à lista se last > oculta_em
+                }
+              })
             )
           }
           setConversas((prev) =>
@@ -1011,17 +1129,12 @@ export function ChatInternoApp() {
                       last_message_sender: msg.sender_name,
                       last_message_at: msg.created_at,
                       updated_at: msg.created_at,
-                      hidden_at: null,
                     }
                   : c
               )
-              .sort((a, b) => {
-                if (a.type === 'general' && b.type !== 'general') return -1
-                if (b.type === 'general' && a.type !== 'general') return 1
-                return (b.last_message_at || b.updated_at).localeCompare(
-                  a.last_message_at || a.updated_at
-                )
-              })
+              .sort((a, b) =>
+                (b.last_message_at || b.updated_at).localeCompare(a.last_message_at || a.updated_at)
+              )
           )
         }
       )
@@ -1050,6 +1163,70 @@ export function ChatInternoApp() {
       supabase.removeChannel(channel)
     }
   }, [meId, officeId, supabase, marcarLida, recarregarConversas, team])
+
+  // Realtime: novos/removidos membros do escritório (e sub-escritórios) atualizam a aba Pessoais
+  useEffect(() => {
+    if (!meId || scopeOfficeIds.length === 0) return
+    const scopeSet = new Set(scopeOfficeIds)
+    const channel = supabase
+      .channel(`chat_equipe_${scopeOfficeIds.slice().sort().join('_')}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'office_members' },
+        (payload) => {
+          const row =
+            (payload.new as { office_id?: string } | null) ||
+            (payload.old as { office_id?: string } | null)
+          if (!row?.office_id || !scopeSet.has(row.office_id)) return
+          void (async () => {
+            const membros = await carregarMembrosEscritorio(supabase, meId, scopeOfficeIds)
+            const ids = membros.map((m) => m.id)
+            const [{ data: logos }, { data: profiles }] = await Promise.all([
+              ids.length
+                ? supabase
+                    .from('lawyers')
+                    .select('id, logo_url, selfie_url, email, name')
+                    .in('id', ids)
+                : Promise.resolve({ data: [] as { id: string; logo_url: string | null; selfie_url: string | null; email: string | null; name: string | null }[] }),
+              ids.length
+                ? supabase.from('profiles').select('id, nome').in('id', ids)
+                : Promise.resolve({ data: [] as { id: string; nome: string | null }[] }),
+            ])
+            const logoById = new Map((logos || []).map((l) => [l.id as string, l]))
+            const profileNomeById = new Map<string, string>()
+            for (const p of profiles || []) {
+              if (p?.id && p?.nome) profileNomeById.set(p.id as string, String(p.nome))
+            }
+            const officeNomeExibicao = currentOffice?.nome || null
+            const teamList: OfficeMemberUI[] = membros.map((m) => {
+              const extra = logoById.get(m.id)
+              return {
+                id: m.id,
+                name: nomeExibicao({
+                  display_name: m.display_name,
+                  name: extra?.name || m.name,
+                  email: extra?.email,
+                  office_name: officeNomeExibicao,
+                  profile_nome: profileNomeById.get(m.id) || null,
+                }),
+                cargo: m.office_role || null,
+                roleNome: m.role_nome || null,
+                roleCor: m.role_cor || null,
+                logo_url: extra?.selfie_url || extra?.logo_url || null,
+                email: extra?.email || null,
+                display_name: m.display_name || null,
+              }
+            })
+            setTeam(teamList)
+          })()
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [meId, scopeOfficeIds, supabase, currentOffice?.nome])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -1134,6 +1311,15 @@ export function ChatInternoApp() {
       }))
     }
 
+    // Garante participação (ex.: Geral após convite) antes do INSERT
+    try {
+      await supabase.rpc('chat_ensure_participante', {
+        p_conversation_id: activeId,
+      })
+    } catch (e) {
+      console.warn('[chat] chat_ensure_participante', e)
+    }
+
     let { data, error } = await supabase
       .from('chat_messages')
       .insert(payload)
@@ -1162,7 +1348,7 @@ export function ChatInternoApp() {
 
     setEnviando(false)
     if (error) {
-      setErro(traduzirErro(error, 'Não foi possível enviar a mensagem.'))
+      setErro(erroEnvioMensagem(error))
       setInput((prev) => prev || texto)
       return
     }
@@ -1276,15 +1462,6 @@ export function ChatInternoApp() {
 
   const active = conversas.find((c) => c.id === activeId) || null
   const buscaNorm = busca.trim().toLowerCase()
-  const conversasFiltradas = conversas.filter((c) => {
-    if (filtro === 'nao_lidas' && c.unreadCount <= 0) return false
-    if (filtro === 'grupos' && c.type !== 'group' && c.type !== 'general') return false
-    if (filtro === 'privadas' && c.type !== 'private') return false
-    if (!buscaNorm) return true
-    const nome = nomeConversa(c, c.members, meId || '')
-    const last = c.last_message_content || ''
-    return nome.toLowerCase().includes(buscaNorm) || last.toLowerCase().includes(buscaNorm)
-  })
 
   const membrosNova = team.filter((t) => t.id !== meId)
   const buscaPrivadaNorm = buscaPrivada.trim().toLowerCase()
@@ -1296,6 +1473,95 @@ export function ChatInternoApp() {
           (m.roleNome || '').toLowerCase().includes(buscaPrivadaNorm)
       )
     : membrosNova
+
+  /** DM existente por user_id do outro participante. */
+  const dmPorUserId = useMemo(() => {
+    const map = new Map<string, ConversationWithDetails>()
+    if (!meId) return map
+    for (const c of conversas) {
+      if (c.type !== 'private') continue
+      const outro = c.members.find((m) => m.user_id !== meId)
+      if (outro) map.set(outro.user_id, c)
+    }
+    return map
+  }, [conversas, meId])
+
+  const matchBuscaTexto = useCallback(
+    (nome: string, last?: string | null, cargo?: string | null) => {
+      if (!buscaNorm) return true
+      return (
+        nome.toLowerCase().includes(buscaNorm) ||
+        (last || '').toLowerCase().includes(buscaNorm) ||
+        (cargo || '').toLowerCase().includes(buscaNorm) ||
+        false
+      )
+    },
+    [buscaNorm]
+  )
+
+  /**
+   * Lista unificada por filtro:
+   * - Pessoais: todos os membros (com ou sem DM), exclui o usuário logado
+   * - Tudo: só conversas com atividade (pessoas sem DM não entram, exceto na busca)
+   * - Grupos / Não lidas: só conversas filtradas
+   */
+  const itensLista: ItemLista[] = useMemo(() => {
+    const matchConv = (c: ConversationWithDetails) => {
+      const nome = nomeConversa(c, c.members, meId || '')
+      return matchBuscaTexto(nome, c.last_message_content)
+    }
+    const matchPessoa = (m: OfficeMemberUI) => matchBuscaTexto(m.name, null, m.roleNome)
+
+    if (filtro === 'pessoais') {
+      const com: { sort: string; item: ItemLista }[] = []
+      const sem: { name: string; item: ItemLista }[] = []
+      for (const m of membrosNova) {
+        const conv = dmPorUserId.get(m.id)
+        if (conv && conv.last_message_at) {
+          if (!matchConv(conv) && !matchPessoa(m)) continue
+          com.push({
+            sort: conv.last_message_at,
+            item: { key: conv.id, kind: 'conv', c: conv },
+          })
+        } else if (conv) {
+          // DM vazia: no fim, com as pessoas sem conversa (alfa)
+          if (!matchConv(conv) && !matchPessoa(m)) continue
+          sem.push({ name: m.name, item: { key: conv.id, kind: 'conv', c: conv } })
+        } else if (matchPessoa(m)) {
+          sem.push({
+            name: m.name,
+            item: { key: `pessoa-${m.id}`, kind: 'pessoa', m },
+          })
+        }
+      }
+      com.sort((a, b) => b.sort.localeCompare(a.sort))
+      sem.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      return [...com.map((x) => x.item), ...sem.map((x) => x.item)]
+    }
+
+    const base = conversas.filter((c) => {
+      if (filtro === 'nao_lidas' && c.unreadCount <= 0) return false
+      if (filtro === 'grupos' && c.type !== 'group' && c.type !== 'general') return false
+      // Tudo: pessoas sem mensagem não entram (só na aba Pessoais / busca)
+      if (filtro === 'tudo' && c.type === 'private' && !c.last_message_at) return false
+      return matchConv(c)
+    })
+
+    const items: ItemLista[] = base.map((c) => ({ key: c.id, kind: 'conv' as const, c }))
+
+    // Busca no topo: pessoas e grupos ao mesmo tempo (Tudo)
+    if (buscaNorm && filtro === 'tudo') {
+      const extra = membrosNova
+        .filter((m) => !dmPorUserId.has(m.id) && matchPessoa(m))
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      for (const m of extra) {
+        items.push({ key: `pessoa-${m.id}`, kind: 'pessoa', m })
+      }
+    }
+
+    return items
+  }, [filtro, conversas, membrosNova, dmPorUserId, meId, buscaNorm, matchBuscaTexto])
+
   const msgsVisiveis = buscaNaConversa.trim()
     ? msgs.filter((m) => m.content.toLowerCase().includes(buscaNaConversa.trim().toLowerCase()))
     : msgs
@@ -1311,7 +1577,7 @@ export function ChatInternoApp() {
     if (!active) return ''
     if (active.type === 'private') {
       const outro = active.members.find((m) => m.user_id !== meId)
-      return cargoDe(outro?.user_id || '', outro?.cargo) || 'Conversa privada'
+      return cargoDe(outro?.user_id || '', outro?.cargo) || 'Conversa pessoal'
     }
     const n = active.members.length || team.length
     return `${n} participante${n === 1 ? '' : 's'}`
@@ -1335,7 +1601,7 @@ export function ChatInternoApp() {
     { id: 'tudo', label: 'Tudo' },
     { id: 'nao_lidas', label: 'Não lidas' },
     { id: 'grupos', label: 'Grupos' },
-    { id: 'privadas', label: 'Privadas' },
+    { id: 'pessoais', label: 'Pessoais' },
   ]
 
   if (loading) {
@@ -1394,24 +1660,65 @@ export function ChatInternoApp() {
         <h2 className="flex-1 text-[17px] font-semibold truncate" style={{ color: text }}>
           Conversas
         </h2>
-        <IconBtn
-          label="Nova conversa"
-          muted={muted}
-          onClick={() => {
-            setNovaAberta((v) => !v)
-            setCriandoGrupo(false)
-            setErroGrupo(null)
-            setBuscaPrivada('')
-            setMenuMaisAberto(false)
-          }}
-        >
-          <Plus size={18} />
-        </IconBtn>
+        <div className="relative">
+          <IconBtn
+            label="Nova conversa ou grupo"
+            muted={muted}
+            onClick={() => {
+              setMenuPlusAberto((v) => !v)
+              setMenuMaisAberto(false)
+            }}
+          >
+            <Plus size={18} />
+          </IconBtn>
+          {menuPlusAberto && (
+            <div
+              className="absolute right-0 top-10 z-30 min-w-[200px] rounded-xl py-1 shadow-lg"
+              style={{ background: surface, border: `1px solid ${border}` }}
+            >
+              <button
+                type="button"
+                className="w-full text-left px-3 py-2.5 text-sm hover:bg-black/5 flex items-center gap-2"
+                style={{ color: text }}
+                onClick={() => {
+                  setMenuPlusAberto(false)
+                  setNovaAberta(true)
+                  setCriandoGrupo(false)
+                  setErroGrupo(null)
+                  setBuscaPrivada('')
+                  resetWizardGrupo()
+                }}
+              >
+                <MessageSquare size={15} style={{ color: muted }} />
+                Nova conversa
+              </button>
+              <button
+                type="button"
+                className="w-full text-left px-3 py-2.5 text-sm hover:bg-black/5 flex items-center gap-2"
+                style={{ color: text }}
+                onClick={() => {
+                  setMenuPlusAberto(false)
+                  setNovaAberta(true)
+                  setCriandoGrupo(true)
+                  resetWizardGrupo()
+                  setBuscaPrivada('')
+                  setErroGrupo(null)
+                }}
+              >
+                <Users size={15} style={{ color: muted }} />
+                Novo grupo
+              </button>
+            </div>
+          )}
+        </div>
         <div className="relative">
           <IconBtn
             label="Mais opções"
             muted={muted}
-            onClick={() => setMenuMaisAberto((v) => !v)}
+            onClick={() => {
+              setMenuMaisAberto((v) => !v)
+              setMenuPlusAberto(false)
+            }}
           >
             <MoreVertical size={18} />
           </IconBtn>
@@ -1430,20 +1737,6 @@ export function ChatInternoApp() {
                 }}
               >
                 Filtrar não lidas
-              </button>
-              <button
-                type="button"
-                className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
-                style={{ color: text }}
-                onClick={() => {
-                  setMenuMaisAberto(false)
-                  setNovaAberta(true)
-                  setCriandoGrupo(true)
-                  resetWizardGrupo()
-                  setBuscaPrivada('')
-                }}
-              >
-                Novo grupo
               </button>
             </div>
           )}
@@ -1499,7 +1792,7 @@ export function ChatInternoApp() {
         >
           <div className="flex items-center justify-between mb-1.5 px-1">
             <div className="text-[10px] font-bold tracking-widest" style={{ color: muted }}>
-              {criandoGrupo ? 'NOVO GRUPO' : 'INICIAR PRIVADA'}
+              {criandoGrupo ? 'NOVO GRUPO' : 'NOVA CONVERSA'}
             </div>
             <button
               type="button"
@@ -1511,7 +1804,7 @@ export function ChatInternoApp() {
                 setBuscaPrivada('')
               }}
             >
-              {criandoGrupo ? 'Privada' : 'Grupo'}
+              {criandoGrupo ? 'Pessoal' : 'Grupo'}
             </button>
           </div>
 
@@ -1710,28 +2003,80 @@ export function ChatInternoApp() {
 
       {/* Lista */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-        {conversasFiltradas.length === 0 && (
+        {itensLista.length === 0 && (
           <p className="text-xs text-center px-4 py-8" style={{ color: muted }}>
-            Nenhuma conversa encontrada.
+            {filtro === 'pessoais'
+              ? 'Nenhuma pessoa no escritório.'
+              : 'Nenhuma conversa encontrada.'}
           </p>
         )}
-        {conversasFiltradas.map((c) => {
+        {itensLista.map((item) => {
+          if (item.kind === 'pessoa') {
+            const m = item.m
+            const cargo = m.roleNome || cargoDe(m.id, m.cargo) || ''
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null)
+                  setNovaAberta(false)
+                  setMenuPlusAberto(false)
+                  if (meId && officeId) void abrirOuCriarPrivada(m.id, meId, officeId, team)
+                }}
+                className="w-full flex items-center gap-3 px-3 text-left transition-colors"
+                style={{
+                  height: 72,
+                  background: 'transparent',
+                  borderBottom: `1px solid ${border}`,
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = listHover
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent'
+                }}
+              >
+                <Avatar nome={m.name} logo={m.logo_url} size={48} cor={m.roleCor} />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-semibold truncate flex-1" style={{ color: text }}>
+                      {m.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-[13px] truncate flex-1" style={{ color: muted }}>
+                      {cargo || 'Sem conversa'}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            )
+          }
+
+          const c = item.c
           const nome = nomeConversa(c, c.members, meId || '')
           const ativo = c.id === activeId
           const outro =
             c.type === 'private' ? c.members.find((m) => m.user_id !== meId) : null
+          const membroOutro = outro ? team.find((t) => t.id === outro.user_id) : null
           const logo =
             c.type === 'group' || c.type === 'general'
               ? c.photo_url || null
-              : outro?.logo_url || c.members.find((m) => m.user_id !== meId)?.logo_url
+              : membroOutro?.logo_url || outro?.logo_url || null
           const lastMine =
             !!c.last_message_sender &&
             (c.last_message_sender === meName ||
               team.find((t) => t.id === meId)?.name === c.last_message_sender)
+          const temMensagem = Boolean(c.last_message_content)
+          const previewSemMsg =
+            c.type === 'private'
+              ? cargoDe(outro?.user_id || '', membroOutro?.roleNome || outro?.cargo) || 'Sem conversa'
+              : 'Sem mensagens'
 
           return (
             <button
-              key={c.id}
+              key={item.key}
               type="button"
               onClick={() => {
                 setCtxMenu(null)
@@ -1771,7 +2116,11 @@ export function ChatInternoApp() {
                 nome={c.type === 'general' ? c.name || 'Geral' : nome}
                 logo={logo}
                 size={48}
-                cor={c.type === 'general' ? '#D4AF37' : team.find((t) => t.id === outro?.user_id)?.roleCor}
+                cor={
+                  c.type === 'general'
+                    ? '#D4AF37'
+                    : membroOutro?.roleCor || team.find((t) => t.id === outro?.user_id)?.roleCor
+                }
               />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -1781,18 +2130,26 @@ export function ChatInternoApp() {
                       <BellOff size={12} className="inline ml-1 opacity-70" style={{ color: muted }} />
                     )}
                   </span>
-                  {c.last_message_at && (
-                    <span className="text-[11px] flex-shrink-0" style={{ color: c.unreadCount ? '#D4AF37' : muted }}>
+                  {c.last_message_at && temMensagem && (
+                    <span
+                      className="text-[11px] flex-shrink-0"
+                      style={{ color: c.unreadCount ? '#D4AF37' : muted }}
+                    >
                       {formatarDataCurta(c.last_message_at)}
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-[13px] truncate flex-1 flex items-center gap-1" style={{ color: muted }}>
-                    {lastMine && c.last_message_content && (
+                  <span
+                    className="text-[13px] truncate flex-1 flex items-center gap-1"
+                    style={{ color: muted }}
+                  >
+                    {lastMine && temMensagem && (
                       <CheckCheck size={14} className="flex-shrink-0" style={{ color: '#D4AF37' }} />
                     )}
-                    <span className="truncate">{c.last_message_content || 'Sem mensagens'}</span>
+                    <span className="truncate">
+                      {temMensagem ? c.last_message_content : previewSemMsg}
+                    </span>
                   </span>
                   <UnreadBadge count={c.unreadCount} />
                 </div>
@@ -1803,14 +2160,51 @@ export function ChatInternoApp() {
       </div>
       {ctxMenu && (
         <div
-          className="fixed z-50 min-w-[180px] rounded-xl py-1 shadow-lg"
+          className="fixed z-50 min-w-[200px] rounded-xl py-1 shadow-lg"
           style={{
-            left: Math.min(ctxMenu.x, typeof window !== 'undefined' ? window.innerWidth - 200 : ctxMenu.x),
-            top: Math.min(ctxMenu.y, typeof window !== 'undefined' ? window.innerHeight - 80 : ctxMenu.y),
+            left: Math.min(ctxMenu.x, typeof window !== 'undefined' ? window.innerWidth - 220 : ctxMenu.x),
+            top: Math.min(ctxMenu.y, typeof window !== 'undefined' ? window.innerHeight - 160 : ctxMenu.y),
             background: surface,
             border: `1px solid ${border}`,
           }}
         >
+          {conversaEstaSilenciada(conversas.find((c) => c.id === ctxMenu.id)) ? (
+            <button
+              type="button"
+              className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+              style={{ color: text }}
+              onClick={() => void silenciarConversaLocal(ctxMenu.id, 'reativar')}
+            >
+              Reativar som
+            </button>
+          ) : silencioMenuId === ctxMenu.id ? (
+            (
+              [
+                ['8h', 'Por 8 horas'],
+                ['1semana', 'Por 1 semana'],
+                ['sempre', 'Sempre'],
+              ] as [OpcaoSilencio, string][]
+            ).map(([op, label]) => (
+              <button
+                key={op}
+                type="button"
+                className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+                style={{ color: text }}
+                onClick={() => void silenciarConversaLocal(ctxMenu.id, op)}
+              >
+                {label}
+              </button>
+            ))
+          ) : (
+            <button
+              type="button"
+              className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+              style={{ color: text }}
+              onClick={() => setSilencioMenuId(ctxMenu.id)}
+            >
+              Silenciar
+            </button>
+          )}
           <button
             type="button"
             className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
@@ -1823,7 +2217,10 @@ export function ChatInternoApp() {
             type="button"
             className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
             style={{ color: muted }}
-            onClick={() => setCtxMenu(null)}
+            onClick={() => {
+              setCtxMenu(null)
+              setSilencioMenuId(null)
+            }}
           >
             Cancelar
           </button>
@@ -1906,9 +2303,9 @@ export function ChatInternoApp() {
               >
                 <MoreVertical size={18} />
               </IconBtn>
-              {menuConversaAberto && (
+              {menuConversaAberto && active && (
                 <div
-                  className="absolute right-0 top-10 z-30 min-w-[190px] rounded-xl py-1 shadow-lg"
+                  className="absolute right-0 top-10 z-30 min-w-[200px] rounded-xl py-1 shadow-lg"
                   style={{ background: surface, border: `1px solid ${border}` }}
                 >
                   <button
@@ -1922,13 +2319,57 @@ export function ChatInternoApp() {
                   >
                     Dados da conversa
                   </button>
+                  {conversaEstaSilenciada(active) ? (
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+                      style={{ color: text }}
+                      onClick={() => {
+                        setMenuConversaAberto(false)
+                        void silenciarConversaLocal(active.id, 'reativar')
+                      }}
+                    >
+                      Reativar som
+                    </button>
+                  ) : silencioMenuId === active.id ? (
+                    (
+                      [
+                        ['8h', 'Por 8 horas'],
+                        ['1semana', 'Por 1 semana'],
+                        ['sempre', 'Sempre'],
+                      ] as [OpcaoSilencio, string][]
+                    ).map(([op, label]) => (
+                      <button
+                        key={op}
+                        type="button"
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+                        style={{ color: text }}
+                        onClick={() => {
+                          setMenuConversaAberto(false)
+                          setSilencioMenuId(null)
+                          void silenciarConversaLocal(active.id, op)
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))
+                  ) : (
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
+                      style={{ color: text }}
+                      onClick={() => setSilencioMenuId(active.id)}
+                    >
+                      Silenciar
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
                     style={{ color: text }}
                     onClick={() => {
                       setMenuConversaAberto(false)
-                      if (activeId) void apagarConversaLocal(activeId)
+                      void apagarConversaLocal(active.id)
                     }}
                   >
                     Apagar conversa
@@ -2241,8 +2682,13 @@ export function ChatInternoApp() {
         surfaceAlt={surfaceAlt}
         onClose={() => setInfoOpen(false)}
         onRefresh={async () => {
-          if (meId && officeId) await recarregarConversas(meId, officeId, team)
-          if (activeId) await carregarMensagens(activeId)
+          if (meId && officeId) {
+            const lista = await recarregarConversas(meId, officeId, team)
+            if (activeId) {
+              const conv = lista.find((c) => c.id === activeId)
+              await carregarMensagens(activeId, ocultaEmDe(conv))
+            }
+          }
         }}
         onLeftOrDeleted={() => {
           setInfoOpen(false)
@@ -2277,7 +2723,10 @@ export function ChatInternoApp() {
             type="button"
             className="fixed inset-0 z-40"
             aria-label="Fechar menu"
-            onClick={() => setCtxMenu(null)}
+            onClick={() => {
+              setCtxMenu(null)
+              setSilencioMenuId(null)
+            }}
           />
         )}
       </div>

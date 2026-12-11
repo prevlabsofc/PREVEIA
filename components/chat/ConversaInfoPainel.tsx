@@ -22,6 +22,9 @@ import {
   type ConvMember,
 } from '@/lib/chat'
 import {
+  conversaEstaSilenciada,
+} from '@/lib/chat'
+import {
   erroChatGrupo,
   rpcAdicionarMembros,
   rpcApagarConversa,
@@ -29,7 +32,9 @@ import {
   rpcExcluirGrupo,
   rpcRemoverMembro,
   rpcSetAdmin,
-  rpcSetMuted,
+  rpcSetSilenciada,
+  silenciadaAteDeOpcao,
+  type OpcaoSilencio,
   uploadFotoGrupo,
 } from '@/lib/chat-grupos'
 
@@ -124,7 +129,9 @@ export function ConversaInfoPainel({
   const [editando, setEditando] = useState(false)
   const [editNome, setEditNome] = useState(active.name || '')
   const [editDesc, setEditDesc] = useState(active.description || '')
+  const [silencioOpen, setSilencioOpen] = useState(false)
   const fotoRef = useRef<HTMLInputElement>(null)
+  const silenciada = conversaEstaSilenciada(active)
 
   const souAdmin = useMemo(
     () => active.members.some((m) => m.user_id === meId && m.role === 'admin'),
@@ -314,7 +321,7 @@ export function ConversaInfoPainel({
         )}
 
         <div className="px-4 py-3 space-y-1" style={{ borderBottom: `1px solid ${border}` }}>
-          {(isGroup || isGeneral) && (
+          {silenciada ? (
             <button
               type="button"
               disabled={busy}
@@ -322,14 +329,62 @@ export function ConversaInfoPainel({
               style={{ color: text }}
               onClick={() =>
                 void run(async () => {
-                  const { error } = await rpcSetMuted(supabase, active.id, !active.muted)
-                  if (error) throw new Error(erroChatGrupo(error, 'Não foi possível alterar o silêncio.'))
+                  const { error } = await rpcSetSilenciada(supabase, active.id, null, meId)
+                  if (error) throw new Error(erroChatGrupo(error, 'Não foi possível reativar o som.'))
+                  setSilencioOpen(false)
                 })
               }
             >
-              {active.muted ? <Bell size={16} /> : <BellOff size={16} />}
-              {active.muted ? 'Ativar notificações' : 'Silenciar'}
+              <Bell size={16} />
+              Reativar som
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl text-sm text-left hover:bg-black/5"
+                style={{ color: text }}
+                onClick={() => setSilencioOpen((v) => !v)}
+              >
+                <BellOff size={16} />
+                Silenciar
+              </button>
+              {silencioOpen && (
+                <div className="pl-8 pb-1 space-y-0.5">
+                  {(
+                    [
+                      ['8h', 'Por 8 horas'],
+                      ['1semana', 'Por 1 semana'],
+                      ['sempre', 'Sempre'],
+                    ] as [OpcaoSilencio, string][]
+                  ).map(([op, label]) => (
+                    <button
+                      key={op}
+                      type="button"
+                      disabled={busy}
+                      className="w-full text-left px-2 py-1.5 rounded-lg text-xs hover:bg-black/5"
+                      style={{ color: muted }}
+                      onClick={() =>
+                        void run(async () => {
+                          const { error } = await rpcSetSilenciada(
+                            supabase,
+                            active.id,
+                            silenciadaAteDeOpcao(op),
+                            meId
+                          )
+                          if (error)
+                            throw new Error(erroChatGrupo(error, 'Não foi possível silenciar a conversa.'))
+                          setSilencioOpen(false)
+                        })
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
 
           <button
@@ -338,9 +393,14 @@ export function ConversaInfoPainel({
             className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl text-sm text-left hover:bg-black/5"
             style={{ color: text }}
             onClick={() => {
-              if (!confirm('Apagar esta conversa só da sua lista? As outras pessoas continuam vendo.')) return
+              if (
+                !confirm(
+                  'Apagar esta conversa só para você? As outras pessoas continuam vendo.'
+                )
+              )
+                return
               void run(async () => {
-                const { error } = await rpcApagarConversa(supabase, active.id)
+                const { error } = await rpcApagarConversa(supabase, active.id, meId)
                 if (error) throw new Error(erroChatGrupo(error, 'Não foi possível apagar a conversa.'))
                 onLeftOrDeleted()
               })
@@ -508,7 +568,8 @@ export function ConversaInfoPainel({
                           {m.user_id === meId ? ' (você)' : ''}
                         </div>
                         <div className="text-[12px] truncate" style={{ color: isAdmin ? '#D4AF37' : muted }}>
-                          {isAdmin ? 'Admin' : cargo || 'Participante'}
+                          {[cargo || null, isAdmin ? 'Admin' : null].filter(Boolean).join(' · ') ||
+                            'Participante'}
                         </div>
                       </div>
                     </button>

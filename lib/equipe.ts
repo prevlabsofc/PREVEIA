@@ -58,10 +58,13 @@ export async function carregarMembrosEscritorio(
       .from('office_members')
       .select('lawyer_id, role, role_id, display_name, office_id')
       .in('office_id', ids),
-    db.from('offices').select('id, nome').in('id', ids),
+    db.from('offices').select('id, nome, owner_id').in('id', ids),
   ])
 
   const officeNomeById = new Map((offices || []).map((o) => [o.id as string, o.nome as string]))
+  const ownerIds = new Set(
+    (offices || []).map((o) => o.owner_id as string | null).filter(Boolean) as string[]
+  )
   const memByLawyer = new Map(
     (fromMembers || []).map((m) => [m.lawyer_id as string, m]),
   )
@@ -129,10 +132,10 @@ export async function carregarMembrosEscritorio(
       (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
       l.office_name ||
       null
-    // Cargo: só dono é CEO/Dono; demais usam cargo real (não-sistema) ou "Advogado".
-    const isDonoMem = membershipRole === 'dono'
+    // Cargo: só offices.owner_id é CEO/Dono; demais usam cargo real.
+    const isDonoMem = ownerIds.has(l.id)
     const roleNome = isDonoMem
-      ? role?.nome || 'CEO / Dono'
+      ? 'CEO / Dono'
       : role?.nome &&
           role.nome.toLowerCase() !== 'ceo / dono' &&
           role.nome.toLowerCase() !== 'dono'

@@ -18,7 +18,7 @@ const ITENS: {
   {
     key: 'mensagens',
     label: 'Mensagens',
-    desc: 'Novas mensagens no Chat Interno (privadas, grupos e geral).',
+    desc: 'Novas mensagens no Chat Interno (pessoais, grupos e geral).',
     icon: MessageSquare,
   },
   {

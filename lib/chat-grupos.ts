@@ -1,17 +1,25 @@
 'use client'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { CHAT_SILENCIO_SEMPRE } from '@/lib/chat'
 
 type ErroSupabase = { code?: string; message?: string } | null
 
+/** Mensagens amigáveis — sem termos técnicos (RLS, códigos, etc.). */
 export function erroChatGrupo(error: ErroSupabase, fallback: string) {
   if (!error) return fallback
+  if (typeof console !== 'undefined') {
+    console.error('[chat]', fallback, error.code || '', error.message || error)
+  }
   if (error.code === 'PGRST205' || error.code === '42P01')
-    return 'Aplique a migração 20270102_chat_grupos_whatsapp.sql no Supabase.'
+    return 'Não foi possível concluir. Tente novamente em instantes.'
   if (error.code === 'PGRST202' || error.message?.includes('Could not find the function'))
-    return 'Funções de grupo ainda não estão no banco. Aplique 20270102_chat_grupos_whatsapp.sql.'
-  if (error.code === '42501') return 'Sem permissão para esta ação no grupo.'
-  return error.message ? `${fallback} (${error.message})` : fallback
+    return 'Não foi possível concluir. Tente novamente em instantes.'
+  if (error.code === '42501') return 'Você não tem permissão para esta ação.'
+  const msg = (error.message || '').toLowerCase()
+  if (msg.includes('permission') || msg.includes('rls') || msg.includes('policy') || msg.includes('sem permissão'))
+    return 'Você não tem permissão para esta ação.'
+  return fallback
 }
 
 export async function uploadFotoGrupo(
@@ -108,17 +116,105 @@ export async function rpcExcluirGrupo(supabase: SupabaseClient, conversationId: 
   return supabase.rpc('chat_delete_group', { p_conversation_id: conversationId })
 }
 
-export async function rpcApagarConversa(supabase: SupabaseClient, conversationId: string) {
-  return supabase.rpc('chat_hide_conversation', { p_conversation_id: conversationId })
+/** Upsert de preferências locais (só para mim). */
+export async function upsertChatPrefs(
+  supabase: SupabaseClient,
+  opts: {
+    conversationId: string
+    userId: string
+    silenciadaAte?: string | null
+    ocultaEm?: string | null
+  }
+) {
+  const agora = new Date().toISOString()
+  const row: Record<string, unknown> = {
+    conversation_id: opts.conversationId,
+    user_id: opts.userId,
+    updated_at: agora,
+  }
+
+  if ('silenciadaAte' in opts) {
+    const ate = opts.silenciadaAte ?? null
+    row.silenciada_ate = ate
+    row.muted = Boolean(ate && new Date(ate).getTime() > Date.now())
+  }
+  if ('ocultaEm' in opts) {
+    const oculta = opts.ocultaEm ?? null
+    row.oculta_em = oculta
+    row.hidden_at = oculta
+  }
+
+  return supabase.from('chat_user_prefs').upsert(row, {
+    onConflict: 'conversation_id,user_id',
+  })
+}
+
+export async function rpcApagarConversa(
+  supabase: SupabaseClient,
+  conversationId: string,
+  userId?: string
+) {
+  const { error } = await supabase.rpc('chat_hide_conversation', {
+    p_conversation_id: conversationId,
+  })
+  if (!error) return { error: null }
+  if (!userId) return { error }
+  // Fallback: upsert direto (RLS só user_id = auth.uid())
+  return upsertChatPrefs(supabase, {
+    conversationId,
+    userId,
+    ocultaEm: new Date().toISOString(),
+  })
+}
+
+export type OpcaoSilencio = '8h' | '1semana' | 'sempre' | 'reativar'
+
+export function silenciadaAteDeOpcao(opcao: OpcaoSilencio): string | null {
+  if (opcao === 'reativar') return null
+  if (opcao === 'sempre') return CHAT_SILENCIO_SEMPRE
+  const d = new Date()
+  if (opcao === '8h') d.setHours(d.getHours() + 8)
+  else d.setDate(d.getDate() + 7)
+  return d.toISOString()
 }
 
 export async function rpcSetMuted(
   supabase: SupabaseClient,
   conversationId: string,
-  muted: boolean
+  muted: boolean,
+  userId?: string
 ) {
-  return supabase.rpc('chat_set_muted', {
+  return rpcSetSilenciada(
+    supabase,
+    conversationId,
+    muted ? CHAT_SILENCIO_SEMPRE : null,
+    userId
+  )
+}
+
+export async function rpcSetSilenciada(
+  supabase: SupabaseClient,
+  conversationId: string,
+  silenciadaAte: string | null,
+  userId?: string
+) {
+  const { error } = await supabase.rpc('chat_set_silenciada', {
     p_conversation_id: conversationId,
-    p_muted: muted,
+    p_silenciada_ate: silenciadaAte,
+  })
+  if (!error) return { error: null }
+
+  // Compat: função boolean antiga
+  const legacy = await supabase.rpc('chat_set_muted', {
+    p_conversation_id: conversationId,
+    p_muted: Boolean(silenciadaAte),
+  })
+  if (!legacy.error) return { error: null }
+
+  if (!userId) return { error: error || legacy.error }
+  return upsertChatPrefs(supabase, {
+    conversationId,
+    userId,
+    silenciadaAte,
   })
 }
