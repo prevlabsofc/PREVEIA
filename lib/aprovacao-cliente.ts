@@ -185,9 +185,10 @@ export async function enviarEmailAceite(opts: {
 </html>`;
 
   try {
-    const { logResendError, resendFromEmail } = await import("@/lib/resend-from");
+    const { logResendError, RESEND_REPLY_TO, resendFromEmail } = await import("@/lib/resend-from");
     const { error } = await resend.emails.send({
       from: resendFromEmail(),
+      replyTo: RESEND_REPLY_TO,
       to: opts.to,
       subject: `Revisão dos dados do seu caso — ${escritorio}`,
       html,

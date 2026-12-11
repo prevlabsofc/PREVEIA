@@ -84,10 +84,11 @@ export async function POST(req: Request) {
 </html>`
 
   try {
-    const { logResendError, resendFromEmail } = await import('@/lib/resend-from')
+    const { logResendError, RESEND_REPLY_TO, resendFromEmail } = await import('@/lib/resend-from')
     const resend = new Resend(apiKey)
     const { error } = await resend.emails.send({
       from: resendFromEmail(),
+      replyTo: RESEND_REPLY_TO,
       to,
       subject: `Acesso ao documento — ${title}`,
       html,

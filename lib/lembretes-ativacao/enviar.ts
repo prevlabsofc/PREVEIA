@@ -1,6 +1,6 @@
 import { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { logResendError, resendFromEmail } from '@/lib/resend-from'
+import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
 import { htmlLembreteAtivacao, primeiroNomeDe } from './template'
 import type { LembreteCandidato } from './tipos'
 
@@ -23,7 +23,8 @@ export async function enviarLembrete(
 
   const resend = new Resend(apiKey)
   const { data, error } = await resend.emails.send({
-    from: resendFromEmail(process.env.RESEND_FROM_LEMBRETES || 'Marple <contato@marple.com.br>'),
+    from: resendFromEmail(),
+    replyTo: RESEND_REPLY_TO,
     to: cand.email,
     subject: cand.subject,
     html,

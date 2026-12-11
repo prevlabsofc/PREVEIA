@@ -2,6 +2,12 @@
  * Remetente e erros seguros do Resend — sem expor chaves/API keys nos logs.
  */
 
+/** Remetente padrão do domínio verificado marple.com.br. */
+export const RESEND_FROM_DEFAULT = 'Marple <convites@marple.com.br>'
+
+/** Reply-To padrão — troque aqui se precisar. */
+export const RESEND_REPLY_TO = 'contato@marple.com.br'
+
 const UNVERIFIED_FREE_DOMAINS = new Set([
   'gmail.com',
   'googlemail.com',
@@ -17,18 +23,31 @@ const UNVERIFIED_FREE_DOMAINS = new Set([
   'proton.me',
 ])
 
-/** Remetente canônico: sempre RESEND_FROM_EMAIL (com fallback só se ausente). */
-export function resendFromEmail(fallback = 'noreply@marple.com.br'): string {
-  const from = (process.env.RESEND_FROM_EMAIL || fallback).trim()
-  warnIfUnverifiedFrom(from)
+function domainFromAddress(from: string): string | null {
+  const match = from.match(/@([^>\s]+)/i)
+  return match?.[1]?.toLowerCase() ?? null
+}
+
+function isUnverifiedFreeDomain(from: string): boolean {
+  const domain = domainFromAddress(from)
+  if (!domain) return true
+  return UNVERIFIED_FREE_DOMAINS.has(domain)
+}
+
+/**
+ * Remetente canônico: RESEND_FROM_EMAIL, ou padrão Marple se vazio
+ * ou se for domínio gratuito (gmail/hotmail/outlook/etc.).
+ */
+export function resendFromEmail(_ignored?: string): string {
+  const from = (process.env.RESEND_FROM_EMAIL || '').trim()
+  if (!from || isUnverifiedFreeDomain(from)) {
+    return RESEND_FROM_DEFAULT
+  }
   return from
 }
 
 export function warnIfUnverifiedFrom(from: string): void {
-  const match = from.match(/@([^>\s]+)/i)
-  const domain = match?.[1]?.toLowerCase()
-  if (!domain) return
-  if (UNVERIFIED_FREE_DOMAINS.has(domain)) {
+  if (isUnverifiedFreeDomain(from)) {
     console.warn(
       '[resend] RESEND_FROM_EMAIL precisa ser de um domínio verificado no Resend'
     )

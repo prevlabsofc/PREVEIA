@@ -31,7 +31,7 @@ export default function RedefinirPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden px-4" style={{ background: '#050505' }}>
+    <div className="min-h-screen h-dvh w-full flex items-center justify-center relative overflow-hidden px-4" style={{ background: '#050505' }}>
       <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(212,175,55,0.1) 0%, transparent 65%)' }}/>
       <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} className="relative z-10 w-full max-w-md">
         <GlassCard gold intensity={0.5} style={{ padding: 44, borderRadius: 28 }}>

@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { createServerComponentClient } from '@/lib/supabase/server'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
-import { logResendError, resendFromEmail } from '@/lib/resend-from'
+import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
@@ -116,6 +116,7 @@ export async function POST(req: Request) {
 
     const { error: sendErr } = await resend.emails.send({
       from: resendFromEmail(),
+      replyTo: RESEND_REPLY_TO,
       to,
       subject: subject || 'Bem-vindo ao Marple! 🎉',
       html: html || welcomeHtml,

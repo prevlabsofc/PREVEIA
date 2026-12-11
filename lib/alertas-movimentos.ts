@@ -222,13 +222,14 @@ export async function enviarEmailAlertaCliente(opts: {
   }
 
   const { Resend } = await import('resend')
-  const { logResendError, resendFromEmail } = await import('@/lib/resend-from')
+  const { logResendError, RESEND_REPLY_TO, resendFromEmail } = await import('@/lib/resend-from')
   const resend = new Resend(apiKey)
   const { subject, html, text } = montarEmailAlertaCliente(opts)
 
   try {
     const { error } = await resend.emails.send({
       from: resendFromEmail(),
+      replyTo: RESEND_REPLY_TO,
       to: opts.to,
       subject,
       html,

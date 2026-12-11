@@ -4,7 +4,7 @@ import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { expiresAtForLinkInvite, generateInviteCode } from '@/lib/office-invites'
 import { criarNotificacoes } from '@/lib/notifications'
-import { logResendError, resendFromEmail } from '@/lib/resend-from'
+import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
 import { checarLimiteUsuariosConvite } from '@/lib/planos/limite-usuarios-escritorio'
 
 export const runtime = 'nodejs'
@@ -148,6 +148,7 @@ export async function POST(req: Request) {
           const from = resendFromEmail()
           const { error: sendErr } = await resend.emails.send({
             from,
+            replyTo: RESEND_REPLY_TO,
             to: email,
             subject: `Convite para o ${escritorio} no Marple`,
             html: `
@@ -167,12 +168,19 @@ export async function POST(req: Request) {
         `,
           })
           if (sendErr) {
-            emailAviso = logResendError('convites/enviar', sendErr)
-          } else {
-            emailEnviado = true
+            console.error('[convites/enviar] erro Resend:', sendErr)
+            const erro = logResendError('convites/enviar', sendErr)
+            const codigo =
+              typeof sendErr === 'object' && sendErr && 'name' in sendErr
+                ? String((sendErr as { name?: string }).name || 'resend_error')
+                : 'resend_error'
+            return Response.json({ erro, codigo }, { status: 502 })
           }
+          emailEnviado = true
         } catch (e) {
-          emailAviso = logResendError('convites/enviar', e)
+          console.error('[convites/enviar] erro Resend:', e)
+          const erro = logResendError('convites/enviar', e)
+          return Response.json({ erro, codigo: 'resend_error' }, { status: 502 })
         }
       }
     }
