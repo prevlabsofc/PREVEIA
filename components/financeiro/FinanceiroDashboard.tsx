@@ -33,6 +33,9 @@ import {
 } from 'recharts'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 import { StatCard } from '@/components/dashboard/StatCard'
 import {
   FINANCE_ETAPA_LABEL,
@@ -119,6 +122,12 @@ export function FinanceiroDashboard({ officeId }: Props) {
   const isLight = useIsLight()
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#6B6B6B' : '#888'
+  const {
+    progresso: progressoCadastro,
+    atuarSemEscritorio,
+    refresh: refreshCadastro,
+  } = useCadastroIncompleto()
+  const officeScope = useOfficeScopeOptional()
   const inputStyle = {
     height: 40,
     background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)',
@@ -197,7 +206,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
       const oid = officeId || (me?.office_id as string | null)
       setResolvedOfficeId(oid)
       if (!oid) {
-        setAviso('Você precisa pertencer a um escritório para usar o Financeiro.')
+        setAviso(null)
         setLancamentos([])
         return
       }
@@ -444,6 +453,46 @@ export function FinanceiroDashboard({ officeId }: Props) {
     () => clientes.filter((c) => feesFinais[c.id]),
     [clientes, feesFinais]
   )
+
+  if (!loading && !resolvedOfficeId) {
+    const progresso =
+      progressoCadastro || {
+        percent: 0,
+        completo: false,
+        pendentes: [
+          {
+            id: 'nome_escritorio',
+            label: 'Nome do escritório/sociedade',
+            href: '/institucional?tab=escritorio&campo=nome',
+          },
+        ],
+      }
+    return (
+      <PageContainer
+        title={
+          <>
+            <span className="text-gradient-gold">Financeiro</span>
+          </>
+        }
+      >
+        <div className="flex items-center justify-center px-4 py-16">
+          <CadastroIncompletoCard
+            progresso={progresso}
+            nomeArea="Financeiro"
+            isLight={isLight}
+            onAtuarSemEscritorio={async () => {
+              const ok = await atuarSemEscritorio()
+              if (ok) {
+                await officeScope?.refreshOffices()
+                await refreshCadastro()
+                await carregar()
+              }
+            }}
+          />
+        </div>
+      </PageContainer>
+    )
+  }
 
   return (
     <PageContainer

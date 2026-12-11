@@ -1,11 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import {
+  Copy,
   FileUp,
+  History,
   Loader2,
   Lock,
+  Pencil,
+  Search,
+  SearchCheck,
   Trash2,
   Users,
   Wand2,
@@ -13,9 +18,15 @@ import {
 import { GlassCard } from '@/components/GlassCard'
 import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
+import { RevisarModeloModal } from '@/components/modelos/RevisarModeloModal'
+import { AvisoClonagemInfo } from '@/components/modelos/AvisoClonagemInfo'
 import {
+  FLAG_REVISAO_VISUAL_PDF,
+  precisaRevisaoVisual,
   rotuloAutorModelo,
   type ModeloPessoal,
+  type ModeloPessoalUso,
+  type VariavelModeloPessoal,
 } from '@/lib/modelos-pessoais/client'
 
 const supabase = createBrowserClient(
@@ -34,11 +45,38 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
   const [loading, setLoading] = useState(true)
   const [wizardOpen, setWizardOpen] = useState(false)
   const [gerarModelo, setGerarModelo] = useState<ModeloPessoal | null>(null)
+  const [revisarModelo, setRevisarModelo] = useState<ModeloPessoal | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
+  const [busca, setBusca] = useState('')
+  const [renomeandoId, setRenomeandoId] = useState<string | null>(null)
+  const [nomeEdit, setNomeEdit] = useState('')
+  const [editCampos, setEditCampos] = useState<ModeloPessoal | null>(null)
+  const [varsEdit, setVarsEdit] = useState<VariavelModeloPessoal[]>([])
+  const [historico, setHistorico] = useState<{
+    modelo: ModeloPessoal
+    usos: ModeloPessoalUso[]
+  } | null>(null)
 
   const corTexto = isLight ? '#1E1E1E' : '#fff'
   const corSec = isLight ? '#5E5E5E' : '#9ca3af'
+  const painelBg = isLight ? '#F7F7F7' : 'rgba(0,0,0,0.35)'
+  const borda = isLight ? '1px solid #E8E8E8' : '1px solid rgba(255,255,255,0.08)'
+
+  const filtrados = useMemo(() => {
+    const q = busca.trim().toLowerCase()
+    if (!q) return modelos
+    return modelos.filter(
+      (m) =>
+        m.nome.toLowerCase().includes(q) ||
+        (m.autor_nome || '').toLowerCase().includes(q),
+    )
+  }, [modelos, busca])
+
+  async function tokenAuth() {
+    const { data: { session } } = await supabase.auth.getSession()
+    return session?.access_token
+  }
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -101,8 +139,7 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
     const next = m.visibilidade === 'escritorio' ? 'privado' : 'escritorio'
     setBusyId(m.id)
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const token = session?.access_token
+      const token = await tokenAuth()
       const res = await fetch(`/api/modelos-pessoais/${m.id}`, {
         method: 'PATCH',
         headers: {
@@ -122,9 +159,121 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
     }
   }
 
+  async function salvarNome(m: ModeloPessoal) {
+    const nome = nomeEdit.trim()
+    if (!nome) return
+    setBusyId(m.id)
+    try {
+      const token = await tokenAuth()
+      const res = await fetch(`/api/modelos-pessoais/${m.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ nome }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Erro')
+      setModelos((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...json.modelo } : x)))
+      setRenomeandoId(null)
+      setToast('Nome atualizado.')
+    } catch (e: unknown) {
+      setToast(e instanceof Error ? e.message : 'Erro')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function duplicar(m: ModeloPessoal) {
+    setBusyId(m.id)
+    try {
+      const token = await tokenAuth()
+      const res = await fetch(`/api/modelos-pessoais/${m.id}/duplicar`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Erro')
+      setToast('Modelo duplicado.')
+      void carregar()
+    } catch (e: unknown) {
+      setToast(e instanceof Error ? e.message : 'Erro ao duplicar')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function confirmarVisual(m: ModeloPessoal) {
+    setBusyId(m.id)
+    try {
+      const token = await tokenAuth()
+      const res = await fetch(`/api/modelos-pessoais/${m.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ revisao_visual_confirmada: true }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Erro')
+      setModelos((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...json.modelo } : x)))
+      setToast('Visual confirmado.')
+    } catch (e: unknown) {
+      setToast(e instanceof Error ? e.message : 'Erro')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function abrirHistorico(m: ModeloPessoal) {
+    setBusyId(m.id)
+    try {
+      const token = await tokenAuth()
+      const res = await fetch(`/api/modelos-pessoais/${m.id}?usos=1`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Erro')
+      setHistorico({ modelo: m, usos: json.usos || [] })
+    } catch (e: unknown) {
+      setToast(e instanceof Error ? e.message : 'Erro ao carregar histórico')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function salvarCampos() {
+    if (!editCampos) return
+    setBusyId(editCampos.id)
+    try {
+      const token = await tokenAuth()
+      const res = await fetch(`/api/modelos-pessoais/${editCampos.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ variaveis: varsEdit }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Erro')
+      setModelos((prev) =>
+        prev.map((x) => (x.id === editCampos.id ? { ...x, ...json.modelo } : x)),
+      )
+      setEditCampos(null)
+      setToast('Campos atualizados.')
+    } catch (e: unknown) {
+      setToast(e instanceof Error ? e.message : 'Erro')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <section id="meus-modelos" className="mb-10 scroll-mt-24">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div>
           <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: corTexto }}>
             <Wand2 size={20} color="#D4AF37" /> Meus modelos
@@ -132,6 +281,29 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
           <p className="text-xs mt-1" style={{ color: corSec }}>
             Envie seu próprio modelo de petição — o Marple clona a formatação e troca só as variáveis.
           </p>
+        </div>
+      </div>
+
+      <AvisoClonagemInfo isLight={isLight} className="mb-3 max-w-2xl" />
+
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <div className="relative flex-1 min-w-[180px] max-w-sm">
+          <Search
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2"
+            style={{ color: corSec }}
+          />
+          <input
+            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm"
+            style={{
+              background: isLight ? '#F7F7F7' : 'rgba(255,255,255,0.04)',
+              border: isLight ? '1px solid #E8E8E8' : '1px solid rgba(255,255,255,0.08)',
+              color: corTexto,
+            }}
+            placeholder="Buscar modelo…"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+          />
         </div>
         <button
           type="button"
@@ -146,22 +318,52 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
         <div className="flex justify-center py-10">
           <Loader2 className="animate-spin" size={22} color="#D4AF37" />
         </div>
-      ) : modelos.length === 0 ? (
+      ) : filtrados.length === 0 ? (
         <GlassCard intensity={0.25} style={{ padding: 28 }}>
           <p className="text-sm" style={{ color: corSec }}>
-            Nenhum modelo pessoal ainda. Envie um .docx (preferencial) ou PDF para clonar exatamente o seu padrão.
+            {busca
+              ? 'Nenhum modelo encontrado com esse termo.'
+              : 'Nenhum modelo pessoal ainda. Envie um .docx (preferencial) ou PDF para clonar exatamente o seu padrão.'}
           </p>
         </GlassCard>
       ) : (
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
-          {modelos.map((m) => {
+          {filtrados.map((m) => {
             const ehAutor = !lawyerId || m.autor_id === lawyerId || m.lawyer_id === lawyerId
             const busy = busyId === m.id
+            const revisao = precisaRevisaoVisual(m)
             return (
               <GlassCard key={m.id} intensity={0.35} style={{ padding: 18 }}>
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="min-w-0">
-                    <h3 className="font-bold truncate" style={{ color: corTexto }}>{m.nome}</h3>
+                  <div className="min-w-0 flex-1">
+                    {renomeandoId === m.id ? (
+                      <div className="flex gap-1">
+                        <input
+                          className="flex-1 px-2 py-1 rounded-lg text-sm"
+                          style={{
+                            background: isLight ? '#fff' : 'rgba(0,0,0,0.3)',
+                            border: '1px solid rgba(212,175,55,0.4)',
+                            color: corTexto,
+                          }}
+                          value={nomeEdit}
+                          onChange={(e) => setNomeEdit(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void salvarNome(m)
+                          }}
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          className="text-xs font-bold px-2"
+                          style={{ color: '#D4AF37' }}
+                          onClick={() => void salvarNome(m)}
+                        >
+                          OK
+                        </button>
+                      </div>
+                    ) : (
+                      <h3 className="font-bold truncate" style={{ color: corTexto }}>{m.nome}</h3>
+                    )}
                     <p className="text-[11px] mt-0.5" style={{ color: '#D4AF37' }}>
                       {rotuloAutorModelo(m.autor_nome)}
                     </p>
@@ -179,9 +381,10 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
                 </div>
                 <p className="text-[10px] mb-3" style={{ color: '#777' }}>
                   v{m.versao} · {m.status}
-                  {m.aviso_pdf ? ' · PDF (fidelidade limitada)' : ''}
+                  {revisao ? ` · ${FLAG_REVISAO_VISUAL_PDF}` : m.aviso_pdf ? ' · PDF' : ''}
                   {' · '}
-                  {(m.variaveis || []).length} variáveis
+                  {(m.variaveis || []).length} campos
+                  {typeof m.usos_count === 'number' ? ` · ${m.usos_count} uso(s)` : ''}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {m.status === 'aprovado' && (
@@ -192,6 +395,29 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
                       onClick={() => setGerarModelo(m)}
                     >
                       Usar modelo
+                    </button>
+                  )}
+                  {ehAutor && revisao && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold"
+                      style={{ background: 'rgba(245,158,11,0.15)', color: '#F59E0B' }}
+                      onClick={() => void confirmarVisual(m)}
+                    >
+                      Confirmar visual
+                    </button>
+                  )}
+                  {ehAutor && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs"
+                      style={{ border: '1px solid rgba(212,175,55,0.28)', color: '#D4AF37' }}
+                      onClick={() => setRevisarModelo(m)}
+                      title="Revisar modelo"
+                    >
+                      <SearchCheck size={12} /> Revisar modelo
                     </button>
                   )}
                   {ehAutor && (
@@ -205,6 +431,56 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
                       {m.visibilidade === 'escritorio' ? 'Tornar privado' : 'Liberar escritório'}
                     </button>
                   )}
+                  {ehAutor && (
+                    <button
+                      type="button"
+                      className="p-1.5 rounded-lg"
+                      style={{ color: corSec }}
+                      title="Renomear"
+                      onClick={() => {
+                        setRenomeandoId(m.id)
+                        setNomeEdit(m.nome)
+                      }}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  )}
+                  {ehAutor && (
+                    <button
+                      type="button"
+                      className="p-1.5 rounded-lg"
+                      style={{ color: corSec }}
+                      title="Editar campos"
+                      onClick={() => {
+                        setEditCampos(m)
+                        setVarsEdit([...(m.variaveis || [])])
+                      }}
+                    >
+                      <Wand2 size={14} />
+                    </button>
+                  )}
+                  {ehAutor && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="p-1.5 rounded-lg"
+                      style={{ color: corSec }}
+                      title="Duplicar"
+                      onClick={() => void duplicar(m)}
+                    >
+                      <Copy size={14} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="p-1.5 rounded-lg"
+                    style={{ color: corSec }}
+                    title="Histórico de uso"
+                    onClick={() => void abrirHistorico(m)}
+                  >
+                    <History size={14} />
+                  </button>
                   {ehAutor && (
                     <button
                       type="button"
@@ -242,6 +518,118 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
           modelo={gerarModelo}
           isLight={isLight}
         />
+      )}
+
+      {revisarModelo && (
+        <RevisarModeloModal
+          open={Boolean(revisarModelo)}
+          modelo={revisarModelo}
+          isLight={isLight}
+          onClose={() => setRevisarModelo(null)}
+          onAtualizado={(m) => {
+            setRevisarModelo(m)
+            setModelos((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)))
+            setToast('Modelo atualizado após revisão.')
+          }}
+        />
+      )}
+
+      {editCampos && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.55)' }}
+          onClick={() => setEditCampos(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[85vh] overflow-hidden rounded-2xl flex flex-col"
+            style={{ background: isLight ? '#fff' : '#141820', border: borda }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 font-bold text-sm" style={{ color: corTexto }}>
+              Campos do modelo — {editCampos.nome}
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 space-y-2 pb-3">
+              {varsEdit.map((v, idx) => (
+                <div
+                  key={`${v.chave}-${idx}`}
+                  className="p-3 rounded-xl space-y-2"
+                  style={{ background: painelBg, border: borda }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      className="flex-1 text-xs px-2 py-1 rounded-lg"
+                      style={{ background: 'transparent', border: borda, color: corTexto }}
+                      value={v.rotulo}
+                      onChange={(e) => {
+                        const next = [...varsEdit]
+                        next[idx] = { ...v, rotulo: e.target.value }
+                        setVarsEdit(next)
+                      }}
+                    />
+                    <label className="flex items-center gap-1 text-[10px]" style={{ color: corSec }}>
+                      <input
+                        type="checkbox"
+                        checked={v.variavel !== false}
+                        onChange={(e) => {
+                          const next = [...varsEdit]
+                          next[idx] = { ...v, variavel: e.target.checked }
+                          setVarsEdit(next)
+                        }}
+                      />
+                      Variável
+                    </label>
+                  </div>
+                  <p className="text-[10px]" style={{ color: corSec }}>
+                    Ex.: {v.valor_exemplo || '—'}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="px-4 py-3 flex justify-end gap-2">
+              <button type="button" className="text-xs px-3 py-2" style={{ color: corSec }} onClick={() => setEditCampos(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="btn-gold px-4 py-2 rounded-xl text-xs font-bold" onClick={() => void salvarCampos()}>
+                Salvar campos
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {historico && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.55)' }}
+          onClick={() => setHistorico(null)}
+        >
+          <div
+            className="w-full max-w-md max-h-[80vh] overflow-hidden rounded-2xl flex flex-col"
+            style={{ background: isLight ? '#fff' : '#141820', border: borda }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 font-bold text-sm" style={{ color: corTexto }}>
+              Histórico — {historico.modelo.nome}
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-2">
+              {historico.usos.length === 0 ? (
+                <p className="text-xs" style={{ color: corSec }}>Ainda não foi gerado para nenhum cliente.</p>
+              ) : (
+                historico.usos.map((u) => (
+                  <div key={u.id} className="text-xs p-2 rounded-lg" style={{ background: painelBg, color: corTexto }}>
+                    <strong>{u.cliente_nome || 'Sem cliente'}</strong>
+                    <span style={{ color: corSec }}>
+                      {' '}· {u.formato} · {new Date(u.created_at).toLocaleString('pt-BR')}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+            <button type="button" className="mx-4 mb-4 text-xs py-2" style={{ color: corSec }} onClick={() => setHistorico(null)}>
+              Fechar
+            </button>
+          </div>
+        </div>
       )}
 
       {toast && (

@@ -47,8 +47,7 @@ export function OfficeSelector({
   }, [pathname, isAllMode, accessible, setSelectedOfficeId])
 
   if (loading || accessible.length === 0) return null
-  // Só mostra seletor se há mais de um escritório OU matriz com visão Todos
-  if (accessible.length < 2 && !isMatrizGestor) return null
+  // Sempre mostra o seletor quando há escritório acessível (mesmo que só um).
 
   const labelAberto = isAllMode
     ? 'Todos os meus escritórios'

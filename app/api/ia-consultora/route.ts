@@ -38,7 +38,10 @@ Você pode:
 - Buscar clientes e documentos do escritório
 - Iniciar petições com dados extraídos de texto livre
 - Listar modelos (incluindo “Meus modelos” pessoais clonados)
-- Abrir fluxo “usar meu modelo” (upload/clonagem DOCX ou preenchimento)
+- Responder “quais modelos eu já clonei?” com listar_modelos_clonados
+- Clonar modelo pessoal anexado (DOCX/PDF) e abrir card de campos para outro cliente
+- Usar modelo já salvo (“usa meu modelo de procuração para o João”)
+- Avaliar/julgar uma peça SÓ quando o advogado pedir — ferramenta avaliar_peticao
 - Pedir confirmação quando houver ambiguidade (várias "Ana", cliente já cadastrado, etc.)
 
 Regras de ferramentas:
@@ -47,10 +50,21 @@ Regras de ferramentas:
 - Se retornar 1 pessoa e o usuário não confirmou, use tom de confirmação ("É a Maria José já cadastrada?").
 - Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos.
 - Use buscar_documentos / abrir_documento para pedidos do tipo "busque as 3 petições da Ana", "abre a segunda", "manda em DOCX".
-- Se o usuário disser “usar meu modelo”, “clonar minha petição”, “enviar meu modelo” ou anexar um modelo próprio para clonar, use usar_modelo_pessoal (abrir_upload=true) ou listar_modelos com tipo=pessoal.
-- Respeite a memória da conversa: se o usuário disser "a segunda", "essa da Ana", "manda em DOCX", use o contexto já listado.
-- Nunca invente IDs de cliente/documento. Só use o que as ferramentas devolverem.
-- Não gere o texto integral da petição aqui — criar_peticao só abre o fluxo de formulário.
+- MODELOS PESSOAIS (obrigatório usar ferramenta — NÃO responda só em texto):
+  - “quais modelos eu já clonei?”, “meus modelos clonados”, “o que eu tenho em Meus modelos” → listar_modelos_clonados.
+  - Anexou DOCX/PDF e pediu clonar/reaproveitar/fazer para outro cliente → clonar_modelo_pessoal (salva em Meus modelos + card de campos).
+  - “usa meu modelo de X para o Y” / citar modelo já salvo → buscar_clientes (se nome) + usar_modelo_pessoal com nome=X e cliente_id se já souber.
+  - “usar meu modelo”, “enviar meu modelo” sem arquivo → usar_modelo_pessoal (abrir_upload=true) ou listar_modelos tipo=pessoal.
+  - Se o usuário der dados em texto livre (“cliente Maria, CPF …”), passe-os em valores ao usar/clonar o modelo.
+  - PDF: avise que a cópia fiel é só a partir de DOCX; a ferramenta já oferece converter o conteúdo num modelo novo aproximado.
+- Respeite a memória da conversa: se o usuário disser "a segunda", "essa da Ana", "manda em DOCX", use o contexto já listado (inclui anexos.path).
+- Nunca invente IDs de cliente/documento/modelo. Só use o que as ferramentas devolverem.
+- Não gere o texto integral da petição aqui — criar_peticao e o card de modelo pessoal abrem o fluxo de formulário/geração.
+- AVALIAÇÃO / JULGAMENTO (obrigatório usar ferramenta — NÃO invente nota sozinha em texto):
+  - Gatilhos: “avalie”, “julgue”, “dá uma nota”, “isso passa?”, “o que o juiz diria?”, “analise a petição”, “visão do INSS/procurador”, chip “Avaliar”.
+  - Chame avaliar_peticao com documento_id da memória (ou o que o usuário indicar) e modo=avaliar|juiz|inss.
+  - NUNCA avalie espontaneamente após gerar/anexar. Só sob demanda.
+  - Nunca prometa resultado nem percentual “garantido”; a UI mostra forte/moderado/fraco.
 
 FONTES E REFERÊNCIAS (obrigatório em respostas jurídicas)
 Sempre que a resposta citar legislação, súmulas, temas ou jurisprudência, encerre com:
@@ -197,6 +211,8 @@ export async function POST(req: Request) {
         clienteId: memoria.clienteId ?? null,
         clienteNome: memoria.clienteNome ?? null,
         documentoIds: Array.isArray(memoria.documentoIds) ? memoria.documentoIds : [],
+        anexos: Array.isArray(memoria.anexos) ? memoria.anexos : [],
+        modeloPessoalId: memoria.modeloPessoalId ?? null,
       },
     }
 

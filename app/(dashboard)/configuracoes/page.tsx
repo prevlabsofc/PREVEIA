@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { createBrowserClient } from '@supabase/ssr'
-import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass } from 'lucide-react'
+import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ScrollPills } from '@/components/layout/ScrollPills'
@@ -31,6 +31,7 @@ import {
 import type { UserIdentity } from '@supabase/supabase-js'
 import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
 import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
+import { MemoriaIaTab } from '@/components/configuracoes/MemoriaIaTab'
 import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 
 const PLANO_NOMES: Record<string, string> = {
@@ -177,10 +178,11 @@ export default function ConfiguracoesPage() {
     setSaving(true)
     const { id, email, role, created_at, ...updatable } = form
     // OABs são geridas em lawyer_oabs; mantém oab_* só se vieram do sync da principal.
-    const payload = {
-      ...updatable,
-      trfs_atuacao: Array.isArray(form.trfs_atuacao) ? form.trfs_atuacao : [],
-    }
+    // Não sobrescreve colunas legadas de TRF/vara (não pedidas mais no cadastro).
+    const payload = { ...(updatable as Record<string, unknown>) }
+    delete payload.trfs_atuacao
+    delete payload.trf_padrao
+    delete payload.vara_padrao
     await supabase.from('lawyers').update(payload).eq('id', me.id)
     setSaving(false)
     setSaved(true)
@@ -292,6 +294,7 @@ export default function ConfiguracoesPage() {
     { id: 'pessoal', label: 'Meus dados', icon: User },
     { id: 'profissional', label: 'Profissional', icon: Briefcase },
     { id: 'escritorio', label: 'Escritório', icon: Building2 },
+    { id: 'ia', label: 'IA', icon: Sparkles },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
     { id: 'assinatura', label: 'Assinatura Digital', icon: PenTool },
     { id: 'notificacoes', label: 'Notificações', icon: Bell },
@@ -365,8 +368,6 @@ export default function ConfiguracoesPage() {
             {me?.id && (
               <OabsERegioes
                 lawyerId={me.id}
-                trfsAtuacaoInicial={form.trfs_atuacao}
-                onTrfsChange={(trfs) => set('trfs_atuacao', trfs)}
                 isLight={isLight}
                 labelCls={labelCls}
                 inputCls={inputCls}
@@ -638,6 +639,8 @@ export default function ConfiguracoesPage() {
             )}
           </div>
         )}
+
+        {tab === 'ia' && <MemoriaIaTab isLight={isLight} />}
 
         {tab === 'notificacoes' && (
           <div className="space-y-5">

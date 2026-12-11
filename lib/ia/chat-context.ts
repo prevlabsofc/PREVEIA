@@ -174,14 +174,38 @@ export function enxugarToolResult(name: string, result: unknown): unknown {
     case 'listar_modelos':
       if (Array.isArray(r.modelos)) {
         return {
+          ui: r.ui,
+          prompt: r.prompt,
           modelos: (r.modelos as Record<string, unknown>[]).slice(0, 15).map((m) => ({
             id: m.id,
             nome: m.nome ?? m.title,
             tipo: m.tipo,
+            origem: m.origem,
+            pessoal: m.pessoal,
           })),
         }
       }
       break
+    case 'clonar_modelo_pessoal':
+    case 'usar_modelo_pessoal':
+      return {
+        ui: r.ui,
+        prompt: r.prompt,
+        modelo_id: r.modelo_id,
+        modelo: r.modelo,
+        variaveis: Array.isArray(r.variaveis)
+          ? (r.variaveis as unknown[]).slice(0, 40)
+          : undefined,
+        valores: r.valores,
+        cliente_id: r.cliente_id,
+        cliente_nome: r.cliente_nome,
+        aviso_pdf: r.aviso_pdf,
+        aviso: r.aviso,
+        abrir_upload: r.abrir_upload,
+        salvo: r.salvo,
+        mensagem: r.mensagem,
+        error: r.error,
+      }
     default:
       break
   }

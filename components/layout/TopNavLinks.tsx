@@ -13,20 +13,23 @@ export type TopNavItem = {
 }
 
 type Props = {
-  items: TopNavItem[]
+  /** Itens sempre tentados na barra (Dashboard…Ajustes). */
+  primary: TopNavItem[]
+  /** Itens que ficam em "Mais ▾" (Minha Equipe, Tarefas, etc.). */
+  mais: TopNavItem[]
   pathname: string
   isLight: boolean
 }
 
 /**
- * Menu do topo em uma linha: o que não cabe vai para "Mais ▾".
- * Em viewports estreitas o layout mostra o hambúrguer; este bloco
- * permanece em uma linha com nowrap.
+ * Menu do topo: primários na linha + seletor de Escritório após Petição.
+ * Secundários sempre em "Mais ▾". Se a largura não couber, overflow dos
+ * primários também cai em Mais.
  */
-export function TopNavLinks({ items, pathname, isLight }: Props) {
+export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
   const wrapRef = useRef<HTMLElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
-  const [visibleCount, setVisibleCount] = useState(items.length)
+  const [visibleCount, setVisibleCount] = useState(primary.length)
   const [maisOpen, setMaisOpen] = useState(false)
   const maisRef = useRef<HTMLDivElement>(null)
 
@@ -51,12 +54,13 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
       const available = wrap.clientWidth
       const kids = Array.from(measure.querySelectorAll<HTMLElement>('[data-measure-item]'))
       if (!kids.length) {
-        setVisibleCount(items.length)
+        setVisibleCount(primary.length)
         return
       }
 
       const officeEl = measure.querySelector<HTMLElement>('[data-measure-office]')
       const officeW = officeEl ? officeEl.offsetWidth + 4 : 0
+      const needMaisAlways = mais.length > 0
       const maisBtnWidth = 88
       const gap = 4
       let used = officeW
@@ -65,8 +69,8 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
       for (let i = 0; i < kids.length; i++) {
         const w = kids[i]!.offsetWidth
         const next = used + (count > 0 || officeW > 0 ? gap : 0) + w
-        const remaining = kids.length - (i + 1)
-        const needMais = remaining > 0
+        const remainingPrimary = kids.length - (i + 1)
+        const needMais = needMaisAlways || remainingPrimary > 0
         const limit = needMais ? available - maisBtnWidth - gap : available
         if (next <= limit) {
           used = next
@@ -79,7 +83,7 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
       if (count === 0 && kids.length > 0 && kids[0]!.offsetWidth + officeW <= available) {
         count = 1
       }
-      setVisibleCount(Math.min(count, items.length))
+      setVisibleCount(Math.min(count, primary.length))
     }
 
     recalc()
@@ -90,11 +94,17 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
       ro.disconnect()
       window.removeEventListener('resize', recalc)
     }
-  }, [items])
+  }, [primary, mais.length])
 
-  const visible = items.slice(0, visibleCount)
-  const overflow = items.slice(visibleCount)
+  const visible = primary.slice(0, visibleCount)
+  const overflowPrimary = primary.slice(visibleCount)
+  const dropdownItems = [...overflowPrimary, ...mais]
   const officeAfterHref = '/agentes'
+  const showOfficeInBar =
+    visible.some((i) => i.href === officeAfterHref) ||
+    overflowPrimary.some((i) => i.href === officeAfterHref) ||
+    // Petição filtrada por módulo: ainda mostra o seletor na barra
+    !primary.some((i) => i.href === officeAfterHref)
 
   return (
     <nav
@@ -110,7 +120,7 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
         className="absolute left-0 top-0 flex items-center gap-1 whitespace-nowrap"
         style={{ visibility: 'hidden', pointerEvents: 'none', height: 0, overflow: 'hidden' }}
       >
-        {items.map((item) => (
+        {primary.map((item) => (
           <span
             key={`m-${item.href}`}
             data-measure-item
@@ -149,12 +159,12 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
         )
       })}
 
-      {/* Se Petição ficou no overflow, ainda mostra o seletor na linha */}
-      {overflow.some((i) => i.href === officeAfterHref) && (
+      {/* Petição no overflow ou sem Petição no primary: seletor na linha */}
+      {showOfficeInBar && !visible.some((i) => i.href === officeAfterHref) && (
         <OfficeSelector isLight={isLight} compactBelow="xl" />
       )}
 
-      {overflow.length > 0 && (
+      {dropdownItems.length > 0 && (
         <div ref={maisRef} className="relative flex-shrink-0">
           <button
             type="button"
@@ -175,7 +185,7 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
                 border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)',
               }}
             >
-              {overflow.map((item) => {
+              {dropdownItems.map((item) => {
                 const active = pathname === item.href
                 return (
                   <Link

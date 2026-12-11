@@ -49,7 +49,9 @@ export type PeticaoFormStepHandlers = {
   onEscolherAgente: (agente: AgenteCatalogItem, grupo: GrupoAgentesDef) => void
   onContinuarSecao: (patch?: Partial<PeticaoFormStepData>) => void
   onEditarSecao: (step: PeticaoFormStepData['step']) => void
-  onGerar: () => void
+  onGerar: (opts?: { usarMemoria?: boolean }) => void
+  /** Abre o modelo pessoal sugerido (Meus modelos) em vez do fluxo padrão. */
+  onUsarModeloProprio?: (modeloId: string) => void
   onCancelarFluxo: () => void
   onChangeForm: (patch: Record<string, string>) => void
   onSelecionarCliente: (clienteId: string) => void
@@ -68,6 +70,12 @@ export type PeticaoFormStepHandlers = {
   onPreencherCampo?: (step: PeticaoFormStepData['step'], fieldKey?: string) => void
   /** Lista de avisos de campos obrigatórios no resumo. */
   avisosResumo?: { campo: string; label: string; step: PeticaoFormStepData['step'] }[]
+  /** Chip Avaliar após gerar a peça (só sob demanda). */
+  onAvaliarPecaGerada?: (opts: {
+    documentId?: string | null
+    textoPeticao?: string | null
+    agentKey?: string | null
+  }) => void
 }
 
 export function PeticaoFormStepView({
@@ -249,6 +257,26 @@ export function PeticaoFormStepView({
             >
               <FileText size={14} /> Abrir em Documentos
             </Link>
+            {handlers.onAvaliarPecaGerada && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
+                style={{
+                  border: '1px solid rgba(212,175,55,0.35)',
+                  color: '#D4AF37',
+                  background: 'rgba(212,175,55,0.08)',
+                }}
+                onClick={() =>
+                  handlers.onAvaliarPecaGerada?.({
+                    documentId: data.documentId,
+                    textoPeticao: textoLimpo,
+                    agentKey: data.agentKey,
+                  })
+                }
+              >
+                Avaliar
+              </button>
+            )}
           </div>
         ) : null}
         {data.error ? (
@@ -350,7 +378,63 @@ export function PeticaoFormStepView({
                   </button>
                 </div>
               ))}
-              <PeticaoContinuarBtn onClick={() => handlers.onGerar()} label="Gerar petição" />
+              {(data.memoriaAviso || data.modeloProprioSugestao) && (
+                <div
+                  className="rounded-xl p-3 space-y-2"
+                  style={{
+                    background: 'rgba(212,175,55,0.08)',
+                    border: '1px solid rgba(212,175,55,0.3)',
+                  }}
+                >
+                  {data.memoriaAviso && (
+                    <p className="text-[11px]" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
+                      {data.memoriaAviso}
+                    </p>
+                  )}
+                  {data.modeloProprioSugestao && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px]" style={{ color: isLight ? '#333' : '#ddd' }}>
+                        Você tem um modelo próprio para isso. Usar ele?
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          className="text-[10px] font-bold px-2.5 py-1 rounded-lg"
+                          style={{ background: '#D4AF37', color: '#18213A' }}
+                          onClick={() =>
+                            handlers.onUsarModeloProprio?.(data.modeloProprioSugestao!.id)
+                          }
+                        >
+                          Usar meu modelo
+                        </button>
+                        <button
+                          type="button"
+                          className="text-[10px] font-bold px-2.5 py-1 rounded-lg"
+                          style={{
+                            background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+                            color: isLight ? '#333' : '#ccc',
+                          }}
+                          onClick={() => handlers.onGerar({ usarMemoria: true })}
+                        >
+                          Usar o padrão do Marple
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="text-[10px] underline"
+                    style={{ color: '#888' }}
+                    onClick={() => handlers.onGerar({ usarMemoria: false })}
+                  >
+                    Gerar sem minha memória
+                  </button>
+                </div>
+              )}
+              <PeticaoContinuarBtn
+                onClick={() => handlers.onGerar({ usarMemoria: data.usarMemoria !== false })}
+                label="Gerar petição"
+              />
             </div>
           )}
         </FormSection>

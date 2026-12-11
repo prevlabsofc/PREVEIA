@@ -4,10 +4,12 @@
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import {
+  listarUsosModelo,
   listarVersoesModelo,
   normalizeModeloPessoal,
   obterModeloPessoal,
 } from '@/lib/modelos-pessoais/repositorio'
+import { listarRevisoesDoModelo } from '@/lib/modelos-pessoais/revisao-repositorio'
 import { BUCKET_MODELOS_PESSOAIS, type VisibilidadeModeloPessoal } from '@/lib/modelos-pessoais/tipos'
 
 export const runtime = 'nodejs'
@@ -28,6 +30,18 @@ export async function GET(
   if (url.searchParams.get('versoes') === '1') {
     const versoes = await listarVersoesModelo(contexto.sessao.supabase, id)
     return Response.json({ modelo: data, versoes: versoes.data })
+  }
+  if (url.searchParams.get('revisoes') === '1') {
+    const revisoes = await listarRevisoesDoModelo(contexto.sessao.supabase, id)
+    return Response.json({ modelo: data, revisoes: revisoes.data })
+  }
+  if (url.searchParams.get('usos') === '1') {
+    const usos = await listarUsosModelo(contexto.sessao.supabase, id)
+    return Response.json({
+      modelo: data,
+      usos: usos.data,
+      usos_count: data.usos_count ?? usos.data.length,
+    })
   }
   return Response.json({ modelo: data })
 }
@@ -62,6 +76,7 @@ export async function PATCH(
     visibilidade?: VisibilidadeModeloPessoal
     status?: 'rascunho' | 'aprovado' | 'arquivado'
     variaveis?: unknown
+    revisao_visual_confirmada?: boolean
   }
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
@@ -79,6 +94,9 @@ export async function PATCH(
   }
   if (body.status) patch.status = body.status
   if (body.variaveis) patch.variaveis = body.variaveis
+  if (typeof body.revisao_visual_confirmada === 'boolean') {
+    patch.revisao_visual_confirmada = body.revisao_visual_confirmada
+  }
 
   const { data, error } = await supabase
     .from('modelos_pessoais')

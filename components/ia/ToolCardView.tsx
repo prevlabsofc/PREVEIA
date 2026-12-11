@@ -3,8 +3,13 @@
 import { Download, Eye, FileText, User } from 'lucide-react'
 import Link from 'next/link'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
+import { PreencherModeloPessoalCard } from '@/components/ia/PreencherModeloPessoalCard'
+import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { PeticaoAvaliacao } from '@/components/peticao/PeticaoAvaliacao'
 import type { IaToolCard } from '@/lib/ia-message'
 import type { AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
+import type { ModoAvaliacao } from '@/lib/ia/avaliacao-peca'
 
 export type ToolCardHandlers = {
   onEscolherCliente: (id: string, nome: string) => void
@@ -19,9 +24,23 @@ export type ToolCardHandlers = {
   onAcaoAnexo: (acao: 'corrigir' | 'atualizar' | 'adaptar' | 'gerar_nova') => void
   onCancelarAnexo: () => void
   onUsarModeloPessoal?: (opts: { modeloId?: string | null; abrirUpload?: boolean }) => void
+  onEscolherModeloLista?: (modeloId: string, nome: string, pessoal?: boolean) => void
+  onPatchPreencherModelo?: (
+    patch: Partial<Extract<IaToolCard, { kind: 'preencher_modelo_pessoal' }>>,
+  ) => void
+  onCarregarClienteModelo?: (clienteId: string) => Promise<Record<string, string> | null>
   onAbrirImportClientes?: (card: Extract<IaToolCard, { kind: 'importar_clientes' }>) => void
   onCancelarImportClientes?: () => void
   onTentarNovamenteCota?: () => void
+  /** Chip Avaliar em documento aberto / anexo / pós-geração. */
+  onAvaliarPeca?: (opts: {
+    documentId?: string | null
+    modo?: ModoAvaliacao
+    textoPeticao?: string | null
+    anexosTexto?: string | null
+    agentType?: string | null
+  }) => void
+  onAplicarSugestaoAvaliacao?: (atual: string, proposto: string) => void
 }
 
 export function ToolCardView({
@@ -38,7 +57,8 @@ export function ToolCardView({
     card.status === 'cancelled' ||
     card.status === 'assumido' ||
     card.status === 'corrigido' ||
-    card.status === 'confirmed'
+    card.status === 'confirmed' ||
+    card.status === 'gerado'
 
   if (card.kind === 'escolher_cliente' || card.kind === 'confirmar_cliente') {
     return (
@@ -194,7 +214,7 @@ export function ToolCardView({
             {d.trecho}
           </pre>
         )}
-        <div className="flex gap-2 mt-2">
+        <div className="flex flex-wrap gap-2 mt-2">
           <Link
             href={`/documentos?id=${d.id}`}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
@@ -205,6 +225,22 @@ export function ToolCardView({
           >
             Abrir no editor
           </Link>
+          {handlers.onAvaliarPeca && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
+              onClick={() =>
+                handlers.onAvaliarPeca?.({
+                  documentId: d.id,
+                  modo: 'avaliar',
+                  agentType: d.agentType,
+                })
+              }
+            >
+              Avaliar
+            </button>
+          )}
         </div>
       </PeticaoChatCard>
     )
@@ -217,17 +253,32 @@ export function ToolCardView({
           {card.prompt}
         </p>
         <ul className="space-y-1.5">
-          {card.modelos.map((m) => (
-            <li key={m.id} className="text-xs flex items-center justify-between gap-2">
-              <span>{m.nome}</span>
-              <span style={{ color: '#888' }}>
-                {m.tipo} · {m.origem}
-              </span>
-            </li>
-          ))}
+          {card.modelos.map((m) => {
+            const pessoal = m.origem?.includes('pessoal') || m.id.length === 36
+            return (
+              <li key={m.id} className="text-xs flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate">{m.nome}</span>
+                <span className="flex items-center gap-2 flex-shrink-0">
+                  <span style={{ color: '#888' }}>
+                    {m.tipo} · {m.origem}
+                  </span>
+                  {!done && pessoal && !String(m.id).startsWith('padrao:') && (
+                    <button
+                      type="button"
+                      className="px-2 py-1 rounded-lg text-[10px] font-bold"
+                      style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
+                      onClick={() => handlers.onEscolherModeloLista?.(m.id, m.nome, true)}
+                    >
+                      Usar
+                    </button>
+                  )}
+                </span>
+              </li>
+            )
+          })}
         </ul>
-        <Link href="/modelos" className="inline-block mt-2 text-[11px] font-bold" style={{ color: '#D4AF37' }}>
-          Abrir modelos →
+        <Link href="/modelos#meus-modelos" className="inline-block mt-2 text-[11px] font-bold" style={{ color: '#D4AF37' }}>
+          Abrir Meus modelos →
         </Link>
       </PeticaoChatCard>
     )
@@ -439,6 +490,21 @@ export function ToolCardView({
                 {label}
               </button>
             ))}
+            {handlers.onAvaliarPeca && (
+              <button
+                type="button"
+                className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold"
+                style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
+                onClick={() =>
+                  handlers.onAvaliarPeca?.({
+                    modo: 'avaliar',
+                    agentType: a.beneficio || a.tipoPeca || null,
+                  })
+                }
+              >
+                Avaliar
+              </button>
+            )}
             <button
               type="button"
               className="px-2.5 py-1.5 rounded-lg text-[10px]"
@@ -453,9 +519,64 @@ export function ToolCardView({
     )
   }
 
+  if (card.kind === 'avaliacao_peca') {
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title="Avaliação da peça"
+        done={card.status === 'cancelled'}
+      >
+        <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
+          {card.prompt}
+        </p>
+        {card.status === 'error' && card.erro && (
+          <p className="text-[11px]" style={{ color: '#F87171' }}>
+            {card.erro}
+          </p>
+        )}
+        {(card.status === 'loading' || card.status === 'ready' || !card.status) &&
+          (card.documentId || card.textoPeticao) && (
+            <PeticaoAvaliacao
+              text={card.textoPeticao || ''}
+              onTextChange={(t) => {
+                if (card.textoPeticao != null) {
+                  handlers.onAplicarSugestaoAvaliacao?.(card.textoPeticao, t)
+                }
+              }}
+              documentId={card.documentId}
+              agentType={card.agentType}
+              anexosTexto={card.anexosTexto}
+              isLight={isLight}
+              autoStart
+              modoInicial={card.modo}
+            />
+          )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'preencher_modelo_pessoal') {
+    return (
+      <PreencherModeloPessoalCard
+        card={card}
+        isLight={isLight}
+        handlers={{
+          onPatch: (patch) => handlers.onPatchPreencherModelo?.(patch),
+          onCarregarCliente: handlers.onCarregarClienteModelo,
+        }}
+      />
+    )
+  }
+
   if (card.kind === 'usar_modelo_pessoal') {
     return (
       <PeticaoChatCard isLight={isLight} title="Meu modelo" done={done}>
+        <p className="flex items-start gap-1.5 text-[11px] mb-2" style={{ color: '#9CA3AF' }}>
+          <span aria-hidden>ⓘ</span>
+          <span>
+            Cópia fiel (mesmo layout) só com Word (.docx). PDF vira um modelo novo parecido — revise o visual.
+          </span>
+        </p>
         <p className="text-xs mb-2" style={{ color: '#888' }}>
           {card.prompt}
         </p>
@@ -483,7 +604,7 @@ export function ToolCardView({
             >
               {card.abrirUpload ? 'Enviar meu modelo' : 'Preencher variáveis'}
             </button>
-            <Link href="/modelos" className="px-3 py-1.5 rounded-lg text-[11px] font-bold" style={{ color: '#D4AF37' }}>
+            <Link href="/modelos#meus-modelos" className="px-3 py-1.5 rounded-lg text-[11px] font-bold" style={{ color: '#D4AF37' }}>
               Abrir Meus modelos →
             </Link>
           </div>
@@ -568,7 +689,42 @@ export function ToolCardView({
     )
   }
 
+  if (card.kind === 'cadastro_incompleto') {
+    return (
+      <CadastroIncompletoNoChat
+        isLight={isLight}
+        nomeArea={card.nomeArea || 'esta ação'}
+        done={done}
+      />
+    )
+  }
+
   return null
+}
+
+function CadastroIncompletoNoChat({
+  isLight,
+  nomeArea,
+  done,
+}: {
+  isLight: boolean
+  nomeArea: string
+  done: boolean
+}) {
+  const { progresso, atuarSemEscritorio, refresh } = useCadastroIncompleto()
+  if (done || !progresso || progresso.completo) return null
+  return (
+    <CadastroIncompletoCard
+      progresso={progresso}
+      nomeArea={nomeArea}
+      isLight={isLight}
+      compact
+      onAtuarSemEscritorio={async () => {
+        const ok = await atuarSemEscritorio()
+        if (ok) await refresh()
+      }}
+    />
+  )
 }
 
 /** Modal simples de ciência para "Gerar mesmo assim". */

@@ -56,6 +56,7 @@ import { getIsSuperAdmin } from '@/lib/auth/super-admin'
 import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
+import { CadastroIncompletoProvider } from '@/components/cadastro/CadastroIncompletoProvider'
 import { TopNavLinks } from '@/components/layout/TopNavLinks'
 import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
@@ -108,6 +109,7 @@ interface Lawyer {
   docs_limit: number
   docs_trial_used: number
   logo_url?: string
+  selfie_url?: string | null
   office_id?: string | null
   office_role?: string | null
   cargo?: string | null
@@ -272,6 +274,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           const { data: of } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
           office = (of as Record<string, unknown>) || null
         }
+
+        // Dono com etapa "Como você atua?" pendente → onboarding (convidados não entram).
+        // Só redireciona quando a flag é explicitamente false (após migration + create).
+        const precisaOnboardingAtuacao =
+          Boolean((lawyer as Record<string, unknown>)._needs_onboarding_atuacao) ||
+          (office &&
+            office.owner_id === user.id &&
+            office.onboarding_escritorio_concluido === false)
+        if (precisaOnboardingAtuacao) {
+          router.replace('/onboarding')
+          return
+        }
+
         const { data: oabs } = await supabase
           .from('lawyer_oabs')
           .select('numero, uf, is_principal, tipo')
@@ -717,7 +732,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     },
   ].filter((section) => section.items.length > 0)
 
-  const topNav = filtrarPorModulos(
+  const topNavPrimary = filtrarPorModulos(
     [
       { href: '/dashboard', label: 'Dashboard', tour: 'dashboard' },
       { href: '/institucional', label: 'Institucional', tour: 'institucional' },
@@ -725,7 +740,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/agentes', label: 'Petição', tour: 'peticao' },
       { href: '/clientes', label: 'Clientes', tour: 'clientes' },
       { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
-      // Itens secundários — normalmente caem em "Mais ▾"
+    ],
+    modulosAtivos
+  )
+
+  const topNavMais = filtrarPorModulos(
+    [
       { href: '/equipe', label: 'Minha Equipe' },
       { href: '/tarefas', label: 'Tarefas' },
       { href: '/chat', label: 'Chat Interno' },
@@ -751,6 +771,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <OfficeProvider>
+    <CadastroIncompletoProvider>
     <PeticaoGateProvider>
     <MembroPerfilProvider>
     <div className="flex min-h-screen min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
@@ -904,7 +925,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           initials={initials}
           name={lawyer?.name}
           email={lawyer?.email}
-          logoUrl={lawyer?.logo_url}
+          logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
           showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
           themePref={themePref}
           onThemeChange={(pref) => void persistThemePreference(pref)}
@@ -969,7 +990,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               />
             </div>
             <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
-            <TopNavLinks items={topNav} pathname={pathname} isLight={isLight} />
+            <TopNavLinks
+              primary={topNavPrimary}
+              mais={topNavMais}
+              pathname={pathname}
+              isLight={isLight}
+            />
             <div className="flex items-center gap-2 ml-auto relative flex-shrink-0">
               {showSearch && (
                 <div className="absolute right-0 top-12 w-80 z-50">
@@ -1093,7 +1119,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 initials={initials}
                 name={lawyer?.name}
                 email={lawyer?.email}
-                logoUrl={lawyer?.logo_url}
+                logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
                 showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
                 themePref={themePref}
                 onThemeChange={(pref) => void persistThemePreference(pref)}
@@ -1213,6 +1239,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     </div>
     </MembroPerfilProvider>
     </PeticaoGateProvider>
+    </CadastroIncompletoProvider>
     </OfficeProvider>
   )
 }

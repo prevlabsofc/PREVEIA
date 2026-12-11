@@ -4,7 +4,11 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { officeRoleToLegacy, type OfficeMemberRole } from '@/lib/escritorio'
+import {
+  officeRoleToLegacy,
+  type OfficeMemberRole,
+  type TipoAtuacao,
+} from '@/lib/escritorio'
 import { ensureDefaultRoles } from '@/lib/permissions/office-roles'
 
 type LawyerSeed = {
@@ -19,6 +23,12 @@ type LawyerSeed = {
   phone?: string | null
   whatsapp?: string | null
   endereco?: string | null
+}
+
+export type CriarEscritorioOpts = {
+  tipo_atuacao?: TipoAtuacao
+  /** false = ainda precisa da etapa "Como você atua?" */
+  onboarding_escritorio_concluido?: boolean
 }
 
 async function roleIdPorNome(
@@ -38,29 +48,50 @@ async function roleIdPorNome(
 export async function criarEscritorioParaDono(
   supabase: SupabaseClient,
   lawyer: LawyerSeed,
+  opts?: CriarEscritorioOpts,
 ): Promise<{ officeId: string | null; error: string | null }> {
+  const tipo: TipoAtuacao = opts?.tipo_atuacao || 'autonomo'
+  const onboardingConcluido = opts?.onboarding_escritorio_concluido === true
   const nome =
     String(lawyer.office_name || '').trim() ||
     String(lawyer.name || '').trim() ||
-    'Escritório'
+    (tipo === 'autonomo' ? 'Advogado' : 'Escritório')
 
-  const { data: office, error: officeErr } = await supabase
-    .from('offices')
-    .insert({
-      nome,
-      logo_url: lawyer.logo_url || null,
-      cep: lawyer.cep || null,
-      cidade: lawyer.cidade || null,
-      uf: lawyer.estado || null,
-      email_intimacao: lawyer.email || null,
-      email_comercial: lawyer.email || null,
-      telefone: lawyer.phone || lawyer.whatsapp || null,
-      logradouro: lawyer.endereco || null,
-      owner_id: lawyer.id,
-      team_name: 'Equipe',
-    })
-    .select('id')
-    .single()
+  const insertBase: Record<string, unknown> = {
+    nome,
+    logo_url: lawyer.logo_url || null,
+    cep: lawyer.cep || null,
+    cidade: lawyer.cidade || null,
+    uf: lawyer.estado || null,
+    email_intimacao: lawyer.email || null,
+    email_comercial: lawyer.email || null,
+    telefone: lawyer.phone || lawyer.whatsapp || null,
+    logradouro: lawyer.endereco || null,
+    owner_id: lawyer.id,
+    team_name: 'Equipe',
+    tipo_atuacao: tipo,
+    onboarding_escritorio_concluido: onboardingConcluido,
+  }
+
+  let office: { id: string } | null = null
+  let officeErr: { message: string } | null = null
+
+  {
+    const first = await supabase.from('offices').insert(insertBase).select('id').single()
+    office = first.data
+    officeErr = first.error
+  }
+
+  // Colunas novas podem ainda não existir no remoto — retenta sem elas.
+  if (
+    officeErr &&
+    /tipo_atuacao|onboarding_escritorio_concluido/i.test(officeErr.message || '')
+  ) {
+    const { tipo_atuacao: _t, onboarding_escritorio_concluido: _o, ...legacy } = insertBase
+    const retry = await supabase.from('offices').insert(legacy).select('id').single()
+    office = retry.data
+    officeErr = retry.error
+  }
 
   if (officeErr || !office?.id) {
     return { officeId: null, error: officeErr?.message || 'Falha ao criar escritório' }
@@ -79,10 +110,25 @@ export async function criarEscritorioParaDono(
     return { officeId: office.id, error: memErr.message }
   }
 
+  const lawyerPatch: Record<string, unknown> = {
+    office_id: office.id,
+    office_role: 'owner',
+    atuo_sem_sociedade: tipo === 'autonomo',
+  }
+  if (tipo === 'autonomo' && String(lawyer.name || '').trim()) {
+    lawyerPatch.office_name = String(lawyer.name).trim()
+  }
+
   const { error: updErr } = await supabase
     .from('lawyers')
-    .update({ office_id: office.id, office_role: 'owner' })
+    .update(lawyerPatch)
     .eq('id', lawyer.id)
+
+  if (updErr && /atuo_sem_sociedade/i.test(updErr.message || '')) {
+    delete lawyerPatch.atuo_sem_sociedade
+    const retry = await supabase.from('lawyers').update(lawyerPatch).eq('id', lawyer.id)
+    return { officeId: office.id, error: retry.error?.message || null }
+  }
 
   return { officeId: office.id, error: updErr?.message || null }
 }

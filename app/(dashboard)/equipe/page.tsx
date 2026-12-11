@@ -11,8 +11,10 @@ import {
   MembroPerfilPanel,
   type MembroPerfil,
 } from '@/components/institucional/MembroPerfilPanel'
-import { EntrarEscritorioCard } from '@/components/equipe/EntrarEscritorioCard'
 import { EntrarEmEquipePanel } from '@/components/equipe/EntrarEmEquipePanel'
+import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { legacyToOfficeRole, type Office } from '@/lib/escritorio'
 import { nomeExibicao } from '@/lib/nome-exibicao'
@@ -30,6 +32,12 @@ const supabase = createBrowserClient(
 )
 
 export default function EquipePage() {
+  const {
+    progresso: progressoCadastro,
+    atuarSemEscritorio,
+    refresh: refreshCadastro,
+  } = useCadastroIncompleto()
+  const officeScope = useOfficeScopeOptional()
   const [loading, setLoading] = useState(true)
   const [isLight, setIsLight] = useState(false)
   const [isDono, setIsDono] = useState(false)
@@ -122,9 +130,13 @@ export default function EquipePage() {
     if (office) {
       setOfficeNome((office as Office).nome || '')
       setTeamName((office as Office).team_name || 'Equipe')
+      const isOwner = (office as { owner_id?: string | null }).owner_id === user.id
       const meuPapel = (memRows || []).find((m) => m.lawyer_id === user.id)
-      if (meuPapel) setIsDono(meuPapel.role === 'dono')
+      if (isOwner || meuPapel?.role === 'dono' || perms.isDono) setIsDono(true)
     }
+
+    // Owner = offices.owner_id (fonte da verdade) — marca membership localmente na UI.
+    const ownerId = (office as { owner_id?: string | null } | null)?.owner_id
 
     const rolesById = new Map(rolesList.map((r) => [r.id, r]))
     const lawyerIds = (memRows || []).map((m) => m.lawyer_id)
@@ -168,7 +180,8 @@ export default function EquipePage() {
       for (const m of memRows || []) {
         const l = byId.get(m.lawyer_id)
         const role = m.role_id ? rolesById.get(m.role_id) : undefined
-        const isDonoMem = m.role === 'dono'
+        const isDonoMem = m.role === 'dono' || (!!ownerId && m.lawyer_id === ownerId)
+        // Nome real: lawyers.name; se vazio, e-mail (via nomeExibicao).
         const display = nomeExibicao({
           display_name: m.display_name,
           name: l?.name,
@@ -196,7 +209,7 @@ export default function EquipePage() {
           role_id: m.role_id || null,
           role_nome: roleNome,
           role_cor: role?.cor || null,
-          name: display,
+          name: display || l?.email || '—',
           email: l?.email || '',
           oab_number: l?.oab_number || '',
           oab_uf: l?.oab_uf || '',
@@ -244,9 +257,42 @@ export default function EquipePage() {
   }
 
   if (!officeId || !meId) {
+    const progresso =
+      progressoCadastro || {
+        percent: 0,
+        completo: false,
+        pendentes: [
+          {
+            id: 'nome_escritorio',
+            label: 'Nome do escritório/sociedade',
+            href: '/institucional?tab=escritorio&campo=nome',
+          },
+        ],
+      }
     return (
       <PageContainer title={<>Minha <span className="text-gradient-gold">Equipe</span></>}>
-        <EntrarEscritorioCard isLight={isLight} />
+        <div className="flex flex-col items-center gap-8 px-4 py-10">
+          <CadastroIncompletoCard
+            progresso={progresso}
+            nomeArea="Minha Equipe"
+            isLight={isLight}
+            onAtuarSemEscritorio={async () => {
+              const ok = await atuarSemEscritorio()
+              if (ok) {
+                await officeScope?.refreshOffices()
+                await refreshCadastro()
+                await load()
+              }
+            }}
+          />
+          <div className="w-full max-w-lg">
+            <EntrarEmEquipePanel
+              isLight={isLight}
+              title="Já tenho convite"
+              onAccepted={() => void load()}
+            />
+          </div>
+        </div>
       </PageContainer>
     )
   }
@@ -256,11 +302,13 @@ export default function EquipePage() {
       title={<>Minha <span className="text-gradient-gold">Equipe</span></>}
       subtitle="Membros, convites e permissões do escritório."
     >
-      <EntrarEmEquipePanel
-        isLight={isLight}
-        title="Entrar em uma equipe"
-        onAccepted={() => void load()}
-      />
+      <div className="mb-4">
+        <EntrarEmEquipePanel
+          isLight={isLight}
+          title="Entrar em uma equipe"
+          onAccepted={() => void load()}
+        />
+      </div>
 
       <EquipeTab
         supabase={supabase}

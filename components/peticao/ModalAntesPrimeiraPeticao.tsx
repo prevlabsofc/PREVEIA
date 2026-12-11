@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { createBrowserClient } from '@supabase/ssr'
 import { ChevronDown, ChevronUp, Loader2, MapPin } from 'lucide-react'
 import { LargeModal } from '@/components/ui/LargeModal'
+import { SelfieField } from '@/components/selfie/SelfieField'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { buscarEnderecoViaCep } from '@/lib/viacep'
@@ -17,12 +19,18 @@ import {
 type Props = {
   open: boolean
   initial: PeticaoPrerequisitosForm
+  lawyerId?: string | null
   isLight?: boolean
   saving?: boolean
   error?: string | null
   onClose: () => void
   onSalvar: (form: PeticaoPrerequisitosForm) => void | Promise<void>
 }
+
+const supabase = createBrowserClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+)
 
 function CardCampo({
   meta,
@@ -80,6 +88,7 @@ function CardCampo({
 export function ModalAntesPrimeiraPeticao({
   open,
   initial,
+  lawyerId,
   isLight = false,
   saving = false,
   error = null,
@@ -393,6 +402,18 @@ export function ModalAntesPrimeiraPeticao({
 
         {opcionaisOpen ? (
           <div className="space-y-3 mt-3">
+            {porId.selfie && lawyerId ? (
+              <CardCampo meta={porId.selfie} isLight={isLight} destaque={false}>
+                <SelfieField
+                  lawyerId={lawyerId}
+                  supabase={supabase}
+                  value={form.selfie_url || null}
+                  isLight={isLight}
+                  compact
+                  onChange={(url) => set('selfie_url', url || '')}
+                />
+              </CardCampo>
+            ) : null}
             <CardCampo meta={porId.logo} isLight={isLight} destaque={false}>
               <input
                 className={inputCls}
@@ -401,6 +422,9 @@ export function ModalAntesPrimeiraPeticao({
                 onChange={(e) => set('logo_url', e.target.value)}
                 placeholder="URL do logo (opcional)"
               />
+              <p className="text-[10px] mt-1.5" style={{ color: muted }}>
+                Logo do escritório — sem câmera; use URL ou envie em Institucional / Configurações.
+              </p>
             </CardCampo>
             <CardCampo meta={porId.telefone} isLight={isLight} destaque={false}>
               <input

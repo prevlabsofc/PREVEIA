@@ -27,11 +27,19 @@ import {
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
   cnpjSomenteDigitos,
+  isTipoAutonomo,
   legacyToOfficeRole,
   logoEscritorioUsuario,
   mascaraCNPJ,
+  normalizarTipoAtuacao,
   type Office,
+  type TipoAtuacao,
 } from '@/lib/escritorio'
+import { TipoAtuacaoSegmented } from '@/components/institucional/TipoAtuacaoSegmented'
+import {
+  aplicarTipoAtuacao,
+  contarOutrosMembrosAtivos,
+} from '@/lib/tipo-atuacao'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import { mascaraCPF } from '@/lib/validar-form-peticao'
@@ -50,6 +58,14 @@ import {
   progressoEtapa,
   type InstitucionalTabId,
 } from '@/lib/institucional-progresso'
+import { calcularProgressoCadastro } from '@/lib/cadastro-progresso'
+import {
+  limparRetornoCadastro,
+  limparSnoozeModalCadastro,
+  marcarCadastroRecemCompleto,
+  lerRetornoCadastro,
+} from '@/lib/cadastro-incompleto'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -138,17 +154,23 @@ function mostrarToast(msg: string) {
 
 export default function InstitucionalPage() {
   const router = useRouter()
+  const { refresh: refreshCadastroGlobal } = useCadastroIncompleto()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [isLight, setIsLight] = useState(false)
   const [tab, setTab] = useState<TabId>('escritorio')
+  const [highlightCampo, setHighlightCampo] = useState<string | null>(null)
+  const [returnTo, setReturnTo] = useState<string | null>(null)
+  const cadastroBaselineRef = useRef<'pending' | 'incompleto' | 'completo'>('pending')
   const [isDono, setIsDono] = useState(false)
   const [canCtx, setCanCtx] = useState<CanContext>({ isDono: false, permissions: {} })
   const [officeId, setOfficeId] = useState<string | null>(null)
   const [officeNome, setOfficeNome] = useState('')
   const [teamName, setTeamName] = useState('Equipe')
+  const [tipoAtuacao, setTipoAtuacao] = useState<TipoAtuacao>('autonomo')
+  const [trocandoTipo, setTrocandoTipo] = useState(false)
   const [form, setForm] = useState<EscritorioFormState>(emptyForm)
   const [mesmoEmail, setMesmoEmail] = useState(true)
   const [members, setMembers] = useState<EquipeMember[]>([])
@@ -177,6 +199,10 @@ export default function InstitucionalPage() {
     const params = new URLSearchParams(window.location.search)
     const t = params.get('tab') as TabId | null
     if (t && ['escritorio', 'advogado', 'equipe', 'cargos'].includes(t)) setTab(t)
+    const campo = params.get('campo')
+    if (campo) setHighlightCampo(campo)
+    const ret = params.get('returnTo') || lerRetornoCadastro()
+    if (ret) setReturnTo(ret)
   }, [])
 
   const load = useCallback(async () => {
@@ -226,7 +252,14 @@ export default function InstitucionalPage() {
     }
 
     if (precisaCriarOffice) {
-      const { officeId: created } = await criarEscritorioParaDono(supabase, me)
+      const { officeId: created } = await criarEscritorioParaDono(
+        supabase,
+        me,
+        {
+          tipo_atuacao: me.atuo_sem_sociedade ? 'autonomo' : 'escritorio',
+          onboarding_escritorio_concluido: true,
+        },
+      )
       oid = created
       if (created) setIsDono(true)
     }
@@ -265,10 +298,17 @@ export default function InstitucionalPage() {
     setInvites((inviteRows || []) as InviteRow[])
 
     if (office) {
-      const f = officeToForm(office as Office)
+      const of = office as Office
+      const f = officeToForm(of)
       setForm(f)
       setOfficeNome(f.nome)
-      setTeamName((office as Office).team_name || 'Equipe')
+      setTeamName(of.team_name || 'Equipe')
+      setTipoAtuacao(
+        normalizarTipoAtuacao(
+          of.tipo_atuacao ||
+            (me.atuo_sem_sociedade ? 'autonomo' : 'escritorio'),
+        ),
+      )
       setMesmoEmail(
         !f.email_comercial ||
           !f.email_intimacao ||
@@ -417,14 +457,24 @@ export default function InstitucionalPage() {
   }
 
   async function salvar(): Promise<boolean> {
-    if (!officeId || !can(canCtx, 'edit_office')) return false
+    if (!officeId || !meId || !can(canCtx, 'edit_office')) return false
     setSaving(true)
     const emailComercial = mesmoEmail ? form.email_intimacao : form.email_comercial
-    const { error } = await supabase
-      .from('offices')
-      .update({
+    const nomeAdv = String(advForm.name || meLawyer?.name || '').trim()
+    const cnpjDigits = cnpjSomenteDigitos(form.cnpj)
+    if (tipoAtuacao === 'escritorio' && cnpjDigits.length > 0 && cnpjDigits.length !== 14) {
+      setSaving(false)
+      showToast('CNPJ incompleto.')
+      return false
+    }
+    const patch: Record<string, unknown> = {
+      tipo_atuacao: tipoAtuacao,
+      onboarding_escritorio_concluido: true,
+    }
+    if (tipoAtuacao === 'escritorio') {
+      Object.assign(patch, {
         nome: form.nome.trim(),
-        cnpj: cnpjSomenteDigitos(form.cnpj) || null,
+        cnpj: cnpjDigits || null,
         oab_sociedade: form.oab_sociedade.trim() || null,
         logo_url: form.logo_url || null,
         cep: form.cep.replace(/\D/g, '') || null,
@@ -438,24 +488,111 @@ export default function InstitucionalPage() {
         email_comercial: emailComercial.trim() || null,
         telefone: form.telefone.trim() || null,
       })
-      .eq('id', officeId)
-
-    if (!error && meId) {
-      await supabase
-        .from('lawyers')
-        .update({ office_name: form.nome.trim() || null })
-        .eq('id', meId)
+    } else if (nomeAdv) {
+      patch.nome = nomeAdv
     }
+
+    const { error } = await aplicarTipoAtuacao(supabase, {
+      officeId,
+      lawyerId: meId,
+      tipo: tipoAtuacao,
+      onboardingConcluido: true,
+      officePatch: patch,
+      nomeAdvogado: nomeAdv,
+    })
 
     setSaving(false)
     if (error) {
-      showToast('Erro ao salvar: ' + error.message)
+      showToast('Erro ao salvar: ' + error)
       return false
     }
-    setOfficeNome(form.nome.trim())
+    setOfficeNome(
+      tipoAtuacao === 'escritorio' ? form.nome.trim() : nomeAdv || form.nome.trim(),
+    )
+    setMeLawyer((prev) =>
+      prev
+        ? {
+            ...prev,
+            atuo_sem_sociedade: tipoAtuacao === 'autonomo',
+            office_name:
+              tipoAtuacao === 'escritorio' ? form.nome.trim() : nomeAdv || prev.office_name,
+          }
+        : prev,
+    )
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
     return true
+  }
+
+  async function onChangeTipoAtuacao(next: TipoAtuacao) {
+    if (next === tipoAtuacao || !canEditOffice || !officeId || !meId) return
+
+    if (next === 'autonomo') {
+      if (!isDono) {
+        showToast('Só o dono pode mudar para autônomo.')
+        return
+      }
+      const outros = await contarOutrosMembrosAtivos(supabase, officeId, meId)
+      if (outros > 0) {
+        showToast('Remova os membros antes de mudar para autônomo.')
+        return
+      }
+      const ok = window.confirm(
+        'Mudar para Advogado autônomo? O cabeçalho das petições passará a usar seus dados pessoais. Confirma?',
+      )
+      if (!ok) return
+    }
+
+    setTrocandoTipo(true)
+    const nomeAdv = String(advForm.name || meLawyer?.name || '').trim()
+    const officePatch: Record<string, unknown> =
+      next === 'escritorio'
+        ? {
+            nome: form.nome.trim() || nomeAdv || 'Escritório',
+          }
+        : { nome: nomeAdv || form.nome.trim() || 'Advogado' }
+
+    // Pré-preenche formulário do escritório com dados do advogado ao sair do autônomo
+    if (next === 'escritorio' && !form.nome.trim()) {
+      setForm((f) => ({
+        ...f,
+        nome: nomeAdv || f.nome,
+        email_intimacao: f.email_intimacao || String(advForm.email || meLawyer?.email || ''),
+        telefone:
+          f.telefone ||
+          String(advForm.whatsapp || meLawyer?.whatsapp || meLawyer?.phone || ''),
+        cidade: f.cidade || String(advForm.cidade || meLawyer?.cidade || ''),
+        uf: f.uf || String(advForm.estado || meLawyer?.estado || 'SP'),
+      }))
+    }
+
+    const { error } = await aplicarTipoAtuacao(supabase, {
+      officeId,
+      lawyerId: meId,
+      tipo: next,
+      onboardingConcluido: true,
+      officePatch,
+      nomeAdvogado: nomeAdv,
+    })
+    setTrocandoTipo(false)
+    if (error) {
+      showToast('Erro ao alterar tipo: ' + error)
+      return
+    }
+    setTipoAtuacao(next)
+    setMeLawyer((prev) =>
+      prev ? { ...prev, atuo_sem_sociedade: next === 'autonomo' } : prev,
+    )
+    if (next === 'autonomo') {
+      goTab('advogado')
+    } else {
+      goTab('escritorio')
+    }
+    showToast(
+      next === 'autonomo'
+        ? 'Atuação definida como autônomo.'
+        : 'Atuação definida como escritório.',
+    )
   }
 
   const memberCounts = useMemo(() => {
@@ -468,40 +605,48 @@ export default function InstitucionalPage() {
 
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const canEditOffice = can(canCtx, 'edit_office')
+  const ehAutonomo = tipoAtuacao === 'autonomo'
   /** Fluxo completo com “Concluir configuração” (só dono vê Cargos). */
-  const isDonoFlow = isDono
+  const isDonoFlow = isDono && !ehAutonomo
 
   const visibleSteps = useMemo((): StepDef[] => {
     const steps: StepDef[] = []
     let n = 1
-    if (canEditOffice) {
+    // Escritório: formulário só no modo escritório (e com permissão).
+    if (canEditOffice && !ehAutonomo) {
       steps.push({ id: 'escritorio', label: 'Escritório', shortLabel: 'Escritório', number: n++ })
     }
     steps.push({ id: 'advogado', label: 'Advogado', shortLabel: 'Advogado', number: n++ })
-    steps.push({ id: 'equipe', label: 'Equipe', shortLabel: 'Equipe', number: n++ })
-    if (isDono) {
-      steps.push({
-        id: 'cargos',
-        label: 'Cargos e permissões',
-        shortLabel: 'Cargos',
-        number: n++,
-      })
+    // Equipe/cargos só quando atua como escritório.
+    if (!ehAutonomo) {
+      steps.push({ id: 'equipe', label: 'Equipe', shortLabel: 'Equipe', number: n++ })
+      if (isDono) {
+        steps.push({
+          id: 'cargos',
+          label: 'Cargos e permissões',
+          shortLabel: 'Cargos',
+          number: n++,
+        })
+      }
     }
     return steps
-  }, [canEditOffice, isDono])
+  }, [canEditOffice, isDono, ehAutonomo])
 
   const progressoCtx = useMemo(
     () => ({
       form: {
         ...form,
-        atuo_sem_sociedade: (meLawyer as { atuo_sem_sociedade?: boolean } | null)?.atuo_sem_sociedade === true,
+        atuo_sem_sociedade: ehAutonomo || isTipoAutonomo(
+          { tipo_atuacao: tipoAtuacao },
+          (meLawyer as { atuo_sem_sociedade?: boolean } | null)?.atuo_sem_sociedade === true,
+        ),
       },
       lawyer: { ...meLawyer, ...advForm },
       memberCount: members.length,
       inviteCount: invites.length,
       roleCount: roles.length,
     }),
-    [form, meLawyer, advForm, members.length, invites.length, roles.length],
+    [form, meLawyer, advForm, members.length, invites.length, roles.length, ehAutonomo, tipoAtuacao],
   )
 
   const etapas = useMemo(
@@ -510,6 +655,42 @@ export default function InstitucionalPage() {
   )
 
   const { feitas, total } = useMemo(() => contarEtapasCompletas(etapas), [etapas])
+
+  // Ao completar os 5 obrigatórios Marple (vindo de incompleto), volta à origem com toast.
+  useEffect(() => {
+    if (loading || !meLawyer) return
+    const prog = calcularProgressoCadastro({
+      lawyer: { ...meLawyer, ...advForm },
+      office: {
+        nome: form.nome,
+        cep: form.cep,
+        logradouro: form.logradouro,
+        cidade: form.cidade,
+        uf: form.uf,
+        email_intimacao: form.email_intimacao,
+      },
+      oabs: [
+        {
+          numero: String(advForm.oab_number || meLawyer.oab_number || ''),
+          uf: String(advForm.oab_uf || meLawyer.oab_uf || ''),
+          is_principal: true,
+        },
+      ],
+    })
+    if (cadastroBaselineRef.current === 'pending') {
+      cadastroBaselineRef.current = prog.completo ? 'completo' : 'incompleto'
+      return
+    }
+    if (cadastroBaselineRef.current !== 'incompleto') return
+    if (!prog.completo) return
+    cadastroBaselineRef.current = 'completo'
+    marcarCadastroRecemCompleto()
+    limparSnoozeModalCadastro()
+    void refreshCadastroGlobal()
+    const destino = returnTo || lerRetornoCadastro() || '/dashboard'
+    limparRetornoCadastro()
+    router.push(destino)
+  }, [loading, meLawyer, advForm, form, returnTo, router, refreshCadastroGlobal])
 
   useEffect(() => {
     const atual = etapas.find((e) => e.id === tab)
@@ -569,8 +750,16 @@ export default function InstitucionalPage() {
       setSaving(false)
       if (!ok) return
       setMeLawyer((prev) => ({ ...(prev || {}), ...advForm }))
+      // Autônomo: também persiste tipo/timbre
+      if (ehAutonomo && canEditOffice) {
+        await salvar()
+      }
       const next = tabProxima()
       if (next) goTab(next)
+      else {
+        mostrarToast(ehAutonomo ? 'Perfil atualizado!' : 'Configuração concluída!')
+        router.push('/dashboard')
+      }
       return
     }
     if (tab === 'equipe') {
@@ -605,11 +794,28 @@ export default function InstitucionalPage() {
   return (
     <PageContainer
       title={<>Dados <span className="text-gradient-gold">Institucionais</span></>}
-      subtitle="Escritório, perfil, equipe e permissões em um só lugar."
+      subtitle={
+        ehAutonomo
+          ? 'Seus dados profissionais no timbre das petições.'
+          : 'Escritório, perfil, equipe e permissões em um só lugar.'
+      }
       className="flex flex-col min-h-[calc(100dvh-7.5rem)]"
     >
 
-      <FadeUp index={0}>
+      {canEditOffice ? (
+        <FadeUp index={0}>
+          <div className="mb-5">
+            <TipoAtuacaoSegmented
+              value={tipoAtuacao}
+              onChange={(v) => void onChangeTipoAtuacao(v)}
+              disabled={trocandoTipo || saving}
+              isLight={isLight}
+            />
+          </div>
+        </FadeUp>
+      ) : null}
+
+      <FadeUp index={1}>
         <InstitucionalStepsNav
           steps={visibleSteps}
           activeId={tab}
@@ -622,7 +828,7 @@ export default function InstitucionalPage() {
         />
       </FadeUp>
 
-      <FadeUp index={1}>
+      <FadeUp index={2}>
         <div
           className="mb-4 rounded-xl px-4 py-3 text-sm"
           style={{
@@ -631,12 +837,14 @@ export default function InstitucionalPage() {
             color: muted,
           }}
         >
-          {hint}
+          {ehAutonomo
+            ? 'Como autônomo, o cabeçalho das petições usa seu nome, OAB, contato, endereço e logo/assinatura.'
+            : hint}
         </div>
       </FadeUp>
 
       <TabTransition tabKey={tab} className="grid grid-cols-1 gap-6 flex-1 pb-2">
-        {tab === 'escritorio' && canEditOffice && (
+        {tab === 'escritorio' && canEditOffice && !ehAutonomo && (
           <EscritorioForm
             form={form}
             setForm={setForm}
@@ -652,6 +860,7 @@ export default function InstitucionalPage() {
             onSalvar={() => void salvar()}
             canEdit={canEditOffice}
             hideSalvar
+            highlightCampo={highlightCampo}
           />
         )}
 
@@ -664,17 +873,18 @@ export default function InstitucionalPage() {
             supabase={supabase}
             isLight={isLight}
             hideSalvar
+            highlightCampo={highlightCampo}
             onBindSalvar={(fn) => {
               advSalvarRef.current = fn
             }}
           />
         )}
 
-        {tab === 'equipe' && (
+        {tab === 'equipe' && !ehAutonomo && (
           <EquipeResumoTab members={members} invites={invites} isLight={isLight} />
         )}
 
-        {tab === 'cargos' && isDono && officeId && (
+        {tab === 'cargos' && isDono && !ehAutonomo && officeId && (
           <CargosPermissoesTab
             supabase={supabase}
             officeId={officeId}
@@ -691,6 +901,7 @@ export default function InstitucionalPage() {
         isDonoFlow={isDonoFlow}
         isLight={isLight}
         saving={saving}
+        isLastStep={!tabProxima()}
         onBack={backId ? () => goTab(backId) : undefined}
         onPrimary={() => void onPrimary()}
         onSkip={tab === 'equipe' && isDono ? () => goTab('cargos') : undefined}

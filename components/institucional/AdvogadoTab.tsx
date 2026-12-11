@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
 import { MeusDadosTab } from '@/components/configuracoes/MeusDadosTab'
 import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
 import { GlassCard } from '@/components/GlassCard'
@@ -14,6 +15,7 @@ type Props = {
   isLight: boolean
   hideSalvar?: boolean
   onBindSalvar?: (fn: () => Promise<boolean>) => void
+  highlightCampo?: string | null
 }
 
 /** Reaproveita Meus dados + OABs (mesmos componentes de Ajustes). */
@@ -26,9 +28,22 @@ export function AdvogadoTab({
   isLight,
   hideSalvar,
   onBindSalvar,
+  highlightCampo,
 }: Props) {
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
+  const oabRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (highlightCampo !== 'oab' || !oabRef.current) return
+    oabRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    oabRef.current.classList.add('ring-2', 'ring-[#D4AF37]', 'rounded-2xl')
+    const t = setTimeout(
+      () => oabRef.current?.classList.remove('ring-2', 'ring-[#D4AF37]', 'rounded-2xl'),
+      2500,
+    )
+    return () => clearTimeout(t)
+  }, [highlightCampo])
 
   return (
     <div className="space-y-6">
@@ -41,20 +56,22 @@ export function AdvogadoTab({
         isLight={isLight}
         hideSalvar={hideSalvar}
         onBindSalvar={onBindSalvar}
+        highlightCampo={highlightCampo === 'oab' ? null : highlightCampo}
       />
+      <div ref={oabRef}>
       <GlassCard intensity={0.3} style={{ padding: 28 }}>
         <h2 className="font-bold mb-1" style={{ color: title }}>
-          OABs e regiões
+          OABs
         </h2>
         <p className="text-xs mb-4" style={{ color: muted }}>
           Mesmos dados da aba Profissional em Ajustes.
         </p>
         <OabsERegioes
           lawyerId={String(me.id)}
-          trfsAtuacaoInicial={(me.trfs_atuacao as string[]) || []}
           isLight={isLight}
         />
       </GlassCard>
+      </div>
     </div>
   )
 }

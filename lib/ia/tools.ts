@@ -9,9 +9,24 @@ import { cpfDigitos, cpfMascarado } from '@/lib/clientes-cpf'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { listarModelosEscritorio } from '@/lib/modelos/repositorio'
 import { MODELOS_PADRAO } from '@/lib/modelos/padrao'
-import { listarModelosPessoais } from '@/lib/modelos-pessoais'
+import { listarModelosPessoais, obterModeloPessoal } from '@/lib/modelos-pessoais'
 import { encontrarAgentePorKey } from '@/lib/ia/detectar-agente'
 import type { AcessoDoUsuario } from '@/lib/permissions/sessao'
+import {
+  buscarModeloPessoalPorNome,
+  carregarClienteEscritorio,
+  clonarAnexoComoModeloPessoal,
+  escolherAnexoParaClonar,
+  montarPayloadPreencher,
+  valoresDeClienteParaVariaveis,
+  type AnexoMemoria,
+} from '@/lib/ia/modelo-pessoal-chat'
+import { AVISO_PDF_FIDELIDADE } from '@/lib/modelos-pessoais/client'
+import {
+  aprenderComModeloPessoal,
+  listarModelosNaMemoria,
+} from '@/lib/ia/memoria'
+import { detectaPedidoAvaliacao, type ModoAvaliacao } from '@/lib/ia/avaliacao-peca'
 
 export type ToolCtx = {
   supabase: SupabaseClient
@@ -22,6 +37,8 @@ export type ToolCtx = {
     clienteId?: string | null
     clienteNome?: string | null
     documentoIds?: string[]
+    anexos?: AnexoMemoria[]
+    modeloPessoalId?: string | null
   }
 }
 
@@ -129,25 +146,94 @@ export const IA_TOOLS: Anthropic.Tool[] = [
   {
     name: 'listar_modelos',
     description:
-      'Lista modelos de documento: pessoais (clonados do advogado), do escritório e padrões do sistema. Use quando o usuário pedir “usar meu modelo”, “meus modelos” ou listar templates.',
+      'Lista modelos de documento: pessoais (clonados do advogado), do escritório e padrões do sistema. Use quando o usuário pedir “usar meu modelo”, “meus modelos”, “modelo de procuração” ou listar templates. Passe busca/nome para achar por título.',
     input_schema: {
       type: 'object',
       properties: {
         tipo: { type: 'string', description: 'Filtro opcional: peticao, contrato, procuracao, pessoal' },
+        busca: {
+          type: 'string',
+          description: 'Trecho do nome (ex.: procuração, contrato de honorários)',
+        },
+      },
+    },
+  },
+  {
+    name: 'clonar_modelo_pessoal',
+    description:
+      'Clona um DOCX/PDF anexado no chat, salva em Meus modelos (privado, com autoria) e abre o card de campos para outro cliente. Use quando o usuário anexar um modelo e pedir clonar/reaproveitar/fazer para outro cliente. Se for PDF, avisa que a cópia fiel é só a partir de DOCX.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        anexo_path: {
+          type: 'string',
+          description: 'Path do anexo no storage (se conhecido). Senão usa o último DOCX/PDF da memória.',
+        },
+        nome_arquivo: { type: 'string', description: 'Nome do arquivo anexado' },
+        nome_modelo: { type: 'string', description: 'Nome para salvar em Meus modelos' },
+        cliente_id: { type: 'string', description: 'Se já souber o cliente destino' },
+        valores: {
+          type: 'object',
+          description: 'Campos já extraídos do texto livre (chave → valor)',
+          additionalProperties: { type: 'string' },
+        },
       },
     },
   },
   {
     name: 'usar_modelo_pessoal',
     description:
-      'Sinaliza a UI para usar um modelo pessoal já clonado (ou abrir o fluxo de upload “usar meu modelo”). Não gera o DOCX sozinho.',
+      'Usa um modelo pessoal já salvo em Meus modelos (por id ou nome) e abre o card com caixinhas dos campos detectados. Prefira esta ferramenta para frases como “usa meu modelo de procuração para o João”. Se não houver modelo e o usuário quiser enviar um novo, abrir_upload=true. Aceita valores em texto livre e cliente_id para preencher automático.',
     input_schema: {
       type: 'object',
       properties: {
         modelo_id: { type: 'string', description: 'UUID do modelo pessoal, se já conhecido' },
+        nome: {
+          type: 'string',
+          description: 'Busca pelo nome (ex.: procuração, salário-maternidade)',
+        },
         abrir_upload: {
           type: 'boolean',
           description: 'true para pedir upload/clonagem de um novo modelo do advogado',
+        },
+        cliente_id: { type: 'string', description: 'Cliente cadastrado para preencher campos' },
+        valores: {
+          type: 'object',
+          description: 'Valores já conhecidos (texto livre distribuído nos campos)',
+          additionalProperties: { type: 'string' },
+        },
+      },
+    },
+  },
+  {
+    name: 'listar_modelos_clonados',
+    description:
+      'Lista os modelos que o advogado já clonou / salvou em Meus modelos e o que a memória da IA registrou. Use para perguntas como “quais modelos eu já clonei?”, “meus modelos pessoais”, “o que a IA aprendeu dos meus modelos”.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        busca: { type: 'string', description: 'Filtro opcional por nome' },
+      },
+    },
+  },
+  {
+    name: 'avaliar_peticao',
+    description:
+      'Abre o card de Avaliação da peça (só quando o advogado pedir: avalie, julgue, dá uma nota, isso passa?, o que o juiz diria?, analise a petição, visão do INSS). NÃO avaliar sozinha. Use documento da memória se houver; modo=avaliar|juiz|inss.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        documento_id: {
+          type: 'string',
+          description: 'UUID do documento. Se omitido, usa o mais recente da memória da conversa.',
+        },
+        modo: {
+          type: 'string',
+          description: 'avaliar (padrão) | juiz | inss',
+        },
+        mensagem: {
+          type: 'string',
+          description: 'Pedido original do advogado (para contexto)',
         },
       },
     },
@@ -183,8 +269,14 @@ export async function executarTool(
       return editarDocumentoHint(ctx, input)
     case 'listar_modelos':
       return listarModelos(ctx, input)
+    case 'clonar_modelo_pessoal':
+      return clonarModeloPessoalTool(ctx, input)
     case 'usar_modelo_pessoal':
       return usarModeloPessoalHint(ctx, input)
+    case 'listar_modelos_clonados':
+      return listarModelosClonados(ctx, input)
+    case 'avaliar_peticao':
+      return avaliarPeticaoHint(ctx, input)
     default:
       return { error: `Ferramenta desconhecida: ${name}` }
   }
@@ -432,6 +524,7 @@ async function editarDocumentoHint(ctx: ToolCtx, input: Record<string, unknown>)
 
 async function listarModelos(ctx: ToolCtx, input: Record<string, unknown>) {
   const tipo = String(input.tipo || '').trim().toLowerCase()
+  const busca = String(input.busca || input.nome || '').trim().toLowerCase()
   const { data } = await listarModelosEscritorio(ctx.supabase, ctx.userId)
   const { data: pessoais } = await listarModelosPessoais(ctx.supabase, {
     lawyerId: ctx.userId,
@@ -445,52 +538,342 @@ async function listarModelos(ctx: ToolCtx, input: Record<string, unknown>) {
       nome: m.nome,
       tipo: 'peticao',
       origem: `pessoal · Modelo de ${m.autor_nome || 'advogado'}`,
+      pessoal: true as const,
     }))
   const proprios = (data || []).map((m) => ({
     id: m.id,
     nome: m.nome,
     tipo: m.tipo,
     origem: 'escritorio' as const,
+    pessoal: false as const,
   }))
   const padrao = MODELOS_PADRAO.map((m) => ({
     id: `padrao:${m.id}`,
     nome: m.nome,
     tipo: m.tipo,
     origem: 'sistema' as const,
+    pessoal: false as const,
   }))
   let modelos = [...meus, ...proprios, ...padrao]
   if (tipo === 'pessoal' || tipo === 'meus') {
     modelos = meus
   } else if (tipo) {
-    modelos = modelos.filter((m) => String(m.tipo).toLowerCase().includes(tipo) || String(m.origem).includes(tipo))
+    modelos = modelos.filter(
+      (m) =>
+        String(m.tipo).toLowerCase().includes(tipo) ||
+        String(m.origem).includes(tipo) ||
+        String(m.nome).toLowerCase().includes(tipo),
+    )
+  }
+  if (busca) {
+    modelos = modelos.filter((m) => {
+      const blob = `${m.nome} ${m.tipo} ${m.origem}`.toLowerCase()
+      return blob.includes(busca) || busca.split(/\s+/).every((p) => blob.includes(p))
+    })
   }
   return {
     total: modelos.length,
     modelos: modelos.slice(0, 40),
     ui: 'listar_modelos',
-    prompt: modelos.length ? 'Modelos disponíveis (inclui Meus modelos):' : 'Nenhum modelo encontrado.',
+    prompt: modelos.length
+      ? busca
+        ? `Modelos encontrados para “${busca}” (Meus modelos + escritório):`
+        : 'Modelos disponíveis (inclui Meus modelos):'
+      : busca
+        ? `Nenhum modelo encontrado para “${busca}”.`
+        : 'Nenhum modelo encontrado.',
+  }
+}
+
+function valoresDoInput(input: Record<string, unknown>): Record<string, string> {
+  if (!input.valores || typeof input.valores !== 'object') return {}
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(input.valores as Record<string, unknown>)) {
+    if (v == null) continue
+    out[k] = String(v)
+  }
+  return out
+}
+
+async function clonarModeloPessoalTool(ctx: ToolCtx, input: Record<string, unknown>) {
+  const anexo = escolherAnexoParaClonar(
+    ctx.memoria?.anexos,
+    String(input.anexo_path || '').trim() || null,
+    String(input.nome_arquivo || '').trim() || null,
+  )
+  if (!anexo) {
+    return {
+      ui: 'usar_modelo_pessoal',
+      modelo_id: null,
+      modelo: null,
+      abrir_upload: true,
+      prompt:
+        'Não encontrei anexo DOCX/PDF nesta conversa. Envie seu modelo em Word (.docx) — cópia fiel — ou PDF (com aviso).',
+    }
+  }
+
+  const isPdf =
+    anexo.kind === 'pdf' ||
+    (anexo.name || '').toLowerCase().endsWith('.pdf') ||
+    String(anexo.mime || '').includes('pdf')
+
+  const clonado = await clonarAnexoComoModeloPessoal({
+    supabase: ctx.supabase,
+    userId: ctx.userId,
+    officeId: ctx.acesso.officeId,
+    anexo,
+    nomeModelo: String(input.nome_modelo || '').trim() || null,
+  })
+
+  if (!clonado.ok) {
+    return {
+      error: clonado.error,
+      aviso_pdf: Boolean(clonado.avisoPdf) || isPdf,
+      aviso: clonado.aviso || (isPdf ? AVISO_PDF_FIDELIDADE : null),
+      ui: isPdf ? 'usar_modelo_pessoal' : null,
+      abrir_upload: true,
+      prompt: isPdf
+        ? `${AVISO_PDF_FIDELIDADE} Posso converter o conteúdo num modelo novo aproximado se você confirmar o upload.`
+        : clonado.error,
+    }
+  }
+
+  const ids = await memberIds(ctx)
+  const clienteId =
+    String(input.cliente_id || ctx.memoria?.clienteId || '').trim() || null
+  let clienteNome: string | null = ctx.memoria?.clienteNome || null
+  let cliente: Record<string, unknown> | null = null
+  if (clienteId) {
+    cliente = await carregarClienteEscritorio(ctx.supabase, clienteId, ids)
+    if (cliente) clienteNome = String(cliente.name || clienteNome || '')
+  }
+
+  const extras = valoresDoInput(input)
+  const valores = valoresDeClienteParaVariaveis(
+    cliente,
+    clonado.modelo.variaveis,
+    extras,
+  )
+
+  const payload = montarPayloadPreencher({
+    modelo: clonado.modelo,
+    valores,
+    clienteId,
+    clienteNome,
+  })
+
+  if (isPdf || clonado.avisoPdf) {
+    payload.aviso_pdf = true
+    payload.aviso = AVISO_PDF_FIDELIDADE
+    payload.prompt = `${AVISO_PDF_FIDELIDADE} Modelo salvo mesmo assim. ${payload.prompt}`
+  }
+
+  await aprenderComModeloPessoal(ctx.supabase, {
+    lawyerId: ctx.userId,
+    officeId: ctx.acesso.officeId,
+    modeloId: clonado.modelo.id,
+    nomeModelo: clonado.modelo.nome || 'Modelo pessoal',
+    tipoPeca: clonado.modelo.tipo || clonado.modelo.categoria || 'peticao',
+    previewTexto: clonado.modelo.preview_clone || clonado.modelo.conteudo || null,
+    usosCount: clonado.modelo.usos_count,
+  })
+
+  return {
+    ...payload,
+    salvo: true,
+    mensagem: `Modelo “${clonado.modelo.nome}” salvo em Meus modelos (privado).`,
+  }
+}
+
+async function listarModelosClonados(ctx: ToolCtx, input: Record<string, unknown>) {
+  const busca = String(input.busca || '').trim().toLowerCase()
+  const { data: pessoais } = await listarModelosPessoais(ctx.supabase, {
+    lawyerId: ctx.userId,
+    officeId: ctx.acesso.officeId,
+    incluirEscritorio: true,
+  })
+  let lista = (pessoais || []).filter((m) => m.status === 'aprovado')
+  if (busca) {
+    lista = lista.filter((m) => {
+      const blob = `${m.nome} ${m.titulo || ''} ${m.tipo || ''} ${m.categoria || ''}`.toLowerCase()
+      return blob.includes(busca) || busca.split(/\s+/).every((p) => blob.includes(p))
+    })
+  }
+  const memoria = await listarModelosNaMemoria(ctx.supabase, ctx.userId)
+  const modelos = lista.map((m) => ({
+    id: m.id,
+    nome: m.nome || m.titulo,
+    tipo: m.tipo || m.categoria,
+    usos: m.usos_count || 0,
+    compartilhado: Boolean(m.compartilhado || m.visibilidade === 'escritorio'),
+    created_at: m.created_at,
+  }))
+  return {
+    total: modelos.length,
+    modelos,
+    memoria_registrada: memoria.length,
+    ui: 'listar_modelos',
+    prompt: modelos.length
+      ? `Você já clonou ${modelos.length} modelo(s) em Meus modelos:`
+      : 'Você ainda não clonou modelos pessoais. Anexe um DOCX/PDF e peça para clonar.',
   }
 }
 
 async function usarModeloPessoalHint(ctx: ToolCtx, input: Record<string, unknown>) {
-  const modeloId = String(input.modelo_id || '').trim()
-  const abrirUpload = Boolean(input.abrir_upload) || !modeloId
-  let modeloMeta: { id: string; nome: string; autorNome?: string | null } | null = null
-  if (modeloId) {
-    const { data } = await listarModelosPessoais(ctx.supabase, {
+  const modeloIdHint =
+    String(input.modelo_id || ctx.memoria?.modeloPessoalId || '').trim() || null
+  const nomeBusca = String(input.nome || input.busca || '').trim()
+  const abrirUploadExplicit = input.abrir_upload === true
+  const extras = valoresDoInput(input)
+
+  // Se há anexo e o usuário pediu clonar sem id, encaminha para clonagem
+  if (
+    !modeloIdHint &&
+    !nomeBusca &&
+    !abrirUploadExplicit &&
+    (ctx.memoria?.anexos?.length || 0) > 0
+  ) {
+    return clonarModeloPessoalTool(ctx, input)
+  }
+
+  if (abrirUploadExplicit && !modeloIdHint && !nomeBusca) {
+    return {
+      ui: 'usar_modelo_pessoal',
+      modelo_id: null,
+      modelo: null,
+      abrir_upload: true,
+      prompt:
+        'Envie seu modelo em Word (.docx) — cópia fiel — ou PDF (com aviso de fidelidade) para clonar exatamente.',
+    }
+  }
+
+  let modelo = null as Awaited<ReturnType<typeof obterModeloPessoal>>['data']
+
+  if (modeloIdHint) {
+    const got = await obterModeloPessoal(ctx.supabase, modeloIdHint)
+    modelo = got.data
+  }
+
+  if (!modelo && nomeBusca) {
+    const hits = await buscarModeloPessoalPorNome(ctx.supabase, {
       lawyerId: ctx.userId,
       officeId: ctx.acesso.officeId,
+      nome: nomeBusca,
     })
-    const m = (data || []).find((x) => x.id === modeloId)
-    if (m) modeloMeta = { id: m.id, nome: m.nome, autorNome: m.autor_nome }
+    if (hits.length === 1) {
+      modelo = hits[0]
+    } else if (hits.length > 1) {
+      return {
+        total: hits.length,
+        modelos: hits.slice(0, 20).map((m) => ({
+          id: m.id,
+          nome: m.nome,
+          tipo: m.tipo || 'peticao',
+          origem: `pessoal · Modelo de ${m.autor_nome || 'advogado'}`,
+          pessoal: true,
+        })),
+        ui: 'listar_modelos',
+        prompt: `Encontrei ${hits.length} modelos pessoais para “${nomeBusca}”. Qual deseja usar?`,
+      }
+    } else {
+      return {
+        ui: 'usar_modelo_pessoal',
+        modelo_id: null,
+        modelo: null,
+        abrir_upload: true,
+        prompt: `Não achei “${nomeBusca}” em Meus modelos. Envie o DOCX para clonar ou escolha outro nome.`,
+      }
+    }
   }
+
+  if (!modelo) {
+    return {
+      ui: 'usar_modelo_pessoal',
+      modelo_id: null,
+      modelo: null,
+      abrir_upload: true,
+      prompt:
+        'Envie seu modelo em Word (.docx) — ou PDF com aviso — para clonar, ou diga o nome de um modelo já salvo.',
+    }
+  }
+
+  const ids = await memberIds(ctx)
+  const clienteId =
+    String(input.cliente_id || ctx.memoria?.clienteId || '').trim() || null
+  let clienteNome: string | null = ctx.memoria?.clienteNome || null
+  let cliente: Record<string, unknown> | null = null
+  if (clienteId) {
+    cliente = await carregarClienteEscritorio(ctx.supabase, clienteId, ids)
+    if (cliente) clienteNome = String(cliente.name || clienteNome || '')
+  }
+
+  const valores = valoresDeClienteParaVariaveis(cliente, modelo.variaveis, extras)
+  return montarPayloadPreencher({
+    modelo,
+    valores,
+    clienteId,
+    clienteNome,
+  })
+}
+
+async function avaliarPeticaoHint(ctx: ToolCtx, input: Record<string, unknown>) {
+  const mensagem = String(input.mensagem || '').trim()
+  const modoInput = String(input.modo || '').trim().toLowerCase()
+  let modo: ModoAvaliacao =
+    modoInput === 'juiz' || modoInput === 'inss' || modoInput === 'avaliar'
+      ? (modoInput as ModoAvaliacao)
+      : detectaPedidoAvaliacao(mensagem) || 'avaliar'
+
+  let documentoId =
+    String(input.documento_id || '').trim() ||
+    (ctx.memoria?.documentoIds && ctx.memoria.documentoIds[0]) ||
+    ''
+
+  if (!documentoId) {
+    const temAnexos = (ctx.memoria?.anexos?.length || 0) > 0
+    return {
+      ui: 'avaliacao_peca',
+      documento_id: null,
+      modo,
+      prompt: temAnexos
+        ? 'Vou avaliar o texto do anexo. Confirme no card (nada se aplica sozinho).'
+        : 'Para avaliar, abra ou escolha uma petição (ou cole o texto / anexe a peça e diga “Avaliar”).',
+      status: temAnexos ? 'loading' : 'error',
+      erro: temAnexos ? null : 'Nenhum documento na memória desta conversa.',
+    }
+  }
+
+  // Confirma que o doc existe no escritório
+  const ids = await memberIds(ctx)
+  const { data, error } = await ctx.supabase
+    .from('documents')
+    .select('id, title, agent_type, content, lawyer_id')
+    .eq('id', documentoId)
+    .maybeSingle()
+
+  if (error || !data || !ids.includes(data.lawyer_id)) {
+    return {
+      ui: 'avaliacao_peca',
+      documento_id: null,
+      modo,
+      prompt: 'Não encontrei esse documento no escritório.',
+      status: 'error',
+      erro: error?.message || 'Documento inválido',
+    }
+  }
+
+  const temContent = Boolean(String(data.content || '').trim())
+  const labelModo =
+    modo === 'juiz' ? 'Visão do juiz' : modo === 'inss' ? 'Visão do INSS' : 'Avaliação da peça'
+
   return {
-    ui: 'usar_modelo_pessoal',
-    modelo_id: modeloId || null,
-    modelo: modeloMeta,
-    abrir_upload: abrirUpload,
-    prompt: abrirUpload
-      ? 'Envie seu modelo em Word (.docx) — ou PDF com aviso de fidelidade — para clonar exatamente.'
-      : `Usar “${modeloMeta?.nome || 'modelo pessoal'}”. Abra o preenchimento das variáveis.`,
+    ui: 'avaliacao_peca',
+    documento_id: data.id,
+    modo,
+    agent_type: data.agent_type,
+    titulo: data.title,
+    tem_content: temContent,
+    status: 'loading',
+    prompt: `${labelModo}: “${data.title || 'Documento'}”. A UI carrega a nota e as sugestões (nada se aplica sozinho).`,
   }
 }

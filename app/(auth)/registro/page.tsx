@@ -216,15 +216,22 @@ export default function RegistroPage() {
           inviteRoleId,
         )
       } else {
-        await criarEscritorioParaDono(supabase, {
-          id: data.user.id,
-          name: form.name.trim(),
-          email: form.email.trim(),
-          cidade: form.cidade,
-          estado: form.estado,
-          phone: form.whatsapp,
-          whatsapp: form.whatsapp,
-        })
+        await criarEscritorioParaDono(
+          supabase,
+          {
+            id: data.user.id,
+            name: form.name.trim(),
+            email: form.email.trim(),
+            cidade: form.cidade,
+            estado: form.estado,
+            phone: form.whatsapp,
+            whatsapp: form.whatsapp,
+          },
+          {
+            tipo_atuacao: 'autonomo',
+            onboarding_escritorio_concluido: false,
+          },
+        )
       }
 
       void fetch('/api/trial/registrar-ip', { method: 'POST' }).then(async (r) => {
@@ -250,7 +257,8 @@ export default function RegistroPage() {
         }),
       }).catch(() => {})
 
-      router.push('/ia')
+      // Dono: etapa "Como você atua?". Convidado já faz parte de um escritório.
+      router.push(inviteOfficeId ? '/ia' : '/onboarding')
     }
   }
 

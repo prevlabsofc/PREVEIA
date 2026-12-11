@@ -1,7 +1,8 @@
 /**
  * Progresso do perfil do advogado para o banner "Complete seu cadastro" (Marple).
  * Considera apenas os 5 obrigatórios da petição.
- * CPF, cidade/estado pessoal, RG, selfie e honorários NÃO entram.
+ * CPF, cidade/estado pessoal, RG, selfie, honorários, TRF/região/vara padrão NÃO entram
+ * (competência da petição vem do endereço do cliente).
  */
 
 import {
@@ -35,11 +36,11 @@ export type DadosProgressoCadastro = {
 }
 
 const HREF_POR_CAMPO: Record<string, string> = {
-  nome_advogado: '/configuracoes?tab=pessoal&campo=name',
-  oab: '/configuracoes?tab=profissional',
-  endereco: '/institucional?tab=escritorio',
-  email_intimacao: '/institucional?tab=escritorio',
-  nome_escritorio: '/institucional?tab=escritorio',
+  nome_advogado: '/institucional?tab=advogado&campo=name',
+  oab: '/institucional?tab=advogado&campo=oab',
+  endereco: '/institucional?tab=escritorio&campo=cep',
+  email_intimacao: '/institucional?tab=escritorio&campo=email_intimacao',
+  nome_escritorio: '/institucional?tab=escritorio&campo=nome',
 }
 
 function isLegacyLawyerOnly(
@@ -75,13 +76,20 @@ export function calcularProgressoCadastro(
   const form = formFromInput(input)
   const campos = avaliarCamposPeticao(form)
   const obrigatorios = campos.filter((c) => c.obrigatorio && !c.dispensado)
+  const autonomo = form.atuo_sem_sociedade === true
   const pendentes: CampoCadastroPendente[] = obrigatorios
     .filter((c) => !c.preenchido)
-    .map((c) => ({
-      id: c.id,
-      label: c.label,
-      href: HREF_POR_CAMPO[c.id] || '/institucional',
-    }))
+    .map((c) => {
+      let href = HREF_POR_CAMPO[c.id] || '/institucional'
+      // Autônomo: endereço/contato ficam nos dados do advogado
+      if (
+        autonomo &&
+        (c.id === 'endereco' || c.id === 'email_intimacao' || c.id === 'nome_escritorio')
+      ) {
+        href = '/institucional?tab=advogado'
+      }
+      return { id: c.id, label: c.label, href }
+    })
 
   const feitos = obrigatorios.length - pendentes.length
   const percent =

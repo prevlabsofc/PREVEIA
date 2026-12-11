@@ -13,7 +13,13 @@ import {
   salvarVersaoModelo,
   uploadArquivoModelo,
 } from '@/lib/modelos-pessoais/repositorio'
+import {
+  atualizarItensRevisao,
+  vincularRevisaoAoModelo,
+} from '@/lib/modelos-pessoais/revisao-repositorio'
 import type { VariavelModeloPessoal, VisibilidadeModeloPessoal } from '@/lib/modelos-pessoais/tipos'
+import type { StatusItemRevisaoModelo } from '@/lib/modelos-pessoais/revisao-tipos'
+import { aprenderComModeloPessoal } from '@/lib/ia/memoria'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -58,6 +64,10 @@ export async function POST(req: Request) {
       avisoPdf?: boolean
       aprovar?: boolean
       reclonar?: boolean
+      /** Sessão de revisão pré-salvar a vincular após o insert. */
+      revisaoId?: string | null
+      /** Decisões do advogado na revisão (auditoria). */
+      revisaoDecisoes?: Array<{ id: string; status: StatusItemRevisaoModelo }>
     }
 
     const visibilidade: VisibilidadeModeloPessoal = body.visibilidade === 'escritorio' ? 'escritorio' : 'privado'
@@ -149,6 +159,15 @@ export async function POST(req: Request) {
       const modelo = normalizeModeloPessoal(data as Record<string, unknown>, acesso.nome)
       if (modelo && body.aprovar) {
         await salvarVersaoModelo(supabase, modelo, 'Aprovação / atualização')
+        await aprenderComModeloPessoal(supabase, {
+          lawyerId: user.id,
+          officeId: acesso.officeId,
+          modeloId: modelo.id,
+          nomeModelo: modelo.nome || modelo.titulo || 'Modelo pessoal',
+          tipoPeca: modelo.tipo || modelo.categoria || 'peticao',
+          previewTexto: modelo.preview_clone || modelo.conteudo || null,
+          usosCount: modelo.usos_count,
+        })
       }
       return Response.json({ modelo })
     }
@@ -169,6 +188,8 @@ export async function POST(req: Request) {
     let previewClone = body.previewClone || ''
     let variaveis = body.variaveis || []
     let avisoPdf = Boolean(body.avisoPdf)
+    let origemArquivo = avisoPdf ? 'pdf' : 'docx'
+    let pdfEscaneado = Boolean((body as { pdfEscaneado?: boolean }).pdfEscaneado)
 
     if (!templateBuf || body.reclonar) {
       const resultado = await clonarModeloArquivo({
@@ -182,6 +203,8 @@ export async function POST(req: Request) {
       previewClone = resultado.previewClone
       variaveis = resultado.variaveis
       avisoPdf = resultado.avisoPdf
+      origemArquivo = resultado.origemArquivo
+      pdfEscaneado = resultado.pdfEscaneado
     }
 
     const modeloId = randomUUID()
@@ -208,7 +231,7 @@ export async function POST(req: Request) {
       if (upTpl.error) return Response.json({ error: upTpl.error }, { status: 500 })
     }
 
-    const row = {
+    const row: Record<string, unknown> = {
       id: modeloId,
       lawyer_id: user.id,
       autor_id: user.id,
@@ -229,15 +252,54 @@ export async function POST(req: Request) {
       versao: 1,
       status: body.aprovar === false ? 'rascunho' : 'aprovado',
       aviso_pdf: avisoPdf,
+      origem_arquivo: origemArquivo,
+      revisao_visual_confirmada: !avisoPdf,
+      pdf_escaneado: pdfEscaneado,
     }
 
-    const { data, error } = await supabase.from('modelos_pessoais').insert(row).select('*').single()
-    if (error) return Response.json({ error: error.message }, { status: 500 })
+    let { data, error } = await supabase.from('modelos_pessoais').insert(row).select('*').single()
+    if (error) {
+      const {
+        origem_arquivo: _o,
+        revisao_visual_confirmada: _r,
+        pdf_escaneado: _p,
+        ...legacy
+      } = row
+      const fb = await supabase.from('modelos_pessoais').insert(legacy).select('*').single()
+      if (fb.error) return Response.json({ error: fb.error.message }, { status: 500 })
+      data = fb.data
+      error = null
+    }
 
     const modelo = normalizeModeloPessoal(data as Record<string, unknown>, acesso.nome)
     if (modelo && modelo.status === 'aprovado') {
-      await salvarVersaoModelo(supabase, modelo, 'Versão inicial aprovada')
+      await salvarVersaoModelo(supabase, modelo, 'Versão inicial aprovada', 'aprovacao')
+      await aprenderComModeloPessoal(supabase, {
+        lawyerId: user.id,
+        officeId: acesso.officeId,
+        modeloId: modelo.id,
+        nomeModelo: modelo.nome || modelo.titulo || 'Modelo pessoal',
+        tipoPeca: modelo.tipo || modelo.categoria || 'peticao',
+        previewTexto: modelo.preview_clone || modelo.conteudo || null,
+        usosCount: modelo.usos_count,
+      })
     }
+
+    if (modelo && body.revisaoId) {
+      await vincularRevisaoAoModelo(supabase, body.revisaoId, modelo.id)
+      if (body.revisaoDecisoes?.length) {
+        await atualizarItensRevisao(supabase, {
+          revisaoId: body.revisaoId,
+          lawyerId: user.id,
+          decisoes: body.revisaoDecisoes.map((d) => ({
+            id: d.id,
+            status: d.status,
+            versaoAplicada: d.status === 'corrigido' ? modelo.versao : null,
+          })),
+        })
+      }
+    }
+
     return Response.json({ modelo })
   } catch (e: unknown) {
     console.error('[modelos-pessoais POST]', e)

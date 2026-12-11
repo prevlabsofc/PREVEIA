@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import type { Office } from '@/lib/escritorio'
-import { cnpjSomenteDigitos } from '@/lib/escritorio'
+import { cnpjSomenteDigitos, isTipoAutonomo } from '@/lib/escritorio'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 
 export type CampoPeticaoId =
@@ -15,6 +15,7 @@ export type CampoPeticaoId =
   | 'endereco'
   | 'email_intimacao'
   | 'nome_escritorio'
+  | 'selfie'
   | 'logo'
   | 'telefone'
   | 'cnpj_oab_sociedade'
@@ -49,6 +50,8 @@ export type PeticaoPrerequisitosForm = {
   email_intimacao: string
   nome_escritorio: string
   atuo_sem_sociedade: boolean
+  /** Foto de perfil do advogado (selfie), distinta do logo do escritório. */
+  selfie_url: string
   logo_url: string
   telefone: string
   cnpj: string
@@ -112,6 +115,7 @@ export function avaliarCamposPeticao(form: PeticaoPrerequisitosForm): CampoPetic
   const temEmail = Boolean(str(form.email_intimacao))
   const semSociedade = form.atuo_sem_sociedade === true
   const temEscritorio = semSociedade || Boolean(str(form.nome_escritorio))
+  const temSelfie = Boolean(str(form.selfie_url))
   const temLogo = Boolean(str(form.logo_url))
   const telDigits = str(form.telefone).replace(/\D/g, '')
   const temTel = telDigits.length >= 10
@@ -154,6 +158,13 @@ export function avaliarCamposPeticao(form: PeticaoPrerequisitosForm): CampoPetic
       obrigatorio: true,
       dispensado: semSociedade,
       preenchido: temEscritorio,
+    },
+    {
+      id: 'selfie',
+      label: 'Foto de perfil (selfie)',
+      onde: 'Avatar, chat, equipe e perfil público',
+      obrigatorio: false,
+      preenchido: temSelfie,
     },
     {
       id: 'logo',
@@ -214,8 +225,13 @@ export function montarFormPrerequisitos(opts: {
         : enderecoLawyer,
     email_intimacao: str(office?.email_intimacao || lawyer.email),
     nome_escritorio: str(office?.nome || lawyer.office_name),
-    atuo_sem_sociedade: lawyer.atuo_sem_sociedade === true,
-    logo_url: str(office?.logo_url || lawyer.logo_url),
+    atuo_sem_sociedade: isTipoAutonomo(office, lawyer.atuo_sem_sociedade === true),
+    selfie_url: str(lawyer.selfie_url),
+    logo_url: str(
+      isTipoAutonomo(office, lawyer.atuo_sem_sociedade === true)
+        ? lawyer.logo_url || office?.logo_url
+        : office?.logo_url || lawyer.logo_url,
+    ),
     telefone: str(office?.telefone || lawyer.whatsapp || lawyer.phone),
     cnpj: str(office?.cnpj),
     oab_sociedade: str(office?.oab_sociedade),
@@ -280,6 +296,7 @@ export async function salvarPeticaoPrerequisitos(
     oab_uf: str(form.oab_uf).toUpperCase(),
     endereco_mesmo_escritorio: enderecoMesmoEscritorio,
     atuo_sem_sociedade: form.atuo_sem_sociedade === true,
+    selfie_url: str(form.selfie_url) || null,
   }
 
   if (form.endereco_diferente) {
@@ -347,17 +364,21 @@ export async function salvarPeticaoPrerequisitos(
     }
   }
 
-  // Escritório
+  // Escritório / perfil institucional
   if (estado.officeId) {
+    const autonomo = form.atuo_sem_sociedade === true
     const officeUpdate: Record<string, unknown> = {
       email_intimacao: str(form.email_intimacao) || null,
       telefone: str(form.telefone) || null,
       logo_url: str(form.logo_url) || null,
       cnpj: cnpjSomenteDigitos(form.cnpj) || null,
       oab_sociedade: str(form.oab_sociedade) || null,
+      tipo_atuacao: autonomo ? 'autonomo' : 'escritorio',
     }
-    if (!form.atuo_sem_sociedade) {
+    if (!autonomo) {
       officeUpdate.nome = str(form.nome_escritorio) || null
+    } else if (str(form.nome_advogado)) {
+      officeUpdate.nome = str(form.nome_advogado)
     }
     if (!form.endereco_diferente) {
       officeUpdate.cep = cepDigits.length === 8 ? mascaraCEP(cepDigits) : str(form.endereco.cep) || null
@@ -368,10 +389,18 @@ export async function salvarPeticaoPrerequisitos(
       officeUpdate.cidade = str(form.endereco.cidade) || null
       officeUpdate.uf = str(form.endereco.uf).toUpperCase() || null
     }
-    const { error } = await supabase
+    let { error } = await supabase
       .from('offices')
       .update(officeUpdate)
       .eq('id', estado.officeId)
+    if (error && /tipo_atuacao/i.test(error.message || '')) {
+      delete officeUpdate.tipo_atuacao
+      const retry = await supabase
+        .from('offices')
+        .update(officeUpdate)
+        .eq('id', estado.officeId)
+      error = retry.error
+    }
     if (error) return { ok: false, error: error.message }
   }
 

@@ -1,7 +1,8 @@
 'use client'
 
 /**
- * Fluxo: upload DOCX/PDF → detectar variáveis → lado a lado → aprovar/salvar.
+ * Fluxo: upload DOCX/PDF → variáveis → lado a lado → revisão IA → aprovar/salvar.
+ * A IA NUNCA corrige sozinha: só após botões explícitos do advogado.
  */
 
 import { useEscapeKey } from '@/lib/use-escape-key'
@@ -17,15 +18,25 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import type { VariavelModeloPessoal, VisibilidadeModeloPessoal } from '@/lib/modelos-pessoais/client'
-import { AVISO_PDF_FIDELIDADE, rotuloAutorModelo } from '@/lib/modelos-pessoais/client'
+import type {
+  ItemRevisaoModelo,
+  VariavelModeloPessoal,
+  VisibilidadeModeloPessoal,
+} from '@/lib/modelos-pessoais/client'
+import {
+  AVISO_PDF_ESCANEADO,
+  AVISO_PDF_FIDELIDADE,
+  rotuloAutorModelo,
+} from '@/lib/modelos-pessoais/client'
+import { RevisaoModeloCard } from '@/components/modelos/RevisaoModeloCard'
+import { AvisoClonagemInfo } from '@/components/modelos/AvisoClonagemInfo'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
 
-type Passo = 'upload' | 'variaveis' | 'ladoalado'
+type Passo = 'upload' | 'variaveis' | 'ladoalado' | 'revisao'
 
 type Props = {
   open: boolean
@@ -63,6 +74,14 @@ export function ModeloPessoalWizard({
   const [mime, setMime] = useState('')
   const [visibilidade, setVisibilidade] = useState<VisibilidadeModeloPessoal>('privado')
   const [aceitoPdf, setAceitoPdf] = useState(false)
+  const [avisoOcr, setAvisoOcr] = useState(false)
+
+  const [revisaoLoading, setRevisaoLoading] = useState(false)
+  const [revisaoId, setRevisaoId] = useState<string | null>(null)
+  const [itensRevisao, setItensRevisao] = useState<ItemRevisaoModelo[]>([])
+  const [semProblemas, setSemProblemas] = useState(false)
+  const [msgVazia, setMsgVazia] = useState<string | null>(null)
+  const [revisaoConcluida, setRevisaoConcluida] = useState(false)
 
   const corTexto = isLight ? '#1E1E1E' : '#fff'
   const corSec = isLight ? '#5E5E5E' : '#9ca3af'
@@ -84,7 +103,14 @@ export function ModeloPessoalWizard({
     setMime('')
     setVisibilidade('privado')
     setAceitoPdf(false)
+    setAvisoOcr(false)
     iniciouArquivo.current = false
+    setRevisaoLoading(false)
+    setRevisaoId(null)
+    setItensRevisao([])
+    setSemProblemas(false)
+    setMsgVazia(null)
+    setRevisaoConcluida(false)
   }
 
   useEffect(() => {
@@ -99,13 +125,18 @@ export function ModeloPessoalWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, arquivoInicial])
 
+  async function tokenAuth(): Promise<string> {
+    const { data: { session } } = await supabase.auth.getSession()
+    const token = session?.access_token
+    if (!token) throw new Error('Sessão expirada')
+    return token
+  }
+
   async function clonar(arquivo: File, vars?: VariavelModeloPessoal[]) {
     setBusy(true)
     setErro('')
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const token = session?.access_token
-      if (!token) throw new Error('Sessão expirada')
+      const token = await tokenAuth()
 
       const fd = new FormData()
       fd.append('file', arquivo)
@@ -122,7 +153,13 @@ export function ModeloPessoalWizard({
       if (!res.ok) throw new Error(json.error || 'Falha na clonagem')
 
       setAvisoPdf(Boolean(json.avisoPdf))
-      setVariaveis(json.variaveis || [])
+      setAvisoOcr(Boolean(json.pdfEscaneado || json.avisoOcr))
+      setVariaveis(
+        (json.variaveis || []).map((v: VariavelModeloPessoal) => ({
+          ...v,
+          variavel: v.variavel !== false,
+        })),
+      )
       setPreviewOriginal(json.previewOriginal || '')
       setPreviewClone(json.previewClone || '')
       setOriginalBase64(json.originalBase64 || null)
@@ -149,7 +186,6 @@ export function ModeloPessoalWizard({
     if (lower.endsWith('.pdf')) {
       setAvisoPdf(true)
       setErro('')
-      // Aguarda confirmação do aviso antes de clonar
       return
     }
     await clonar(f)
@@ -166,6 +202,141 @@ export function ModeloPessoalWizard({
     await clonar(file, variaveis)
   }
 
+  async function iniciarRevisao() {
+    setPasso('revisao')
+    setRevisaoLoading(true)
+    setErro('')
+    setRevisaoConcluida(false)
+    setItensRevisao([])
+    setSemProblemas(false)
+    setMsgVazia(null)
+    try {
+      const token = await tokenAuth()
+      const texto = previewClone || previewOriginal
+      const res = await fetch('/api/modelos-pessoais/revisar', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          texto,
+          nome,
+          origem: 'upload',
+          persistir: true,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || json.message || 'Falha na revisão')
+
+      setRevisaoId(json.revisaoId || null)
+      setItensRevisao(json.itens || [])
+      setSemProblemas(Boolean(json.semProblemas))
+      setMsgVazia(json.mensagemVazia || null)
+      if (json.semProblemas || !(json.itens || []).length) {
+        setRevisaoConcluida(true)
+      }
+    } catch (e: unknown) {
+      setErro(e instanceof Error ? e.message : 'Erro ao revisar')
+      // Não bloqueia o save: permite manter como está se a revisão falhar
+      setRevisaoConcluida(true)
+      setSemProblemas(true)
+      setMsgVazia('Não foi possível revisar agora — você pode salvar mesmo assim.')
+    } finally {
+      setRevisaoLoading(false)
+    }
+  }
+
+  async function aplicarCorrecoesLocais(ids: string[]) {
+    const alvo = itensRevisao.filter((i) => ids.includes(i.id) && i.status === 'pendente')
+    if (!alvo.length) return
+
+    setBusy(true)
+    setErro('')
+    try {
+      const token = await tokenAuth()
+      const res = await fetch('/api/modelos-pessoais/aplicar-correcoes', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          revisaoId,
+          texto: previewClone,
+          templateBase64,
+          correcoes: alvo.map((i) => ({
+            id: i.id,
+            trecho: i.trecho,
+            sugestao: i.sugestao,
+            status: 'corrigido',
+          })),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Falha ao aplicar correções')
+
+      if (json.previewClone) setPreviewClone(json.previewClone)
+      if (json.templateBase64) setTemplateBase64(json.templateBase64)
+
+      setItensRevisao((prev) => {
+        const next = prev.map((i) =>
+          ids.includes(i.id)
+            ? {
+                ...i,
+                status: 'corrigido' as const,
+                aprovado_em: new Date().toISOString(),
+              }
+            : i,
+        )
+        setRevisaoConcluida(next.every((i) => i.status !== 'pendente'))
+        return next
+      })
+    } catch (e: unknown) {
+      setErro(e instanceof Error ? e.message : 'Erro ao corrigir')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function ignorarItens(ids: string[]) {
+    setItensRevisao((prev) => {
+      const next = prev.map((i) =>
+        ids.includes(i.id)
+          ? { ...i, status: 'ignorado' as const, aprovado_em: new Date().toISOString() }
+          : i,
+      )
+      setRevisaoConcluida(next.every((i) => i.status !== 'pendente'))
+      return next
+    })
+    if (revisaoId) {
+      try {
+        const token = await tokenAuth()
+        await fetch('/api/modelos-pessoais/aplicar-correcoes', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            revisaoId,
+            texto: previewClone,
+            correcoes: [],
+            ignorados: ids,
+          }),
+        })
+      } catch {
+        /* auditoria best-effort */
+      }
+    }
+  }
+
+  function manterComoEsta() {
+    const pendentes = itensRevisao.filter((i) => i.status === 'pendente').map((i) => i.id)
+    if (pendentes.length) void ignorarItens(pendentes)
+    else setRevisaoConcluida(true)
+  }
+
   async function salvarAprovado() {
     if (!originalBase64) {
       setErro('Clone inválido — envie o arquivo novamente.')
@@ -174,9 +345,7 @@ export function ModeloPessoalWizard({
     setBusy(true)
     setErro('')
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const token = session?.access_token
-      if (!token) throw new Error('Sessão expirada')
+      const token = await tokenAuth()
 
       const res = await fetch('/api/modelos-pessoais', {
         method: 'POST',
@@ -197,6 +366,10 @@ export function ModeloPessoalWizard({
           avisoPdf,
           aprovar: true,
           reclonar: false,
+          revisaoId,
+          revisaoDecisoes: itensRevisao
+            .filter((i) => i.status !== 'pendente')
+            .map((i) => ({ id: i.id, status: i.status })),
         }),
       })
       const json = await res.json()
@@ -212,6 +385,10 @@ export function ModeloPessoalWizard({
   }
 
   const tituloAutor = useMemo(() => rotuloAutorModelo(autorNome), [autorNome])
+  const podeSalvar =
+    revisaoConcluida ||
+    semProblemas ||
+    (itensRevisao.length > 0 && itensRevisao.every((i) => i.status !== 'pendente'))
 
   if (!open) return null
 
@@ -260,6 +437,7 @@ export function ModeloPessoalWizard({
 
             {passo === 'upload' && (
               <div className="space-y-4">
+                <AvisoClonagemInfo isLight={isLight} />
                 <div
                   className="border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer"
                   style={{ borderColor: 'rgba(212,175,55,0.35)', background: painelBg }}
@@ -304,17 +482,22 @@ export function ModeloPessoalWizard({
                         type="button"
                         className="btn-gold px-4 py-2 rounded-xl text-sm font-bold"
                         disabled={busy}
-                        onClick={() => void confirmarPdfEClonar()}
+                        onClick={() => {
+                          setFile(null)
+                          setAvisoPdf(false)
+                          inputRef.current?.click()
+                        }}
                       >
-                        {busy ? <Loader2 className="animate-spin inline" size={14} /> : null} Continuar com PDF
+                        Enviar DOCX
                       </button>
                       <button
                         type="button"
-                        className="px-4 py-2 rounded-xl text-sm"
-                        style={{ color: corSec }}
-                        onClick={() => { setFile(null); setAvisoPdf(false) }}
+                        className="px-4 py-2 rounded-xl text-sm font-semibold"
+                        style={{ border: '1px solid rgba(245,158,11,0.45)', color: '#F59E0B' }}
+                        disabled={busy}
+                        onClick={() => void confirmarPdfEClonar()}
                       >
-                        Enviar .docx em vez disso
+                        {busy ? <Loader2 className="animate-spin inline" size={14} /> : null} Continuar com o PDF
                       </button>
                     </div>
                   </div>
@@ -339,12 +522,20 @@ export function ModeloPessoalWizard({
                     onChange={(e) => setNome(e.target.value)}
                   />
                 </div>
-                <p className="text-sm" style={{ color: corSec }}>
-                  Confirme ou renomeie as variáveis identificadas. O valor exemplo é o trecho literal que será trocado por {'{{chave}}'} no DOCX.
+                <p className="text-sm font-semibold" style={{ color: corTexto }}>
+                  Campos do modelo
                 </p>
+                <p className="text-sm" style={{ color: corSec }}>
+                  Marque o que é variável (troca por cliente) ou texto fixo. Exemplo = trecho do original.
+                </p>
+                {avisoOcr && (
+                  <p className="text-xs flex items-center gap-1" style={{ color: '#F59E0B' }}>
+                    <AlertTriangle size={12} /> {AVISO_PDF_ESCANEADO}
+                  </p>
+                )}
                 <div className="space-y-2 max-h-[50vh] overflow-y-auto">
                   {variaveis.map((v, idx) => (
-                    <div key={`${v.chave}-${idx}`} className="grid grid-cols-1 md:grid-cols-3 gap-2 p-3 rounded-xl" style={{ background: painelBg, border: borda }}>
+                    <div key={`${v.chave}-${idx}`} className="grid grid-cols-1 md:grid-cols-4 gap-2 p-3 rounded-xl items-center" style={{ background: painelBg, border: borda }}>
                       <input
                         className="px-2 py-1.5 rounded-lg text-xs"
                         style={{ background: 'transparent', border: borda, color: corTexto }}
@@ -378,6 +569,18 @@ export function ModeloPessoalWizard({
                         }}
                         placeholder="texto no original"
                       />
+                      <label className="flex items-center gap-1.5 text-[11px]" style={{ color: corSec }}>
+                        <input
+                          type="checkbox"
+                          checked={v.variavel !== false}
+                          onChange={(e) => {
+                            const next = [...variaveis]
+                            next[idx] = { ...v, variavel: e.target.checked }
+                            setVariaveis(next)
+                          }}
+                        />
+                        Variável
+                      </label>
                     </div>
                   ))}
                   {!variaveis.length && (
@@ -460,6 +663,55 @@ export function ModeloPessoalWizard({
                     type="button"
                     className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
                     disabled={busy}
+                    onClick={() => void iniciarRevisao()}
+                  >
+                    {busy ? <Loader2 className="animate-spin" size={14} /> : <Check size={14} />}
+                    Revisar e continuar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {passo === 'revisao' && (
+              <div className="space-y-4">
+                <RevisaoModeloCard
+                  itens={itensRevisao}
+                  semProblemas={semProblemas}
+                  mensagemVazia={msgVazia}
+                  loading={revisaoLoading}
+                  busy={busy}
+                  isLight={isLight}
+                  onCorrigirItem={(item) => void aplicarCorrecoesLocais([item.id])}
+                  onIgnorarItem={(item) => void ignorarItens([item.id])}
+                  onCorrigirTodos={() =>
+                    void aplicarCorrecoesLocais(
+                      itensRevisao.filter((i) => i.status === 'pendente').map((i) => i.id),
+                    )
+                  }
+                  onCorrigirSoErros={() =>
+                    void aplicarCorrecoesLocais(
+                      itensRevisao
+                        .filter((i) => i.status === 'pendente' && i.gravidade === 'erro')
+                        .map((i) => i.id),
+                    )
+                  }
+                  onManterComoEsta={manterComoEsta}
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="px-4 py-2 rounded-xl text-sm"
+                    style={{ color: corSec, border: borda }}
+                    onClick={() => setPasso('ladoalado')}
+                    disabled={busy || revisaoLoading}
+                  >
+                    Voltar ao lado a lado
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
+                    disabled={busy || revisaoLoading || !podeSalvar}
                     onClick={() => void salvarAprovado()}
                   >
                     {busy ? <Loader2 className="animate-spin" size={14} /> : <Check size={14} />}

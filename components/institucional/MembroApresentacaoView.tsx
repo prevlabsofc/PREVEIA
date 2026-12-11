@@ -222,7 +222,7 @@ export function MembroApresentacaoView({ open, onClose, lawyerId, isLight }: Pro
     dados?.perfil.display_name ||
     dados?.perfil.name ||
     '…'
-  const foto = dados?.perfil.logo_url || null
+  const foto = dados?.perfil.selfie_url || dados?.perfil.logo_url || null
 
   const producaoData =
     dados?.graficos.producaoPorPeriodo ||

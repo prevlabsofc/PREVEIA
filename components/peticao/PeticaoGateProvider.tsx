@@ -125,6 +125,7 @@ export function PeticaoGateProvider({ children }: { children: ReactNode }) {
       {children}
       <ModalAntesPrimeiraPeticao
         open={open}
+        lawyerId={estado?.lawyerId}
         initial={
           estado?.form || {
             nome_advogado: '',
@@ -143,6 +144,7 @@ export function PeticaoGateProvider({ children }: { children: ReactNode }) {
             email_intimacao: '',
             nome_escritorio: '',
             atuo_sem_sociedade: false,
+            selfie_url: '',
             logo_url: '',
             telefone: '',
             cnpj: '',

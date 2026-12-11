@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Check, Loader2, PenTool, Upload } from 'lucide-react'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
+import { SelfieField } from '@/components/selfie/SelfieField'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { mascaraCPF, validarCpf } from '@/lib/validar-form-peticao'
@@ -61,10 +62,7 @@ export function MeusDadosTab({
   const [cepLoading, setCepLoading] = useState(false)
   const [assinaturaPreview, setAssinaturaPreview] = useState<string | null>(null)
   const [assinaturaMsg, setAssinaturaMsg] = useState('')
-  const [selfiePreview, setSelfiePreview] = useState<string | null>(form.selfie_url || null)
-  const [selfieDrag, setSelfieDrag] = useState(false)
   const [officeAddr, setOfficeAddr] = useState<OfficeAddr | null>(null)
-  const selfieRef = useRef<HTMLInputElement>(null)
   const signRef = useRef<HTMLInputElement>(null)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
 
@@ -201,36 +199,6 @@ export function MeusDadosTab({
       return
     }
     setEmailMsg('Enviamos um link de confirmação para o novo email')
-  }
-
-  async function uploadSelfie(file: File) {
-    if (!me?.id) return
-    if (!file.type.startsWith('image/')) {
-      showToast('Envie uma imagem (JPG, PNG ou WEBP).')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Arquivo muito grande (máximo 5 MB).')
-      return
-    }
-    setUploading(true)
-    const ext = file.name.split('.').pop() || 'jpg'
-    const path = `${me.id}/selfie.${ext}`
-    const { error } = await supabase.storage.from('selfies').upload(path, file, {
-      upsert: true,
-      contentType: file.type,
-    })
-    if (error) {
-      setUploading(false)
-      showToast('Erro ao enviar selfie: ' + error.message)
-      return
-    }
-    const { data: pub } = supabase.storage.from('selfies').getPublicUrl(path)
-    const url = `${pub.publicUrl}?t=${Date.now()}`
-    set('selfie_url', url)
-    setSelfiePreview(url)
-    await supabase.from('lawyers').update({ selfie_url: url }).eq('id', me.id)
-    setUploading(false)
   }
 
   async function uploadAssinatura(e: React.ChangeEvent<HTMLInputElement>) {
@@ -593,72 +561,25 @@ export function MeusDadosTab({
       </div>
 
       <div
+        ref={(el) => { campoRefs.current.selfie = el }}
         className="pt-2 space-y-3"
         style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}
       >
         <p className="text-sm font-semibold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-          Selfie <span className="font-normal text-xs" style={{ color: '#888' }}>(opcional)</span>
+          Foto de perfil{' '}
+          <span className="font-normal text-xs" style={{ color: '#888' }}>(opcional)</span>
         </p>
-        <div
-          onDragOver={(e) => {
-            e.preventDefault()
-            setSelfieDrag(true)
-          }}
-          onDragLeave={() => setSelfieDrag(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setSelfieDrag(false)
-            const file = e.dataTransfer.files?.[0]
-            if (file) void uploadSelfie(file)
-          }}
-          onClick={() => selfieRef.current?.click()}
-          className="flex flex-col items-center justify-center cursor-pointer rounded-2xl transition-all"
-          style={{
-            border: `1px dashed ${selfieDrag ? 'rgba(212,175,55,0.7)' : 'rgba(212,175,55,0.3)'}`,
-            background: selfieDrag ? 'rgba(212,175,55,0.08)' : 'rgba(212,175,55,0.03)',
-            minHeight: 140,
-            padding: 16,
-          }}
-        >
-          {selfiePreview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={selfiePreview}
-              alt="Selfie"
-              className="w-24 h-24 rounded-full object-cover mb-2"
-            />
-          ) : (
-            <Upload size={22} color="rgba(212,175,55,0.45)" className="mb-2" />
-          )}
-          <p className="text-xs" style={{ color: '#888' }}>
-            {uploading ? 'Enviando…' : 'Arraste e solte ou clique para enviar'}
-          </p>
-          <input
-            ref={selfieRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) void uploadSelfie(file)
-            }}
-          />
-        </div>
-        {form.selfie_url && (
-          <button
-            type="button"
-            className="text-xs"
-            style={{ color: '#888' }}
-            onClick={async () => {
-              set('selfie_url', null)
-              setSelfiePreview(null)
-              await supabase.from('lawyers').update({ selfie_url: null }).eq('id', me.id)
-            }}
-          >
-            Remover selfie
-          </button>
-        )}
+        <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+          Aparece no avatar, no chat, na equipe e no perfil público. Arraste, escolha um arquivo ou
+          tire uma selfie.
+        </p>
+        <SelfieField
+          lawyerId={String(me?.id || '')}
+          supabase={supabase}
+          value={form.selfie_url || null}
+          isLight={isLight}
+          onChange={(url) => set('selfie_url', url)}
+        />
       </div>
 
       <div

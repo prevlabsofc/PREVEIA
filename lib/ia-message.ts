@@ -96,6 +96,28 @@ export type IaToolCard =
       status?: 'active' | 'done' | 'cancelled'
     }
   | {
+      kind: 'preencher_modelo_pessoal'
+      prompt: string
+      modeloId: string
+      modeloNome: string
+      autorNome?: string | null
+      avisoPdf?: boolean
+      aviso?: string | null
+      previewClone?: string | null
+      versao?: number
+      variaveis: Array<{
+        chave: string
+        rotulo: string
+        origem?: string | null
+        valorExemplo?: string | null
+      }>
+      valores: Record<string, string>
+      clienteId?: string | null
+      clienteNome?: string | null
+      status?: 'active' | 'done' | 'cancelled' | 'gerado'
+      downloadNome?: string | null
+    }
+  | {
       kind: 'importar_clientes'
       prompt: string
       clientesCount: number
@@ -114,6 +136,27 @@ export type IaToolCard =
       kind: 'erro_cota'
       prompt: string
       status?: 'active' | 'done'
+    }
+  | {
+      kind: 'cadastro_incompleto'
+      prompt: string
+      nomeArea?: string
+      status?: 'active' | 'done'
+    }
+  | {
+      kind: 'avaliacao_peca'
+      prompt: string
+      documentId?: string | null
+      modo: 'avaliar' | 'juiz' | 'inss'
+      /** Avaliação já carregada (após /api/peticao-avaliar). */
+      avaliacao?: import('@/lib/ia/avaliacao-peca').AvaliacaoPeca | null
+      comparacao?: string | null
+      /** Texto da peça quando veio de anexo (sem documentId). */
+      textoPeticao?: string | null
+      anexosTexto?: string | null
+      agentType?: string | null
+      status?: 'loading' | 'ready' | 'error' | 'cancelled'
+      erro?: string | null
     }
 
 export type IaMessage = {
@@ -139,6 +182,8 @@ export type IaMessage = {
     clienteId?: string | null
     clienteNome?: string | null
     documentoIds?: string[]
+    anexos?: Array<{ id?: string; name: string; mime?: string; path: string; kind?: string }>
+    modeloPessoalId?: string | null
   }
 }
 
@@ -216,6 +261,42 @@ function resumoCard(card: IaToolCard): unknown {
         file: card.fileName,
         status: card.status,
       }
+    case 'usar_modelo_pessoal':
+      return {
+        prompt: card.prompt,
+        modeloId: card.modeloId,
+        modeloNome: card.modeloNome,
+        abrirUpload: card.abrirUpload,
+        status: card.status,
+      }
+    case 'preencher_modelo_pessoal':
+      return {
+        prompt: card.prompt,
+        modeloId: card.modeloId,
+        modeloNome: card.modeloNome,
+        campos: card.variaveis.map((v) => v.rotulo || v.chave),
+        clienteId: card.clienteId,
+        valores: card.valores,
+        status: card.status,
+      }
+    case 'listar_modelos':
+      return {
+        prompt: card.prompt,
+        modelos: card.modelos.slice(0, 12).map((m) => ({
+          id: m.id,
+          nome: m.nome,
+          origem: m.origem,
+        })),
+        status: card.status,
+      }
+    case 'avaliacao_peca':
+      return {
+        prompt: card.prompt,
+        documentId: card.documentId,
+        modo: card.modo,
+        status: card.status,
+        nota: card.avaliacao?.notaGeral,
+      }
     default:
       return { kind: card.kind }
   }
@@ -226,10 +307,14 @@ export function memoriaDaConversa(msgs: IaMessage[]): {
   clienteId?: string | null
   clienteNome?: string | null
   documentoIds: string[]
+  anexos: Array<{ id?: string; name: string; mime?: string; path: string; kind?: string }>
+  modeloPessoalId?: string | null
 } {
   let clienteId: string | null | undefined
   let clienteNome: string | null | undefined
+  let modeloPessoalId: string | null | undefined
   const documentoIds: string[] = []
+  const anexos: Array<{ id?: string; name: string; mime?: string; path: string; kind?: string }> = []
 
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i]
@@ -240,6 +325,19 @@ export function memoriaDaConversa(msgs: IaMessage[]): {
         for (const id of m.memoria.documentoIds) {
           if (!documentoIds.includes(id)) documentoIds.push(id)
         }
+      }
+    }
+    if (m.attachments?.length) {
+      for (const a of m.attachments) {
+        if (!a.path) continue
+        if (anexos.some((x) => x.path === a.path)) continue
+        anexos.push({
+          id: a.id,
+          name: a.name,
+          mime: a.mime,
+          path: a.path,
+          kind: a.kind,
+        })
       }
     }
     if (isToolCardMessage(m)) {
@@ -258,8 +356,24 @@ export function memoriaDaConversa(msgs: IaMessage[]): {
       if (c.kind === 'documento_aberto') {
         if (!documentoIds.includes(c.documento.id)) documentoIds.unshift(c.documento.id)
       }
+      if (
+        (c.kind === 'preencher_modelo_pessoal' || c.kind === 'usar_modelo_pessoal') &&
+        !modeloPessoalId
+      ) {
+        const mid =
+          c.kind === 'preencher_modelo_pessoal'
+            ? c.modeloId
+            : c.modeloId
+        if (mid) modeloPessoalId = mid
+      }
     }
   }
 
-  return { clienteId, clienteNome, documentoIds: documentoIds.slice(0, 12) }
+  return {
+    clienteId,
+    clienteNome,
+    documentoIds: documentoIds.slice(0, 12),
+    anexos: anexos.slice(0, 8),
+    modeloPessoalId,
+  }
 }

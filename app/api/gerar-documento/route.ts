@@ -38,6 +38,7 @@ import {
   ehContratoDocumento,
   ehProcuracaoDocumento,
 } from '@/lib/contrato-honorarios'
+import { mesclarAdvogadoComEscritorio } from '@/lib/escritorio'
 import {
   agenteUsaPeticaoHibrida,
   gerarPeticaoHibrida,
@@ -52,6 +53,7 @@ import {
   checarEConsumirCota,
   corpoCotaEsgotada,
 } from '@/lib/planos/cota'
+import { resumoMemoriaParaGeracao } from '@/lib/ia/memoria'
 
 export const runtime = 'nodejs'
 
@@ -66,6 +68,7 @@ type StreamEvent =
       logoDataUrl?: string | null
       title?: string | null
       documentId?: string | null
+      memoriaAviso?: string | null
     }
   | {
       type: 'error'
@@ -184,6 +187,8 @@ export async function POST(request: Request) {
       forcarHibrida = false,
       modoComparacao = false,
       regeneracaoDe = null,
+      usarMemoria = true,
+      semMemoria = false,
     } = body ?? {}
 
     const agentType =
@@ -192,6 +197,7 @@ export async function POST(request: Request) {
         : 'peticao'
     const pedirComparacao = Boolean(modoComparacao)
     const pedirHibrida = Boolean(forcarHibrida)
+    const aplicarMemoriaIa = usarMemoria !== false && semMemoria !== true
 
     const normalizedFormData = (
       formData && typeof formData === 'object' ? formData : {}
@@ -377,7 +383,7 @@ export async function POST(request: Request) {
             ? supabaseAdmin
                 .from('offices')
                 .select(
-                  'nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade, parent_office_id',
+                  'nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade, parent_office_id, tipo_atuacao',
                 )
                 .eq('id', officeId)
                 .maybeSingle()
@@ -409,22 +415,6 @@ export async function POST(request: Request) {
             matrizRow = matriz
           }
 
-          // Logo: escritório atual → matriz (se sub sem logo) → advogado
-          const logoUrl =
-            (officeRow?.logo_url as string | null) ||
-            (matrizRow?.logo_url as string | null) ||
-            (lawyer?.logo_url as string | null) ||
-            null
-
-          const logoStarted = nowMs()
-          const logoPromise = logoUrlToDataUrl(logoUrl)
-
-          console.timeEnd('[GERAR_DOCUMENTO] supabase_parallel')
-          timings.supabase_ms = Math.round(nowMs() - tDb0)
-          console.log(
-            `[GERAR_DOCUMENTO] supabase_parallel=${timings.supabase_ms}ms`,
-          )
-
           const trialExpiresAt = lawyer?.trial_expires_at ?? null
           const docsTrialUsed = Number(lawyer?.docs_trial_used ?? 0) || 0
           const plan = String(lawyer?.plan ?? lawyer?.plano ?? 'trial')
@@ -448,24 +438,6 @@ export async function POST(request: Request) {
             formOabNumber || String(lawyer?.oab_number ?? lawyer?.oab ?? '')
           const oabUf =
             formOabUf || String(lawyer?.oab_uf ?? '')
-          const lawyerEmail = String(lawyer?.email ?? '')
-          const lawyerWhatsapp = String(lawyer?.whatsapp ?? '')
-          const officeName = String(
-            officeRow?.nome || lawyer?.office_name || '',
-          )
-          const officeEmail = String(
-            officeRow?.email_intimacao || lawyerEmail || '',
-          )
-          const officePhone = String(
-            officeRow?.telefone || lawyerWhatsapp || lawyer?.phone || '',
-          )
-          const lawyerCidade = String(
-            officeRow?.cidade || lawyer?.cidade || lawyer?.city || '',
-          )
-          const lawyerEstado = String(
-            officeRow?.uf || lawyer?.estado || lawyer?.state || oabUf,
-          )
-          const oabSociedade = String(officeRow?.oab_sociedade || '')
           const signatureUrl = lawyer?.signature_url ?? null
           const bannerUrl = lawyer?.banner_url ?? null
           const honorariosPct = lawyer?.honorarios_pct ?? null
@@ -473,21 +445,49 @@ export async function POST(request: Request) {
           const estiloPeticao =
             lawyer?.estilo_peticao === 'classico' ? 'classico' : 'moderno'
 
+          // Cabeçalho conforme tipo_atuacao (autônomo = dados do advogado).
+          const merged = mesclarAdvogadoComEscritorio(
+            {
+              ...(lawyer ?? {}),
+              name: lawyerName,
+              oab_number: oabNumber,
+              oab_uf: oabUf,
+              signature_url: signatureUrl,
+              banner_url: bannerUrl,
+              honorarios_pct: honorariosPct,
+              cor_peticao: corPeticao,
+              estilo_peticao: estiloPeticao,
+              endereco_citacao_inss: String(lawyer?.endereco_citacao_inss || ''),
+              trial_expires_at: trialExpiresAt,
+              docs_trial_used: docsTrialUsed,
+              plan,
+              plano: plan,
+              office_id: officeId,
+              modulos_ativos: modulosAtivos,
+              is_super_admin: isSuperAdmin,
+              cargo,
+            },
+            officeRow as Parameters<typeof mesclarAdvogadoComEscritorio>[1],
+            matrizRow as Parameters<typeof mesclarAdvogadoComEscritorio>[2],
+          )
+
+          const logoUrl = (merged.logo_url as string | null) || null
+          const logoStarted = nowMs()
+          const logoPromise = logoUrlToDataUrl(logoUrl)
+
+          console.timeEnd('[GERAR_DOCUMENTO] supabase_parallel')
+          timings.supabase_ms = Math.round(nowMs() - tDb0)
+          console.log(
+            `[GERAR_DOCUMENTO] supabase_parallel=${timings.supabase_ms}ms`,
+          )
+
           const lawyerForPrompt = {
-            ...(lawyer ?? {}),
+            ...merged,
             name: lawyerName,
-            office_name: officeName || lawyer?.office_name,
             oab_number: oabNumber,
             oab_uf: oabUf,
-            oab_sociedade: oabSociedade || null,
-            email: officeEmail || lawyerEmail,
-            whatsapp: officePhone || lawyerWhatsapp,
-            phone: officePhone || lawyer?.phone || null,
-            cidade: lawyerCidade,
-            estado: lawyerEstado,
-            city: lawyerCidade,
-            state: lawyerEstado,
-            logo_url: logoUrl,
+            city: merged.cidade,
+            state: merged.estado,
             signature_url: signatureUrl,
             banner_url: bannerUrl,
             honorarios_pct: honorariosPct,
@@ -645,8 +645,27 @@ export async function POST(request: Request) {
             }))
           }
 
-          const formJson = `DADOS DO CASO — única fonte dos fatos do caso concreto: campos do formulário, dados extraídos do PDF importado, provas marcadas ("provas") e instruções/observações do usuário ("contexto", "observacoes", "extras"). Não afirme como fato nada que não conste aqui (regra FATOS vs. ARGUMENTAÇÃO).
+          const beneficioMemoria = String(
+            formComSexo.beneficio ||
+              formComSexo.tipo_beneficio ||
+              formComSexo.beneficio_pretendido ||
+              '',
+          ).trim() || null
+
+          const memoriaResumo = await resumoMemoriaParaGeracao(supabase, {
+            lawyerId: userId,
+            tipoPeca: agentType,
+            beneficio: beneficioMemoria,
+            usarMemoria: aplicarMemoriaIa,
+          })
+          const memoriaBloco = memoriaResumo.texto
+          const memoriaAviso = memoriaResumo.aviso
+
+          let formJson = `DADOS DO CASO — única fonte dos fatos do caso concreto: campos do formulário, dados extraídos do PDF importado, provas marcadas ("provas") e instruções/observações do usuário ("contexto", "observacoes", "extras"). Não afirme como fato nada que não conste aqui (regra FATOS vs. ARGUMENTAÇÃO).
 ${JSON.stringify(formComSexo ?? {})}`
+          if (memoriaBloco) {
+            formJson = `${formJson}\n\n${memoriaBloco}`
+          }
 
           const gerarPorModeloFixo =
             (ehContratoDocumento(agentType) ||
@@ -667,6 +686,11 @@ ${JSON.stringify(formComSexo ?? {})}`
                 cliForPrompt,
                 formComSexo,
               )
+              if (memoriaBloco) {
+                promptParts.dynamic = [promptParts.dynamic, memoriaBloco]
+                  .filter(Boolean)
+                  .join('\n\n')
+              }
               systemBlocks = montarSystemComCache(promptParts)
             } catch (e) {
               const msg =
@@ -956,13 +980,14 @@ ${JSON.stringify(formComSexo ?? {})}`
               primeira_geracao_em: new Date().toISOString(),
               lawyer_snapshot: {
                 name: lawyerName,
-                office_name: officeName || null,
+                office_name: (merged.office_name as string | null) || null,
                 oab_number: oabNumber,
                 oab_uf: oabUf,
-                email: lawyerEmail,
-                whatsapp: lawyerWhatsapp,
-                cidade: lawyerCidade,
-                estado: lawyerEstado || oabUf,
+                email: (merged.email as string | null) || String(lawyer?.email ?? ''),
+                whatsapp:
+                  (merged.whatsapp as string | null) || String(lawyer?.whatsapp ?? ''),
+                cidade: (merged.cidade as string | null) || '',
+                estado: (merged.estado as string | null) || oabUf,
                 logo_url: logoUrl,
                 signature_url: signatureUrl,
                 banner_url: bannerUrl,
@@ -1158,6 +1183,7 @@ ${JSON.stringify(formComSexo ?? {})}`
             logoDataUrl,
             title: docTitle,
             documentId: novoDoc?.id ?? null,
+            memoriaAviso: memoriaAviso || null,
           })
         } catch (err) {
           console.error('ERRO GERAR-DOCUMENTO (stream):', err)

@@ -101,6 +101,45 @@ export function mapearToolResultParaCard(
     }
   }
 
+  if (ui === 'preencher_modelo_pessoal') {
+    const modelo = r.modelo && typeof r.modelo === 'object' ? (r.modelo as Record<string, unknown>) : null
+    const varsRaw = Array.isArray(r.variaveis) ? r.variaveis : []
+    const variaveis = varsRaw.map((v) => {
+      const x = v as Record<string, unknown>
+      return {
+        chave: String(x.chave || ''),
+        rotulo: String(x.rotulo || x.chave || ''),
+        origem: x.origem ? String(x.origem) : null,
+        valorExemplo: x.valorExemplo || x.valor_exemplo ? String(x.valorExemplo || x.valor_exemplo) : null,
+      }
+    }).filter((v) => v.chave)
+    const valores =
+      r.valores && typeof r.valores === 'object'
+        ? Object.fromEntries(
+            Object.entries(r.valores as Record<string, unknown>).map(([k, v]) => [
+              k,
+              v == null ? '' : String(v),
+            ]),
+          )
+        : {}
+    return {
+      kind: 'preencher_modelo_pessoal',
+      prompt: String(r.prompt || 'Preencha os campos do modelo'),
+      modeloId: String(r.modelo_id || modelo?.id || ''),
+      modeloNome: String(modelo?.nome || r.modeloNome || 'Modelo pessoal'),
+      autorNome: modelo?.autorNome ? String(modelo.autorNome) : null,
+      avisoPdf: Boolean(r.aviso_pdf || modelo?.avisoPdf),
+      aviso: r.aviso ? String(r.aviso) : null,
+      previewClone: modelo?.previewClone ? String(modelo.previewClone) : null,
+      versao: modelo?.versao != null ? Number(modelo.versao) : undefined,
+      variaveis,
+      valores,
+      clienteId: r.cliente_id ? String(r.cliente_id) : null,
+      clienteNome: r.cliente_nome ? String(r.cliente_nome) : null,
+      status: 'active',
+    }
+  }
+
   if (ui === 'usar_modelo_pessoal') {
     const modelo = r.modelo && typeof r.modelo === 'object' ? (r.modelo as Record<string, unknown>) : null
     return {
@@ -111,6 +150,31 @@ export function mapearToolResultParaCard(
       autorNome: modelo?.autorNome ? String(modelo.autorNome) : null,
       abrirUpload: Boolean(r.abrir_upload),
       status: 'active',
+    }
+  }
+
+  if (ui === 'avaliacao_peca') {
+    const modoRaw = String(r.modo || 'avaliar')
+    const modo =
+      modoRaw === 'juiz' || modoRaw === 'inss' || modoRaw === 'avaliar' ? modoRaw : 'avaliar'
+    const statusRaw = String(r.status || 'loading')
+    const status =
+      statusRaw === 'ready' ||
+      statusRaw === 'error' ||
+      statusRaw === 'cancelled' ||
+      statusRaw === 'loading'
+        ? statusRaw
+        : 'loading'
+    return {
+      kind: 'avaliacao_peca',
+      prompt: String(r.prompt || 'Avaliação da peça'),
+      documentId: r.documento_id ? String(r.documento_id) : r.documentId ? String(r.documentId) : null,
+      modo,
+      agentType: r.agent_type ? String(r.agent_type) : null,
+      status,
+      erro: r.erro ? String(r.erro) : null,
+      avaliacao: null,
+      comparacao: null,
     }
   }
 

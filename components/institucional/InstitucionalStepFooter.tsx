@@ -12,9 +12,18 @@ type Props = {
   onBack?: () => void
   onPrimary: () => void
   onSkip?: () => void
+  /** Quando a etapa atual é a última (ex.: autônomo só com Advogado). */
+  isLastStep?: boolean
 }
 
-function primaryLabel(tab: InstitucionalTabId, isDonoFlow: boolean): string {
+function primaryLabel(
+  tab: InstitucionalTabId,
+  isDonoFlow: boolean,
+  isLastStep?: boolean,
+): string {
+  if (isLastStep && (tab === 'advogado' || tab === 'escritorio')) {
+    return 'Salvar e concluir ✓'
+  }
   switch (tab) {
     case 'escritorio':
       return 'Salvar e continuar → Advogado'
@@ -37,10 +46,11 @@ export function InstitucionalStepFooter({
   onBack,
   onPrimary,
   onSkip,
+  isLastStep,
 }: Props) {
   const showBack = !!onBack
   const showSkip = tab === 'equipe' && isDonoFlow && !!onSkip
-  const primary = primaryLabel(tab, isDonoFlow)
+  const primary = primaryLabel(tab, isDonoFlow, isLastStep)
 
   useEffect(() => {
     document.body.classList.add('marple-hide-support-fab')

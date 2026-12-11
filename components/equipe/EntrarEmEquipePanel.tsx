@@ -342,37 +342,39 @@ export function EntrarEmEquipePanel({
   }
 
   return (
-    <div className="mb-6">
-      <GlassCard gold intensity={0.45} style={{ padding: 24 }}>
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Link2 size={18} color="#D4AF37" />
-              <h3 className="font-bold" style={{ color: titleColor }}>
+    <div className="mb-2">
+      <GlassCard gold intensity={0.4} style={{ padding: '14px 18px' }}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-2">
+            <Link2 size={16} color="#D4AF37" className="flex-shrink-0" />
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm" style={{ color: titleColor }}>
                 {title}
               </h3>
+              {!aberto && pendentes.length === 0 && (
+                <p className="text-xs truncate" style={{ color: muted }}>
+                  Cole o link ou código do convite
+                </p>
+              )}
             </div>
-            <p className="text-sm" style={{ color: muted }}>
-              Cole o link ou código do convite, ou aceite um convite pendente por e-mail.
-            </p>
           </div>
           <button
             type="button"
             onClick={() => setAberto((v) => !v)}
-            className="btn-gold px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 shrink-0"
+            className="btn-gold px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
           >
             {aberto ? (
               <>
-                <X size={14} /> Fechar
+                <X size={13} /> Fechar
               </>
             ) : (
               <>
-                <LogIn size={14} /> Entrar em uma equipe
+                <LogIn size={13} /> Entrar
               </>
             )}
           </button>
         </div>
-        {(aberto || pendentes.length > 0) && formBlock}
+        {(aberto || pendentes.length > 0) && <div className="mt-3">{formBlock}</div>}
       </GlassCard>
     </div>
   )

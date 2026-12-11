@@ -187,7 +187,7 @@ export function ClientImportModal({
 
   async function cadastrar() {
     if (!officeId) {
-      setErro('Selecione um escritório antes de importar.')
+      setErro('Complete seu cadastro (escritório) antes de importar.')
       return
     }
     if (!validosParaCadastro.length) {

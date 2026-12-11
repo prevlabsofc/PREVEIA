@@ -5,14 +5,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
   ModeloPessoal,
+  ModeloPessoalUso,
   ModeloPessoalVersao,
+  OrigemArquivoModelo,
   VariavelModeloPessoal,
   VisibilidadeModeloPessoal,
 } from './tipos'
 import { BUCKET_MODELOS_PESSOAIS } from './tipos'
 
 const COLS =
-  'id, lawyer_id, autor_id, office_id, nome, titulo, tipo, categoria, conteudo, compartilhado, visibilidade, arquivo_original_path, arquivo_original_nome, arquivo_mime, arquivo_template_path, preview_original, preview_clone, variaveis, versao, status, aviso_pdf, created_at, updated_at'
+  'id, lawyer_id, autor_id, office_id, nome, titulo, tipo, categoria, conteudo, compartilhado, visibilidade, arquivo_original_path, arquivo_original_nome, arquivo_mime, arquivo_template_path, preview_original, preview_clone, variaveis, versao, status, aviso_pdf, origem_arquivo, revisao_visual_confirmada, pdf_escaneado, usos_count, created_at, updated_at'
 
 function parseVariaveis(raw: unknown): VariavelModeloPessoal[] {
   if (Array.isArray(raw)) return raw as VariavelModeloPessoal[]
@@ -56,6 +58,11 @@ export function normalizeModeloPessoal(
     versao: Number(row.versao || 1),
     status: (row.status as ModeloPessoal['status']) || 'rascunho',
     aviso_pdf: Boolean(row.aviso_pdf),
+    origem_arquivo: (row.origem_arquivo as OrigemArquivoModelo) ||
+      (row.aviso_pdf ? 'pdf' : 'docx'),
+    revisao_visual_confirmada: Boolean(row.revisao_visual_confirmada),
+    pdf_escaneado: Boolean(row.pdf_escaneado),
+    usos_count: Number(row.usos_count || 0),
     created_at: String(row.created_at || ''),
     updated_at: String(row.updated_at || row.created_at || ''),
     autor_nome: autorNome ?? null,
@@ -117,16 +124,23 @@ export async function obterModeloPessoal(
   supabase: SupabaseClient,
   id: string,
 ): Promise<{ data: ModeloPessoal | null; error: string | null }> {
-  const { data, error } = await supabase.from('modelos_pessoais').select(COLS).eq('id', id).maybeSingle()
-  if (error) return { data: null, error: error.message }
+  let data: Record<string, unknown> | null = null
+  const full = await supabase.from('modelos_pessoais').select(COLS).eq('id', id).maybeSingle()
+  if (full.error) {
+    const fb = await supabase.from('modelos_pessoais').select('*').eq('id', id).maybeSingle()
+    if (fb.error) return { data: null, error: fb.error.message }
+    data = (fb.data as Record<string, unknown>) || null
+  } else {
+    data = (full.data as Record<string, unknown>) || null
+  }
   if (!data) return { data: null, error: null }
-  const autorId = String((data as Record<string, unknown>).autor_id || (data as Record<string, unknown>).lawyer_id || '')
+  const autorId = String(data.autor_id || data.lawyer_id || '')
   let autorNome: string | null = null
   if (autorId) {
     const { data: l } = await supabase.from('lawyers').select('name').eq('id', autorId).maybeSingle()
     autorNome = l?.name || null
   }
-  return { data: normalizeModeloPessoal(data as Record<string, unknown>, autorNome), error: null }
+  return { data: normalizeModeloPessoal(data, autorNome), error: null }
 }
 
 export async function uploadArquivoModelo(
@@ -157,6 +171,7 @@ export async function salvarVersaoModelo(
   supabase: SupabaseClient,
   modelo: ModeloPessoal,
   nota?: string,
+  origemEvento?: string,
 ): Promise<{ error: string | null }> {
   const { error } = await supabase.from('modelos_pessoais_versoes').upsert(
     {
@@ -165,13 +180,78 @@ export async function salvarVersaoModelo(
       autor_id: modelo.autor_id || modelo.lawyer_id,
       arquivo_template_path: modelo.arquivo_template_path,
       preview_clone: modelo.preview_clone,
+      preview_original: modelo.preview_original,
       variaveis: modelo.variaveis,
       conteudo: modelo.conteudo || modelo.preview_clone,
       nota: nota || null,
+      origem_evento: origemEvento || null,
     },
     { onConflict: 'modelo_id,versao' },
   )
   return { error: error?.message || null }
+}
+
+/**
+ * Restaura o modelo para o conteúdo de uma versão anterior,
+ * criando uma NOVA versão (não apaga o histórico).
+ */
+export async function restaurarVersaoModelo(
+  supabase: SupabaseClient,
+  opts: {
+    modelo: ModeloPessoal
+    versaoAlvo: ModeloPessoalVersao
+    autorId: string
+  },
+): Promise<{ modelo: ModeloPessoal | null; error: string | null }> {
+  const novaVersao = Number(opts.modelo.versao || 1) + 1
+  let novoTemplatePath = opts.versaoAlvo.arquivo_template_path
+
+  // Copia o arquivo da versão alvo para um path da nova versão (evita sobrescrever)
+  if (opts.versaoAlvo.arquivo_template_path) {
+    const { buffer, error: dlErr } = await baixarArquivoModelo(
+      supabase,
+      opts.versaoAlvo.arquivo_template_path,
+    )
+    if (!dlErr && buffer) {
+      novoTemplatePath = `${opts.autorId}/${opts.modelo.id}/v${novaVersao}-template.docx`
+      const up = await uploadArquivoModelo(
+        supabase,
+        novoTemplatePath,
+        buffer,
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      )
+      if (up.error) return { modelo: null, error: up.error }
+    }
+  }
+
+  const patch = {
+    arquivo_template_path: novoTemplatePath,
+    preview_clone: opts.versaoAlvo.preview_clone,
+    preview_original: opts.modelo.preview_original,
+    variaveis: opts.versaoAlvo.variaveis,
+    conteudo: opts.versaoAlvo.conteudo || opts.versaoAlvo.preview_clone || '',
+    versao: novaVersao,
+    updated_at: new Date().toISOString(),
+  }
+
+  const { data, error } = await supabase
+    .from('modelos_pessoais')
+    .update(patch)
+    .eq('id', opts.modelo.id)
+    .select('*')
+    .single()
+  if (error) return { modelo: null, error: error.message }
+
+  const modelo = normalizeModeloPessoal(data as Record<string, unknown>, opts.modelo.autor_nome)
+  if (modelo) {
+    await salvarVersaoModelo(
+      supabase,
+      modelo,
+      `Rollback para a versão ${opts.versaoAlvo.versao}`,
+      'rollback',
+    )
+  }
+  return { modelo, error: null }
 }
 
 export async function listarVersoesModelo(
@@ -209,6 +289,11 @@ export function montarDadosModeloPessoal(opts: {
 }): Record<string, string> {
   const out: Record<string, string> = { ...(opts.mapaClienteAdvogado || {}) }
   for (const v of opts.variaveis) {
+    if (v.variavel === false) {
+      // Texto fixo: se havia valor_exemplo, mantém; não pede preenchimento
+      if (v.valor_exemplo) out[v.chave] = String(v.valor_exemplo)
+      continue
+    }
     const canon = v.mapa_canonico || ''
     const fromExtra =
       opts.extras[v.chave] ??
@@ -226,4 +311,64 @@ export function montarDadosModeloPessoal(opts: {
     if (val != null) out[k] = String(val)
   }
   return out
+}
+
+export async function registrarUsoModelo(
+  supabase: import('@supabase/supabase-js').SupabaseClient,
+  row: {
+    modelo_id: string
+    lawyer_id: string
+    client_id?: string | null
+    document_id?: string | null
+    task_id?: string | null
+    titulo?: string | null
+    formato?: 'docx' | 'pdf' | 'zip'
+  },
+): Promise<void> {
+  try {
+    await supabase.from('modelos_pessoais_usos').insert({
+      modelo_id: row.modelo_id,
+      lawyer_id: row.lawyer_id,
+      client_id: row.client_id || null,
+      document_id: row.document_id || null,
+      task_id: row.task_id || null,
+      titulo: row.titulo || null,
+      formato: row.formato || 'docx',
+    })
+  } catch {
+    /* tabela pode ainda não existir até copiar a migration */
+  }
+}
+
+export async function listarUsosModelo(
+  supabase: import('@supabase/supabase-js').SupabaseClient,
+  modeloId: string,
+): Promise<{ data: ModeloPessoalUso[]; error: string | null }> {
+  const { data, error } = await supabase
+    .from('modelos_pessoais_usos')
+    .select('id, modelo_id, lawyer_id, client_id, document_id, task_id, titulo, formato, created_at')
+    .eq('modelo_id', modeloId)
+    .order('created_at', { ascending: false })
+    .limit(50)
+  if (error) return { data: [], error: error.message }
+
+  const rows = (data || []) as ModeloPessoalUso[]
+  const clientIds = Array.from(
+    new Set(rows.map((r) => r.client_id).filter(Boolean) as string[]),
+  )
+  let nomes: Record<string, string> = {}
+  if (clientIds.length) {
+    const { data: clients } = await supabase
+      .from('clients')
+      .select('id, name')
+      .in('id', clientIds)
+    nomes = Object.fromEntries((clients || []).map((c) => [c.id, c.name || '']))
+  }
+  return {
+    data: rows.map((r) => ({
+      ...r,
+      cliente_nome: r.client_id ? nomes[r.client_id] || null : null,
+    })),
+    error: null,
+  }
 }

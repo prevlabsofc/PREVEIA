@@ -72,6 +72,7 @@ import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaA
 import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
 import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import {
   ehErroLimiteCota,
   ehErroTecnicoCota,
@@ -79,6 +80,7 @@ import {
 } from '@/lib/planos/cota-erros'
 import { emitirLimiteCota, refreshConsumo } from '@/components/planos/ConsumoSidebar'
 import { mapearToolResultParaCard } from '@/lib/ia/mapear-tool-card'
+import { detectaPedidoAvaliacao } from '@/lib/ia/avaliacao-peca'
 import {
   deveAtualizarTituloAutomatico,
   ehTituloProvisorio,
@@ -90,9 +92,13 @@ import {
 import { cpfMascarado, mesmoCpf } from '@/lib/clientes-cpf'
 import { FileDropZone } from '@/components/anexos/FileDropZone'
 import { AttachmentChips } from '@/components/anexos/AttachmentChips'
+import { AttachmentSuggestionChips } from '@/components/anexos/AttachmentSuggestionChips'
 import { ChatAttachmentBubble } from '@/components/anexos/ChatAttachmentBubble'
 import { useFileAttachments } from '@/components/anexos/useFileAttachments'
+import { PdfClonagemConfirm } from '@/components/modelos/PdfClonagemConfirm'
 import { ACCEPT_ATTR, type AnexoMeta } from '@/lib/anexos/types'
+import { MSG_PDF_CLONAGEM } from '@/lib/anexos/sugestoes-anexo'
+import { CLIENTS_SELECT_SAFE } from '@/lib/clients-schema'
 import { ClientImportModal } from '@/components/clientes/import/ClientImportModal'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { parseListaTextoLivre } from '@/lib/clientes-import/parse'
@@ -167,6 +173,10 @@ function collectDoneSteps(msgs: IaMessage[]): Set<string> {
 export default function IAPage() {
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
+  const {
+    abrirModal: abrirModalCadastro,
+    refresh: refreshCadastro,
+  } = useCadastroIncompleto()
   const { selectedOfficeId, currentOffice } = useOfficeScope()
   const anexos = useFileAttachments()
   const [sairConfirmOpen, setSairConfirmOpen] = useState(false)
@@ -233,6 +243,8 @@ export default function IAPage() {
   const [wizardArquivoInicial, setWizardArquivoInicial] = useState<File | null>(null)
   const [gerarModeloPessoal, setGerarModeloPessoal] = useState<ModeloPessoal | null>(null)
   const [autorNomeIa, setAutorNomeIa] = useState<string | null>(null)
+  const [pdfCloneConfirm, setPdfCloneConfirm] = useState<{ file: File } | null>(null)
+  const docxPickerRef = useRef<HTMLInputElement>(null)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [mobileAttachOpen, setMobileAttachOpen] = useState(false)
   const [mobileHeaderMenu, setMobileHeaderMenu] = useState<{ x: number; y: number } | null>(null)
@@ -1398,11 +1410,48 @@ export default function IAPage() {
     if (next.length) await salvarConversa(convId, next)
   }
 
+  async function inserirCardCadastroIncompleto(
+    nomeArea = 'Petição',
+    convIdOpt?: string | null,
+  ): Promise<boolean> {
+    const convId = convIdOpt || activeId
+    if (!convId) return false
+    const prog = await refreshCadastro()
+    if (prog?.completo) return false
+    abrirModalCadastro({ forcar: true })
+    const base = conversas.find((c) => c.id === convId)?.messages || messages
+    const jaTemCard = [...base].reverse().find(
+      (m) =>
+        isToolCardMessage(m) &&
+        m.toolCard.kind === 'cadastro_incompleto' &&
+        m.toolCard.status === 'active',
+    )
+    if (jaTemCard) return true
+    const next: IaMessage[] = [
+      ...base,
+      {
+        role: 'assistant',
+        type: 'tool_card',
+        content: 'Complete seu cadastro',
+        toolCard: {
+          kind: 'cadastro_incompleto',
+          prompt: `Complete seu cadastro para usar ${nomeArea}.`,
+          nomeArea,
+          status: 'active',
+        },
+      },
+    ]
+    await appendMessages(convId, next)
+    return true
+  }
+
   async function gerarPeticaoNoChat(opts?: {
     ignorarAlertas?: boolean
     ciencia?: boolean
     /** Interno: já passou pelo gate Marple. */
     _gated?: boolean
+    /** false = gera sem injetar memória do advogado. */
+    usarMemoria?: boolean
   }) {
     const convId = activeId
     if (!convId || !agentMeta?.key) return
@@ -1414,6 +1463,8 @@ export default function IAPage() {
       rolarEDestacarErro({ nome: 'Informe o nome completo' }, 'Preencha: Nome completo')
       return
     }
+
+    if (await inserirCardCadastroIncompleto('Petição')) return
 
     if (!opts?.ignorarAlertas && !opts?.ciencia) {
       const alertas = revisarDadosPeticao(petForm, agentMeta.key)
@@ -1529,6 +1580,8 @@ export default function IAPage() {
           clientId: petClientId || null,
           clientName: nomeManual || null,
           observacoes: petObs.trim() || null,
+          usarMemoria: opts?.usarMemoria !== false,
+          semMemoria: opts?.usarMemoria === false,
         }),
       })
 
@@ -1546,6 +1599,7 @@ export default function IAPage() {
       let acc = ''
       let buffer = ''
       let documentId: string | null = null
+      let memoriaAvisoGeracao: string | null = null
 
       while (true) {
         const { done, value } = await reader.read()
@@ -1563,6 +1617,7 @@ export default function IAPage() {
             documentId?: string | null
             message?: string
             codigo?: string
+            memoriaAviso?: string | null
           }
           try {
             msg = JSON.parse(trimmed)
@@ -1574,8 +1629,9 @@ export default function IAPage() {
           if (msg.type === 'token' && typeof msg.text === 'string') {
             await iniciarResultado()
             acc += msg.text
-          } else if (msg.type === 'done' && msg.documentId) {
-            documentId = msg.documentId
+          } else if (msg.type === 'done') {
+            if (msg.documentId) documentId = msg.documentId
+            if (msg.memoriaAviso) memoriaAvisoGeracao = String(msg.memoriaAviso)
           } else if (msg.type === 'error') {
             const codigo = msg.codigo || msg.message || 'Erro na geração'
             await tratarErroGeracao(String(codigo), {
@@ -1656,6 +1712,7 @@ export default function IAPage() {
       }
 
       refreshConsumo()
+      if (memoriaAvisoGeracao) showToast(memoriaAvisoGeracao)
 
       setConversas(prev => {
         return prev.map(c => {
@@ -1672,6 +1729,7 @@ export default function IAPage() {
                 status: 'done',
                 resultText: acc,
                 documentId,
+                memoriaAviso: memoriaAvisoGeracao,
               },
             }
           }
@@ -1789,6 +1847,26 @@ export default function IAPage() {
       const next = voltarAoResumo ? 'resumo' as PeticaoChatStepId : proximaSecao(agentMeta.key, fluxoAtivo.step)
       setVoltarAoResumo(false)
       if (!next) return
+      let memoriaPatch: Partial<PeticaoFormStepData> = {}
+      if (next === 'resumo') {
+        try {
+          const qs = new URLSearchParams({
+            tipo_peca: agentMeta.key,
+            beneficio: String(petForm.beneficio || petForm.tipo_beneficio || ''),
+          })
+          const resCtx = await fetch(`/api/ia-memoria/contexto?${qs}`)
+          if (resCtx.ok) {
+            const ctx = await resCtx.json()
+            memoriaPatch = {
+              memoriaAviso: ctx.aviso || null,
+              usarMemoria: true,
+              modeloProprioSugestao: ctx.modeloProprio || null,
+            }
+          }
+        } catch {
+          /* memória opcional */
+        }
+      }
       await pushFormStep(convId, {
         kind: 'peticao_flow',
         step: next,
@@ -1797,6 +1875,7 @@ export default function IAPage() {
         agentNome: agentMeta.nome,
         grupoId: agentMeta.grupoId,
         grupoLabel: agentMeta.grupoLabel,
+        ...memoriaPatch,
       })
     },
     onEditarSecao: async (step) => {
@@ -1806,7 +1885,12 @@ export default function IAPage() {
       await abrirEtapaParaEdicao(step, fieldKey)
     },
     avisosResumo,
-    onGerar: () => { void gerarPeticaoNoChat() },
+    onGerar: (opts) => {
+      void gerarPeticaoNoChat({ usarMemoria: opts?.usarMemoria !== false })
+    },
+    onUsarModeloProprio: (modeloId) => {
+      void abrirCardPreencherModelo(modeloId)
+    },
     onCancelarFluxo: () => {
       cancelarGeracao()
       resetPeticaoLocal()
@@ -1838,6 +1922,14 @@ export default function IAPage() {
     buscarCep,
     atualizarEndereco,
     setSubsecaoManual,
+    onAvaliarPecaGerada: (opts) => {
+      toolHandlers.onAvaliarPeca?.({
+        documentId: opts.documentId,
+        textoPeticao: opts.textoPeticao,
+        agentType: opts.agentKey,
+        modo: 'avaliar',
+      })
+    },
   }
 
   async function enviar(texto?: string) {
@@ -1875,6 +1967,18 @@ export default function IAPage() {
         await appendMessages(convIdLista, [...messages, userMsgLista, cardLista])
         return
       }
+    }
+
+    // Chip / pedido explícito de avaliação — abre card local (sem esperar tool round-trip)
+    const modoAval = msg && !temAnexos ? detectaPedidoAvaliacao(msg) : null
+    if (modoAval) {
+      const convIdAval = activeId || (await ensureConvId())
+      if (!convIdAval) return
+      const userMsgAval: IaMessage = { role: 'user', content: msg }
+      await appendMessages(convIdAval, [...messages, userMsgAval])
+      setInput('')
+      toolHandlers.onAvaliarPeca?.({ modo: modoAval })
+      return
     }
 
     if (msg && (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) && !temAnexos) {
@@ -1937,7 +2041,8 @@ export default function IAPage() {
       }
     } catch (e: unknown) {
       setLoading(false)
-      showToast(e instanceof Error ? e.message : 'Erro ao processar anexos')
+      const msgErr = e instanceof Error ? e.message : 'Erro ao processar anexos'
+      if (msgErr !== 'CADASTRO_INCOMPLETO') showToast(msgErr)
       return
     }
 
@@ -1968,7 +2073,22 @@ export default function IAPage() {
         : undefined,
     }
     const currentMsgs = [...messages, userMsg]
-    const memoria = memoriaDaConversa(currentMsgs)
+    const memoriaBase = memoriaDaConversa(currentMsgs)
+    const memoria = {
+      ...memoriaBase,
+      anexos: [
+        ...(uploadedMetas.map((a) => ({
+          id: a.id,
+          name: a.name,
+          mime: a.mime,
+          path: a.path,
+          kind: a.kind,
+        })) || []),
+        ...(memoriaBase.anexos || []).filter(
+          (a) => !uploadedMetas.some((u) => u.path === a.path),
+        ),
+      ].slice(0, 8),
+    }
 
     setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: currentMsgs } : c))
     anexos.clear()
@@ -1977,6 +2097,21 @@ export default function IAPage() {
     if (cardsAnexo.length && cardsAnexo.every((c) => c.toolCard?.kind === 'importar_clientes') && !msg) {
       await appendMessages(convId, [...currentMsgs, ...cardsAnexo])
       setLoading(false)
+      return
+    }
+
+    // Avaliar com anexos: abre card com o texto extraído (sem round-trip na consultora)
+    const modoPosAnexo = detectaPedidoAvaliacao(msg)
+    if (modoPosAnexo && (partesAnexo.length > 0 || memoria.documentoIds?.length)) {
+      const textoAnexo = partesAnexo.join('\n\n')
+      await appendMessages(convId, currentMsgs)
+      setLoading(false)
+      toolHandlers.onAvaliarPeca?.({
+        modo: modoPosAnexo,
+        documentId: memoria.documentoIds?.[0] || null,
+        textoPeticao: textoAnexo || null,
+        anexosTexto: textoAnexo || null,
+      })
       return
     }
 
@@ -2219,9 +2354,34 @@ export default function IAPage() {
         (m) => isToolCardMessage(m) && (m.toolCard.kind === 'escolher_cliente' || m.toolCard.kind === 'confirmar_cliente') && m.toolCard.status === 'active',
         (card) => ({ ...card, status: 'done', escolhidoId: id } as typeof card),
       )
+      const temPreencherModelo = messages.some(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'preencher_modelo_pessoal' &&
+          m.toolCard.status === 'active',
+      )
       const pend = (window as unknown as { __preveiaPeticaoPendente?: unknown }).__preveiaPeticaoPendente
       if (pend) {
         void retomarPeticaoAposCliente(id)
+      } else if (temPreencherModelo) {
+        void (async () => {
+          const mapa = await carregarValoresClienteModelo(id)
+          patchToolCard(
+            (m) =>
+              isToolCardMessage(m) &&
+              m.toolCard.kind === 'preencher_modelo_pessoal' &&
+              m.toolCard.status === 'active',
+            (card) => {
+              if (card.kind !== 'preencher_modelo_pessoal') return card
+              return {
+                ...card,
+                clienteId: id,
+                clienteNome: nome,
+                valores: { ...card.valores, ...(mapa || {}) },
+              }
+            },
+          )
+        })()
       } else {
         void enviar(`Selecionei a cliente ${nome} (id ${id}). Continue com ela.`)
       }
@@ -2235,7 +2395,34 @@ export default function IAPage() {
       if (pend) {
         void retomarPeticaoAposCliente(sim ? id : null)
       } else if (sim) {
-        void enviar(`Sim, é ${nome} já cadastrada (id ${id}). Continue com ela.`)
+        const temPreencherModelo = messages.some(
+          (m) =>
+            isToolCardMessage(m) &&
+            m.toolCard.kind === 'preencher_modelo_pessoal' &&
+            m.toolCard.status === 'active',
+        )
+        if (temPreencherModelo) {
+          void (async () => {
+            const mapa = await carregarValoresClienteModelo(id)
+            patchToolCard(
+              (m) =>
+                isToolCardMessage(m) &&
+                m.toolCard.kind === 'preencher_modelo_pessoal' &&
+                m.toolCard.status === 'active',
+              (card) => {
+                if (card.kind !== 'preencher_modelo_pessoal') return card
+                return {
+                  ...card,
+                  clienteId: id,
+                  clienteNome: nome,
+                  valores: { ...card.valores, ...(mapa || {}) },
+                }
+              },
+            )
+          })()
+        } else {
+          void enviar(`Sim, é ${nome} já cadastrada (id ${id}). Continue com ela.`)
+        }
       } else {
         void enviar(`Não é ${nome}. Busque ou cadastre outra.`)
       }
@@ -2380,25 +2567,173 @@ export default function IAPage() {
         setWizardModeloOpen(true)
         return
       }
-      void (async () => {
-        try {
-          const { data: { session } } = await supabase.auth.getSession()
-          const token = session?.access_token
-          if (!token) return
-          const res = await fetch(`/api/modelos-pessoais/${opts.modeloId}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          const json = await res.json()
-          if (res.ok && json.modelo) setGerarModeloPessoal(json.modelo)
-          else {
-            setWizardArquivoInicial(null)
-            setWizardModeloOpen(true)
-          }
-        } catch {
-          setWizardModeloOpen(true)
-        }
-      })()
+      void abrirCardPreencherModelo(opts.modeloId)
     },
+    onEscolherModeloLista: (modeloId, nome, pessoal) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'listar_modelos' && m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'done' } as typeof card),
+      )
+      if (pessoal || (!String(modeloId).startsWith('padrao:') && modeloId.length >= 32)) {
+        void abrirCardPreencherModelo(modeloId)
+      } else {
+        void enviar(`Quero usar o modelo “${nome}” (id ${modeloId}).`)
+      }
+    },
+    onPatchPreencherModelo: (patch) => {
+      patchToolCard(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'preencher_modelo_pessoal' &&
+          (m.toolCard.status === 'active' || !m.toolCard.status),
+        (card) => {
+          if (card.kind !== 'preencher_modelo_pessoal') return card
+          return { ...card, ...patch }
+        },
+      )
+    },
+    onCarregarClienteModelo: (clienteId) => carregarValoresClienteModelo(clienteId),
+    onAvaliarPeca: (opts) => {
+      const convId = activeIdRef.current || activeId
+      if (!convId) return
+      const conv = conversas.find((c) => c.id === convId)
+      const msgs = conv?.messages || []
+      const memoria = memoriaDaConversa(msgs)
+      let textoPeticao = opts.textoPeticao || null
+      let anexosTexto: string | null = opts.anexosTexto || null
+      if (!textoPeticao && !opts.documentId) {
+        // Usa último conteúdo de anexos da conversa
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          const c = msgs[i].content || ''
+          if (c.includes('[Conteúdo dos anexos]')) {
+            anexosTexto = c
+            textoPeticao = c.replace(/^[\s\S]*?\[Conteúdo dos anexos\]\s*/i, '').trim() || c
+            break
+          }
+        }
+      }
+      const documentId =
+        opts.documentId ||
+        memoria.documentoIds?.[0] ||
+        null
+      const cardMsg: IaMessage = {
+        role: 'assistant',
+        type: 'tool_card',
+        content: 'Avaliação da peça',
+        toolCard: {
+          kind: 'avaliacao_peca',
+          prompt: 'Avaliação sob demanda — nada se aplica sozinho.',
+          documentId,
+          modo: opts.modo || 'avaliar',
+          agentType: opts.agentType || null,
+          textoPeticao,
+          anexosTexto,
+          status: 'loading',
+        },
+        memoria,
+      }
+      setConversas((prev) =>
+        prev.map((c) =>
+          c.id === convId ? { ...c, messages: [...c.messages, cardMsg] } : c,
+        ),
+      )
+    },
+  }
+
+  async function carregarValoresClienteModelo(
+    clienteId: string,
+  ): Promise<Record<string, string> | null> {
+    try {
+      const { data } = await supabase
+        .from('clients')
+        .select(CLIENTS_SELECT_SAFE)
+        .eq('id', clienteId)
+        .maybeSingle()
+      if (!data) return null
+      const row = data as Record<string, unknown>
+      const nasc = String(row.data_nascimento || row.birth_date || '')
+      const nascBr = nasc ? nasc.slice(0, 10).split('-').reverse().join('/') : ''
+      return {
+        nome_cliente: String(row.name || ''),
+        cliente_nome: String(row.name || ''),
+        cpf_cliente: String(row.cpf || ''),
+        cliente_cpf: String(row.cpf || ''),
+        cpf: String(row.cpf || ''),
+        endereco_cliente: String(row.address || ''),
+        cliente_endereco: String(row.address || ''),
+        endereco: String(row.address || ''),
+        cidade: String(row.city || ''),
+        estado: String(row.state || ''),
+        telefone: String(row.phone || row.whatsapp || ''),
+        email_cliente: String(row.email || ''),
+        profissao: String(row.profession || ''),
+        data_nascimento: nascBr,
+        rg: String(row.rg || ''),
+      }
+    } catch {
+      return null
+    }
+  }
+
+  async function abrirCardPreencherModelo(modeloId: string) {
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) return
+      const res = await fetch(`/api/modelos-pessoais/${modeloId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const json = await res.json()
+      if (!res.ok || !json.modelo) {
+        setWizardArquivoInicial(null)
+        setWizardModeloOpen(true)
+        return
+      }
+      const modelo = json.modelo as ModeloPessoal
+      const vars = (modelo.variaveis || []).filter((v) => v.variavel !== false)
+      const valores: Record<string, string> = {}
+      for (const v of vars) valores[v.chave] = ''
+      const convId = activeIdRef.current || activeId
+      if (!convId) {
+        setGerarModeloPessoal(modelo)
+        return
+      }
+      const cardMsg: IaMessage = {
+        role: 'assistant',
+        type: 'tool_card',
+        content: `Para fazer para outro cliente preciso de: ${vars.map((v) => v.rotulo || v.chave).join(', ') || 'os dados do modelo'}.`,
+        toolCard: {
+          kind: 'preencher_modelo_pessoal',
+          prompt: `Para fazer para outro cliente preciso de: ${vars.map((v) => v.rotulo || v.chave).join(', ') || 'os dados do modelo'}.`,
+          modeloId: modelo.id,
+          modeloNome: modelo.nome,
+          autorNome: modelo.autor_nome,
+          avisoPdf: Boolean(modelo.aviso_pdf),
+          previewClone: modelo.preview_clone,
+          versao: modelo.versao,
+          variaveis: vars.map((v) => ({
+            chave: v.chave,
+            rotulo: v.rotulo || v.chave,
+            origem: v.origem || null,
+            valorExemplo: v.valor_exemplo || null,
+          })),
+          valores,
+          status: 'active',
+        },
+      }
+      setConversas((prev) =>
+        prev.map((c) => {
+          if (c.id !== convId) return c
+          const msgs = [...c.messages, cardMsg]
+          void salvarConversa(convId, msgs)
+          return { ...c, messages: msgs }
+        }),
+      )
+    } catch {
+      setWizardModeloOpen(true)
+    }
   }
 
   function onAnexoSelecionado(files: FileList | null) {
@@ -2418,7 +2753,11 @@ export default function IAPage() {
 
   async function processarAnexosNaConversa(convId: string, textoUsuario: string) {
     const officeId = selectedOfficeId || currentOffice?.id
-    if (!officeId) throw new Error('Selecione um escritório para enviar anexos.')
+    if (!officeId) {
+      const bloqueou = await inserirCardCadastroIncompleto('anexos na IA')
+      if (bloqueou) throw new Error('CADASTRO_INCOMPLETO')
+      throw new Error('Complete seu cadastro para enviar anexos.')
+    }
 
     const { data: { session } } = await supabase.auth.getSession()
     const token = session?.access_token
@@ -2431,6 +2770,11 @@ export default function IAPage() {
       contexto: 'ia',
       refId: convId,
     })
+
+    const querClonarModelo =
+      /clonar|reaproveitar|usar (como |meu )?modelo|fazer para outro|copiar (a |o )?(formata|layout)|mesmo modelo|para o(a)? cliente|preencher (com|para)|reutilizar/i.test(
+        textoUsuario || '',
+      )
 
     const partesConteudo: string[] = []
     const cardsExtra: IaMessage[] = []
@@ -2456,9 +2800,24 @@ export default function IAPage() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || `Falha ao analisar ${pend.name}`)
 
-      partesConteudo.push(
-        `--- Anexo: ${pend.name} ---\n${String(json.resumo || json.texto || '').slice(0, 12000)}`,
-      )
+      const trecho = String(json.resumo || json.texto || '').slice(0, 12000)
+      const ehModeloDoc =
+        meta.kind === 'pdf' || meta.kind === 'docx' || meta.kind === 'doc'
+
+      if (querClonarModelo && ehModeloDoc) {
+        partesConteudo.push(
+          `--- Anexo modelo para clonar: ${pend.name} ---\n` +
+            `[ARQUIVO_PARA_CLONAR path=${meta.path} mime=${meta.mime} nome=${pend.name} kind=${meta.kind}]\n` +
+            `Instrução: use a ferramenta clonar_modelo_pessoal com anexo_path="${meta.path}". ` +
+            (meta.kind === 'pdf'
+              ? 'É PDF: avise que cópia fiel só com DOCX e ofereça converter num modelo novo.\n'
+              : '\n') +
+            trecho,
+        )
+        continue
+      }
+
+      partesConteudo.push(`--- Anexo: ${pend.name} ---\n${trecho}`)
 
       if (json.pareceListaClientes && Array.isArray(json.clientes) && json.clientes.length > 0) {
         algumClienteDetectado = true
@@ -2477,10 +2836,7 @@ export default function IAPage() {
             status: 'active',
           },
         })
-      } else if (
-        (meta.kind === 'pdf' || meta.kind === 'docx' || meta.kind === 'doc') &&
-        !algumClienteDetectado
-      ) {
+      } else if (ehModeloDoc && !algumClienteDetectado) {
         const fdPeca = new FormData()
         fdPeca.append('file', pend.file)
         fdPeca.append('nomeArquivo', pend.name)
@@ -2968,6 +3324,35 @@ export default function IAPage() {
               onRemove={anexos.remove}
               isLight={isLight}
             />
+            <AttachmentSuggestionChips
+              items={anexos.pending}
+              inputValue={input}
+              isLight={isLight}
+              onSelect={(prompt, chip) => {
+                const pdfAnexo = anexos.pending.find((a) => a.kind === 'pdf')
+                if (chip.id === 'criar_modelo_pdf' && pdfAnexo?.file) {
+                  setPdfCloneConfirm({ file: pdfAnexo.file })
+                  return
+                }
+                if (chip.id === 'clonar') {
+                  const docx = anexos.pending.find((a) => a.kind === 'docx' || a.kind === 'doc')
+                  if (docx?.file) {
+                    setWizardArquivoInicial(docx.file)
+                    setWizardModeloOpen(true)
+                    return
+                  }
+                }
+                if (chip.id === 'avaliar') {
+                  void (async () => {
+                    // Envia anexos ao chat e abre avaliação com o texto extraído
+                    await enviar('Avaliar')
+                  })()
+                  return
+                }
+                setInput(prompt)
+                void enviar(prompt)
+              }}
+            />
             <div
               className="flex items-center gap-2 w-full rounded-2xl p-1 transition-all duration-300"
               style={
@@ -2981,8 +3366,7 @@ export default function IAPage() {
             >
               <button
                 type="button"
-                title="Anexar petição (PDF/DOCX/imagem)"
-                disabled={loading || petStreaming}
+                title="Anexar petição (PDF/DOCX/imagem)"                disabled={loading || petStreaming}
                 onClick={() => fileInputRef.current?.click()}
                 className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
                 style={{
@@ -3107,6 +3491,35 @@ export default function IAPage() {
               items={anexos.pending}
               onRemove={anexos.remove}
               isLight={isLight}
+            />
+            <AttachmentSuggestionChips
+              items={anexos.pending}
+              inputValue={input}
+              isLight={isLight}
+              onSelect={(prompt, chip) => {
+                const pdfAnexo = anexos.pending.find((a) => a.kind === 'pdf')
+                if (chip.id === 'criar_modelo_pdf' && pdfAnexo?.file) {
+                  setPdfCloneConfirm({ file: pdfAnexo.file })
+                  return
+                }
+                if (chip.id === 'clonar') {
+                  const docx = anexos.pending.find((a) => a.kind === 'docx' || a.kind === 'doc')
+                  if (docx?.file) {
+                    setWizardArquivoInicial(docx.file)
+                    setWizardModeloOpen(true)
+                    return
+                  }
+                }
+                if (chip.id === 'avaliar') {
+                  void (async () => {
+                    // Envia anexos ao chat e abre avaliação com o texto extraído
+                    await enviar('Avaliar')
+                  })()
+                  return
+                }
+                setInput(prompt)
+                void enviar(prompt)
+              }}
             />
             <AnimatePresence>
               {mobileAttachOpen && (
@@ -3465,6 +3878,40 @@ export default function IAPage() {
         arquivoInicial={wizardArquivoInicial}
         onSalvo={() => {
           void enviar('Salvei um modelo pessoal clonado. Pode listar meus modelos.')
+        }}
+      />
+
+      <input
+        ref={docxPickerRef}
+        type="file"
+        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0] || null
+          if (!f) return
+          setPdfCloneConfirm(null)
+          setWizardArquivoInicial(f)
+          setWizardModeloOpen(true)
+          if (docxPickerRef.current) docxPickerRef.current.value = ''
+        }}
+      />
+
+      <PdfClonagemConfirm
+        open={Boolean(pdfCloneConfirm)}
+        fileName={pdfCloneConfirm?.file.name}
+        isLight={isLight}
+        onCancel={() => setPdfCloneConfirm(null)}
+        onEnviarDocx={() => {
+          setPdfCloneConfirm(null)
+          docxPickerRef.current?.click()
+        }}
+        onContinuarPdf={() => {
+          const f = pdfCloneConfirm?.file
+          setPdfCloneConfirm(null)
+          if (!f) return
+          setWizardArquivoInicial(f)
+          setWizardModeloOpen(true)
+          void enviar(MSG_PDF_CLONAGEM)
         }}
       />
 

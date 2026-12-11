@@ -9,6 +9,7 @@ import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import { PeticaoRichEditor } from '@/components/peticao/PeticaoRichEditor'
 import { PeticaoDadosCaso } from '@/components/peticao/PeticaoDadosCaso'
 import { PeticaoAssistente } from '@/components/peticao/PeticaoAssistente'
+import { PeticaoAvaliacao } from '@/components/peticao/PeticaoAvaliacao'
 import { SalvarAcessoPeticao } from '@/components/peticao/SalvarAcessoPeticao'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import {
@@ -27,7 +28,7 @@ type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 const AUTOSAVE_MS = 3000
 const BREAKPOINT_PREVIEW_FIXA = 1280
 
-type LeftTab = 'texto' | 'dados' | 'assistente' | 'previa'
+type LeftTab = 'texto' | 'dados' | 'assistente' | 'avaliar' | 'previa'
 
 type Props = {
   text: string
@@ -308,6 +309,7 @@ export function PeticaoEditorComPreview({
     { id: 'texto', label: 'Texto', dirty: textoDirty },
     { id: 'dados', label: 'Dados do caso', dirty: dadosDirty, hide: !ehSm },
     { id: 'assistente', label: 'Assistente' },
+    { id: 'avaliar', label: 'Avaliar' },
     { id: 'previa', label: 'Prévia', hide: previewFixa },
   ]
 
@@ -584,6 +586,17 @@ export function PeticaoEditorComPreview({
               <PeticaoAssistente
                 text={draft}
                 onTextChange={handleEdit}
+                dadosCaso={dadosLocais}
+                isLight={isLight}
+              />
+            )}
+
+            {leftTab === 'avaliar' && (
+              <PeticaoAvaliacao
+                text={draft}
+                onTextChange={handleEdit}
+                documentId={documentId}
+                agentType={agentType}
                 dadosCaso={dadosLocais}
                 isLight={isLight}
               />

@@ -168,6 +168,31 @@ Enterprise → UI: **"Uso ilimitado"**.
 
 ---
 
+## Modelos pessoais
+
+### `modelos_pessoais`
+
+| Coluna | Notas |
+|--------|--------|
+| `lawyer_id`, `autor_id`, `office_id` | Autor = advogado; privado por padrão |
+| `nome` / `titulo`, `variaveis` (jsonb) | Campos com `variavel` true/false |
+| `arquivo_*`, `preview_*`, `aviso_pdf` | Template DOCX clonado |
+| `origem_arquivo` | `docx` \| `pdf` \| `pdf_escaneado` \| `outro` |
+| `revisao_visual_confirmada`, `pdf_escaneado`, `usos_count` | Flag “revise o visual” + contador |
+| `visibilidade` | `privado` \| `escritorio` |
+| `status` | `rascunho` \| `aprovado` \| `arquivado` |
+
+### `modelos_pessoais_usos`
+
+| Coluna | Notas |
+|--------|--------|
+| `modelo_id`, `lawyer_id`, `client_id`, `document_id`, `task_id` | Histórico de gerações |
+| `formato` | `docx` \| `pdf` \| `zip` |
+
+Migrations: `20261222_modelos_pessoais_clonagem.sql`, `20270108_modelos_pessoais_usos_revisao.sql` (+ `_COPIAR_NO_SUPABASE_*`).
+
+---
+
 ## Checklist rápido para agentes
 
 1. Advogado logado: `.from('lawyers').eq('id', user.id)` — nunca `user_id`.
@@ -185,3 +210,4 @@ Enterprise → UI: **"Uso ilimitado"**.
 - Assinaturas: `20261231_checkout_asaas_assinaturas.sql`
 - Chat: `20261210_chat_v2.sql`, `20270102_chat_grupos_whatsapp.sql`, `20270106_chat_rls_grupo_admin_fundo.sql`
 - Offices: `20261210_offices_institucional.sql`, `20261212_office_roles_permissoes_convites.sql`
+- Modelos pessoais: `20261222_modelos_pessoais_clonagem.sql`, `20270108_modelos_pessoais_usos_revisao.sql`

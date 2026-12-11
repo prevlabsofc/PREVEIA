@@ -16,12 +16,15 @@ type Adv = {
   city?: string | null
   state?: string | null
   logo_url?: string | null
+  selfie_url?: string | null
 }
 
 export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      {advogados.map((adv, i) => (
+      {advogados.map((adv, i) => {
+        const foto = adv.selfie_url || adv.logo_url
+        return (
         <FadeUp key={adv.id} index={Math.min(i, MOTION_STAGGER_MAX - 1)}>
           <Link
             href={pathPerfilAdvogado(adv.name, adv.oab_number)}
@@ -36,15 +39,15 @@ export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
               <div
                 className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden"
                 style={{
-                  background: adv.logo_url
+                  background: foto
                     ? '#fff'
                     : 'linear-gradient(135deg, #D4AF37, #B8941F)',
                 }}
               >
-                {adv.logo_url ? (
+                {foto ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={adv.logo_url}
+                    src={foto}
                     alt={adv.name}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
@@ -88,7 +91,8 @@ export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
             </div>
           </Link>
         </FadeUp>
-      ))}
+        )
+      })}
     </div>
   )
 }

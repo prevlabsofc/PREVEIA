@@ -43,7 +43,11 @@ export async function POST(req: Request) {
       return jsonErro('E-mail inválido', 400)
     }
 
-    const perms = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id)
+    const perms = await carregarPermissoesUsuario(
+      sessao.supabase,
+      sessao.user.id,
+      officeId,
+    )
     if (perms.officeId !== officeId || !usuarioPode(perms, 'invite_members')) {
       return jsonErro('Sem permissão para convidar', 403)
     }

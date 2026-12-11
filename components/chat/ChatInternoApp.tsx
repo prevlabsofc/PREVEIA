@@ -24,6 +24,8 @@ import {
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { GlassCard } from '@/components/GlassCard'
+import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { nomeExibicao, iniciaisNome } from '@/lib/nome-exibicao'
@@ -198,7 +200,12 @@ function IconBtn({
 }
 
 export function ChatInternoApp() {
-  const { currentOffice, officeIds } = useOfficeScope()
+  const { currentOffice, officeIds, refreshOffices } = useOfficeScope()
+  const {
+    progresso: progressoCadastro,
+    atuarSemEscritorio,
+    refresh: refreshCadastro,
+  } = useCadastroIncompleto()
   const { openMemberProfile } = useMembroPerfil()
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -1202,7 +1209,7 @@ export function ChatInternoApp() {
     const temAnexos = anexos.pending.length > 0
     if ((!texto && !temAnexos) || enviando || !meId || !activeId) return
     if (!officeId && temAnexos) {
-      setErro('Selecione um escritório para enviar anexos.')
+      setErro('Complete seu cadastro para enviar anexos.')
       return
     }
     setEnviando(true)
@@ -1571,20 +1578,34 @@ export function ChatInternoApp() {
   }
 
   if (!officeId) {
+    const progresso =
+      progressoCadastro || {
+        percent: 0,
+        completo: false,
+        pendentes: [
+          {
+            id: 'nome_escritorio',
+            label: 'Nome do escritório/sociedade',
+            href: '/institucional?tab=escritorio&campo=nome',
+          },
+        ],
+      }
     return (
       <PageContainer hideBack>
-        <GlassCard intensity={0.3} style={{ padding: 48, textAlign: 'center', maxWidth: 480 }}>
-          <MessageSquare size={40} color="#333" className="mx-auto mb-4" />
-          <h2 className="text-xl font-bold mb-2" style={{ color: text }}>
-            Chat Interno
-          </h2>
-          <p className="mb-4" style={{ color: muted }}>
-            {erro || 'Selecione um escritório no topo para usar o chat da equipe.'}
-          </p>
-          <a href="/equipe" className="btn-gold px-5 py-2.5 rounded-xl text-sm inline-block">
-            Ir para Minha Equipe →
-          </a>
-        </GlassCard>
+        <div className="flex-1 flex items-center justify-center px-4 py-10">
+          <CadastroIncompletoCard
+            progresso={progresso}
+            nomeArea="Chat Interno"
+            isLight={isLight}
+            onAtuarSemEscritorio={async () => {
+              const ok = await atuarSemEscritorio()
+              if (ok) {
+                await refreshOffices()
+                await refreshCadastro()
+              }
+            }}
+          />
+        </div>
       </PageContainer>
     )
   }

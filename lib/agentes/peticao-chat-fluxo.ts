@@ -52,6 +52,16 @@ export type PeticaoFormStepData = {
   error?: string
   /** true só após /api/gerar-documento responder sucesso. */
   enviada?: boolean
+  /** Aviso da memória da IA aplicada na geração. */
+  memoriaAviso?: string | null
+  /** Se false, gera sem injetar memória do advogado. */
+  usarMemoria?: boolean
+  /** Sugestão de modelo próprio para este tipo. */
+  modeloProprioSugestao?: {
+    id: string
+    nome: string
+    usos_count: number
+  } | null
 }
 
 export type ChecklistItem = {

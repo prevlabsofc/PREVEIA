@@ -1,15 +1,15 @@
 'use client'
 
 /**
- * Gestão de OABs (lista / adicionar / remover / principal) e TRFs de atuação.
- * Usado em Configurações → Profissional.
+ * Gestão de OABs (lista / adicionar / remover / principal).
+ * Usado em Configurações → Profissional e Institucional → Advogado.
+ * Regiões/TRF de atuação foram removidos do cadastro — competência vem do endereço do cliente na petição.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Loader2, Plus, Star, Trash2 } from 'lucide-react'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
-import { TRFS, labelTrf, type TrfCodigo } from '@/lib/jurisdicao/trf'
 import {
   formatarOabLabel,
   type LawyerOab,
@@ -22,8 +22,6 @@ const supabase = createBrowserClient(
 
 type Props = {
   lawyerId: string
-  trfsAtuacaoInicial?: string[] | null
-  onTrfsChange?: (trfs: string[]) => void
   isLight?: boolean
   labelCls?: string
   inputCls?: string
@@ -31,8 +29,6 @@ type Props = {
 
 export function OabsERegioes({
   lawyerId,
-  trfsAtuacaoInicial,
-  onTrfsChange,
   isLight,
   labelCls = 'block text-xs font-medium mb-1.5',
   inputCls = 'input-glass w-full px-4 text-sm',
@@ -44,9 +40,6 @@ export function OabsERegioes({
   const [novoNumero, setNovoNumero] = useState('')
   const [novaUf, setNovaUf] = useState('SP')
   const [showAdd, setShowAdd] = useState(false)
-  const [trfs, setTrfs] = useState<string[]>(
-    Array.isArray(trfsAtuacaoInicial) ? trfsAtuacaoInicial : [],
-  )
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -68,10 +61,6 @@ export function OabsERegioes({
   useEffect(() => {
     void carregar()
   }, [carregar])
-
-  useEffect(() => {
-    setTrfs(Array.isArray(trfsAtuacaoInicial) ? trfsAtuacaoInicial : [])
-  }, [trfsAtuacaoInicial])
 
   async function sincronizarPrincipalNoLawyer(oab: LawyerOab) {
     await supabase
@@ -162,16 +151,6 @@ export function OabsERegioes({
     }
     setBusy(false)
     await carregar()
-  }
-
-  function toggleTrf(codigo: TrfCodigo) {
-    setTrfs((prev) => {
-      const next = prev.includes(codigo)
-        ? prev.filter((c) => c !== codigo)
-        : [...prev, codigo]
-      onTrfsChange?.(next)
-      return next
-    })
   }
 
   const muted = isLight ? '#5E5E5E' : '#666'
@@ -304,37 +283,6 @@ export function OabsERegioes({
         {msg && (
           <p className="text-xs mt-2" style={{ color: '#D4AF37' }}>{msg}</p>
         )}
-      </div>
-
-      <div>
-        <label className={labelCls} style={{ color: '#bbb' }}>
-          Regiões de atuação (TRFs)
-        </label>
-        <p className="text-xs mb-2" style={{ color: muted }}>
-          Opcional. Não bloqueia petições — só indica onde você costuma atuar.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {TRFS.map((t) => {
-            const ativo = trfs.includes(t.codigo)
-            return (
-              <button
-                key={t.codigo}
-                type="button"
-                onClick={() => toggleTrf(t.codigo)}
-                className="text-xs px-3 py-1.5 rounded-lg transition-all"
-                style={{
-                  background: ativo ? 'rgba(212,175,55,0.15)' : 'rgba(255,255,255,0.02)',
-                  border: ativo
-                    ? '1px solid rgba(212,175,55,0.4)'
-                    : '1px solid rgba(255,255,255,0.08)',
-                  color: ativo ? '#D4AF37' : muted,
-                }}
-              >
-                {labelTrf(t.codigo)}
-              </button>
-            )
-          })}
-        </div>
       </div>
     </div>
   )

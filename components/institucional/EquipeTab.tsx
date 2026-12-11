@@ -12,9 +12,11 @@ import {
   Link2,
   Loader2,
   Mail,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
+  Shield,
   Trash2,
   Users,
   X,
@@ -120,9 +122,11 @@ export function EquipeTab({
   onOpenMember,
 }: Props) {
   const podeConvidar = can(canCtx, 'invite_members')
+  const podeGerenciar = podeConvidar
   const [limiteUsuarios, setLimiteUsuarios] = useState<LimiteUsuariosAviso | null>(
     null,
   )
+  const [ultimoLink, setUltimoLink] = useState<string | null>(null)
   const title = isLight ? '#1E1E1E' : '#fff'
 
   function tratarErroConvite(data: Record<string, unknown>, fallback: string) {
@@ -196,6 +200,13 @@ export function EquipeTab({
 
   const [linkRoleId, setLinkRoleId] = useState(defaultRoleId)
   const [generating, setGenerating] = useState(false)
+
+  useEffect(() => {
+    if (defaultRoleId) {
+      setEmailRoleId((prev) => prev || defaultRoleId)
+      setLinkRoleId((prev) => prev || defaultRoleId)
+    }
+  }, [defaultRoleId])
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null)
   const [historicoAberto, setHistoricoAberto] = useState(false)
@@ -236,7 +247,7 @@ export function EquipeTab({
   }
 
   async function mudarCargo(lawyerId: string, roleId: string) {
-    if (!isDono) return
+    if (!podeGerenciar) return
     const role = roles.find((r) => r.id === roleId)
     if (!role) return
     const memberRole = role.is_system ? 'dono' : 'advogado'
@@ -356,9 +367,11 @@ export function EquipeTab({
       const data = result.data
       onReload()
       if (typeof data.link === 'string') {
+        setUltimoLink(data.link)
         await navigator.clipboard.writeText(data.link)
         setCopiedId(String(data.id || 'new'))
         setTimeout(() => setCopiedId(null), 2000)
+        toastEquipe('Link gerado e copiado. Válido por 10 minutos.')
       }
     } catch {
       toastEquipe(
@@ -371,8 +384,17 @@ export function EquipeTab({
     }
   }
 
+  function linkDoConvite(inv: InviteRow) {
+    return `${typeof window !== 'undefined' ? window.location.origin : ''}/convite/${inv.code}`
+  }
+
+  function whatsappShareUrl(link: string) {
+    const texto = `Convite para a equipe no Marple (válido por ${OFFICE_INVITE_LINK_TTL_MINUTES} min):\n${link}`
+    return `https://wa.me/?text=${encodeURIComponent(texto)}`
+  }
+
   async function copiarInvite(inv: InviteRow) {
-    const link = `${window.location.origin}/convite/${inv.code}`
+    const link = linkDoConvite(inv)
     await navigator.clipboard.writeText(link)
     setCopiedId(inv.id)
     setTimeout(() => setCopiedId(null), 2000)
@@ -452,7 +474,7 @@ export function EquipeTab({
   function renderInviteRow(inv: InviteRow) {
     const st = statusLabel(inv.status, inv.expires_at, nowMs)
     const roleNome = roles.find((r) => r.id === inv.role_id)?.nome || '—'
-    const link = `${typeof window !== 'undefined' ? window.location.origin : ''}/convite/${inv.code}`
+    const link = linkDoConvite(inv)
     const isLink = inv.invite_type === 'link'
     const msLeft = inv.expires_at ? new Date(inv.expires_at).getTime() - nowMs : null
     const countdown =
@@ -489,7 +511,7 @@ export function EquipeTab({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 flex-wrap">
           {st === 'Pendente' && (
             <>
               <button
@@ -501,6 +523,17 @@ export function EquipeTab({
                 {copiedId === inv.id ? <Check size={12} /> : <Copy size={12} />}
                 Copiar
               </button>
+              {isLink && (
+                <a
+                  href={whatsappShareUrl(link)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                  style={{ border: '1px solid rgba(37,211,102,0.35)', color: '#25D366' }}
+                >
+                  <MessageCircle size={12} /> WhatsApp
+                </a>
+              )}
               <button
                 type="button"
                 disabled={busyInviteId === inv.id}
@@ -545,6 +578,197 @@ export function EquipeTab({
 
   return (
     <div className="space-y-6">
+      {podeConvidar && (
+        <>
+          <div>
+            <h2 className="font-bold text-base mb-3" style={{ color: title }}>
+              Convidar para a equipe
+            </h2>
+            <div className="grid lg:grid-cols-2 gap-6">
+              <GlassCard intensity={0.3} style={{ padding: 24 }}>
+                <div className="flex items-center gap-2 mb-3">
+                  <Mail size={16} color="#D4AF37" />
+                  <h3 className="font-bold text-sm" style={{ color: title }}>
+                    Convite por e-mail
+                  </h3>
+                </div>
+                <p className="text-xs mb-4" style={{ color: muted }}>
+                  E-mail + cargo. Válido até ser aceito ou revogado.
+                </p>
+                <div className="space-y-3">
+                  <input
+                    type="email"
+                    placeholder="email@exemplo.com"
+                    className={inputCls}
+                    style={inputStyle}
+                    value={emailInvite}
+                    onChange={(e) => setEmailInvite(e.target.value)}
+                  />
+                  <select
+                    className={inputCls}
+                    style={inputStyle}
+                    value={emailRoleId}
+                    onChange={(e) => setEmailRoleId(e.target.value)}
+                  >
+                    {rolesNaoCeo.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.nome}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={sendingEmail}
+                    onClick={() => void enviarConviteEmail()}
+                    className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
+                  >
+                    {sendingEmail ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Mail size={15} />
+                    )}
+                    Enviar
+                  </button>
+                </div>
+              </GlassCard>
+
+              <GlassCard intensity={0.3} style={{ padding: 24 }}>
+                <div className="flex items-center gap-2 mb-3">
+                  <Link2 size={16} color="#D4AF37" />
+                  <h3 className="font-bold text-sm" style={{ color: title }}>
+                    Convite por link
+                  </h3>
+                </div>
+                <p className="text-xs mb-4" style={{ color: muted }}>
+                  Cargo + gerar link. Válido por {OFFICE_INVITE_LINK_TTL_MINUTES} minutos —
+                  copie ou compartilhe no WhatsApp.
+                </p>
+                <div className="space-y-3">
+                  <select
+                    className={inputCls}
+                    style={inputStyle}
+                    value={linkRoleId}
+                    onChange={(e) => setLinkRoleId(e.target.value)}
+                  >
+                    {rolesNaoCeo.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.nome}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={generating}
+                      onClick={() => void gerarLink()}
+                      className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
+                    >
+                      {generating && !busyInviteId ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <Plus size={15} />
+                      )}
+                      Gerar link
+                    </button>
+                    {ultimoLink && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(ultimoLink)
+                            toastEquipe('Link copiado.')
+                          }}
+                          className="px-4 py-2.5 rounded-xl text-sm flex items-center gap-1.5"
+                          style={{
+                            border: '1px solid rgba(212,175,55,0.35)',
+                            color: '#D4AF37',
+                          }}
+                        >
+                          <Copy size={14} /> Copiar
+                        </button>
+                        <a
+                          href={whatsappShareUrl(ultimoLink)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-4 py-2.5 rounded-xl text-sm flex items-center gap-1.5"
+                          style={{
+                            border: '1px solid rgba(37,211,102,0.35)',
+                            color: '#25D366',
+                          }}
+                        >
+                          <MessageCircle size={14} /> WhatsApp
+                        </a>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </GlassCard>
+            </div>
+          </div>
+
+          <GlassCard intensity={0.25} style={{ padding: 24 }}>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h3 className="font-bold text-sm" style={{ color: title }}>
+                Convites
+              </h3>
+              {historico.some(
+                (inv) => statusLabel(inv.status, inv.expires_at, nowMs) === 'Expirado',
+              ) && (
+                <button
+                  type="button"
+                  disabled={limpandoExpirados}
+                  onClick={() => void limparExpirados()}
+                  className="text-xs px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                  style={{
+                    color: muted,
+                    border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  {limpandoExpirados ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={12} />
+                  )}
+                  Limpar expirados
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {pendentes.length === 0 && historico.length === 0 && (
+                <p className="text-xs" style={{ color: muted }}>
+                  Nenhum convite ainda.
+                </p>
+              )}
+              {pendentes.map((inv) => renderInviteRow(inv))}
+              {historico.length > 0 && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setHistoricoAberto((v) => !v)}
+                    className="flex items-center gap-2 text-xs font-semibold w-full py-2"
+                    style={{ color: muted }}
+                  >
+                    <ChevronDown
+                      size={14}
+                      style={{
+                        transform: historicoAberto ? 'rotate(0deg)' : 'rotate(-90deg)',
+                        transition: 'transform 0.15s ease',
+                      }}
+                    />
+                    Histórico ({historico.length})
+                  </button>
+                  {historicoAberto && (
+                    <div className="space-y-2 mt-1">
+                      {historico.map((inv) => renderInviteRow(inv))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </GlassCard>
+        </>
+      )}
+
       <GlassCard intensity={0.3} style={{ padding: 28 }}>
         <div className="flex flex-wrap items-center gap-3 mb-5">
           <Users size={18} color="#D4AF37" />
@@ -572,7 +796,9 @@ export function EquipeTab({
                   setNameDraft(teamName)
                 }}
                 className="px-3 py-2 rounded-xl text-sm"
-                style={{ border: `1px solid ${isLight ? '#E0E0E0' : 'rgba(255,255,255,0.1)'}` }}
+                style={{
+                  border: `1px solid ${isLight ? '#E0E0E0' : 'rgba(255,255,255,0.1)'}`,
+                }}
               >
                 <X size={14} />
               </button>
@@ -646,7 +872,7 @@ export function EquipeTab({
                   {m.oab_number ? ` · OAB/${m.oab_uf} ${m.oab_number}` : ''}
                 </div>
               </div>
-              {isDono && (
+              {podeGerenciar && (
                 <select
                   className="text-xs rounded-lg px-2 py-1.5 outline-none"
                   style={inputStyle}
@@ -661,7 +887,7 @@ export function EquipeTab({
                   ))}
                 </select>
               )}
-              {podeConvidar && m.lawyer_id !== meId && m.role !== 'dono' && (
+              {podeGerenciar && m.lawyer_id !== meId && m.role !== 'dono' && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -685,152 +911,28 @@ export function EquipeTab({
         </div>
       </GlassCard>
 
-      {podeConvidar && (
-        <>
-          <div className="grid lg:grid-cols-2 gap-6">
-            <GlassCard intensity={0.3} style={{ padding: 24 }}>
-              <div className="flex items-center gap-2 mb-3">
-                <Mail size={16} color="#D4AF37" />
+      {(podeGerenciar || isDono) && (
+        <GlassCard intensity={0.25} style={{ padding: 20 }}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Shield size={16} color="#D4AF37" />
+              <div>
                 <h3 className="font-bold text-sm" style={{ color: title }}>
-                  Convite por e-mail
+                  Cargos e permissões
                 </h3>
-              </div>
-              <p className="text-xs mb-4" style={{ color: muted }}>
-                Envia e-mail via Resend. Válido até ser aceito ou revogado (sem expiração automática).
-              </p>
-              <div className="space-y-3">
-                <input
-                  type="email"
-                  placeholder="email@exemplo.com"
-                  className={inputCls}
-                  style={inputStyle}
-                  value={emailInvite}
-                  onChange={(e) => setEmailInvite(e.target.value)}
-                />
-                <select
-                  className={inputCls}
-                  style={inputStyle}
-                  value={emailRoleId}
-                  onChange={(e) => setEmailRoleId(e.target.value)}
-                >
-                  {rolesNaoCeo.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.nome}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={sendingEmail}
-                  onClick={() => void enviarConviteEmail()}
-                  className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
-                >
-                  {sendingEmail ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />}
-                  Enviar convite
-                </button>
-              </div>
-            </GlassCard>
-
-            <GlassCard intensity={0.3} style={{ padding: 24 }}>
-              <div className="flex items-center gap-2 mb-3">
-                <Link2 size={16} color="#D4AF37" />
-                <h3 className="font-bold text-sm" style={{ color: title }}>
-                  Convite por link
-                </h3>
-              </div>
-              <p className="text-xs mb-4" style={{ color: muted }}>
-                Link aberto, válido por {OFFICE_INVITE_LINK_TTL_MINUTES} minutos. Após expirar, gere
-                outro com um clique.
-              </p>
-              <div className="space-y-3">
-                <select
-                  className={inputCls}
-                  style={inputStyle}
-                  value={linkRoleId}
-                  onChange={(e) => setLinkRoleId(e.target.value)}
-                >
-                  {rolesNaoCeo.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.nome}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={() => void gerarLink()}
-                  className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm"
-                >
-                  {generating && !busyInviteId ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : (
-                    <Plus size={15} />
-                  )}
-                  Gerar link
-                </button>
-              </div>
-            </GlassCard>
-          </div>
-
-          <GlassCard intensity={0.25} style={{ padding: 24 }}>
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <h3 className="font-bold text-sm" style={{ color: title }}>
-                Convites
-              </h3>
-              {historico.some(
-                (inv) => statusLabel(inv.status, inv.expires_at, nowMs) === 'Expirado'
-              ) && (
-                <button
-                  type="button"
-                  disabled={limpandoExpirados}
-                  onClick={() => void limparExpirados()}
-                  className="text-xs px-3 py-1.5 rounded-lg flex items-center gap-1.5"
-                  style={{
-                    color: muted,
-                    border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.1)',
-                  }}
-                >
-                  {limpandoExpirados ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : (
-                    <Trash2 size={12} />
-                  )}
-                  Limpar expirados
-                </button>
-              )}
-            </div>
-            <div className="space-y-2">
-              {pendentes.length === 0 && historico.length === 0 && (
-                <p className="text-xs" style={{ color: muted }}>
-                  Nenhum convite ainda.
+                <p className="text-xs mt-0.5" style={{ color: muted }}>
+                  Defina cargos do escritório e o que cada um pode fazer.
                 </p>
-              )}
-              {pendentes.map((inv) => renderInviteRow(inv))}
-              {historico.length > 0 && (
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setHistoricoAberto((v) => !v)}
-                    className="flex items-center gap-2 text-xs font-semibold w-full py-2"
-                    style={{ color: muted }}
-                  >
-                    <ChevronDown
-                      size={14}
-                      style={{
-                        transform: historicoAberto ? 'rotate(0deg)' : 'rotate(-90deg)',
-                        transition: 'transform 0.15s ease',
-                      }}
-                    />
-                    Histórico ({historico.length})
-                  </button>
-                  {historicoAberto && (
-                    <div className="space-y-2 mt-1">{historico.map((inv) => renderInviteRow(inv))}</div>
-                  )}
-                </div>
-              )}
+              </div>
             </div>
-          </GlassCard>
-        </>
+            <Link
+              href="/institucional?tab=cargos"
+              className="btn-gold px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap"
+            >
+              Abrir em Institucional
+            </Link>
+          </div>
+        </GlassCard>
       )}
 
       <LargeModal

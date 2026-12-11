@@ -108,7 +108,7 @@ export function NotificationBell({
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
-  const [atores, setAtores] = useState<Record<string, { name?: string | null; logo_url?: string | null }>>(
+  const [atores, setAtores] = useState<Record<string, { name?: string | null; logo_url?: string | null; selfie_url?: string | null }>>(
     {}
   )
   const [docModalOpen, setDocModalOpen] = useState(false)
@@ -138,13 +138,17 @@ export function NotificationBell({
       if (!ids.length) return
       const { data } = await supabase
         .from('lawyers')
-        .select('id, name, logo_url')
+        .select('id, name, logo_url, selfie_url')
         .in('id', ids)
       if (!data?.length) return
       setAtores((prev) => {
         const next = { ...prev }
         for (const a of data) {
-          next[a.id] = { name: a.name, logo_url: a.logo_url }
+          next[a.id] = {
+            name: a.name,
+            logo_url: a.selfie_url || a.logo_url,
+            selfie_url: a.selfie_url,
+          }
         }
         return next
       })

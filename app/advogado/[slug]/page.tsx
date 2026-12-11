@@ -79,13 +79,24 @@ export default async function PerfilAdvogadoPage({
       <div className="max-w-3xl mx-auto px-6 py-12 relative z-10">
         <div className="rounded-3xl p-8 mb-6" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.2)', backdropFilter: 'blur(20px)' }}>
           <div className="flex items-start gap-6 mb-6">
-            <div className="w-24 h-24 rounded-2xl flex items-center justify-center flex-shrink-0 overflow-hidden" style={{ background: lawyer.logo_url ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)' }}>
-              {lawyer.logo_url ? (
+            <div
+              className="w-24 h-24 rounded-2xl flex items-center justify-center flex-shrink-0 overflow-hidden"
+              style={{
+                background: lawyer.selfie_url || lawyer.logo_url
+                  ? '#fff'
+                  : 'linear-gradient(135deg, #D4AF37, #B8941F)',
+              }}
+            >
+              {lawyer.selfie_url || lawyer.logo_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={lawyer.logo_url} alt={lawyer.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+                <img
+                  src={lawyer.selfie_url || lawyer.logo_url}
+                  alt={lawyer.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
               ) : (
                 <span className="text-3xl font-black text-black">
-                  {lawyer.name?.split(' ').map((w: string) => w[0]).slice(0,2).join('')}
+                  {lawyer.name?.split(' ').map((w: string) => w[0]).slice(0, 2).join('')}
                 </span>
               )}
             </div>

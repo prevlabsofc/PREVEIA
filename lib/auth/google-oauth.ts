@@ -169,15 +169,28 @@ export async function ensureLawyerProfileForOAuth(
   }
 
   if (inserted?.id) {
-    const { officeId, error: officeErr } = await criarEscritorioParaDono(supabase, {
-      id: inserted.id,
-      name: inserted.name,
-      email: inserted.email,
-    })
+    const { officeId, error: officeErr } = await criarEscritorioParaDono(
+      supabase,
+      {
+        id: inserted.id,
+        name: inserted.name,
+        email: inserted.email,
+      },
+      {
+        tipo_atuacao: 'autonomo',
+        onboarding_escritorio_concluido: false,
+      },
+    )
     if (officeErr) {
       console.error('ensureLawyerProfileForOAuth office:', officeErr)
     } else if (officeId) {
-      inserted = { ...inserted, office_id: officeId, office_role: 'owner' }
+      inserted = {
+        ...inserted,
+        office_id: officeId,
+        office_role: 'owner',
+        // Sinal para o layout redirecionar à etapa "Como você atua?"
+        _needs_onboarding_atuacao: true,
+      }
     }
   }
 

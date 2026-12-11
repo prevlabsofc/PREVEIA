@@ -24,6 +24,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import { NovaTarefaModal, taskRowToFormState } from '@/components/tarefas/NovaTarefaModal'
@@ -277,6 +279,12 @@ export default function TarefasPage() {
 function TarefasPageInner() {
   const searchParams = useSearchParams()
   const { openMemberProfile } = useMembroPerfil()
+  const {
+    progresso: progressoCadastro,
+    atuarSemEscritorio,
+    refresh: refreshCadastro,
+  } = useCadastroIncompleto()
+  const { refreshOffices } = useOfficeScope()
   const [isLight, setIsLight] = useState(false)
   const [loading, setLoading] = useState(true)
   const [tarefas, setTarefas] = useState<TaskRow[]>([])
@@ -849,10 +857,22 @@ function TarefasPageInner() {
         </div>
       </FadeUp>
 
-      {dicaEscritorio && (
-        <p className="text-xs mb-4 px-1" style={{ color: muted }}>
-          Crie ou entre num escritório pra atribuir tarefas à equipe.
-        </p>
+      {dicaEscritorio && progressoCadastro && !progressoCadastro.completo && (
+        <div className="mb-6 flex justify-center">
+          <CadastroIncompletoCard
+            progresso={progressoCadastro}
+            nomeArea="Tarefas em equipe"
+            isLight={isLight}
+            compact
+            onAtuarSemEscritorio={async () => {
+              const ok = await atuarSemEscritorio()
+              if (ok) {
+                await refreshOffices()
+                await refreshCadastro()
+              }
+            }}
+          />
+        </div>
       )}
 
       {erro && (

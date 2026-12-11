@@ -167,6 +167,30 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
       }
     }
     setSelectedOfficeIdState(next)
+
+    // Sync silencioso: se há membership e lawyers.office_id está vazio/inválido,
+    // grava o primeiro escritório ativo sem mostrar UI.
+    if (next && !isAllOfficesSelection(next) && list.some((o) => o.id === next)) {
+      void (async () => {
+        const { data: me } = await supabase
+          .from('lawyers')
+          .select('office_id')
+          .eq('id', user.id)
+          .maybeSingle()
+        const atual = (me?.office_id as string | null) || null
+        const atualOk = atual && list.some((o) => o.id === atual)
+        if (!atualOk) {
+          const office = list.find((o) => o.id === next)
+          const patch: { office_id: string; office_name?: string } = { office_id: next }
+          if (office?.nome) patch.office_name = office.nome
+          const { error } = await supabase.from('lawyers').update(patch).eq('id', user.id)
+          if (error) {
+            console.warn('[office-scope] auto office_id:', error.message)
+          }
+        }
+      })()
+    }
+
     setLoading(false)
   }, [])
 

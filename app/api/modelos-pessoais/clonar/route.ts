@@ -7,8 +7,15 @@
 import { randomUUID } from 'crypto'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { AVISO_PDF_FIDELIDADE } from '@/lib/modelos-pessoais/client'
-import { clonarModeloArquivo } from '@/lib/modelos-pessoais/clonar'
+import {
+  AVISO_PDF_ESCANEADO,
+  AVISO_PDF_FIDELIDADE,
+} from '@/lib/modelos-pessoais/client'
+import { clonarModeloArquivo, extrairTextoArquivo } from '@/lib/modelos-pessoais/clonar'
+import {
+  carregarDadosEscritorioClonagem,
+  ocrPdfSeNecessario,
+} from '@/lib/modelos-pessoais/ocr-pdf'
 import { uploadArquivoModelo } from '@/lib/modelos-pessoais/repositorio'
 import type { VariavelModeloPessoal } from '@/lib/modelos-pessoais/tipos'
 
@@ -73,11 +80,37 @@ export async function POST(req: Request) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer())
+    const escritorio = await carregarDadosEscritorioClonagem(
+      supabase,
+      user.id,
+      acesso.officeId,
+    )
+
+    let textoOcr: string | null = null
+    let usouOcr = false
+    if (isPdf) {
+      const extraido = await extrairTextoArquivo(buffer, nomeArquivo, file.type)
+      const ocr = await ocrPdfSeNecessario({
+        buffer,
+        textoExtraido: extraido.texto,
+        numPages: extraido.numPages,
+      })
+      textoOcr = ocr.texto
+      usouOcr = ocr.usouOcr
+    }
+
+    // Nome sugerido pela IA / arquivo + autor
+    const sugerido = nomeModelo || `Modelo — ${escritorio.advogadoNome || 'pessoal'}`
+
     const resultado = await clonarModeloArquivo({
       buffer,
       nomeArquivo,
       mime: file.type,
       variaveisConfirmadas,
+      textoOcr,
+      escritorioNome: escritorio.escritorioNome,
+      advogadoNome: escritorio.advogadoNome,
+      oab: escritorio.oab,
     })
 
     const payload: Record<string, unknown> = {
@@ -85,14 +118,20 @@ export async function POST(req: Request) {
       previewClone: resultado.previewClone,
       variaveis: resultado.variaveis,
       avisoPdf: resultado.avisoPdf,
+      pdfEscaneado: resultado.pdfEscaneado || usouOcr,
+      origemArquivo: resultado.origemArquivo,
       aviso: resultado.avisoPdf ? AVISO_PDF_FIDELIDADE : null,
+      avisoOcr: resultado.pdfEscaneado || usouOcr ? AVISO_PDF_ESCANEADO : null,
       nomeArquivo,
-      mime: file.type || (isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
-      nome: nomeModelo,
+      mime:
+        file.type ||
+        (isPdf
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+      nome: sugerido,
     }
 
     if (!salvarRascunho) {
-      // Template em base64 só para o passo de aprovação (sem persistir ainda)
       payload.templateBase64 = resultado.templateBuffer
         ? resultado.templateBuffer.toString('base64')
         : null
@@ -127,13 +166,13 @@ export async function POST(req: Request) {
       }
     }
 
-    const row = {
+    const row: Record<string, unknown> = {
       id: modeloId,
       lawyer_id: user.id,
       autor_id: user.id,
       office_id: acesso.officeId,
-      nome: nomeModelo,
-      titulo: nomeModelo,
+      nome: sugerido,
+      titulo: sugerido,
       tipo: 'peticao',
       conteudo: resultado.previewClone || '',
       compartilhado: false,
@@ -148,11 +187,18 @@ export async function POST(req: Request) {
       versao: 1,
       status: 'rascunho',
       aviso_pdf: resultado.avisoPdf,
+      origem_arquivo: resultado.origemArquivo,
+      revisao_visual_confirmada: !resultado.avisoPdf,
+      pdf_escaneado: resultado.pdfEscaneado || usouOcr,
     }
 
     const { data, error } = await supabase.from('modelos_pessoais').insert(row).select('*').single()
     if (error) {
-      return Response.json({ error: error.message }, { status: 500 })
+      // Fallback sem colunas novas (migration ainda não aplicada)
+      const { origem_arquivo: _o, revisao_visual_confirmada: _r, pdf_escaneado: _p, ...legacy } = row
+      const fb = await supabase.from('modelos_pessoais').insert(legacy).select('*').single()
+      if (fb.error) return Response.json({ error: fb.error.message }, { status: 500 })
+      return Response.json({ ...payload, modelo: fb.data, id: modeloId })
     }
 
     return Response.json({

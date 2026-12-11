@@ -14,6 +14,27 @@ export type VariavelModeloPessoal = {
   origem?: 'cliente' | 'processo' | 'advogado' | 'manual' | string
   /** Mapeamento opcional para chave canônica de lib/modelos/variaveis.ts */
   mapa_canonico?: string | null
+  /**
+   * true (padrão) = campo variável a preencher;
+   * false = texto fixo (não vira {{marcador}} / não pede no preenchimento).
+   */
+  variavel?: boolean
+}
+
+export type OrigemArquivoModelo = 'docx' | 'pdf' | 'pdf_escaneado' | 'outro'
+
+export type ModeloPessoalUso = {
+  id: string
+  modelo_id: string
+  lawyer_id: string
+  client_id: string | null
+  document_id: string | null
+  task_id: string | null
+  titulo: string | null
+  formato: 'docx' | 'pdf' | 'zip'
+  created_at: string
+  /** Join opcional */
+  cliente_nome?: string | null
 }
 
 export type ModeloPessoal = {
@@ -38,6 +59,10 @@ export type ModeloPessoal = {
   versao: number
   status: StatusModeloPessoal
   aviso_pdf: boolean
+  origem_arquivo?: OrigemArquivoModelo | null
+  revisao_visual_confirmada?: boolean
+  pdf_escaneado?: boolean
+  usos_count?: number
   created_at: string
   updated_at: string
   /** Join opcional — nome do autor para UI "Modelo de {nome}". */
@@ -63,6 +88,8 @@ export type ResultadoClonagem = {
   templateBuffer: Buffer | null
   variaveis: VariavelModeloPessoal[]
   avisoPdf: boolean
+  pdfEscaneado: boolean
+  origemArquivo: OrigemArquivoModelo
   mimeTemplate: string
 }
 

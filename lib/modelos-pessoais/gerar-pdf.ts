@@ -1,0 +1,72 @@
+/**
+ * PDF simples a partir do texto já preenchido (prévia do modelo).
+ * Não tenta converter DOCX pixel-a-pixel — acompanha o DOCX gerado.
+ */
+
+import { jsPDF } from 'jspdf'
+import { PLACEHOLDER_PREENCHER, aplicarDadosNoPreview } from './preview-utils'
+
+export { aplicarDadosNoPreview }
+
+export function gerarPdfDoTexto(opts: {
+  titulo: string
+  texto: string
+  cabecalho?: string | null
+}): Buffer {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' })
+  const margin = 56
+  const pageW = doc.internal.pageSize.getWidth()
+  const pageH = doc.internal.pageSize.getHeight()
+  const maxW = pageW - margin * 2
+  let y = margin
+
+  doc.setFont('times', 'bold')
+  doc.setFontSize(12)
+  const titulo = (opts.titulo || 'Documento').slice(0, 120)
+  const tituloLines = doc.splitTextToSize(titulo, maxW) as string[]
+  for (const line of tituloLines) {
+    doc.text(line, margin, y)
+    y += 16
+  }
+  y += 8
+
+  if (opts.cabecalho) {
+    doc.setFont('times', 'normal')
+    doc.setFontSize(9)
+    const cabLines = doc.splitTextToSize(opts.cabecalho, maxW) as string[]
+    for (const line of cabLines) {
+      if (y > pageH - margin) {
+        doc.addPage()
+        y = margin
+      }
+      doc.text(line, margin, y)
+      y += 12
+    }
+    y += 10
+  }
+
+  doc.setFont('times', 'normal')
+  doc.setFontSize(11)
+  const corpo = (opts.texto || '')
+    .replace(/\{\{[^}]+\}\}/g, PLACEHOLDER_PREENCHER)
+    .slice(0, 80_000)
+  const linhas = doc.splitTextToSize(corpo, maxW) as string[]
+
+  for (const line of linhas) {
+    if (y > pageH - margin) {
+      doc.addPage()
+      y = margin
+    }
+    // Destaque visual de placeholders (amarelo suave)
+    if (line.includes(PLACEHOLDER_PREENCHER)) {
+      const w = doc.getTextWidth(line)
+      doc.setFillColor(255, 243, 176)
+      doc.rect(margin - 2, y - 10, Math.min(w + 4, maxW + 4), 13, 'F')
+    }
+    doc.text(line, margin, y)
+    y += 14
+  }
+
+  const ab = doc.output('arraybuffer')
+  return Buffer.from(ab)
+}

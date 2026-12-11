@@ -20,8 +20,15 @@ export type Lawyer = {
   phone: string | null;
   oab_number: string | null;
   oab_uf: string | null;
-  /** TRFs de atuação (opcional). */
-  trfs_atuacao: string[] | null;
+  /**
+   * Legado: TRFs de atuação (coluna mantida no banco; não é mais pedida no cadastro).
+   * Competência na petição vem do endereço do cliente.
+   */
+  trfs_atuacao?: string[] | null;
+  /** Legado opcional — não é mais pedido no cadastro. */
+  trf_padrao?: string | null;
+  /** Legado opcional — não é mais pedido no cadastro. */
+  vara_padrao?: string | null;
   selfie_url: string | null;
   endereco_mesmo_escritorio: boolean | null;
   /** Marple: dispensa nome do escritório na petição/completude. */

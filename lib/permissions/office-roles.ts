@@ -102,7 +102,7 @@ export async function carregarPermissoesUsuario(
 ): Promise<PermissoesUsuario> {
   const { data: me } = await supabase
     .from('lawyers')
-    .select('id, office_id, office_role')
+    .select('id, office_id, office_role, is_super_admin')
     .eq('id', userId)
     .maybeSingle()
 
@@ -115,17 +115,24 @@ export async function carregarPermissoesUsuario(
 
   if (!officeId) return VAZIO
 
+  const isSuperAdmin = me?.is_super_admin === true
+
+  const [{ data: mem }, { data: office }] = await Promise.all([
+    supabase
+      .from('office_members')
+      .select('role, role_id, display_name')
+      .eq('office_id', officeId)
+      .eq('lawyer_id', userId)
+      .maybeSingle(),
+    supabase.from('offices').select('owner_id').eq('id', officeId).maybeSingle(),
+  ])
+
+  const isOwnerByOffice = office?.owner_id === userId
   const isDonoLegacy =
     legacyToOfficeRole(me?.office_role) === 'dono' && me?.office_id === officeId
-
-  const { data: mem } = await supabase
-    .from('office_members')
-    .select('role, role_id, display_name')
-    .eq('office_id', officeId)
-    .eq('lawyer_id', userId)
-    .maybeSingle()
-
-  const isDono = mem?.role === 'dono' || isDonoLegacy
+  // Dono = offices.owner_id, membership role, legado owner, ou super admin da plataforma.
+  const isDono =
+    isOwnerByOffice || mem?.role === 'dono' || isDonoLegacy || isSuperAdmin
 
   let role: OfficeRoleRow | null = null
   if (mem?.role_id) {

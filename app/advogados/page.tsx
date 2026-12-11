@@ -11,7 +11,7 @@ const supabase = createClient(
 export default async function DiretorioAdvogadosPage() {
   const { data: advogados } = await supabase
     .from('lawyers')
-    .select('id, name, oab_number, oab_uf, specialty, office_name, city, state, logo_url, email, phone')
+    .select('id, name, oab_number, oab_uf, specialty, office_name, city, state, logo_url, selfie_url, email, phone')
     .eq('status', 'active')
     .neq('role', 'super_admin')
     .order('name')

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Building2, Check, Loader2, Upload } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { mascaraCEP } from '@/lib/formatar-endereco'
@@ -10,6 +10,7 @@ import {
   logoEscritorioUsuario,
   mascaraCNPJ,
 } from '@/lib/escritorio'
+import { validarCnpj } from '@/lib/pagamentos/validacao'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 
 export type EscritorioFormState = {
@@ -45,6 +46,7 @@ type Props = {
   canEdit: boolean
   /** Esconde o botão Salvar (quando o rodapé sticky da Institucional assume). */
   hideSalvar?: boolean
+  highlightCampo?: string | null
 }
 
 export function EscritorioForm({
@@ -62,12 +64,26 @@ export function EscritorioForm({
   onSalvar,
   canEdit,
   hideSalvar,
+  highlightCampo,
 }: Props) {
   const [cnpjBuscando, setCnpjBuscando] = useState(false)
   const [cnpjMsg, setCnpjMsg] = useState('')
   const [cepBuscando, setCepBuscando] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const logoInputRef = useRef<HTMLInputElement>(null)
+  const campoRefs = useRef<Record<string, HTMLElement | null>>({})
+
+  useEffect(() => {
+    if (!highlightCampo) return
+    const el = campoRefs.current[highlightCampo]
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.classList.add('ring-2', 'ring-[#D4AF37]')
+    const input = el.querySelector('input, textarea, select') as HTMLElement | null
+    input?.focus?.()
+    const t = setTimeout(() => el.classList.remove('ring-2', 'ring-[#D4AF37]'), 2500)
+    return () => clearTimeout(t)
+  }, [highlightCampo])
   const lastCnpjBuscado = useRef('')
 
   const title = isLight ? '#1E1E1E' : '#fff'
@@ -87,13 +103,19 @@ export function EscritorioForm({
     setField('cnpj', masked)
     setCnpjMsg('')
     const digits = cnpjSomenteDigitos(masked)
-    if (digits.length !== 14 || digits === lastCnpjBuscado.current) return
+    if (digits.length === 0) return
+    if (digits.length < 14) return
+    if (!validarCnpj(digits)) {
+      setCnpjMsg('CNPJ inválido.')
+      return
+    }
+    if (digits === lastCnpjBuscado.current) return
     lastCnpjBuscado.current = digits
     setCnpjBuscando(true)
     try {
       const data = await buscarCnpjBrasilApi(digits)
       if (!data) {
-        setCnpjMsg('CNPJ não encontrado na BrasilAPI.')
+        setCnpjMsg('CNPJ válido, mas não encontrado na BrasilAPI.')
         return
       }
       setForm((f) => ({
@@ -155,7 +177,7 @@ export function EscritorioForm({
       </div>
 
       <div className="space-y-4">
-        <div>
+        <div ref={(el) => { campoRefs.current.nome = el }}>
           <label className={labelCls} style={{ color: muted }}>
             Nome do escritório
           </label>
@@ -287,7 +309,7 @@ export function EscritorioForm({
         </div>
 
         <div className="grid md:grid-cols-3 gap-4">
-          <div>
+          <div ref={(el) => { campoRefs.current.cep = el; campoRefs.current.endereco = el }}>
             <label className={labelCls} style={{ color: muted }}>
               CEP {cepBuscando && <Loader2 size={12} className="inline animate-spin ml-1" />}
             </label>
@@ -386,7 +408,7 @@ export function EscritorioForm({
           </div>
         </div>
 
-        <div>
+        <div ref={(el) => { campoRefs.current.email_intimacao = el }}>
           <label className={labelCls} style={{ color: muted }}>
             E-mail para intimação
           </label>

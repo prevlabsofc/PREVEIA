@@ -1,15 +1,20 @@
 /**
  * Gera petição a partir de modelo pessoal (docxtemplater no DOCX clonado).
- * Aceita clientId + extras; opcionalmente persiste em documents.
+ * Aceita clientId + extras; opcionalmente PDF, taskId, e persiste em documents.
  */
 
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { gerarDocxDeTemplate } from '@/lib/modelos-pessoais/gerar-docx'
 import {
+  aplicarDadosNoPreview,
+  gerarPdfDoTexto,
+} from '@/lib/modelos-pessoais/gerar-pdf'
+import {
   baixarArquivoModelo,
   montarDadosModeloPessoal,
   obterModeloPessoal,
+  registrarUsoModelo,
 } from '@/lib/modelos-pessoais/repositorio'
 import { montarMapaVariaveis } from '@/lib/modelos/substituir'
 import { revisarDadosPeticao } from '@/lib/ia/revisao-pre-geracao'
@@ -41,7 +46,6 @@ export async function POST(
     const { sessao, acesso } = contexto
     const { supabase, user } = sessao
 
-    // Mesma cota de petição (mesmo sem chamada à IA)
     const cota = await checarEConsumirCota({
       userId: user.id,
       officeId: acesso.officeId,
@@ -55,10 +59,11 @@ export async function POST(
       extras?: Record<string, string>
       salvarDocumento?: boolean
       titulo?: string
-      /** true = usuário confirmou ciência dos alertas */
       cienciaAlertas?: boolean
       ignorarAlertas?: boolean
       formRevisao?: Record<string, string>
+      formato?: 'docx' | 'pdf' | 'ambos'
+      taskId?: string | null
     }
 
     const { data: modelo, error } = await obterModeloPessoal(supabase, id)
@@ -77,7 +82,6 @@ export async function POST(
       return Response.json({ error: 'Modelo sem template DOCX clonado.' }, { status: 400 })
     }
 
-    // Revisão pré-geração (mesma regra dos modelos prontos / agentes)
     if (!body.cienciaAlertas && !body.ignorarAlertas && body.formRevisao) {
       const alertas = revisarDadosPeticao(body.formRevisao, 'modelo-pessoal')
       if (alertas.length) {
@@ -106,7 +110,6 @@ export async function POST(
       extras: body.extras || {},
     })
 
-    // Preenche também pelas chaves do modelo pessoal (mapa_canonico → chave)
     const dados = montarDadosModeloPessoal({
       variaveis: modelo.variaveis,
       extras: body.extras || {},
@@ -114,10 +117,10 @@ export async function POST(
     })
 
     for (const v of modelo.variaveis) {
+      if (v.variavel === false) continue
       if (v.mapa_canonico && mapaCanonico[v.mapa_canonico] && !dados[v.chave]) {
         dados[v.chave] = mapaCanonico[v.mapa_canonico]
       }
-      // Aliases comuns
       if (!dados[v.chave]) {
         const aliases: Record<string, string[]> = {
           cliente_nome: ['nome_cliente', 'nome'],
@@ -146,6 +149,7 @@ export async function POST(
     }
 
     const docxBuf = gerarDocxDeTemplate(templateBuf, dados)
+    const textoPreenchido = aplicarDadosNoPreview(modelo.preview_clone || '', dados)
     const titulo =
       body.titulo ||
       `${modelo.nome} — ${(cliente?.name as string) || 'Cliente'}`
@@ -158,13 +162,65 @@ export async function POST(
           lawyer_id: user.id,
           client_id: body.clientId || null,
           title: titulo,
-          content: modelo.preview_clone || '',
+          content: textoPreenchido,
           agent_type: 'modelo-pessoal',
           type: 'peticao',
         })
         .select('id')
         .single()
-      if (!docErr && doc) documentId = doc.id
+      if (!docErr && doc) {
+        documentId = doc.id
+        if (body.taskId) {
+          await supabase
+            .from('tasks')
+            .update({ document_id: doc.id })
+            .eq('id', body.taskId)
+        }
+      }
+    }
+
+    const formato = body.formato || 'docx'
+
+    void registrarUsoModelo(supabase, {
+      modelo_id: modelo.id,
+      lawyer_id: user.id,
+      client_id: body.clientId || null,
+      document_id: documentId,
+      task_id: body.taskId || null,
+      titulo,
+      formato: formato === 'pdf' ? 'pdf' : 'docx',
+    })
+
+    if (formato === 'pdf') {
+      const pdfBuf = gerarPdfDoTexto({
+        titulo,
+        texto: textoPreenchido,
+        cabecalho: modelo.autor_nome ? `Modelo de ${modelo.autor_nome}` : null,
+      })
+      return new Response(new Uint8Array(pdfBuf), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${encodeURIComponent(titulo)}.pdf"`,
+          'X-Modelo-Id': modelo.id,
+          'X-Document-Id': documentId || '',
+        },
+      })
+    }
+
+    if (formato === 'ambos') {
+      const pdfBuf = gerarPdfDoTexto({
+        titulo,
+        texto: textoPreenchido,
+        cabecalho: modelo.autor_nome ? `Modelo de ${modelo.autor_nome}` : null,
+      })
+      // Multipart simples via JSON base64 (UI baixa os dois)
+      return Response.json({
+        titulo,
+        documentId,
+        docxBase64: docxBuf.toString('base64'),
+        pdfBase64: pdfBuf.toString('base64'),
+      })
     }
 
     return new Response(new Uint8Array(docxBuf), {

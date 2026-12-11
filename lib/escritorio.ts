@@ -4,6 +4,9 @@
 
 export type OfficeMemberRole = 'dono' | 'gestor' | 'advogado'
 
+/** Como o dono atua: sozinho (timbre = dados do advogado) ou com escritório. */
+export type TipoAtuacao = 'autonomo' | 'escritorio'
+
 export type Office = {
   id: string
   nome: string
@@ -25,6 +28,22 @@ export type Office = {
   owner_id: string
   parent_office_id?: string | null
   is_active?: boolean | null
+  tipo_atuacao?: TipoAtuacao | null
+  onboarding_escritorio_concluido?: boolean | null
+}
+
+export function normalizarTipoAtuacao(
+  v: string | null | undefined,
+): TipoAtuacao {
+  return v === 'escritorio' ? 'escritorio' : 'autonomo'
+}
+
+export function isTipoAutonomo(
+  office: Partial<Office> | null | undefined,
+  lawyerAtuoSemSociedade?: boolean | null,
+): boolean {
+  if (office?.tipo_atuacao) return normalizarTipoAtuacao(office.tipo_atuacao) === 'autonomo'
+  return lawyerAtuoSemSociedade === true
 }
 
 export type OfficeMember = {
@@ -117,17 +136,45 @@ export type DadosEscritorioPeticao = {
 }
 
 /**
- * Mescla dados do escritório sobre o advogado para o cabeçalho.
- * Logo: escritório → fallback logo do advogado.
- * Contatos do cabeçalho vêm do escritório; OAB individual permanece no advogado (rodapé).
+ * Mescla dados do escritório sobre o advogado para o cabeçalho/rodapé da petição.
+ * - autonomo: nome/logo/contatos/endereço do advogado (sem OAB sociedade).
+ * - escritorio: nome/logo/endereço do escritório + contatos; OAB individual fica na assinatura.
  */
 export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
   lawyer: T,
   office: Partial<Office> | null | undefined,
   matriz?: Partial<Office> | null | undefined,
 ): T & DadosEscritorioPeticao {
-  const logoEscritorio = logoEscritorioComFallback(office, matriz)
+  const autonomo = isTipoAutonomo(
+    office,
+    (lawyer as { atuo_sem_sociedade?: boolean }).atuo_sem_sociedade,
+  )
   const logoAdvogado = String(lawyer.logo_url || '').trim()
+  const nomeAdvogado = String(lawyer.name || '').trim()
+
+  if (autonomo) {
+    const tel =
+      String(lawyer.whatsapp || '').trim() ||
+      String(lawyer.phone || '').trim() ||
+      String(office?.telefone || '').trim()
+    return {
+      ...lawyer,
+      office_name: nomeAdvogado || String(office?.nome || lawyer.office_name || '') || null,
+      logo_url: logoAdvogado || logoEscritorioUsuario(office?.logo_url) || null,
+      email: String(lawyer.email || office?.email_intimacao || '').trim() || null,
+      phone: tel || null,
+      whatsapp: tel || null,
+      cidade:
+        String(lawyer.endereco_cidade || lawyer.cidade || lawyer.city || office?.cidade || '').trim() ||
+        null,
+      estado:
+        String(lawyer.endereco_uf || lawyer.estado || lawyer.state || office?.uf || '').trim() ||
+        null,
+      oab_sociedade: null,
+    }
+  }
+
+  const logoEscritorio = logoEscritorioComFallback(office, matriz)
   const emailIntimacao = String(office?.email_intimacao || '').trim()
   const telefone = String(office?.telefone || '').trim()
   const fonte = office || matriz
@@ -135,7 +182,7 @@ export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
   return {
     ...lawyer,
     office_name:
-      office?.nome || matriz?.nome || (lawyer.office_name as string) || (lawyer.name as string) || null,
+      office?.nome || matriz?.nome || (lawyer.office_name as string) || nomeAdvogado || null,
     logo_url: logoEscritorio || logoAdvogado || null,
     email: emailIntimacao || (lawyer.email as string) || null,
     phone: telefone || (lawyer.phone as string) || null,

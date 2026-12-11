@@ -22,6 +22,7 @@ export type LawyerPerfilRow = {
   docs_limit: number | null
   is_super_admin?: boolean | null
   logo_url?: string | null
+  selfie_url?: string | null
   oab_number?: string | null
   oab_uf?: string | null
   [key: string]: unknown
@@ -53,7 +54,7 @@ export type ObterPerfilAdvogadoOpts = {
 }
 
 const LAWYER_SELECT =
-  'id, name, email, plan, status, office_id, office_role, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin, logo_url, oab_number, oab_uf'
+  'id, name, email, plan, status, office_id, office_role, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin, logo_url, selfie_url, oab_number, oab_uf'
 
 function adminOuFornecido(
   supabase?: SupabaseClient,

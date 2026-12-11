@@ -24,6 +24,32 @@ type Props = {
   onTextChange: (text: string) => void
   dadosCaso?: Record<string, string> | null
   isLight?: boolean
+  /** Tipo de peça / agent_type para aprender na memória. */
+  tipoPeca?: string | null
+  beneficio?: string | null
+}
+
+function registrarAprendizadoCorrecao(opts: {
+  aprovada: boolean
+  titulo: string
+  trechoAtual?: string
+  trechoProposto?: string
+  tipoPeca?: string | null
+  beneficio?: string | null
+}) {
+  void fetch('/api/ia-memoria/aprender', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      origem: 'correcao',
+      aprovada: opts.aprovada,
+      titulo: opts.titulo,
+      trecho_atual: opts.trechoAtual,
+      trecho_proposto: opts.trechoProposto,
+      tipo_peca: opts.tipoPeca || null,
+      beneficio: opts.beneficio || null,
+    }),
+  }).catch(() => {})
 }
 
 const EXEMPLOS = [
@@ -46,6 +72,8 @@ export function PeticaoAssistente({
   onTextChange,
   dadosCaso,
   isLight = false,
+  tipoPeca = null,
+  beneficio = null,
 }: Props) {
   const [messages, setMessages] = useState<Msg[]>([])
   const [input, setInput] = useState('')
@@ -159,9 +187,19 @@ export function PeticaoAssistente({
             },
       ),
     )
+    registrarAprendizadoCorrecao({
+      aprovada: true,
+      titulo: alt.titulo,
+      trechoAtual: alt.atual,
+      trechoProposto: alt.proposto,
+      tipoPeca,
+      beneficio,
+    })
   }
 
   function descartarAlteracao(msgId: string, altId: string) {
+    const msg = messages.find((m) => m.id === msgId)
+    const alt = msg?.alteracoes?.find((a) => a.id === altId)
     setMessages((prev) =>
       prev.map((m) =>
         m.id !== msgId
@@ -174,6 +212,16 @@ export function PeticaoAssistente({
             },
       ),
     )
+    if (alt) {
+      registrarAprendizadoCorrecao({
+        aprovada: false,
+        titulo: alt.titulo,
+        trechoAtual: alt.atual,
+        trechoProposto: alt.proposto,
+        tipoPeca,
+        beneficio,
+      })
+    }
   }
 
   const bubbleUser = isLight
