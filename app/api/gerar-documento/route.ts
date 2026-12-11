@@ -19,6 +19,7 @@ import {
   gerarPeticaoSmRural,
   gerarTituloPeticaoHaiku,
   montarSystemComCache,
+  MODELO_PRINCIPAL,
   type GeracaoTiming,
 } from '@/lib/gerar-documento-claude'
 import { formatarSubsecaoUf, buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
@@ -27,6 +28,26 @@ import {
   formatarMunicipioUfAutor,
 } from '@/lib/formatar-endereco'
 import { autoConcluirTarefasPorPeticao } from '@/lib/tasks-auto-concluir'
+import {
+  gerarContratoPorModelo,
+  gerarProcuracaoPorModelo,
+} from '@/lib/contratos/gerar-modelo'
+import { dadosGeracaoContratoFromOrigem } from '@/lib/contratos/dados-formulario'
+import { temInstrucoesPersonalizacaoIa } from '@/lib/contratos/instrucoes-ia'
+import {
+  ehContratoDocumento,
+  ehProcuracaoDocumento,
+} from '@/lib/contrato-honorarios'
+import {
+  agenteUsaPeticaoHibrida,
+  gerarPeticaoHibrida,
+} from '@/lib/peticoes/gerar-hibrida'
+import { registrarIaUsage, type IaAcao } from '@/lib/ia/usage'
+import { peticaoHibridaSmRuralAtiva } from '@/lib/peticoes/hibrida/flags'
+import {
+  gerarPeticaoHibridaSmRural,
+  varsHibridaDeForm,
+} from '@/lib/peticoes/hibrida/gerar'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -53,6 +74,31 @@ function nowMs() {
   return typeof performance !== 'undefined' && performance.now
     ? performance.now()
     : Date.now()
+}
+
+function acaoIaPorAgentType(agentType: string): IaAcao {
+  if (agentType === 'contrato' || agentType.startsWith('contrato-honorarios')) {
+    return 'contrato'
+  }
+  if (
+    agentType === 'procuracao' ||
+    agentType === 'procuracao-inss' ||
+    agentType.startsWith('procuracao')
+  ) {
+    return 'procuracao'
+  }
+  return 'peticao'
+}
+
+function emitirTextoEmFatias(
+  text: string,
+  onDelta?: (t: string) => void,
+  size = 500,
+) {
+  if (!onDelta || !text) return
+  for (let i = 0; i < text.length; i += size) {
+    onDelta(text.slice(i, i + size))
+  }
 }
 
 function provasDoFormulario(form: Record<string, unknown>): string[] {
@@ -127,12 +173,17 @@ export async function POST(request: Request) {
       clientId = null,
       clientName = null,
       observacoes: rawObservacoes = null,
+      forcarHibrida = false,
+      modoComparacao = false,
+      regeneracaoDe = null,
     } = body ?? {}
 
     const agentType =
       typeof rawAgentType === 'string' && rawAgentType.trim()
         ? rawAgentType.trim()
         : 'peticao'
+    const pedirComparacao = Boolean(modoComparacao)
+    const pedirHibrida = Boolean(forcarHibrida)
 
     const normalizedFormData = (
       formData && typeof formData === 'object' ? formData : {}
@@ -543,25 +594,36 @@ export async function POST(request: Request) {
             }))
           }
 
-          const tPrompt0 = nowMs()
-          console.time('[GERAR_DOCUMENTO] prompt')
-          let promptParts
-          try {
-            promptParts = getSystemPromptParts(
-              agentType,
-              lawyerForPrompt,
-              cliForPrompt,
-              formComSexo,
-            )
-          } catch (e) {
-            const msg =
-              e instanceof Error ? e.message : 'Erro ao montar o prompt.'
-            emit({ type: 'error', message: msg })
-            return
-          }
-          const systemBlocks = montarSystemComCache(promptParts)
           const formJson = `DADOS DO CASO — única fonte dos fatos do caso concreto: campos do formulário, dados extraídos do PDF importado, provas marcadas ("provas") e instruções/observações do usuário ("contexto", "observacoes", "extras"). Não afirme como fato nada que não conste aqui (regra FATOS vs. ARGUMENTAÇÃO).
 ${JSON.stringify(formComSexo ?? {})}`
+
+          const gerarPorModeloFixo =
+            (ehContratoDocumento(agentType) ||
+              ehProcuracaoDocumento(agentType)) &&
+            !temInstrucoesPersonalizacaoIa(formComSexo)
+          const gerarPorPeticaoHibrida =
+            agentType !== AGENT_SM_RURAL &&
+            agenteUsaPeticaoHibrida(agentType)
+
+          const tPrompt0 = nowMs()
+          console.time('[GERAR_DOCUMENTO] prompt')
+          let systemBlocks: ReturnType<typeof montarSystemComCache> | null = null
+          if (!gerarPorModeloFixo && !gerarPorPeticaoHibrida) {
+            try {
+              const promptParts = getSystemPromptParts(
+                agentType,
+                lawyerForPrompt,
+                cliForPrompt,
+                formComSexo,
+              )
+              systemBlocks = montarSystemComCache(promptParts)
+            } catch (e) {
+              const msg =
+                e instanceof Error ? e.message : 'Erro ao montar o prompt.'
+              emit({ type: 'error', message: msg })
+              return
+            }
+          }
           console.timeEnd('[GERAR_DOCUMENTO] prompt')
           timings.prompt_ms = Math.round(nowMs() - tPrompt0)
 
@@ -584,14 +646,71 @@ ${JSON.stringify(formComSexo ?? {})}`
 
           let fullText = ''
           let iaTiming: GeracaoTiming | null = null
+          let geracaoModo: 'atual' | 'hibrida' = 'atual'
           const onDelta = (t: string) => {
             emit({ type: 'token', text: t })
           }
 
-          if (agentType === AGENT_SM_RURAL) {
+          const hibridaFlag = await peticaoHibridaSmRuralAtiva()
+          const usarHibrida =
+            agentType === AGENT_SM_RURAL &&
+            (pedirHibrida || hibridaFlag) &&
+            !pedirComparacao
+
+          if (agentType === AGENT_SM_RURAL && usarHibrida) {
+            geracaoModo = 'hibrida'
+            const vars = varsHibridaDeForm(
+              formComSexo,
+              lawyerForPrompt as Record<string, unknown>,
+            )
+            const result = await gerarPeticaoHibridaSmRural(
+              anthropic,
+              vars,
+              formJson,
+              onDelta,
+            )
+            fullText = result.text
+            iaTiming = result.timing
+          } else           if (gerarPorModeloFixo) {
+            const dadosContrato = dadosGeracaoContratoFromOrigem({
+              form: formComSexo,
+              lawyer: lawyerForPrompt,
+              office: officeRow,
+              oabNumero: oabNumber,
+              oabUf,
+              agentType,
+            })
+            fullText = ehProcuracaoDocumento(agentType)
+              ? gerarProcuracaoPorModelo(dadosContrato)
+              : gerarContratoPorModelo(dadosContrato)
+            emitirTextoEmFatias(fullText, onDelta)
+            iaTiming = {
+              ttftMs: 0,
+              totalIaMs: 0,
+              inputTokens: 0,
+              outputTokens: 0,
+              cacheCreationTokens: 0,
+              cacheReadTokens: 0,
+              continuacoes: 0,
+            }
+          } else if (gerarPorPeticaoHibrida) {
+            const result = await gerarPeticaoHibrida({
+              anthropic,
+              agentType,
+              formData: formComSexo,
+              lawyer: lawyerForPrompt,
+              clientName: resolvedClientName,
+              formJson,
+              userId,
+              officeId,
+              onDelta,
+            })
+            fullText = result.text
+            iaTiming = result.timing
+          } else if (agentType === AGENT_SM_RURAL) {
             const result = await gerarPeticaoSmRural(
               anthropic,
-              systemBlocks,
+              systemBlocks!,
               formJson,
               onDelta,
             )
@@ -644,7 +763,7 @@ ${JSON.stringify(formComSexo ?? {})}`
           } else {
             const result = await gerarDocumentoComContinuacao(
               anthropic,
-              systemBlocks,
+              systemBlocks!,
               formJson,
               onDelta,
             )
@@ -749,6 +868,28 @@ ${JSON.stringify(formComSexo ?? {})}`
                   : agentType
           const docTitle = tituloHaiku || titleFallback
 
+          // Conta regeração se veio de documento anterior
+          if (
+            typeof regeneracaoDe === 'string' &&
+            regeneracaoDe.trim()
+          ) {
+            try {
+              const { data: ant } = await supabaseAdmin
+                .from('documents')
+                .select('regeneracoes')
+                .eq('id', regeneracaoDe.trim())
+                .maybeSingle()
+              if (ant) {
+                await supabaseAdmin
+                  .from('documents')
+                  .update({ regeneracoes: (ant.regeneracoes || 0) + 1 })
+                  .eq('id', regeneracaoDe.trim())
+              }
+            } catch {
+              /* ignore */
+            }
+          }
+
           const { data: novoDoc } = await supabaseAdmin
             .from('documents')
             .insert({
@@ -760,6 +901,8 @@ ${JSON.stringify(formComSexo ?? {})}`
               content: fullText,
               form_data: formComSexo,
               status: 'generated',
+              geracao_modo: geracaoModo,
+              primeira_geracao_em: new Date().toISOString(),
               lawyer_snapshot: {
                 name: lawyerName,
                 office_name: officeName || null,
@@ -934,6 +1077,28 @@ ${JSON.stringify(formComSexo ?? {})}`
                 2,
               ),
             )
+            void registrarIaUsage({
+              userId,
+              officeId: officeId ?? null,
+              acao:
+                geracaoModo === 'hibrida'
+                  ? 'peticao_hibrida'
+                  : acaoIaPorAgentType(agentType),
+              modelo: MODELO_PRINCIPAL,
+              inputTokens: iaTiming.inputTokens,
+              outputTokens: iaTiming.outputTokens,
+              cacheCreationTokens: iaTiming.cacheCreationTokens,
+              cacheReadTokens: iaTiming.cacheReadTokens,
+              documentId: novoDoc?.id ?? null,
+              agentType,
+              meta: {
+                continuacoes: iaTiming.continuacoes,
+                ttftMs: iaTiming.ttftMs,
+                totalIaMs: iaTiming.totalIaMs,
+                geracaoModo,
+                regeneracaoDe: regeneracaoDe || null,
+              },
+            })
           }
 
           emit({

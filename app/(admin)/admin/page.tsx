@@ -121,6 +121,22 @@ export default function AdminPanel() {
   const [dryRunResult, setDryRunResult] = useState<any>(null)
   const [darkMode, setDarkMode] = useState(true)
   const [isLight, setIsLight] = useState(false)
+  const [iaUsage, setIaUsage] = useState<{
+    mes?: string
+    total_custo_brl?: number
+    total_requisicoes?: number
+    total_input_tokens?: number
+    total_output_tokens?: number
+    por_acao?: { acao: string; custo_brl: number; requisicoes: number }[]
+    por_usuario?: { user_id: string; nome: string; email: string; plan: string; custo_brl: number; requisicoes: number }[]
+    por_plano?: { plan: string; custo_brl: number; requisicoes: number }[]
+    alertas_custo?: { user_id: string; nome: string; plan: string; custo_brl: number; preco_plano_brl: number; percentual: number }[]
+    aviso?: string
+  } | null>(null)
+
+  const MODELO_PRINCIPAL_LABEL = 'claude-sonnet-5-5'
+  const [iaCusto, setIaCusto] = useState<any>(null)
+  const [iaCustoLoading, setIaCustoLoading] = useState(false)
 
   useEffect(() => {
     const saved = localStorage.getItem('theme')
@@ -277,6 +293,13 @@ export default function AdminPanel() {
       setEmailLembretes(dash.email_lembretes || [])
       setDocsAtivacao((dash.docs_ativacao || []) as { lawyer_id: string; created_at: string }[])
       setLogs(dash.audit_logs || [])
+
+      const iaRes = await fetch('/api/admin/ia-usage')
+      if (iaRes.ok) {
+        const iaJson = await iaRes.json().catch(() => ({}))
+        if (iaJson.ok) setIaUsage(iaJson)
+      }
+
       setLoading(false)
     }
     init()
@@ -353,6 +376,7 @@ export default function AdminPanel() {
     {
       title: 'SISTEMA',
       items: [
+        { id: 'ia_custo', label: 'Custo IA', icon: Cpu },
         { id: 'api', label: 'API Claude', icon: Cpu },
         { id: 'sistema', label: 'Sistema', icon: Settings },
         { id: 'configuracao', label: 'Configuração', icon: Settings },
@@ -1201,31 +1225,203 @@ export default function AdminPanel() {
           </motion.div>
         )}
 
+        {/* CUSTO IA */}
+        {tab === 'ia_custo' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-bold text-white text-lg">Monitoramento de custo IA</h2>
+              <button
+                type="button"
+                className="btn-gold px-3 py-1.5 rounded-xl text-xs font-bold"
+                disabled={iaCustoLoading}
+                onClick={async () => {
+                  setIaCustoLoading(true)
+                  try {
+                    const res = await fetch('/api/admin/ia-custo')
+                    const data = await res.json()
+                    if (res.ok) setIaCusto(data)
+                  } finally {
+                    setIaCustoLoading(false)
+                  }
+                }}
+              >
+                {iaCustoLoading ? 'Carregando…' : iaCusto ? 'Atualizar' : 'Carregar dados do mês'}
+              </button>
+            </div>
+            {!iaCusto && !iaCustoLoading && (
+              <GlassCard intensity={0.3} style={{ padding: 24 }}>
+                <p className="text-sm text-gray-400">
+                  Clique em “Carregar” para ver custo por ação/usuário/plano, alertas 70% e flags da petição híbrida.
+                  Requer a migration <code className="text-xs">20261226_ia_custo_flags_ab.sql</code>.
+                </p>
+              </GlassCard>
+            )}
+            {iaCusto && (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                  <GlassCard intensity={0.5} style={{ padding: 16 }}>
+                    <div className="text-[10px] text-gray-500">Custo mês (R$)</div>
+                    <div className="text-xl font-black text-white">{iaCusto.custoMes}</div>
+                  </GlassCard>
+                  <GlassCard intensity={0.5} style={{ padding: 16 }}>
+                    <div className="text-[10px] text-gray-500">Alertas ≥70% plano</div>
+                    <div className="text-xl font-black" style={{ color: '#F59E0B' }}>
+                      {(iaCusto.alertas70 || []).length}
+                    </div>
+                  </GlassCard>
+                  <GlassCard intensity={0.5} style={{ padding: 16 }}>
+                    <div className="text-[10px] text-gray-500">A/B — placar</div>
+                    <div className="text-sm text-white">
+                      A {iaCusto.ab?.placar?.A ?? 0} · B {iaCusto.ab?.placar?.B ?? 0} · = {iaCusto.ab?.placar?.iguais ?? 0}
+                    </div>
+                  </GlassCard>
+                  <GlassCard intensity={0.5} style={{ padding: 16 }}>
+                    <div className="text-[10px] text-gray-500">Custo médio A/B</div>
+                    <div className="text-xs text-gray-300">
+                      Atual R$ {iaCusto.ab?.custoMedioAtual ?? '—'} · Híbrida R$ {iaCusto.ab?.custoMedioHibrida ?? '—'}
+                    </div>
+                  </GlassCard>
+                </div>
+
+                <GlassCard intensity={0.3} style={{ padding: 20, marginBottom: 16 }}>
+                  <h3 className="font-bold text-white mb-3 text-sm">Feature flags</h3>
+                  {(iaCusto.featureFlags || []).map((f: any) => (
+                    <div key={f.chave} className="flex items-center justify-between py-2 border-b border-white/5">
+                      <div>
+                        <div className="text-xs text-white font-mono">{f.chave}</div>
+                        <div className="text-[10px] text-gray-500">{f.descricao}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="text-xs px-3 py-1 rounded-lg font-bold"
+                        style={{
+                          background: f.enabled ? 'rgba(34,197,94,0.15)' : 'rgba(255,255,255,0.06)',
+                          color: f.enabled ? '#22C55E' : '#888',
+                        }}
+                        onClick={async () => {
+                          const res = await fetch('/api/admin/ia-custo', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ chave: f.chave, enabled: !f.enabled }),
+                          })
+                          if (res.ok) {
+                            setIaCusto((prev: any) => ({
+                              ...prev,
+                              featureFlags: (prev.featureFlags || []).map((x: any) =>
+                                x.chave === f.chave ? { ...x, enabled: !f.enabled } : x,
+                              ),
+                            }))
+                          }
+                        }}
+                      >
+                        {f.enabled ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  ))}
+                  <p className="text-[10px] text-gray-500 mt-2">
+                    Petição híbrida fica OFF até Fernando aprovar no modo comparação (super admin).
+                  </p>
+                </GlassCard>
+
+                <div className="grid md:grid-cols-2 gap-4 mb-4">
+                  <GlassCard intensity={0.3} style={{ padding: 16 }}>
+                    <h3 className="text-xs font-bold text-gray-400 mb-2">Por ação</h3>
+                    {Object.entries(iaCusto.porAcao || {}).map(([k, v]: any) => (
+                      <div key={k} className="flex justify-between text-xs py-1">
+                        <span className="text-gray-300">{k}</span>
+                        <span className="text-white">R$ {Number(v.custo).toFixed(2)} · {v.chamadas}x</span>
+                      </div>
+                    ))}
+                  </GlassCard>
+                  <GlassCard intensity={0.3} style={{ padding: 16 }}>
+                    <h3 className="text-xs font-bold text-gray-400 mb-2">Top usuários</h3>
+                    {(iaCusto.porUsuario || []).slice(0, 12).map((u: any) => (
+                      <div key={u.id} className="flex justify-between text-xs py-1">
+                        <span className="text-gray-300 truncate max-w-[60%]">{u.nome} ({u.plan})</span>
+                        <span className="text-white">R$ {u.custo}</span>
+                      </div>
+                    ))}
+                  </GlassCard>
+                </div>
+
+                {(iaCusto.alertas70 || []).length > 0 && (
+                  <GlassCard intensity={0.4} style={{ padding: 16, marginBottom: 16, border: '1px solid rgba(245,158,11,0.35)' }}>
+                    <h3 className="text-xs font-bold mb-2" style={{ color: '#F59E0B' }}>Alertas ≥70% do preço do plano</h3>
+                    {iaCusto.alertas70.map((a: any) => (
+                      <div key={a.userId} className="text-xs text-gray-300 py-1">
+                        {a.nome} · {a.plan} · R$ {a.custo} / R$ {a.limite} ({a.pct}%)
+                      </div>
+                    ))}
+                  </GlassCard>
+                )}
+
+                <GlassCard intensity={0.3} style={{ padding: 16 }}>
+                  <h3 className="text-xs font-bold text-gray-400 mb-2">Qualidade (regeneração/edição) por tipo</h3>
+                  {Object.entries(iaCusto.qualidadePorTipo || {}).slice(0, 15).map(([k, v]: any) => (
+                    <div key={k} className="text-xs text-gray-300 py-1 flex justify-between gap-2">
+                      <span className="truncate">{k}</span>
+                      <span>
+                        n={v.total} · regen={v.regeneracoes} · edições IA={v.edicoes}
+                        {v.hibrida ? ` · híbrida=${v.hibrida}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </GlassCard>
+              </>
+            )}
+          </motion.div>
+        )}
+
         {/* API CLAUDE */}
         {tab === 'api' && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            {(iaUsage?.alertas_custo?.length ?? 0) > 0 && (
+              <GlassCard intensity={0.5} style={{ padding: 16, marginBottom: 16, border: '1px solid rgba(239,68,68,0.35)' }}>
+                <div className="flex items-start gap-2 mb-2">
+                  <AlertCircle size={18} color="#EF4444" />
+                  <span className="text-sm font-bold text-white">
+                    Clientes com custo IA ≥ 70% do preço do plano — mês {iaUsage?.mes || 'atual'}
+                  </span>
+                </div>
+                <ul className="text-xs text-gray-300 space-y-1 ml-6 list-disc">
+                  {iaUsage!.alertas_custo!.map((a) => (
+                    <li key={a.user_id}>
+                      {a.nome} ({a.plan}): R$ {a.custo_brl.toFixed(2)} / R$ {a.preco_plano_brl} ({a.percentual}%)
+                    </li>
+                  ))}
+                </ul>
+              </GlassCard>
+            )}
+
             <GlassCard gold intensity={0.5} style={{ padding: 20, marginBottom: 16 }}>
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="font-bold text-white mb-1">💳 Créditos Anthropic</div>
-                  <div className="text-xs text-gray-400">Verifique seu saldo e uso de créditos no console oficial</div>
+                  <div className="font-bold text-white mb-1">💳 Uso de IA (ia_usage)</div>
+                  <div className="text-xs text-gray-400">Agregado do mês calendário · fonte /api/admin/ia-usage</div>
                 </div>
                 <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer"
                   className="btn-gold px-4 py-2 rounded-xl text-sm font-bold">
-                  Ver Saldo →
+                  Console Anthropic →
                 </a>
               </div>
-              <div className="mt-3 p-3 rounded-xl" style={{ background: 'rgba(0,0,0,0.3)' }}>
-                <div className="text-xs text-gray-400 mb-1">Custo estimado até agora:</div>
-                <div className="text-xl font-black" style={{ color: '#F59E0B' }}>${tokensCusto} USD</div>
-                <div className="text-[10px] text-gray-500">≈ R$ {(tokensCusto * 5.5).toFixed(2)} · Baseado em {totalDocs} documentos gerados</div>
-              </div>
+              {iaUsage?.aviso && (
+                <p className="text-xs text-amber-400 mt-2">{iaUsage.aviso}</p>
+              )}
             </GlassCard>
+
             <div className="grid grid-cols-3 gap-4 mb-6">
               {[
-                { label: 'Requisições (mês)', value: '12.4k', color: '#D4AF37' },
-                { label: 'Tokens Usados', value: '8.2M', color: '#A855F7' },
-                { label: 'Custo Estimado', value: 'R$ 340', color: '#22C55E' },
+                { label: 'Requisições (mês)', value: String(iaUsage?.total_requisicoes ?? '—') },
+                {
+                  label: 'Tokens in / out',
+                  value: iaUsage
+                    ? `${((iaUsage.total_input_tokens ?? 0) / 1000).toFixed(1)}k / ${((iaUsage.total_output_tokens ?? 0) / 1000).toFixed(1)}k`
+                    : '—',
+                },
+                {
+                  label: 'Custo estimado (R$)',
+                  value: iaUsage ? `R$ ${(iaUsage.total_custo_brl ?? 0).toFixed(2)}` : '—',
+                },
               ].map((s, i) => (
                 <GlassCard key={i} intensity={0.8} style={{ padding: 24 }}>
                   <div className="text-2xl font-black text-white mb-1">{s.value}</div>
@@ -1233,6 +1429,41 @@ export default function AdminPanel() {
                 </GlassCard>
               ))}
             </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+              {[
+                { title: 'Por ação', rows: iaUsage?.por_acao || [], key: 'acao' as const },
+                { title: 'Por usuário', rows: iaUsage?.por_usuario?.slice(0, 15) || [], key: 'nome' as const },
+                { title: 'Por plano', rows: iaUsage?.por_plano || [], key: 'plan' as const },
+              ].map((tbl) => (
+                <GlassCard key={tbl.title} intensity={0.3} style={{ padding: 16 }}>
+                  <h3 className="font-bold text-white text-sm mb-3">{tbl.title}</h3>
+                  {tbl.rows.length === 0 ? (
+                    <p className="text-xs text-gray-500">Sem dados no período.</p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-gray-500 border-b border-white/5">
+                          <th className="text-left py-1">{tbl.key}</th>
+                          <th className="text-right py-1">R$</th>
+                          <th className="text-right py-1">req</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tbl.rows.map((row, idx) => (
+                          <tr key={idx} className="border-b border-white/[0.03]">
+                            <td className="py-1.5 text-gray-300 truncate max-w-[130px]">{String((row as Record<string, unknown>)[tbl.key])}</td>
+                            <td className="py-1.5 text-right text-amber-400">{Number(row.custo_brl).toFixed(2)}</td>
+                            <td className="py-1.5 text-right text-gray-400">{row.requisicoes}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </GlassCard>
+              ))}
+            </div>
+
             <GlassCard intensity={0.3} style={{ padding: 24 }}>
               <div className="flex items-center gap-2 mb-3">
                 <Cpu size={18} color="#D4AF37" />
@@ -1247,9 +1478,12 @@ export default function AdminPanel() {
               >
                 <CheckCircle size={16} color="#22C55E" />
                 <span className="text-sm text-white">
-                  API Claude operacional — modelo claude-sonnet-4-6
+                  API Claude operacional — modelo principal {MODELO_PRINCIPAL_LABEL}
                 </span>
               </div>
+              <p className="text-[10px] text-gray-500 mt-2">
+                Legado (estimativa por docs): ${tokensCusto} USD · {totalDocs} documentos
+              </p>
             </GlassCard>
           </motion.div>
         )}

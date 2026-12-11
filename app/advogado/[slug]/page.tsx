@@ -32,8 +32,12 @@ async function resolverAdvogadoPorSlug(slugRaw: string) {
   return (candidatos || []).find((l) => slugifyNomeAdvogado(l.name) === slug) || null
 }
 
-export default async function PerfilAdvogadoPage({ params }: { params: Promise<{ slug: string }> | { slug: string } }) {
-  const resolved = await Promise.resolve(params)
+export default async function PerfilAdvogadoPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>
+}) {
+  const resolved = await params
   const lawyer = await resolverAdvogadoPorSlug(resolved.slug)
 
   if (!lawyer) notFound()

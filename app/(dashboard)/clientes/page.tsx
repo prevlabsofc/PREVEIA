@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -42,6 +42,7 @@ import {
   type ListScopeMode,
 } from '@/lib/office-scope'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
+import { ClientImportModal } from '@/components/clientes/import/ClientImportModal'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -83,6 +84,7 @@ const zonaColors = {
 
 export default function ClientesPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { runWithPeticaoGate } = usePeticaoGate()
   const { accessible, selectedOfficeId, currentOffice } = useOfficeScope()
   const [clients, setClients] = useState<ClienteComEscritorio[]>([])
@@ -101,6 +103,7 @@ export default function ClientesPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
   const [importMsg, setImportMsg] = useState('')
+  const [importModalOpen, setImportModalOpen] = useState(false)
   const [viewMode, setViewMode] = useViewMode()
   const [showExportMenu, setShowExportMenu] = useState(false)
   const exportMenuRef = useRef<HTMLDivElement>(null)
@@ -110,6 +113,7 @@ export default function ClientesPage() {
   const [listScope, setListScope] = useState<ListScopeMode>('current')
   const [officeFilterIds, setOfficeFilterIds] = useState<string[]>([])
   const [scopeReady, setScopeReady] = useState(false)
+  const [filtroImportId, setFiltroImportId] = useState<string | null>(null)
 
   useEscapeKey(showModal, () => setShowModal(false))
 
@@ -123,6 +127,11 @@ export default function ClientesPage() {
     setListScope(readListScope())
     setScopeReady(true)
   }, [])
+
+  useEffect(() => {
+    const id = searchParams.get('importId')
+    setFiltroImportId(id)
+  }, [searchParams])
 
   function mudarListScope(mode: ListScopeMode) {
     setListScope(mode)
@@ -562,6 +571,9 @@ export default function ClientesPage() {
   const showScopeSelector = accessible.length >= 1
 
   const filtered = filtrarPorEscritoriosSelecionados(clients, officeFilterIds).filter(c => {
+    if (filtroImportId && (c as { import_id?: string | null }).import_id !== filtroImportId) {
+      return false
+    }
     const termo = search.trim().toLowerCase()
     const temBusca = termo.length > 0
     const matchSearch = !temBusca ||
@@ -604,11 +616,14 @@ export default function ClientesPage() {
       actions={
         <div className="flex gap-3">
           <div>
-            <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportCSV} style={{ display: 'none' }}/>
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={importing}
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              disabled={importing}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:bg-white/5"
-              style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-              <Upload size={15} /> Importar CSV
+              style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
+            >
+              <Upload size={15} /> Importar CSV/XLSX
             </button>
             {importMsg && (
               <div className="mt-2 space-y-1">
@@ -1150,6 +1165,21 @@ export default function ClientesPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ClientImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        officeId={selectedOfficeId || currentOffice?.id || null}
+        isLight={isLight}
+        source="csv"
+        onDone={(resultado) => {
+          setImportMsg(resultado.mensagem)
+          setImportModalOpen(false)
+          setFiltroImportId(resultado.importId)
+          router.replace(`/clientes?importId=${resultado.importId}`)
+          void loadClients()
+        }}
+      />
     </PageContainer>
   )
 }

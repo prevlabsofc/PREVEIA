@@ -1,0 +1,88 @@
+import Anthropic from '@anthropic-ai/sdk'
+import { rateLimit } from '@/lib/rateLimit'
+import { sessaoComAcesso } from '@/lib/permissions/sessao'
+import { MODELO_PRINCIPAL } from '@/lib/ia/models'
+import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/**
+ * Regenera SÓ o trecho selecionado (parágrafo/seção), com contexto mínimo.
+ */
+export async function POST(req: Request) {
+  try {
+    const contexto = await sessaoComAcesso(req)
+    if (!contexto) {
+      return Response.json({ error: 'unauthorized' }, { status: 401 })
+    }
+
+    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    if (!rateLimit(ip, 40, 60000)) {
+      return Response.json(
+        { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
+        { status: 429 },
+      )
+    }
+
+    const body = await req.json()
+    const trecho = String(body.trecho || '').trim()
+    const instrucao = String(body.instrucao || '').trim()
+    const contextoMinimo = String(body.contextoMinimo || '').slice(0, 4000)
+    const agentType = body.agentType ? String(body.agentType) : null
+
+    if (!trecho) {
+      return Response.json({ error: 'Selecione um trecho' }, { status: 400 })
+    }
+    if (!instrucao) {
+      return Response.json({ error: 'Informe a instrução de ajuste' }, { status: 400 })
+    }
+
+    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+    const res = await anthropic.messages.create({
+      model: MODELO_PRINCIPAL,
+      max_tokens: 1200,
+      messages: [
+        {
+          role: 'user',
+          content: `Você ajusta trechos de petição previdenciária brasileira.
+Reescreva APENAS o trecho abaixo conforme a instrução. Responda SÓ com o novo texto do trecho (sem aspas, sem explicação, sem o restante da peça).
+Preserve marcadores <<<SECAO>>> se existirem. Não invente fatos.
+
+CONTEXTO MÍNIMO (só referência):
+${contextoMinimo || '(não informado)'}
+
+TIPO/AGENTE: ${agentType || 'peticao'}
+
+INSTRUÇÃO:
+${instrucao}
+
+TRECHO ATUAL:
+${trecho.slice(0, 6000)}`,
+        },
+      ],
+    })
+
+    const texto = res.content
+      .filter((b) => b.type === 'text')
+      .map((b) => ('text' in b ? b.text : ''))
+      .join('')
+      .trim()
+
+    const u = usageDeRespostaAnthropic(res.usage)
+    void registrarIaUsage({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso?.officeId ?? null,
+      acao: 'peticao_trecho',
+      modelo: MODELO_PRINCIPAL,
+      ...u,
+      agentType,
+    })
+
+    const out = texto || trecho
+    return Response.json({ trecho: out, texto: out })
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : 'Erro'
+    return Response.json({ error: msg }, { status: 500 })
+  }
+}

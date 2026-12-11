@@ -19,6 +19,8 @@ export type ToolCardHandlers = {
   onAcaoAnexo: (acao: 'corrigir' | 'atualizar' | 'adaptar' | 'gerar_nova') => void
   onCancelarAnexo: () => void
   onUsarModeloPessoal?: (opts: { modeloId?: string | null; abrirUpload?: boolean }) => void
+  onAbrirImportClientes?: (card: Extract<IaToolCard, { kind: 'importar_clientes' }>) => void
+  onCancelarImportClientes?: () => void
 }
 
 export function ToolCardView({
@@ -484,6 +486,58 @@ export function ToolCardView({
               Abrir Meus modelos →
             </Link>
           </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'importar_clientes') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Cadastro de clientes" done={done}>
+        <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
+          {card.prompt}
+        </p>
+        {card.resultado?.mensagem ? (
+          <p className="text-sm font-semibold" style={{ color: '#D4AF37' }}>
+            {card.resultado.mensagem}
+          </p>
+        ) : (
+          <p className="text-sm font-semibold mb-3" style={{ color: '#D4AF37' }}>
+            {card.clientesCount} cliente{card.clientesCount === 1 ? '' : 's'}
+            {card.fileName ? ` · ${card.fileName}` : ''}
+          </p>
+        )}
+        {!done && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{
+                background: 'var(--form-btn-primary-bg, #D9A21B)',
+                color: 'var(--form-btn-primary-text, #18213A)',
+              }}
+              onClick={() => handlers.onAbrirImportClientes?.(card)}
+            >
+              Cadastrar {card.clientesCount} cliente{card.clientesCount === 1 ? '' : 's'}
+            </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px]"
+              style={{ color: '#888' }}
+              onClick={() => handlers.onCancelarImportClientes?.()}
+            >
+              Agora não
+            </button>
+          </div>
+        )}
+        {done && card.resultado?.importId && (
+          <Link
+            href={`/clientes?importId=${card.resultado.importId}`}
+            className="text-xs font-bold"
+            style={{ color: '#D4AF37' }}
+          >
+            Ver clientes importados →
+          </Link>
         )}
       </PeticaoChatCard>
     )

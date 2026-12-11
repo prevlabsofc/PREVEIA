@@ -29,6 +29,9 @@ import {
   BadgeQualidadePendente,
   ModalQualidadeImagem,
 } from '@/components/clientes/ValidacaoQualidadeImagem'
+import { FileDropZone } from '@/components/anexos/FileDropZone'
+import { ACCEPT_ATTR } from '@/lib/anexos/types'
+import { filtrarArquivosValidos } from '@/lib/anexos/validate'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -285,7 +288,20 @@ export function ResumoDocumentosCliente({
     setFilaQualidade(resto)
   }
 
+  async function receberArquivosSoltos(files: File[]) {
+    const { aceitos, erros } = filtrarArquivosValidos(files)
+    if (erros.length) setErro(erros.join(' · '))
+    if (!aceitos.length) return
+    const dt = new DataTransfer()
+    for (const f of aceitos) dt.items.add(f)
+    const fake = {
+      target: { files: dt.files, value: '' },
+    } as unknown as React.ChangeEvent<HTMLInputElement>
+    await handleUpload(fake)
+  }
+
   return (
+    <FileDropZone disabled={enviando} onFiles={(files) => void receberArquivosSoltos(files)}>
     <GlassCard intensity={0.3} style={{ padding: 24, marginBottom: 20 }}>
       <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
         <h3 className="font-bold flex items-center gap-2" style={{ color: corTexto }}>
@@ -312,7 +328,7 @@ export function ResumoDocumentosCliente({
           ref={inputRef}
           type="file"
           multiple
-          accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.txt"
+          accept={ACCEPT_ATTR}
           className="hidden"
           onChange={handleUpload}
         />
@@ -481,5 +497,6 @@ export function ResumoDocumentosCliente({
         }}
       />
     </GlassCard>
+    </FileDropZone>
   )
 }

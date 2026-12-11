@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { REGRAS_FATOS } from '@/lib/agents'
+import { MODELO_PRINCIPAL } from '@/lib/ia/models'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
     // Se tiver instruções, usa a IA pra refinar o texto
     if (agent.instrucoes) {
       const refined = await anthropic.messages.create({
-        model: 'claude-sonnet-4-6',
+        model: MODELO_PRINCIPAL,
         max_tokens: 6000,
         system: `${REGRAS_FATOS}Você é um assistente jurídico. Instruções do escritório: ${agent.instrucoes}`,
         messages: [{ role: 'user', content: `Revise e melhore esta petição seguindo as instruções do escritório. Os fatos do caso são apenas os já presentes no texto e nos DADOS DO CASO abaixo — não acrescente outros.\n\nDADOS DO CASO:\n${JSON.stringify(formData ?? {})}\n\nPETIÇÃO:\n${peticao}` }],

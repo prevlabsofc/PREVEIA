@@ -4,6 +4,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
 import type { VariavelModeloPessoal } from './tipos'
 import { VARIATEIS_MODELO } from '@/lib/modelos/variaveis'
 
@@ -137,7 +138,7 @@ export async function detectarVariaveisComIa(texto: string): Promise<VariavelMod
   try {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const res = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: MODELO_RAPIDO,
       max_tokens: 2500,
       temperature: 0,
       messages: [

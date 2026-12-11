@@ -25,6 +25,17 @@ export interface ConvMember {
   logo_url: string | null
 }
 
+export type ChatAttachment = {
+  id: string
+  name: string
+  mime: string
+  size: number
+  path: string
+  kind: string
+  url?: string | null
+  previewUrl?: string | null
+}
+
 export interface ChatMessage {
   id: string
   conversation_id: string
@@ -32,6 +43,7 @@ export interface ChatMessage {
   sender_name: string | null
   content: string
   created_at: string
+  attachments?: ChatAttachment[] | null
 }
 
 export interface ConversationWithDetails extends ChatConversation {

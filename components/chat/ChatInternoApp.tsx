@@ -18,6 +18,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  Paperclip,
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { GlassCard } from '@/components/GlassCard'
@@ -42,6 +43,12 @@ import {
   iniciarPresencaConversa,
   setConversaAtivaAtual,
 } from '@/lib/chat-presence'
+import { FileDropZone } from '@/components/anexos/FileDropZone'
+import { AttachmentChips } from '@/components/anexos/AttachmentChips'
+import { ChatAttachmentBubble } from '@/components/anexos/ChatAttachmentBubble'
+import { useFileAttachments } from '@/components/anexos/useFileAttachments'
+import { ACCEPT_ATTR, type AnexoMeta } from '@/lib/anexos/types'
+import { urlAssinadaAnexo } from '@/lib/anexos/upload'
 
 type OfficeMemberUI = {
   id: string
@@ -184,6 +191,7 @@ export function ChatInternoApp() {
   const [filtro, setFiltro] = useState<FiltroLista>('tudo')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const anexos = useFileAttachments()
   const [infoOpen, setInfoOpen] = useState(false)
   const [novaAberta, setNovaAberta] = useState(false)
   const [menuMaisAberto, setMenuMaisAberto] = useState(false)
@@ -371,7 +379,16 @@ export function ChatInternoApp() {
         setErro(traduzirErro(error, 'Não foi possível carregar as mensagens.'))
         return
       }
-      setMsgs((data as ChatMessage[]) || [])
+      const lista = ((data as ChatMessage[]) || []).slice()
+      for (const m of lista) {
+        if (!m.attachments?.length) continue
+        for (const a of m.attachments) {
+          if (a.path && !a.url) {
+            a.url = await urlAssinadaAnexo(supabase, a.path)
+          }
+        }
+      }
+      setMsgs(lista)
       setNovasAbaixo(0)
     },
     [supabase]
@@ -746,21 +763,81 @@ export function ChatInternoApp() {
   async function enviar(e?: React.FormEvent) {
     e?.preventDefault()
     const texto = input.trim()
-    if (!texto || enviando || !meId || !activeId) return
+    const temAnexos = anexos.pending.length > 0
+    if ((!texto && !temAnexos) || enviando || !meId || !activeId) return
+    if (!officeId && temAnexos) {
+      setErro('Selecione um escritório para enviar anexos.')
+      return
+    }
     setEnviando(true)
     setErro(null)
     setInput('')
 
-    const { data, error } = await supabase
+    let attachments: AnexoMeta[] = []
+    try {
+      if (temAnexos && officeId) {
+        attachments = await anexos.uploadAll({
+          supabase,
+          officeId,
+          contexto: 'chat',
+          refId: activeId,
+        })
+      }
+    } catch (err) {
+      setEnviando(false)
+      setErro(err instanceof Error ? err.message : 'Falha no upload dos anexos.')
+      setInput((prev) => prev || texto)
+      return
+    }
+
+    const content =
+      texto ||
+      (attachments.length
+        ? `📎 ${attachments.map((a) => a.name).join(', ')}`
+        : '')
+
+    const payload: Record<string, unknown> = {
+      conversation_id: activeId,
+      sender_id: meId,
+      sender_name: meName,
+      content,
+    }
+    if (attachments.length) {
+      payload.attachments = attachments.map((a) => ({
+        id: a.id,
+        name: a.name,
+        mime: a.mime,
+        size: a.size,
+        path: a.path,
+        kind: a.kind,
+      }))
+    }
+
+    let { data, error } = await supabase
       .from('chat_messages')
-      .insert({
-        conversation_id: activeId,
-        sender_id: meId,
-        sender_name: meName,
-        content: texto,
-      })
+      .insert(payload)
       .select()
       .single()
+
+    // Migration ainda não aplicada: tenta sem attachments
+    if (error && /attachments|schema cache|column/i.test(error.message || '')) {
+      const retry = await supabase
+        .from('chat_messages')
+        .insert({
+          conversation_id: activeId,
+          sender_id: meId,
+          sender_name: meName,
+          content:
+            content +
+            (attachments.length
+              ? `\n[Anexos: ${attachments.map((a) => a.name).join(', ')}]`
+              : ''),
+        })
+        .select()
+        .single()
+      data = retry.data
+      error = retry.error
+    }
 
     setEnviando(false)
     if (error) {
@@ -769,8 +846,21 @@ export function ChatInternoApp() {
       return
     }
     if (data) {
-      setMsgs((prev) => mesclarMensagens(prev, [data as ChatMessage]))
+      const msg = data as ChatMessage
+      if (attachments.length && !msg.attachments?.length) {
+        msg.attachments = attachments
+      }
+      // Assina URLs para preview imediato
+      if (msg.attachments?.length) {
+        for (const a of msg.attachments) {
+          if (a.path && !a.url) {
+            a.url = await urlAssinadaAnexo(supabase, a.path)
+          }
+        }
+      }
+      setMsgs((prev) => mesclarMensagens(prev, [msg]))
       setAtBottom(true)
+      anexos.clear()
     }
     inputRef.current?.focus()
   }
@@ -1166,13 +1256,19 @@ export function ChatInternoApp() {
   )
 
   const conversaPainel = (
-    <div
+    <FileDropZone
       className={[
         'flex-1 min-w-0 min-h-0 flex-col relative',
         mobileShowChat ? 'flex' : 'hidden md:flex',
       ].join(' ')}
-      style={{ background: surfaceAlt }}
+      disabled={!active || enviando}
+      enablePaste={Boolean(active)}
+      onFiles={(files) => void anexos.addFiles(files)}
     >
+      <div
+        className="flex-1 min-w-0 min-h-0 flex flex-col relative h-full"
+        style={{ background: surfaceAlt }}
+      >
       {!active ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1320,7 +1416,31 @@ export function ChatInternoApp() {
                                 border: `1px solid ${isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)'}`,
                               }}
                             >
-                              <span className="whitespace-pre-wrap break-words pr-12">{m.content}</span>
+                              {m.content &&
+                                !(
+                                  m.attachments?.length &&
+                                  m.content.startsWith('📎 ') &&
+                                  !m.content.includes('\n')
+                                ) && (
+                                  <span className="whitespace-pre-wrap break-words pr-12">
+                                    {m.content}
+                                  </span>
+                                )}
+                              {!!m.attachments?.length && (
+                                <ChatAttachmentBubble
+                                  attachments={m.attachments.map((a) => ({
+                                    id: a.id,
+                                    name: a.name,
+                                    mime: a.mime,
+                                    size: a.size,
+                                    path: a.path,
+                                    kind: a.kind as AnexoMeta['kind'],
+                                    url: a.url,
+                                    previewUrl: a.previewUrl,
+                                  }))}
+                                  isLight={isLight}
+                                />
+                              )}
                               <span
                                 className="absolute bottom-1 right-2 inline-flex items-center gap-0.5 text-[10px]"
                                 style={{ color: muted }}
@@ -1379,9 +1499,31 @@ export function ChatInternoApp() {
                 </button>
               </div>
             )}
+            {anexos.erros.length > 0 && (
+              <div className="mb-2 text-[11px]" style={{ color: '#F87171' }}>
+                {anexos.erros.join(' · ')}
+              </div>
+            )}
+            <AttachmentChips
+              items={anexos.pending}
+              onRemove={anexos.remove}
+              isLight={isLight}
+            />
             <form onSubmit={enviar} className="flex items-end gap-1.5">
-              <IconBtn label="Anexar" muted={muted} onClick={() => setErro('Anexos em breve.')}>
-                <Plus size={20} />
+              <input
+                ref={anexos.inputRef}
+                type="file"
+                multiple
+                accept={ACCEPT_ATTR}
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files || [])
+                  if (files.length) void anexos.addFiles(files)
+                  e.target.value = ''
+                }}
+              />
+              <IconBtn label="Anexar" muted={muted} onClick={() => anexos.openPicker()}>
+                <Paperclip size={20} />
               </IconBtn>
               <IconBtn label="Emoji" muted={muted} onClick={() => setErro('Seletor de emoji em breve.')}>
                 <Smile size={20} />
@@ -1396,7 +1538,7 @@ export function ChatInternoApp() {
                     void enviar()
                   }
                 }}
-                placeholder="Digite uma mensagem"
+                placeholder="Digite uma mensagem ou solte arquivos"
                 disabled={enviando}
                 rows={1}
                 className="flex-1 px-3 py-2.5 text-sm rounded-xl outline-none resize-none max-h-[120px]"
@@ -1410,7 +1552,7 @@ export function ChatInternoApp() {
               />
               <button
                 type="submit"
-                disabled={!input.trim() || enviando}
+                disabled={(!input.trim() && !anexos.pending.length) || enviando}
                 aria-label="Enviar"
                 className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 disabled:opacity-40"
                 style={{ background: '#D4AF37', color: '#1A1A1A' }}
@@ -1421,7 +1563,8 @@ export function ChatInternoApp() {
           </div>
         </>
       )}
-    </div>
+      </div>
+    </FileDropZone>
   )
 
   const infoPainel = infoOpen && active && (

@@ -9,11 +9,16 @@ import { ScrollFade } from '@/components/ScrollFade'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { digitosParaCentavos, formatarCentavosBRL } from '@/lib/formatar-moeda'
 import { juntarEnderecoLegado } from '@/lib/formatar-endereco'
-import { mascaraCPF } from '@/lib/validar-form-peticao'
 import {
   agentTypeContratoHonorarios,
   PROCURACAO_AGENT_TYPE,
 } from '@/lib/contrato-honorarios'
+import {
+  gerarContratoPorModelo,
+  gerarProcuracaoPorModelo,
+  type DadosGeracaoContrato,
+} from '@/lib/contratos/gerar-modelo'
+import { limparInstrucaoIa } from '@/lib/contratos/instrucoes-ia'
 import {
   TIPOS_ACAO_CONTRATO as TIPOS_ACAO,
   OUTRO_TIPO_ACAO,
@@ -77,27 +82,13 @@ function formatarEnderecoEscritorio(office: any): string {
 
 const CAMPOS_QUALIFICACAO = ['estadoCivil', 'profissao', 'endereco', 'cep', 'cidade', 'estado']
 
-/** Textos de exemplo / placeholder que nunca devem ir para a IA. */
-const TEXTOS_EXEMPLO_CONTEXTO = [
-  'opcional — informação relevante',
-  'opcional – informação relevante',
-  'informação relevante sobre o caso',
-  'descreva detalhes do caso',
-]
-
-function contextoLimpoParaIa(texto: string): string {
-  const t = String(texto || '').trim()
-  if (!t) return ''
-  const lower = t.toLowerCase()
-  if (TEXTOS_EXEMPLO_CONTEXTO.some((p) => lower === p || lower.startsWith(p))) return ''
-  return t
-}
-
 export default function ContratosPage() {
   const [isLight, setIsLight] = useState(false)
   const [aba, setAba] = useState<AbaContratos>('contrato')
   const [clientes, setClientes] = useState<any[]>([])
   const [lawyer, setLawyer] = useState<any>(null)
+  /** Clique em "Personalizar com IA" na geração seguinte. */
+  const [acionarPersonalizacaoIa, setAcionarPersonalizacaoIa] = useState(false)
   const [office, setOffice] = useState<any>(null)
   const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
   const [loading, setLoading] = useState(false)
@@ -124,7 +115,7 @@ export default function ContratosPage() {
     valorCausa: '',
     descricaoServico: '',
     prazo: '12',
-    observacoes: '',
+    instrucoesIa: '',
   })
   const [poderesIds, setPoderesIds] = useState<string[]>(() => poderesPadraoIds())
   const [autoPreenchido, setAutoPreenchido] = useState(false)
@@ -270,6 +261,59 @@ export default function ContratosPage() {
     set('tipoAcao', valor)
   }
 
+  function montarDadosGeracao(): DadosGeracaoContrato {
+    const oab = oabParaDocumento()
+    const valorFixoFmt =
+      form.valorFixo &&
+      `R$ ${parseFloat(form.valorFixo).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+    return {
+      nomeCliente: form.clienteNome,
+      cpfCliente: form.clienteCPF || undefined,
+      estadoCivil: form.estadoCivil,
+      profissao: form.profissao,
+      enderecoCliente: form.endereco,
+      cidadeCliente: form.cidade,
+      ufCliente: form.estado,
+      cepCliente: form.cep,
+      nomeAdvogado: String(lawyer?.name || ''),
+      cpfAdvogado: String(lawyer?.cpf || ''),
+      oabNumero: oab.numero,
+      oabUf: oab.uf,
+      nomeEscritorio: office?.nome || lawyer?.office_name || lawyer?.name || 'Escritório',
+      enderecoEscritorio: enderecoEscritorioResolvido(),
+      cidadeEscritorio: office?.cidade || lawyer?.endereco_cidade || lawyer?.city || form.cidade,
+      ufEscritorio:
+        office?.uf || lawyer?.endereco_uf || lawyer?.state || form.estado || oab.uf,
+      tipoAcao: form.tipoAcao,
+      descricaoServicos: form.descricaoServico || undefined,
+      tipoHonorario: form.tipoHonorario,
+      percentual: form.percentual,
+      valorFixo: valorFixoFmt || form.valorFixo,
+      prazo: form.prazo,
+      comarca:
+        form.cidade && form.estado ? `${form.cidade}/${form.estado}` : undefined,
+      poderesIds,
+    }
+  }
+
+  async function chamarApiPersonalizarDocumento(
+    tipo: 'contrato' | 'procuracao',
+    textoBase: string,
+    instrucoes: string,
+    onProgress?: (t: string) => void,
+  ): Promise<string> {
+    const res = await fetch('/api/personalizar-documento', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo, textoBase, instrucoes }),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || 'Falha ao personalizar com IA')
+    const texto = String(data.texto || textoBase)
+    onProgress?.(texto)
+    return texto
+  }
+
   function calcularHonorario() {
     if (form.tipoHonorario === 'percentual' && form.valorCausa) {
       const valor = parseFloat(form.valorCausa) * (parseFloat(form.percentual) / 100)
@@ -281,7 +325,16 @@ export default function ContratosPage() {
     return null
   }
 
-  async function gerarContrato() {
+  function instrucoesEfetivas(forcarIa?: boolean): string {
+    const limpa = limparInstrucaoIa(form.instrucoesIa)
+    if (limpa) return limpa
+    if (forcarIa || acionarPersonalizacaoIa) {
+      return 'Revise a redação mantendo todos os dados e a estrutura jurídica, tornando o texto mais claro e fluido.'
+    }
+    return ''
+  }
+
+  async function gerarContrato(opts?: { forcarIa?: boolean }) {
     setTentouGerar(true)
     if (!form.clienteNome) {
       mostrarFeedback('erro', 'Preencha: Nome do cliente')
@@ -310,84 +363,31 @@ export default function ContratosPage() {
     setContrato('')
 
     const honorarioCalc = calcularHonorario()
-    const hoje = new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
-    const oab = oabParaDocumento()
-    const endEscritorio = enderecoEscritorioResolvido()
-    const cpfAdvFmt = mascaraCPF(String(lawyer?.cpf || ''))
-    const obsIa = contextoLimpoParaIa(form.observacoes)
-
-    // REVISÃO JURÍDICA: Fernando
-    // Honorários de sucumbência NÃO entram na base cobrada do cliente:
-    // pertencem ao advogado e são pagos pela parte vencida (art. 23 EAOAB).
-    const prompt = `Você é um advogado previdenciarista especializado. Gere um contrato de honorários advocatícios COMPLETO e FORMAL seguindo as normas do Estatuto da OAB e Código de Ética.
-
-REGRAS OBRIGATÓRIAS:
-- Use EXATAMENTE os dados abaixo — nunca invente nem use colchetes/placeholders ([NOME], [a preencher], etc.).
-- Sem markdown de petição (##); use cláusulas numeradas (CLÁUSULA 1ª — …). Negrito (**) só se necessário em títulos curtos.
-- Inclua cláusula expressa de que os honorários de SUCUMBÊNCIA pertencem ao(à) Advogado(a), são pagos pela parte vencida e NÃO integram a base de cálculo dos honorários contratuais cobrados do cliente (art. 23 do Estatuto da Advocacia — Lei 8.906/94).
-
-DADOS DO CONTRATO:
-- Advogado: ${lawyer.name}
-- CPF do Advogado: ${cpfAdvFmt}
-- OAB: ${oab.numero}/${oab.uf}
-- Escritório: ${office?.nome || lawyer.office_name || lawyer.name}
-- Endereço do escritório: ${endEscritorio}
-- Email: ${lawyer?.email || office?.email_comercial || ''}
-- Telefone: ${lawyer?.phone || office?.telefone || ''}
-- Cliente: ${form.clienteNome}
-- CPF do Cliente: ${form.clienteCPF || 'Não informado'}
-- Estado Civil: ${form.estadoCivil}
-- Profissão: ${form.profissao || 'Não informado'}
-- Endereço: ${form.endereco || 'Não informado'}
-- CEP: ${form.cep || 'Não informado'}
-- Cidade: ${form.cidade || 'Não informado'}
-- Estado: ${form.estado || 'Não informado'}
-- Tipo de Ação: ${form.tipoAcao}
-- Tipo de Honorário: ${form.tipoHonorario === 'percentual' ? `${form.percentual}% sobre o valor da condenação (excluída a sucumbência)` : form.tipoHonorario === 'misto' ? `Misto — fixo ${form.valorFixo} + ${form.percentual}% (excluída a sucumbência)` : `Valor fixo de ${form.valorFixo}`}
-- Valor estimado dos honorários contratuais: ${honorarioCalc || 'A definir'}
-- Prazo estimado: ${form.prazo} meses
-- Descrição dos serviços: ${form.descricaoServico || 'Patrocínio da causa previdenciária acima indicada, incluindo elaboração de petição inicial, acompanhamento processual, recursos e atos necessários'}
-- Data: ${hoje}
-- Observações: ${obsIa || 'Nenhuma'}
-
-Gere o contrato COMPLETO com:
-1. QUALIFICAÇÃO DAS PARTES
-2. OBJETO DO CONTRATO
-3. DOS HONORÁRIOS ADVOCATÍCIOS (contratuais) + parágrafo de SUCUMBÊNCIA (advogado / parte vencida / fora da base do cliente)
-4. DAS OBRIGAÇÕES DO ADVOGADO
-5. DAS OBRIGAÇÕES DO CLIENTE
-6. DA RESCISÃO
-7. DAS DISPOSIÇÕES GERAIS
-8. DO FORO
-9. ASSINATURAS (com espaço para data e assinaturas)
-
-O contrato deve ser formal, juridicamente correto e seguir as normas da OAB.`
+    const instrucoes = instrucoesEfetivas(opts?.forcarIa)
+    const usarIa = Boolean(instrucoes)
 
     try {
-      const res = await fetch('/api/ia-consultora', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: prompt }] }),
-      })
-      if (!res.ok || !res.body) throw new Error()
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let acc = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        acc += decoder.decode(value)
-        setContrato(acc)
+      let texto = gerarContratoPorModelo(montarDadosGeracao())
+      setContrato(texto)
+      if (usarIa) {
+        texto = await chamarApiPersonalizarDocumento(
+          'contrato',
+          texto,
+          instrucoes,
+          setContrato,
+        )
       }
-      await salvarDocumentoGerado(acc, {
+      await salvarDocumentoGerado(texto, {
         agentType: agentTypeContratoHonorarios(form.tipoHonorario),
         title: `Contrato de Honorários — ${form.clienteNome}`,
         honorarioCalc,
+        extraForm: { geracao_modo: usarIa ? 'ia_personalizada' : 'modelo' },
       })
     } catch {
       setContrato('Erro ao gerar contrato. Tente novamente.')
     } finally {
       setLoading(false)
+      setAcionarPersonalizacaoIa(false)
     }
   }
 
@@ -438,7 +438,7 @@ O contrato deve ser formal, juridicamente correto e seguir as normas da OAB.`
     }
   }
 
-  async function gerarProcuracao() {
+  async function gerarProcuracao(opts?: { forcarIa?: boolean }) {
     if (!form.clienteNome) {
       mostrarFeedback('erro', 'Preencha: Nome do cliente')
       return
@@ -458,75 +458,35 @@ O contrato deve ser formal, juridicamente correto e seguir as normas da OAB.`
     }
     setLoading(true)
     setContrato('')
-    const hoje = new Date().toLocaleDateString('pt-BR', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    })
     const rotulos = rotulosPoderes(poderesIds)
-    const oab = oabParaDocumento()
-    const endEscritorio = enderecoEscritorioResolvido()
-    const cpfAdvFmt = mascaraCPF(String(lawyer?.cpf || ''))
-    const obsIa = contextoLimpoParaIa(form.observacoes)
-    const prompt = `Você é um advogado previdenciarista. Redija uma PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA (instrumento PARTICULAR — NUNCA público / tabelionato).
-
-REGRAS OBRIGATÓRIAS:
-- Tipo: procuração PARTICULAR ad judicia et extra.
-- PROIBIDO usar linguagem de instrumento público (ex.: "compareceu perante mim, tabelião", "lavro este instrumento público", "cartório", "tabelionato").
-- Use EXATAMENTE os dados abaixo — nunca invente nem use colchetes/placeholders ([NOME COMPLETO DO ADVOGADO], [ENDEREÇO COMPLETO DO ESCRITÓRIO], etc.).
-- Sem markdown de petição (##); texto contínuo forense. Negrito (**) só se necessário em títulos.
-
-DADOS:
-- Outorgado: ${lawyer.name}
-- CPF do Outorgado: ${cpfAdvFmt}
-- OAB: ${oab.numero}/${oab.uf}
-- Escritório: ${office?.nome || lawyer.office_name || lawyer.name}
-- Endereço do escritório: ${endEscritorio}
-- Email: ${lawyer?.email || office?.email_comercial || ''}
-- Telefone: ${lawyer?.phone || lawyer?.whatsapp || office?.telefone || ''}
-- Outorgante: ${form.clienteNome}
-- CPF: ${form.clienteCPF || 'Não informado'}
-- Estado Civil: ${form.estadoCivil}
-- Profissão: ${form.profissao || 'Não informado'}
-- Endereço: ${form.endereco || 'Não informado'}
-- CEP: ${form.cep || 'Não informado'}
-- Cidade: ${form.cidade || 'Não informado'}
-- Estado: ${form.estado || 'Não informado'}
-- Tipo de ação/benefício (objeto): ${form.tipoAcao || 'previdenciário / INSS'}
-- Poderes especiais (liste exatamente estes): ${rotulos.join('; ')}
-- Data: ${hoje}
-- Observações: ${obsIa || 'Nenhuma'}
-
-Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação do outorgante; qualificação do outorgado; outorga de poderes gerais ad judicia et extra; poderes especiais listados; representação perante o INSS; local, data e assinatura do outorgante (sem tabelião).`
+    const instrucoes = instrucoesEfetivas(opts?.forcarIa)
+    const usarIa = Boolean(instrucoes)
 
     try {
-      const res = await fetch('/api/ia-consultora', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: prompt }] }),
-      })
-      if (!res.ok || !res.body) throw new Error()
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let acc = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        acc += decoder.decode(value)
-        setContrato(acc)
+      let texto = gerarProcuracaoPorModelo(montarDadosGeracao())
+      setContrato(texto)
+      if (usarIa) {
+        texto = await chamarApiPersonalizarDocumento(
+          'procuracao',
+          texto,
+          instrucoes,
+          setContrato,
+        )
       }
-      await salvarDocumentoGerado(acc, {
+      await salvarDocumentoGerado(texto, {
         agentType: PROCURACAO_AGENT_TYPE,
         title: `Procuração — ${form.clienteNome}`,
         extraForm: {
           poderes_especiais: poderesIds,
           poderes_especiais_rotulos: rotulos,
+          geracao_modo: usarIa ? 'ia_personalizada' : 'modelo',
         },
       })
     } catch {
       setContrato('Erro ao gerar procuração. Tente novamente.')
     } finally {
       setLoading(false)
+      setAcionarPersonalizacaoIa(false)
     }
   }
 
@@ -542,7 +502,7 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
           <span className="text-gradient-gold">Contratos</span>
         </span>
       }
-      subtitle="Contrato de honorários e procuração ad judicia et extra, personalizados com IA"
+      subtitle="Gerados por modelo (sem IA). Personalize com IA só quando quiser."
     >
       <div className="flex gap-2 mb-4">
         {([
@@ -752,10 +712,15 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
               )}
 
               <div>
-                <label className="block text-xs text-gray-400 mb-1">Observações</label>
-                <textarea value={form.observacoes} onChange={e => set('observacoes', e.target.value)}
-                  placeholder={aba === 'contrato' ? 'Condições especiais, parcelamento, etc...' : 'Instruções extras para a procuração...'}
+                <label className="block text-xs text-gray-400 mb-1">
+                  Instruções para a IA <span className="opacity-60">(opcional)</span>
+                </label>
+                <textarea value={form.instrucoesIa} onChange={e => set('instrucoesIa', e.target.value)}
+                  placeholder="Deixe vazio para gerar pelo modelo fixo. Preencha só se quiser personalizar com IA…"
                   className={inputCls} style={{ height: 70, resize: 'none', paddingTop: 10 }} spellCheck={true} />
+                <p className="text-[10px] mt-1" style={{ color: isLight ? '#888' : '#666' }}>
+                  Sem instruções = modelo fixo (sem custo de IA). Com texto ou “Personalizar com IA” = ajuste via Claude.
+                </p>
               </div>
 
               {aba === 'contrato' && calcularHonorario() && (
@@ -769,7 +734,9 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
               )}
 
               <button
-                onClick={aba === 'contrato' ? gerarContrato : gerarProcuracao}
+                onClick={() =>
+                  aba === 'contrato' ? void gerarContrato() : void gerarProcuracao()
+                }
                 disabled={
                   loading ||
                   !form.clienteNome ||
@@ -789,6 +756,28 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
                     {aba === 'contrato' ? 'Gerar Contrato' : 'Gerar Procuração'}
                   </>
                 )}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  loading ||
+                  !form.clienteNome ||
+                  (aba === 'contrato' && !!erroTipoAcao) ||
+                  (aba === 'procuracao' && poderesIds.length === 0)
+                }
+                onClick={() => {
+                  setAcionarPersonalizacaoIa(true)
+                  if (aba === 'contrato') void gerarContrato({ forcarIa: true })
+                  else void gerarProcuracao({ forcarIa: true })
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-medium mt-2"
+                style={{
+                  border: '1px solid rgba(212,175,55,0.35)',
+                  color: '#D4AF37',
+                  background: 'transparent',
+                }}
+              >
+                Personalizar com IA
               </button>
             </div>
           </GlassCard>

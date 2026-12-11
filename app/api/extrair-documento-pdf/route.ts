@@ -10,6 +10,9 @@ import {
   normalizarExtracao,
   type ExtracaoDocumentoPdf,
 } from '@/lib/extracao-documento-pdf'
+import { prepararPdfBufferParaIa } from '@/lib/anexos/preparar-para-ia'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -97,32 +100,78 @@ async function contarPaginas(buf: Buffer): Promise<number | null> {
   }
 }
 
-async function chamarClaude(base64: string): Promise<ExtracaoDocumentoPdf> {
+async function extrairDeRespostaTexto(text: string): Promise<ExtracaoDocumentoPdf> {
+  const bruto = extrairJsonBruto(text)
+  const normalizado = normalizarExtracao(bruto)
+  if (!normalizado) {
+    throw new Error('A IA não retornou um JSON estruturado válido.')
+  }
+  return normalizado
+}
+
+async function chamarClaudeTexto(
+  textoDocumento: string,
+  userId: string,
+): Promise<ExtracaoDocumentoPdf> {
   const response = await anthropic.messages.create({
-    model: 'claude-haiku-4-5-20251001',
+    model: MODELO_RAPIDO,
     max_tokens: 4096,
-    messages: [{
-      role: 'user',
-      content: [
-        {
-          type: 'document',
-          source: { type: 'base64', media_type: 'application/pdf', data: base64 },
-        },
-        { type: 'text', text: PROMPT },
-      ],
-    }],
+    messages: [
+      {
+        role: 'user',
+        content: `${PROMPT}\n\n--- TEXTO EXTRAÍDO DO PDF ---\n${textoDocumento.slice(0, 45_000)}`,
+      },
+    ],
+  })
+  const content = response.content[0]
+  if (content.type !== 'text') {
+    throw new Error('Resposta inválida da IA.')
+  }
+  const usage = usageDeRespostaAnthropic(response.usage)
+  void registrarIaUsage({
+    userId,
+    acao: 'extracao_pdf',
+    modelo: MODELO_RAPIDO,
+    ...usage,
+    meta: { modo: 'texto' },
+  })
+  return extrairDeRespostaTexto(content.text)
+}
+
+async function chamarClaudeVisao(
+  base64: string,
+  userId: string,
+): Promise<ExtracaoDocumentoPdf> {
+  const response = await anthropic.messages.create({
+    model: MODELO_RAPIDO,
+    max_tokens: 4096,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: base64 },
+          },
+          { type: 'text', text: PROMPT },
+        ],
+      },
+    ],
   })
 
   const content = response.content[0]
   if (content.type !== 'text') {
     throw new Error('Resposta inválida da IA.')
   }
-  const bruto = extrairJsonBruto(content.text)
-  const normalizado = normalizarExtracao(bruto)
-  if (!normalizado) {
-    throw new Error('A IA não retornou um JSON estruturado válido.')
-  }
-  return normalizado
+  const usage = usageDeRespostaAnthropic(response.usage)
+  void registrarIaUsage({
+    userId,
+    acao: 'extracao_pdf',
+    modelo: MODELO_RAPIDO,
+    ...usage,
+    meta: { modo: 'visao_pdf' },
+  })
+  return extrairDeRespostaTexto(content.text)
 }
 
 /**
@@ -236,10 +285,18 @@ export async function POST(req: Request) {
       }, { status: 413 })
     }
 
+    const preparado = await prepararPdfBufferParaIa(
+      bytes,
+      (doc.title as string) || 'documento.pdf',
+    )
     const base64 = bytes.toString('base64')
     let extracao: ExtracaoDocumentoPdf
     try {
-      extracao = await chamarClaude(base64)
+      if (!preparado.precisaVisao && preparado.texto.length >= 80) {
+        extracao = await chamarClaudeTexto(preparado.texto, userId)
+      } else {
+        extracao = await chamarClaudeVisao(base64, userId)
+      }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Falha na análise do PDF'
       const lower = msg.toLowerCase()
@@ -276,6 +333,7 @@ export async function POST(req: Request) {
           persistido: false,
           aviso: 'Extração concluída, mas a coluna extracao_json ainda não existe no banco. Rode a migration 20260727_documents_extracao_json.sql.',
           paginas,
+          modo_ia: preparado.precisaVisao ? 'visao' : 'texto',
         })
       }
       return Response.json({
@@ -285,6 +343,7 @@ export async function POST(req: Request) {
         persistido: false,
         aviso: `Extração ok, mas falhou ao salvar: ${updErr.message}`,
         paginas,
+        modo_ia: preparado.precisaVisao ? 'visao' : 'texto',
       })
     }
 
@@ -294,6 +353,7 @@ export async function POST(req: Request) {
       extracao,
       persistido: true,
       paginas,
+      modo_ia: preparado.precisaVisao ? 'visao' : 'texto',
       limites: {
         max_bytes: EXTRACAO_PDF_MAX_BYTES,
         max_paginas: EXTRACAO_PDF_MAX_PAGINAS,

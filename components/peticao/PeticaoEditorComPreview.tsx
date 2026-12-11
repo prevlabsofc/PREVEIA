@@ -63,6 +63,9 @@ type Props = {
   /** Snapshot persistido em documents.form_data. */
   formSnapshot?: Record<string, unknown> | null
   onFormDataChange?: (data: Record<string, string>) => void
+  /** Regeneração completa (opção secundária). */
+  onGerarDeNovo?: () => void
+  gerandoDeNovo?: boolean
 }
 
 function formatarHoraSalvo(d: Date): string {
@@ -106,6 +109,8 @@ export function PeticaoEditorComPreview({
   formData = null,
   formSnapshot = null,
   onFormDataChange,
+  onGerarDeNovo,
+  gerandoDeNovo = false,
 }: Props) {
   const [advLoaded, setAdvLoaded] = useState<DadosAdvogadoPeticao>({})
   const [leftTab, setLeftTab] = useState<LeftTab>('texto')
@@ -116,6 +121,7 @@ export function PeticaoEditorComPreview({
   const [salvoEm, setSalvoEm] = useState<Date | null>(null)
   const [dadosDirty, setDadosDirty] = useState(false)
   const [dadosLocais, setDadosLocais] = useState<Record<string, string>>(formData || {})
+  const [ajustandoIndice, setAjustandoIndice] = useState<number | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const hydratedRef = useRef(false)
@@ -419,6 +425,21 @@ export function PeticaoEditorComPreview({
             agentType={agentType}
             previewFirst
           />
+          {onGerarDeNovo && (
+            <button
+              type="button"
+              onClick={onGerarDeNovo}
+              disabled={gerandoDeNovo || Boolean(streaming)}
+              className="text-[11px] px-2.5 py-1.5 rounded-lg opacity-80 hover:opacity-100"
+              style={{
+                border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                color: isLight ? '#666' : '#999',
+              }}
+              title="Regenera a petição completa (custa mais tokens). Prefira Ajustar com IA no trecho."
+            >
+              {gerandoDeNovo ? 'Gerando…' : 'Gerar de novo'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -501,6 +522,37 @@ export function PeticaoEditorComPreview({
                   streaming={Boolean(streaming)}
                   isLight={isLight}
                   minHeight={420}
+                  ajustandoIndice={ajustandoIndice}
+                  onAjustarTrecho={async ({ trecho, anterior, seguinte, instrucao, indice }) => {
+                    setAjustandoIndice(indice)
+                    try {
+                      const contextoMinimo = Object.entries(dadosLocais || {})
+                        .filter(([, v]) => String(v || '').trim())
+                        .slice(0, 14)
+                        .map(([k, v]) => `${k}: ${v}`)
+                        .join(' | ')
+                      const res = await fetch('/api/peticao-ajustar-trecho', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          trecho,
+                          anterior,
+                          seguinte,
+                          instrucao,
+                          contextoMinimo,
+                          agentType,
+                        }),
+                      })
+                      const data = await res.json()
+                      if (!res.ok) throw new Error(data.error || 'Falha ao ajustar')
+                      return String(data.trecho || data.texto || trecho)
+                    } catch (e) {
+                      console.error(e)
+                      return null
+                    } finally {
+                      setAjustandoIndice(null)
+                    }
+                  }}
                 />
               ) : (
                 <div

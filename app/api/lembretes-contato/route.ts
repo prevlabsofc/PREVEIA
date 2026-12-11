@@ -35,7 +35,7 @@ function adminClient() {
  * compartilhado e sensível a concorrência; já existe padrão Vercel Cron em
  * vercel.json (/api/monitorar-processos, /api/sync-jurisprudencias).
  */
-export async function gerarLembretesSemContato(opts?: {
+async function gerarLembretesSemContato(opts?: {
   lawyerIds?: string[]
 }): Promise<{ verificados: number; criados: number; pulados: number }> {
   const db = adminClient()

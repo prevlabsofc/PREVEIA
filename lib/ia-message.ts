@@ -95,6 +95,21 @@ export type IaToolCard =
       abrirUpload?: boolean
       status?: 'active' | 'done' | 'cancelled'
     }
+  | {
+      kind: 'importar_clientes'
+      prompt: string
+      clientesCount: number
+      fileName?: string | null
+      headers?: string[]
+      mapping?: Record<string, string>
+      /** Linhas já parseadas (podem ser grandes — UI abre modal). */
+      linhas?: unknown[]
+      status?: 'active' | 'done' | 'cancelled'
+      resultado?: {
+        importId?: string
+        mensagem?: string
+      }
+    }
 
 export type IaMessage = {
   role: 'user' | 'assistant'
@@ -103,6 +118,17 @@ export type IaMessage = {
   type?: 'text' | 'form_step' | 'tool_card'
   formStep?: PeticaoFormStepData
   toolCard?: IaToolCard
+  /** Anexos enviados com a mensagem do usuário. */
+  attachments?: Array<{
+    id: string
+    name: string
+    mime: string
+    size: number
+    path?: string
+    kind: string
+    url?: string | null
+    previewUrl?: string | null
+  }>
   /** Memória leve da conversa (ids recentes) — opcional no assistant. */
   memoria?: {
     clienteId?: string | null
@@ -178,6 +204,13 @@ function resumoCard(card: IaToolCard): unknown {
       return { alertas: card.alertas.map((a) => a.id), status: card.status }
     case 'analise_anexo':
       return { analise: card.analise, status: card.status }
+    case 'importar_clientes':
+      return {
+        prompt: card.prompt,
+        count: card.clientesCount,
+        file: card.fileName,
+        status: card.status,
+      }
     default:
       return { kind: card.kind }
   }

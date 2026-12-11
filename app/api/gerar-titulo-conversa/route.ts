@@ -11,6 +11,7 @@ import {
   type ConversationType,
 } from '@/lib/ia/titulo-conversa'
 import type { IaMessage } from '@/lib/ia-message'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
 
     try {
       const completion = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001',
+        model: MODELO_RAPIDO,
         max_tokens: 40,
         system: SYSTEM,
         messages: [{

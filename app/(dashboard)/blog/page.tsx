@@ -55,21 +55,21 @@ export default function BlogPage() {
     if (!form.titulo) { alert('Digite o título primeiro'); return }
     setGerando(true)
     try {
-      const res = await fetch('/api/ia-consultora', {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch('/api/gerar-blog', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: `Escreva um artigo jurídico completo sobre: "${form.titulo}". O artigo deve ser voltado para advogados previdenciaristas brasileiros, com linguagem técnica mas acessível. Inclua: introdução, desenvolvimento com fundamentos legais e jurisprudência, e conclusão. Aproximadamente 500-800 palavras.` }] }),
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token
+            ? { Authorization: `Bearer ${session.access_token}` }
+            : {}),
+        },
+        body: JSON.stringify({ titulo: form.titulo }),
       })
-      if (!res.ok || !res.body) throw new Error()
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let acc = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        acc += decoder.decode(value)
-        setForm(f => ({ ...f, conteudo: acc }))
-      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok || !data.conteudo) throw new Error(data.error || 'fail')
+      setForm(f => ({ ...f, conteudo: data.conteudo }))
     } catch { alert('Erro ao gerar conteúdo') }
     finally { setGerando(false) }
   }

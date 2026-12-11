@@ -68,7 +68,9 @@
     ".next-lembrete/types/**/*.ts",
     ".next-lembrete/dev/types/**/*.ts",
     ".next-dashboard/types/**/*.ts",
-    ".next-dashboard/dev/types/**/*.ts"
+    ".next-dashboard/dev/types/**/*.ts",
+    ".next-ia-custo/types/**/*.ts",
+    ".next-ia-custo/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

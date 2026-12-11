@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -75,7 +76,7 @@ ${mensagem}`
     messages.push({ role: 'user', content: userContent })
 
     const result = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: MODELO_RAPIDO,
       max_tokens: 4000,
       system: SYSTEM,
       messages,

@@ -1,9 +1,9 @@
-import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { rateLimit } from '@/lib/rateLimit'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { executarOuEnfileirar } from '@/lib/ia/batches'
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -228,14 +228,33 @@ export async function POST(req: Request) {
     }
     userPrompt += '\nGere o rascunho JSON com assunto e conteúdo completo.'
 
-    const completion = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2000,
-      system,
-      messages: [{ role: 'user', content: userPrompt }],
+    // Padrão forceSync=true (GerarSugestaoConteudo na tela). body.async=true + BATCH_IA_ENABLED → batch.
+    const asyncBatch = body?.async === true
+    const batchResult = await executarOuEnfileirar({
+      acao: 'newsletter',
+      userId: user.id,
+      items: [
+        {
+          customId: `newsletter-${user.id}-${Date.now()}`,
+          system,
+          user: userPrompt,
+          maxTokens: 2000,
+          modelo: MODELO_RAPIDO,
+        },
+      ],
+      forceSync: !asyncBatch,
     })
 
-    const bruto = completion.content[0]?.type === 'text' ? completion.content[0].text : ''
+    if (batchResult.mode === 'batch') {
+      return Response.json({
+        ok: true,
+        pending: true,
+        batchId: batchResult.batchId,
+        message: 'Sugestão enfileirada na Message Batches API.',
+      })
+    }
+
+    const bruto = batchResult.results[0]?.text || ''
     const rascunho = extrairJson(bruto)
     if (!rascunho) {
       return Response.json(

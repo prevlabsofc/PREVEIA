@@ -2,6 +2,16 @@ import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { IA_TOOLS, executarTool, type ToolCtx } from '@/lib/ia/tools'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
+import {
+  blocoDadosCasoFixos,
+  compactarHistoricoChat,
+  enxugarToolResult,
+  type ChatMsg,
+  type DadosCasoFixos,
+} from '@/lib/ia/chat-context'
+import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -69,24 +79,41 @@ export async function POST(req: Request) {
     const body = await req.json()
     const rawMessages = Array.isArray(body.messages) ? body.messages : []
     const memoria = body.memoria && typeof body.memoria === 'object' ? body.memoria : {}
+    const dadosCaso = (body.dadosCaso && typeof body.dadosCaso === 'object'
+      ? body.dadosCaso
+      : {}) as DadosCasoFixos
 
-    const messages: Anthropic.MessageParam[] = rawMessages
+    const chatInput: ChatMsg[] = rawMessages
       .filter((m: { role?: string; content?: string }) =>
         (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim(),
       )
-      .slice(-24)
       .map((m: { role: 'user' | 'assistant'; content: string }) => ({
         role: m.role,
         content: String(m.content).slice(0, 12000),
       }))
 
-    if (!messages.length) {
+    if (!chatInput.length) {
       return Response.json({ error: 'Mensagem vazia' }, { status: 400 })
     }
 
+    const userId = contexto.sessao.user.id
+    const officeId = contexto.acesso.officeId
+
+    const { messages: compacted } = await compactarHistoricoChat({
+      messages: chatInput,
+      anthropic,
+      userId,
+      officeId,
+    })
+
+    const messages: Anthropic.MessageParam[] = compacted.map((m) => ({
+      role: m.role,
+      content: m.content,
+    }))
+
     const toolCtx: ToolCtx = {
       supabase: contexto.sessao.supabase,
-      userId: contexto.sessao.user.id,
+      userId,
       acesso: contexto.acesso,
       memoria: {
         clienteId: memoria.clienteId ?? null,
@@ -95,10 +122,28 @@ export async function POST(req: Request) {
       },
     }
 
-    const memoriaHint =
+    const casoFixo = blocoDadosCasoFixos({
+      cliente: dadosCaso.cliente || memoria.clienteNome,
+      cpf: dadosCaso.cpf,
+      beneficio: dadosCaso.beneficio,
+      datas: dadosCaso.datas,
+      agente: dadosCaso.agente,
+      ...dadosCaso,
+    })
+
+    const memoriaHint = [
       toolCtx.memoria?.clienteId || toolCtx.memoria?.clienteNome || (toolCtx.memoria?.documentoIds?.length ?? 0)
-        ? `\n\nMEMÓRIA DESTA CONVERSA (use para resolver referências como "a segunda", "essa da Ana"):\n${JSON.stringify(toolCtx.memoria)}`
-        : ''
+        ? `MEMÓRIA DESTA CONVERSA (use para resolver referências como "a segunda", "essa da Ana"):\n${JSON.stringify(toolCtx.memoria)}`
+        : '',
+      casoFixo,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+
+    const systemBlocks = montarSystemComCache1h({
+      cacheable: SYSTEM,
+      dynamic: memoriaHint,
+    })
 
     const readable = new ReadableStream({
       async start(controller) {
@@ -106,16 +151,29 @@ export async function POST(req: Request) {
           const working: Anthropic.MessageParam[] = [...messages]
           let rounds = 0
           const maxRounds = 5
+          let totalIn = 0
+          let totalOut = 0
+          let cacheW = 0
+          let cacheR = 0
 
           while (rounds < maxRounds) {
             rounds++
-            const response = await anthropic.messages.create({
-              model: 'claude-haiku-4-5-20251001',
-              max_tokens: 2500,
-              system: SYSTEM + memoriaHint,
-              messages: working,
-              tools: IA_TOOLS,
-            })
+            const response = await anthropic.messages.create(
+              {
+                model: MODELO_RAPIDO,
+                max_tokens: 2500,
+                system: systemBlocks,
+                messages: working,
+                tools: IA_TOOLS,
+              },
+              { headers: headersCacheEstendido() },
+            )
+
+            const u = usageDeRespostaAnthropic(response.usage)
+            totalIn += u.inputTokens
+            totalOut += u.outputTokens
+            cacheW += u.cacheCreationTokens
+            cacheR += u.cacheReadTokens
 
             const toolUses = response.content.filter(
               (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
@@ -126,7 +184,6 @@ export async function POST(req: Request) {
               .join('')
 
             if (textParts) {
-              // Emite texto intermediário (ex.: "vou buscar...") em chunks leves
               const chunkSize = 48
               for (let i = 0; i < textParts.length; i += chunkSize) {
                 controller.enqueue(
@@ -154,18 +211,30 @@ export async function POST(req: Request) {
               } catch (e: unknown) {
                 result = { error: e instanceof Error ? e.message : 'Erro na ferramenta' }
               }
+              const enxuto = enxugarToolResult(tu.name, result)
               controller.enqueue(
-                encodeEvt({ type: 'tool_result', name: tu.name, result }),
+                encodeEvt({ type: 'tool_result', name: tu.name, result: enxuto }),
               )
               toolResults.push({
                 type: 'tool_result',
                 tool_use_id: tu.id,
-                content: JSON.stringify(result).slice(0, 14000),
+                content: JSON.stringify(enxuto).slice(0, 8000),
               })
             }
 
             working.push({ role: 'user', content: toolResults })
           }
+
+          void registrarIaUsage({
+            userId,
+            officeId,
+            acao: 'chat',
+            modelo: MODELO_RAPIDO,
+            inputTokens: totalIn,
+            outputTokens: totalOut,
+            cacheCreationTokens: cacheW,
+            cacheReadTokens: cacheR,
+          })
 
           controller.enqueue(encodeEvt({ type: 'done' }))
           controller.close()

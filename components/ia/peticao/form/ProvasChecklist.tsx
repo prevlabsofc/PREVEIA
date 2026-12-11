@@ -325,17 +325,34 @@ export function ProvasChecklist({
         + Adicionar prova
       </button>
 
-      <div className="peticao-provas-upload">
+      <div
+        className="peticao-provas-upload"
+        onDragOver={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const dt = e.dataTransfer
+          if (!dt?.files?.length) return
+          // Reusa o mesmo handler do input file
+          const fake = {
+            target: { files: dt.files },
+          } as unknown as React.ChangeEvent<HTMLInputElement>
+          handleImagemUpload(fake)
+        }}
+      >
         <div className="peticao-provas-upload-inner">
           <Upload size={18} className="peticao-provas-upload-icon" aria-hidden />
           <span className="peticao-provas-upload-text">
-            Anexar documentos / imagens de prova
+            Arraste ou anexe documentos / imagens de prova
           </span>
           <label className="peticao-btn-outline-gold peticao-provas-upload-btn">
-            Selecionar imagens
+            Selecionar arquivos
             <input
               type="file"
-              accept="image/*,.pdf,application/pdf"
+              accept="image/*,.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,application/pdf"
               multiple
               className="hidden"
               onChange={handleImagemUpload}

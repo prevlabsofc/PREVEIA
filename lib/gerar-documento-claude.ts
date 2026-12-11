@@ -9,15 +9,17 @@ import {
   canonicalizarMarcadoresSm,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
+import { MODELO_PRINCIPAL, MODELO_RAPIDO } from '@/lib/ia/models'
+import {
+  blocoCacheavel,
+  headersCacheEstendido,
+  montarSystemComCache1h,
+} from '@/lib/ia/cache'
+
+export { MODELO_PRINCIPAL, MODELO_RAPIDO }
 
 /** Teto alinhado ao tamanho real de uma petição completa (~8–12k tokens de saída). */
 export const MAX_TOKENS_PETICAO = 16000
-
-/** Modelo principal da redação — não alterar sem confirmação. */
-export const MODELO_PRINCIPAL = 'claude-sonnet-4-6'
-
-/** Modelo rápido para tarefas auxiliares (título, extração, resumo). */
-export const MODELO_RAPIDO = 'claude-haiku-4-5-20251001'
 
 export type SystemPromptInput =
   | string
@@ -41,13 +43,7 @@ function nowMs() {
 
 function asSystemBlocks(system: SystemPromptInput): Anthropic.TextBlockParam[] {
   if (typeof system === 'string') {
-    return [
-      {
-        type: 'text',
-        text: system,
-        cache_control: { type: 'ephemeral' },
-      },
-    ]
+    return [blocoCacheavel(system)]
   }
   return system
 }
@@ -80,12 +76,15 @@ async function streamOnce(
 
   console.time(`[GERAR_DOCUMENTO][IA] ${label}`)
 
-  const stream = anthropic.messages.stream({
-    model: MODELO_PRINCIPAL,
-    max_tokens: opts.max_tokens,
-    system: asSystemBlocks(opts.system),
-    messages: opts.messages,
-  })
+  const stream = anthropic.messages.stream(
+    {
+      model: MODELO_PRINCIPAL,
+      max_tokens: opts.max_tokens,
+      system: asSystemBlocks(opts.system),
+      messages: opts.messages,
+    },
+    { headers: headersCacheEstendido() },
+  )
 
   stream.on('text', (delta: string) => {
     if (ttftMs == null) {
@@ -311,20 +310,13 @@ Responda só com o título, sem aspas.`,
   }
 }
 
-/** Monta system blocks com cache no template estável. */
+/** Monta system blocks com cache no template estável (TTL 1h). */
 export function montarSystemComCache(parts: {
   cacheable: string
   dynamic: string
 }): Anthropic.TextBlockParam[] {
-  const blocks: Anthropic.TextBlockParam[] = [
-    {
-      type: 'text',
-      text: parts.cacheable,
-      cache_control: { type: 'ephemeral' },
-    },
-  ]
-  if (parts.dynamic.trim()) {
-    blocks.push({ type: 'text', text: parts.dynamic })
-  }
-  return blocks
+  return montarSystemComCache1h({
+    cacheable: parts.cacheable,
+    dynamic: parts.dynamic,
+  })
 }

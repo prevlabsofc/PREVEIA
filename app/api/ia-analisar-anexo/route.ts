@@ -1,6 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
+import { prepararArquivoParaIa } from '@/lib/anexos/preparar-para-ia'
+import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -51,36 +54,11 @@ function parseJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-async function extrairTextoArquivo(file: File): Promise<string> {
-  const name = file.name.toLowerCase()
-  const type = file.type || ''
-
-  if (type.startsWith('text/') || name.endsWith('.txt') || name.endsWith('.md')) {
-    return await file.text()
-  }
-
-  if (type === 'application/pdf' || name.endsWith('.pdf')) {
-    const buf = Buffer.from(await file.arrayBuffer())
-    const pdfParse = (await import('pdf-parse')).default
-    const parsed = await pdfParse(buf)
-    return String(parsed?.text || '')
-  }
-
-  // DOCX/imagem: tenta texto; se binário, devolve marcador
-  if (name.endsWith('.docx') || type.includes('word') || type.includes('officedocument')) {
-    const buf = Buffer.from(await file.arrayBuffer())
-    // Extração tosca de XML interno (suficiente para MVP)
-    const asLatin = buf.toString('utf8')
-    const texts = Array.from(asLatin.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)).map((m) => m[1])
-    if (texts.length) return texts.join(' ')
-    return buf.toString('utf8').replace(/[^\x09\x0A\x0D\x20-\x7E\u00C0-\u024F]/g, ' ').slice(0, 20000)
-  }
-
-  if (type.startsWith('image/')) {
-    return `[Imagem anexada: ${file.name}. Sem OCR neste fluxo — peça ao advogado para colar o texto ou usar Extração em Documentos.]`
-  }
-
-  return await file.text().catch(() => `[Arquivo ${file.name}]`)
+function mediaTypeImagem(file: File): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' {
+  if (file.type === 'image/png') return 'image/png'
+  if (file.type === 'image/webp') return 'image/webp'
+  if (file.type === 'image/gif') return 'image/gif'
+  return 'image/jpeg'
 }
 
 export async function POST(req: Request) {
@@ -96,13 +74,17 @@ export async function POST(req: Request) {
     const ct = req.headers.get('content-type') || ''
     let texto = ''
     let nomeArquivo = 'anexo'
+    let file: File | null = null
+    let prep: Awaited<ReturnType<typeof prepararArquivoParaIa>> | null = null
 
     if (ct.includes('multipart/form-data')) {
       const fd = await req.formData()
-      const file = fd.get('file')
-      nomeArquivo = String(fd.get('nomeArquivo') || (file instanceof File ? file.name : 'anexo')).slice(0, 200)
-      if (file instanceof File) {
-        texto = await extrairTextoArquivo(file)
+      const f = fd.get('file')
+      nomeArquivo = String(fd.get('nomeArquivo') || (f instanceof File ? f.name : 'anexo')).slice(0, 200)
+      if (f instanceof File) {
+        file = f
+        prep = await prepararArquivoParaIa(f)
+        texto = prep.texto
       } else {
         texto = String(fd.get('texto') || '')
       }
@@ -112,29 +94,94 @@ export async function POST(req: Request) {
       nomeArquivo = String(body.nomeArquivo || 'anexo').slice(0, 200)
     }
 
-    texto = String(texto || '').trim()
-    if (!texto || texto.length < 40) {
+    const precisaVisao = prep?.precisaVisao === true
+
+    if (!precisaVisao) {
+      texto = String(texto || '').trim()
+      if (!texto || texto.length < 40) {
+        return Response.json(
+          {
+            error:
+              'Texto do anexo insuficiente para análise. Envie PDF/DOCX com texto embutido ou cole o conteúdo.',
+          },
+          { status: 400 },
+        )
+      }
+    } else if (!file) {
       return Response.json(
-        {
-          error:
-            'Texto do anexo insuficiente para análise. Envie PDF/DOCX com texto embutido ou cole o conteúdo.',
-        },
+        { error: 'Para PDF escaneado ou imagem, envie o arquivo (multipart).' },
         { status: 400 },
       )
     }
 
-    const trunc = texto.length > 40000 ? `${texto.slice(0, 40000)}\n\n[…truncado…]` : texto
+    const trunc =
+      texto.length > 40_000 ? `${texto.slice(0, 40_000)}\n\n[…truncado…]` : texto
 
-    const result = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2500,
-      system: PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: `ARQUIVO: ${nomeArquivo}\n\nTEXTO:\n${trunc}`,
-        },
-      ],
+    let result: Anthropic.Message
+
+    if (precisaVisao && file) {
+      const buf = Buffer.from(await file.arrayBuffer())
+      const b64 = buf.toString('base64')
+      const isPdf =
+        file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+
+      const content: Anthropic.ContentBlockParam[] = isPdf
+        ? [
+            {
+              type: 'document',
+              source: { type: 'base64', media_type: 'application/pdf', data: b64 },
+            },
+            {
+              type: 'text',
+              text: `${PROMPT}\n\nARQUIVO: ${nomeArquivo}\n(PDF escaneado ou sem texto extraível — use visão.)`,
+            },
+          ]
+        : [
+            {
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: mediaTypeImagem(file),
+                data: b64,
+              },
+            },
+            {
+              type: 'text',
+              text: `${PROMPT}\n\nARQUIVO: ${nomeArquivo}`,
+            },
+          ]
+
+      result = await anthropic.messages.create({
+        model: MODELO_RAPIDO,
+        max_tokens: 2500,
+        messages: [{ role: 'user', content }],
+      })
+    } else {
+      result = await anthropic.messages.create({
+        model: MODELO_RAPIDO,
+        max_tokens: 2500,
+        system: PROMPT,
+        messages: [
+          {
+            role: 'user',
+            content: `ARQUIVO: ${nomeArquivo}\n\nTEXTO:\n${trunc}`,
+          },
+        ],
+      })
+    }
+
+    const usage = usageDeRespostaAnthropic(result.usage)
+    void registrarIaUsage({
+      userId: contexto.sessao.user.id,
+      acao: 'anexo',
+      modelo: MODELO_RAPIDO,
+      ...usage,
+      meta: {
+        nomeArquivo,
+        precisaVisao,
+        paginasUsadas: prep?.paginasUsadas,
+        chars: prep?.chars ?? texto.length,
+      },
     })
 
     const raw = result.content
@@ -153,6 +200,7 @@ export async function POST(req: Request) {
         faltandoOuErrado: ['Não foi possível estruturar a análise automaticamente'],
         resumo: raw.slice(0, 800),
         nomeArquivo,
+        precisaVisao,
       })
     }
 
@@ -175,6 +223,8 @@ export async function POST(req: Request) {
         : [],
       resumo: String(parsed.resumo || ''),
       nomeArquivo,
+      precisaVisao,
+      paginasUsadas: prep?.paginasUsadas,
     })
   } catch (e: unknown) {
     return Response.json(

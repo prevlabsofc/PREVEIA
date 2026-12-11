@@ -1,0 +1,6 @@
+export * from '@/lib/anexos/types'
+export * from '@/lib/anexos/validate'
+export * from '@/lib/anexos/compress-image'
+export * from '@/lib/anexos/upload'
+export * from '@/lib/anexos/extrair-conteudo'
+export * from '@/lib/anexos/preparar-para-ia'

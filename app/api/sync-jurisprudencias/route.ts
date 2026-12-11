@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { createHash } from 'crypto'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
+import { executarOuEnfileirar } from '@/lib/ia/batches'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -58,6 +59,33 @@ async function carregarFeed(): Promise<FeedItem[]> {
   return lista.filter((x: FeedItem) => x?.assunto && x?.ementa) as FeedItem[]
 }
 
+type NovoJuris = { id: string; assunto: string; ementa: string; tribunal: string; numero: string }
+
+const ENRICH_SYSTEM = `Você resume jurisprudência previdenciária brasileira para indexação interna.
+Responda APENAS JSON: {"resumo":"até 3 frases","tags":["tag1","tag2"]}
+Tags: previdenciário, INSS, aposentadoria, BPC, benefício, recurso, etc. Máx. 6 tags.`
+
+async function enriquecerNovosEmBatch(novos: NovoJuris[]): Promise<string | null> {
+  if (process.env.JURIS_IA_ENRICH !== 'true' || novos.length === 0) return null
+  const limite = novos.slice(0, 20)
+  try {
+    const exec = await executarOuEnfileirar({
+      acao: 'jurisprudencia',
+      forceSync: false,
+      items: limite.map((j) => ({
+        customId: j.id,
+        system: ENRICH_SYSTEM,
+        user: `Tribunal: ${j.tribunal}\nNúmero: ${j.numero}\nAssunto: ${j.assunto}\nEmenta:\n${j.ementa.slice(0, 2500)}`,
+        maxTokens: 600,
+      })),
+    })
+    if (exec.mode === 'batch') return exec.batchId
+  } catch (e) {
+    console.warn('[sync-juris] enrich batch:', e)
+  }
+  return null
+}
+
 async function sincronizar() {
   const supabase = admin()
   const agora = new Date().toISOString()
@@ -65,6 +93,7 @@ async function sincronizar() {
   let inseridos = 0
   let atualizados = 0
   let ignorados = 0
+  const novosParaEnriquecer: NovoJuris[] = []
 
   for (const item of itens) {
     const chave = chaveDe(item)
@@ -103,7 +132,11 @@ async function sincronizar() {
       if (error) ignorados++
       else atualizados++
     } else {
-      const { error } = await supabase.from('jurisprudencias').insert(payload)
+      const { data: inserted, error } = await supabase
+        .from('jurisprudencias')
+        .insert(payload)
+        .select('id, assunto, ementa, tribunal, numero')
+        .maybeSingle()
       if (error) {
         // Concorrência / unique: tenta update
         if (error.code === '23505') {
@@ -113,9 +146,22 @@ async function sincronizar() {
             .eq('chave_externa', chave)
           atualizados++
         } else ignorados++
-      } else inseridos++
+      } else {
+        inseridos++
+        if (inserted?.id) {
+          novosParaEnriquecer.push({
+            id: inserted.id as string,
+            assunto: String(inserted.assunto || item.assunto),
+            ementa: String(inserted.ementa || item.ementa),
+            tribunal: String(inserted.tribunal || payload.tribunal),
+            numero: String(inserted.numero || payload.numero),
+          })
+        }
+      }
     }
   }
+
+  const enrichBatchId = await enriquecerNovosEmBatch(novosParaEnriquecer)
 
   return {
     ok: true,
@@ -125,6 +171,9 @@ async function sincronizar() {
     atualizados,
     ignorados,
     sincronizado_em: agora,
+    ia_enrich: process.env.JURIS_IA_ENRICH === 'true',
+    enrich_batch_id: enrichBatchId,
+    enrich_pendentes: novosParaEnriquecer.length,
   }
 }
 

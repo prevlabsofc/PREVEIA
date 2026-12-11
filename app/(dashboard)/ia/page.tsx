@@ -72,6 +72,16 @@ import {
   type ConversationType,
 } from '@/lib/ia/titulo-conversa'
 import { cpfMascarado, mesmoCpf } from '@/lib/clientes-cpf'
+import { FileDropZone } from '@/components/anexos/FileDropZone'
+import { AttachmentChips } from '@/components/anexos/AttachmentChips'
+import { ChatAttachmentBubble } from '@/components/anexos/ChatAttachmentBubble'
+import { useFileAttachments } from '@/components/anexos/useFileAttachments'
+import { ACCEPT_ATTR, type AnexoMeta } from '@/lib/anexos/types'
+import { ClientImportModal } from '@/components/clientes/import/ClientImportModal'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { parseListaTextoLivre } from '@/lib/clientes-import/parse'
+import { validarLinhasImport } from '@/lib/clientes-import/validate'
+import type { LinhaImportCliente, MapeamentoColunas } from '@/lib/clientes-import/tipos'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -127,6 +137,13 @@ function collectDoneSteps(msgs: IaMessage[]): Set<string> {
 
 export default function IAPage() {
   const { runWithPeticaoGate } = usePeticaoGate()
+  const { selectedOfficeId, currentOffice } = useOfficeScope()
+  const anexos = useFileAttachments()
+  const [importOpen, setImportOpen] = useState(false)
+  const [importLinhas, setImportLinhas] = useState<LinhaImportCliente[]>([])
+  const [importHeaders, setImportHeaders] = useState<string[]>([])
+  const [importMapping, setImportMapping] = useState<MapeamentoColunas>({})
+  const [importFileName, setImportFileName] = useState<string | null>(null)
   const [conversas, setConversas] = useState<Conversa[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -1423,9 +1440,35 @@ export default function IAPage() {
 
   async function enviar(texto?: string) {
     const msg = (texto || input).trim()
-    if (!msg || loading || petStreaming) return
+    const temAnexos = anexos.pending.length > 0
+    if ((!msg && !temAnexos) || loading || petStreaming) return
 
-    if (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) {
+    // Lista colada em texto → oferecer cadastro
+    if (msg && !temAnexos) {
+      const livres = parseListaTextoLivre(msg)
+      if (livres.length >= 2) {
+        const convIdLista = activeId || (await ensureConvId())
+        if (!convIdLista) return
+        const userMsgLista: IaMessage = { role: 'user', content: msg }
+        const cardLista: IaMessage = {
+          role: 'assistant',
+          type: 'tool_card',
+          content: `Detectei ${livres.length} clientes no texto`,
+          toolCard: {
+            kind: 'importar_clientes',
+            prompt: `Encontrei ${livres.length} possíveis clientes na mensagem. Deseja cadastrá-los?`,
+            clientesCount: livres.length,
+            linhas: validarLinhasImport(livres),
+            status: 'active',
+          },
+        }
+        setInput('')
+        await appendMessages(convIdLista, [...messages, userMsgLista, cardLista])
+        return
+      }
+    }
+
+    if (msg && (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) && !temAnexos) {
       setInput('')
       await iniciarFluxoPeticao(msg === CHIP_GERAR_PETICAO ? CHIP_GERAR_PETICAO : msg)
       return
@@ -1470,13 +1513,63 @@ export default function IAPage() {
     }
     if (!convId) return
 
-    const userMsg: IaMessage = { role: 'user', content: msg }
+    setInput('')
+    setLoading(true)
+
+    let uploadedMetas: AnexoMeta[] = []
+    let partesAnexo: string[] = []
+    let cardsAnexo: IaMessage[] = []
+    try {
+      if (temAnexos) {
+        const proc = await processarAnexosNaConversa(convId, msg)
+        uploadedMetas = proc.uploaded
+        partesAnexo = proc.partesConteudo
+        cardsAnexo = proc.cardsExtra
+      }
+    } catch (e: unknown) {
+      setLoading(false)
+      alert(e instanceof Error ? e.message : 'Erro ao processar anexos')
+      return
+    }
+
+    const contentUser =
+      msg ||
+      (uploadedMetas.length
+        ? `Anexei: ${uploadedMetas.map((a) => a.name).join(', ')}`
+        : '')
+    const contentParaIa =
+      partesAnexo.length > 0
+        ? `${contentUser}\n\n[Conteúdo dos anexos]\n${partesAnexo.join('\n\n')}`
+        : contentUser
+
+    const userMsg: IaMessage = {
+      role: 'user',
+      content: contentParaIa,
+      attachments: uploadedMetas.length
+        ? uploadedMetas.map((a) => ({
+            id: a.id,
+            name: a.name,
+            mime: a.mime,
+            size: a.size,
+            path: a.path,
+            kind: a.kind,
+            url: a.url,
+            previewUrl: a.previewUrl,
+          }))
+        : undefined,
+    }
     const currentMsgs = [...messages, userMsg]
     const memoria = memoriaDaConversa(currentMsgs)
 
     setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: currentMsgs } : c))
-    setInput('')
-    setLoading(true)
+    anexos.clear()
+
+    // Se só há card de importação (planilha), não chama consultora
+    if (cardsAnexo.length && cardsAnexo.every((c) => c.toolCard?.kind === 'importar_clientes') && !msg) {
+      await appendMessages(convId, [...currentMsgs, ...cardsAnexo])
+      setLoading(false)
+      return
+    }
 
     const primeiraTroca = messages.length === 0
     const controller = new AbortController()
@@ -1587,18 +1680,33 @@ export default function IAPage() {
           ? [{ role: 'assistant' as const, content: acc, memoria }]
           : []),
         ...cardMsgs,
+        ...cardsAnexo,
       ]
       // Evita duplicar cards já inseridos no stream — reconstrói a partir do estado atual se cards existirem
       let liveMsgs: IaMessage[] = finalMsgs
       setConversas(prev => {
         const cur = prev.find(c => c.id === convId)
-        liveMsgs = cur?.messages || finalMsgs
+        const base = cur?.messages || finalMsgs
+        // Anexa cards de importação/análise se ainda não estiverem
+        const extras = cardsAnexo.filter(
+          (extra) =>
+            !base.some(
+              (m) =>
+                isToolCardMessage(m) &&
+                isToolCardMessage(extra) &&
+                m.toolCard.kind === extra.toolCard.kind &&
+                m.content === extra.content,
+            ),
+        )
+        liveMsgs = extras.length ? [...base, ...extras] : base
         void salvarConversa(convId, liveMsgs)
-        return prev
+        return prev.map((c) => (c.id === convId ? { ...c, messages: liveMsgs } : c))
       })
       // Título após 1ª troca ou quando o assunto (busca/petição) fica claro via tools
-      if (primeiraTroca || cardMsgs.length > 0) {
-        void gerarTitulo(convId, msg, acc, { messages: liveMsgs })
+      if (primeiraTroca || cardMsgs.length > 0 || cardsAnexo.length > 0) {
+        void gerarTitulo(convId, msg || uploadedMetas[0]?.name || 'Anexo', acc, {
+          messages: liveMsgs,
+        })
       }
     } catch (e: unknown) {
       if ((e as { name?: string })?.name === 'AbortError') {
@@ -1766,6 +1874,18 @@ export default function IAPage() {
         (card) => ({ ...card, status: 'cancelled' } as typeof card),
       )
     },
+    onAbrirImportClientes: (card) => {
+      abrirImportacaoDeCard(card)
+    },
+    onCancelarImportClientes: () => {
+      patchToolCard(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'importar_clientes' &&
+          m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'cancelled' } as typeof card),
+      )
+    },
     onUsarModeloPessoal: (opts) => {
       patchToolCard(
         (m) => isToolCardMessage(m) && m.toolCard.kind === 'usar_modelo_pessoal' && m.toolCard.status === 'active',
@@ -1797,64 +1917,122 @@ export default function IAPage() {
     },
   }
 
-  async function onAnexoSelecionado(files: FileList | null) {
-    const file = files?.[0]
-    if (!file || loading) return
-    const convId = await ensureConvId()
-    if (!convId) return
+  function onAnexoSelecionado(files: FileList | null) {
+    if (!files?.length || loading) return
+    void anexos.addFiles(Array.from(files))
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
 
-    setLoading(true)
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const token = session?.access_token
-      if (!token) throw new Error('Sessão expirada')
+  function abrirImportacaoDeCard(card: Extract<IaMessage['toolCard'], { kind: 'importar_clientes' }>) {
+    if (!card) return
+    setImportLinhas((card.linhas as LinhaImportCliente[]) || [])
+    setImportHeaders(card.headers || [])
+    setImportMapping((card.mapping as MapeamentoColunas) || {})
+    setImportFileName(card.fileName || null)
+    setImportOpen(true)
+  }
 
-      const userMsg: IaMessage = {
-        role: 'user',
-        content: `Anexei o arquivo “${file.name}” para análise.`,
-      }
-      const base = [...(conversas.find(c => c.id === convId)?.messages || messages), userMsg]
-      setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: base } : c))
+  async function processarAnexosNaConversa(convId: string, textoUsuario: string) {
+    const officeId = selectedOfficeId || currentOffice?.id
+    if (!officeId) throw new Error('Selecione um escritório para enviar anexos.')
+
+    const { data: { session } } = await supabase.auth.getSession()
+    const token = session?.access_token
+    if (!token) throw new Error('Sessão expirada')
+
+    const snapshot = anexos.pending.slice()
+    const uploaded = await anexos.uploadAll({
+      supabase,
+      officeId,
+      contexto: 'ia',
+      refId: convId,
+    })
+
+    const partesConteudo: string[] = []
+    const cardsExtra: IaMessage[] = []
+    let algumClienteDetectado = false
+
+    for (let i = 0; i < snapshot.length; i++) {
+      const pend = snapshot[i]
+      const meta = uploaded[i]
+      if (!pend || !meta) continue
 
       const fd = new FormData()
-      fd.append('file', file)
-      fd.append('nomeArquivo', file.name)
-
-      const res = await fetch('/api/ia-analisar-anexo', {
-        method: 'POST',
+      fd.append('file', pend.file)
+      fd.append(
+        'pergunta',
+        textoUsuario ||
+          'Analise este arquivo no contexto jurídico previdenciário brasileiro e resuma o conteúdo relevante.',
+      )
+      const res = await fetch('/api/anexos/analisar', {
         headers: { Authorization: `Bearer ${token}` },
+        method: 'POST',
         body: fd,
       })
-      const analise = await res.json()
-      if (!res.ok) throw new Error(analise.error || 'Falha na análise')
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || `Falha ao analisar ${pend.name}`)
 
-      const cardMsg: IaMessage = {
-        role: 'assistant',
-        type: 'tool_card',
-        content: 'Análise do anexo',
-        toolCard: {
-          kind: 'analise_anexo',
-          prompt: 'Identifiquei a peça abaixo. O que deseja fazer? (só gero versão nova após sua confirmação; a original permanece.)',
-          analise: {
-            tipoPeca: analise.tipoPeca,
-            beneficio: analise.beneficio,
-            partes: analise.partes,
-            juizo: analise.juizo,
-            dadosEncontrados: analise.dadosEncontrados,
-            faltandoOuErrado: analise.faltandoOuErrado,
-            resumo: analise.resumo,
-            nomeArquivo: file.name,
+      partesConteudo.push(
+        `--- Anexo: ${pend.name} ---\n${String(json.resumo || json.texto || '').slice(0, 12000)}`,
+      )
+
+      if (json.pareceListaClientes && Array.isArray(json.clientes) && json.clientes.length > 0) {
+        algumClienteDetectado = true
+        cardsExtra.push({
+          role: 'assistant',
+          type: 'tool_card',
+          content: `Detectei ${json.clientesCount} cliente(s) em ${pend.name}`,
+          toolCard: {
+            kind: 'importar_clientes',
+            prompt: `Encontrei ${json.clientesCount} possíveis clientes. Deseja cadastrá-los no escritório atual?`,
+            clientesCount: json.clientesCount,
+            fileName: pend.name,
+            headers: json.headers || [],
+            mapping: json.mapping || {},
+            linhas: json.clientes,
+            status: 'active',
           },
-          status: 'pending',
-        },
+        })
+      } else if (
+        (meta.kind === 'pdf' || meta.kind === 'docx' || meta.kind === 'doc') &&
+        !algumClienteDetectado
+      ) {
+        const fdPeca = new FormData()
+        fdPeca.append('file', pend.file)
+        fdPeca.append('nomeArquivo', pend.name)
+        const resPeca = await fetch('/api/ia-analisar-anexo', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: fdPeca,
+        })
+        const analise = await resPeca.json().catch(() => null)
+        if (resPeca.ok && analise?.resumo) {
+          cardsExtra.push({
+            role: 'assistant',
+            type: 'tool_card',
+            content: 'Análise do anexo',
+            toolCard: {
+              kind: 'analise_anexo',
+              prompt:
+                'Identifiquei a peça abaixo. O que deseja fazer? (só gero versão nova após sua confirmação; a original permanece.)',
+              analise: {
+                tipoPeca: analise.tipoPeca,
+                beneficio: analise.beneficio,
+                partes: analise.partes,
+                juizo: analise.juizo,
+                dadosEncontrados: analise.dadosEncontrados,
+                faltandoOuErrado: analise.faltandoOuErrado,
+                resumo: analise.resumo,
+                nomeArquivo: pend.name,
+              },
+              status: 'pending',
+            },
+          })
+        }
       }
-      await appendMessages(convId, [...base, cardMsg])
-    } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : 'Erro ao analisar anexo')
-    } finally {
-      setLoading(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
     }
+
+    return { uploaded, partesConteudo, cardsExtra }
   }
 
   const isEmptyState = !activeId || messages.length === 0
@@ -1906,6 +2084,11 @@ export default function IAPage() {
 
       {/* CENTRO — conversa em toda a largura restante */}
       <div className="flex-1 flex flex-col min-h-0 min-w-0">
+        <FileDropZone
+          className="flex-1 flex flex-col min-h-0"
+          disabled={loading || petStreaming}
+          onFiles={(files) => void anexos.addFiles(files)}
+        >
         <GlassCard
           intensity={0.2}
           style={{ padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
@@ -2028,10 +2211,36 @@ export default function IAPage() {
                             fontes
                           />
                         ) : (
-                          msg.content ||
-                          (loading && i === messages.length - 1 && (
-                            <Loader2 size={16} className="animate-spin" />
-                          ))
+                          <>
+                            {msg.role === 'user' &&
+                            msg.attachments?.length &&
+                            msg.content.startsWith('[Conteúdo dos anexos]')
+                              ? null
+                              : msg.content?.includes('[Conteúdo dos anexos]')
+                                ? msg.content.split('[Conteúdo dos anexos]')[0].trim() ||
+                                  (msg.attachments?.length
+                                    ? `Anexei: ${msg.attachments.map((a) => a.name).join(', ')}`
+                                    : msg.content)
+                                : msg.content ||
+                                  (loading && i === messages.length - 1 && (
+                                    <Loader2 size={16} className="animate-spin" />
+                                  ))}
+                            {!!msg.attachments?.length && (
+                              <ChatAttachmentBubble
+                                attachments={msg.attachments.map((a) => ({
+                                  id: a.id,
+                                  name: a.name,
+                                  mime: a.mime,
+                                  size: a.size,
+                                  path: a.path || '',
+                                  kind: a.kind as AnexoMeta['kind'],
+                                  url: a.url,
+                                  previewUrl: a.previewUrl,
+                                }))}
+                                isLight={isLight}
+                              />
+                            )}
+                          </>
                         )}
                         {msg.role === 'assistant' && msg.content && (
                           <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3" />
@@ -2097,6 +2306,16 @@ export default function IAPage() {
                 )}
               </div>
             )}
+            {anexos.erros.length > 0 && (
+              <p className="text-[11px] mb-2" style={{ color: '#F87171' }}>
+                {anexos.erros.join(' · ')}
+              </p>
+            )}
+            <AttachmentChips
+              items={anexos.pending}
+              onRemove={anexos.remove}
+              isLight={isLight}
+            />
             <div
               className="flex items-center gap-2 w-full rounded-2xl p-1 transition-all duration-300"
               style={
@@ -2111,7 +2330,8 @@ export default function IAPage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg,application/pdf,image/*"
+                multiple
+                accept={ACCEPT_ATTR}
                 className="hidden"
                 onChange={(e) => void onAnexoSelecionado(e.target.files)}
               />
@@ -2169,7 +2389,7 @@ export default function IAPage() {
                 placeholder={
                   fluxoAtivo
                     ? 'Envie dados em texto livre (ex.: cliente Maria, CPF…) ou continue nas caixinhas'
-                    : 'Digite, anexe uma peça ou peça “busque as petições da Ana”…'
+                    : 'Digite, solte arquivos ou peça “busque as petições da Ana”…'
                 }
                 className="input-glass flex-1 px-4 text-sm"
                 style={{
@@ -2180,10 +2400,17 @@ export default function IAPage() {
               />
               <motion.button
                 onClick={() => enviar()}
-                disabled={loading || petStreaming || !input.trim()}
+                disabled={loading || petStreaming || (!input.trim() && !anexos.pending.length)}
                 className="btn-gold w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
-                animate={isEmptyState && input.trim() ? { scale: [1, 1.06, 1] } : { scale: 1 }}
-                transition={{ duration: 1.5, repeat: isEmptyState && input.trim() ? Infinity : 0 }}
+                animate={
+                  isEmptyState && (input.trim() || anexos.pending.length)
+                    ? { scale: [1, 1.06, 1] }
+                    : { scale: 1 }
+                }
+                transition={{
+                  duration: 1.5,
+                  repeat: isEmptyState && (input.trim() || anexos.pending.length) ? Infinity : 0,
+                }}
               >
                 {loading || petStreaming ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
               </motion.button>
@@ -2214,7 +2441,38 @@ export default function IAPage() {
             )}
           </div>
         </GlassCard>
+        </FileDropZone>
       </div>
+
+      <ClientImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        officeId={selectedOfficeId || currentOffice?.id || null}
+        isLight={isLight}
+        source="ia"
+        initialLinhas={importLinhas}
+        initialHeaders={importHeaders}
+        initialMapping={importMapping}
+        fileName={importFileName}
+        onDone={(resultado) => {
+          patchToolCard(
+            (m) =>
+              isToolCardMessage(m) &&
+              m.toolCard.kind === 'importar_clientes' &&
+              m.toolCard.status === 'active',
+            (card) =>
+              ({
+                ...card,
+                status: 'done',
+                resultado: {
+                  importId: resultado.importId,
+                  mensagem: resultado.mensagem,
+                },
+              }) as typeof card,
+          )
+          setImportOpen(false)
+        }}
+      />
 
       {/* DIREITA ~360px — progresso + prévia (só no fluxo de petição) */}
       {showPeticaoSide && (
