@@ -607,7 +607,7 @@ function TarefasPageInner() {
   }
 
   return (
-    <div className="p-6 md:p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
+    <div className="p-6 w-full max-w-none" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -822,17 +822,20 @@ function TarefasPageInner() {
           })}
         </div>
       ) : (
-        <GlassCard intensity={0.5} style={{ padding: 8 }}>
-          <div className="space-y-1">
-            {tarefas.map((t) => {
-              const ids = t.responsavel_ids?.length ? t.responsavel_ids : [t.responsavel_id]
-              return (
-                <div
-                  key={t.id}
-                  className="flex flex-wrap items-center gap-3 px-3 py-3 rounded-xl cursor-pointer"
-                  style={{ background: isLight ? '#fff' : 'rgba(255,255,255,0.02)' }}
-                  onClick={() => setDetalhe(t)}
-                >
+        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
+          {tarefas.map((t) => {
+            const ids = t.responsavel_ids?.length ? t.responsavel_ids : [t.responsavel_id]
+            return (
+              <div
+                key={t.id}
+                className="flex flex-col gap-3 px-4 py-3 rounded-2xl cursor-pointer"
+                style={{
+                  background: isLight ? '#fff' : 'rgba(255,255,255,0.02)',
+                  border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
+                }}
+                onClick={() => setDetalhe(t)}
+              >
+                <div className="flex flex-wrap items-center gap-2">
                   <span
                     className="text-[9px] px-2 py-0.5 rounded-full font-bold"
                     style={{ background: `${STATUS_COR[t.status]}22`, color: STATUS_COR[t.status] }}
@@ -840,9 +843,11 @@ function TarefasPageInner() {
                     {STATUS_ROTULO[t.status]}
                   </span>
                   <TipoBadge tipo={t.tipo_tarefa} />
-                  <div className="flex-1 min-w-0 text-sm font-medium truncate" style={{ color: text }}>
-                    {t.titulo}
-                  </div>
+                </div>
+                <div className="text-sm font-medium line-clamp-2" style={{ color: text }}>
+                  {t.titulo}
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-auto">
                   <AvataresResponsaveis
                     ids={ids}
                     membroMap={membroMap}
@@ -851,15 +856,15 @@ function TarefasPageInner() {
                   />
                   <PrazoBadge prazo={t.prazo} isLight={isLight} />
                 </div>
-              )
-            })}
-            {tarefas.length === 0 && (
-              <p className="text-sm text-center py-10" style={{ color: muted }}>
-                Nenhuma tarefa nesta visão
-              </p>
-            )}
-          </div>
-        </GlassCard>
+              </div>
+            )
+          })}
+          {tarefas.length === 0 && (
+            <p className="text-sm text-center py-10 col-span-full" style={{ color: muted }}>
+              Nenhuma tarefa nesta visão
+            </p>
+          )}
+        </div>
       )}
 
       {/* Modal nova tarefa */}

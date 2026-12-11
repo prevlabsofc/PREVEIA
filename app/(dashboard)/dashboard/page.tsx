@@ -11,13 +11,10 @@ import {
   Clock,
   Plus,
   ArrowRight,
-  Sparkles,
   Brain,
   MoreVertical,
   Headphones,
   BookOpen as BookOpenIcon,
-  Trash2,
-  Bell,
 } from 'lucide-react'
 import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
@@ -28,6 +25,8 @@ import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastr
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
+import { CardPlanoAtual } from '@/components/dashboard/CardPlanoAtual'
+import { CardNotificacoes } from '@/components/dashboard/CardNotificacoes'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -55,12 +54,6 @@ interface Membro {
   id: string
   name: string
 }
-interface Notificacao {
-  id: string
-  title: string
-  type?: string
-  created_at: string
-}
 
 export default function Dashboard() {
   const { officeIds, isAllMode, accessible, loadMemberIdsOfScope } = useOfficeScope()
@@ -69,7 +62,6 @@ export default function Dashboard() {
   const [teamClients, setTeamClients] = useState<{ id: string; lawyer_id: string; office_id?: string | null }[]>([])
   const [membros, setMembros] = useState<Membro[]>([])
   const [membroFiltro, setMembroFiltro] = useState<string>('todos')
-  const [notificacoes, setNotificacoes] = useState<Notificacao[]>([])
   const [loading, setLoading] = useState(true)
   const [periodo, setPeriodo] = useState<'semana' | 'mes' | 'ano'>('semana')
   const [openSupport, setOpenSupport] = useState(false)
@@ -117,10 +109,9 @@ export default function Dashboard() {
         clientsQuery = clientsQuery.in('lawyer_id', memberIds)
       }
 
-      const [{ data: d, error: docsErr }, { data: c, error: clientsErr }, { data: n, error: notifErr }] = await Promise.all([
+      const [{ data: d, error: docsErr }, { data: c, error: clientsErr }] = await Promise.all([
         docsQuery,
         clientsQuery,
-        supabase.from('notifications').select('*').eq('lawyer_id', user.id).order('created_at', { ascending: false }).limit(6),
       ])
 
       let docsData = d
@@ -137,25 +128,12 @@ export default function Dashboard() {
         clientsData = fallbackC
       }
 
-      let notifData = n
-      if (notifErr) {
-        console.error('[dashboard] notifications order:', notifErr.message)
-        const { data: fallbackN } = await supabase.from('notifications').select('*').eq('lawyer_id', user.id).limit(6)
-        notifData = fallbackN
-      }
-
       setTeamDocs((docsData as Doc[]) || [])
       setTeamClients((clientsData as { id: string; lawyer_id: string; office_id?: string | null }[]) || [])
-      setNotificacoes((notifData as Notificacao[]) || [])
       setLoading(false)
     }
     void load()
   }, [officeIds.join(','), loadMemberIdsOfScope])
-
-  async function apagarNotificacao(id: string) {
-    setNotificacoes(prev => prev.filter(n => n.id !== id))
-    await supabase.from('notifications').delete().eq('id', id)
-  }
 
   const allDocs = membroFiltro === 'todos'
     ? teamDocs
@@ -209,12 +187,27 @@ export default function Dashboard() {
       </div>
     )
 
-  const docsUsed = lawyer?.docs_trial_used || 0
-  const docsLimit = lawyer?.docs_limit || 5
   const firstName = lawyer?.name?.split(' ')[0] || 'Doutor'
 
   const totalDocs = allDocs.length
   const tempoEconomizado = Math.round(totalDocs * 1.5)
+
+  const beneficiosRapidos = [
+    { key: 'salario-maternidade-rural', label: 'Salário-Maternidade' },
+    { key: 'apos-idade-rural-mulher', label: 'Aposent. Rural' },
+    { key: 'bpc-idoso', label: 'BPC/LOAS' },
+    { key: 'auxilio-incapacidade', label: 'Auxílio-doença' },
+  ] as const
+
+  const acoesRapidas = [
+    { href: '/agentes', icon: Plus, label: 'Novo Documento Rápido' },
+    { href: '/agentes', icon: FileText, label: 'Petição Inicial' },
+    { href: '/jurisprudencia', icon: BookOpenIcon, label: 'Consultar Jurisprudência' },
+    { href: '/analise-previdenciaria', icon: Brain, label: 'Análise Previdenciária' },
+  ] as const
+
+  const heroText = isLight ? '#1E1E1E' : '#fff'
+  const heroMuted = isLight ? '#666' : '#9ca3af'
 
   const stats = [
     { icon: FileText, label: 'Peças Geradas', value: totalDocs, growth: totalDocs > 0 ? `${totalDocs} no total` : 'Comece agora', color: '#D4AF37' },
@@ -225,7 +218,7 @@ export default function Dashboard() {
   ]
 
   return (
-    <div className="max-w-[1400px] mx-auto pb-6">
+    <div className="w-full max-w-none pb-6 px-0">
       {progressoCadastro && (
         <BannerCadastroIncompleto progresso={progressoCadastro} isLight={isLight} />
       )}
@@ -238,191 +231,157 @@ export default function Dashboard() {
           border: isLight ? '1px solid rgba(212,175,55,0.18)' : '1px solid rgba(212,175,55,0.12)',
         }}
       >
-        <div
-          className="absolute inset-0"
-          style={{
-            background: isLight
-              ? 'linear-gradient(to right, rgba(212,175,55,0.22), rgba(255,255,255,1))'
-              : 'linear-gradient(to right, rgba(0,0,0,0.90), rgba(0,0,0,0.35))',
-          }}
-        />
+        <div className="absolute inset-0 pointer-events-none" aria-hidden>
+          {themeMounted && (
+            <img
+              src={isLight ? '/hero-bg-light.png' : '/hero-bg.png'}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover object-center"
+              style={{ opacity: isLight ? 0.35 : 0.45 }}
+            />
+          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              background: isLight
+                ? 'linear-gradient(105deg, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.88) 45%, rgba(255,248,230,0.75) 100%)'
+                : 'linear-gradient(105deg, rgba(10,10,10,0.94) 0%, rgba(10,10,10,0.82) 50%, rgba(10,10,10,0.55) 100%)',
+            }}
+          />
+        </div>
 
-        <div className="relative">
-          <div className="flex flex-col lg:flex-row">
-            <div className="p-6 sm:p-8 lg:p-10 lg:w-1/2">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mb-6"
-              >
-                <h1
-                  className="text-3xl md:text-4xl font-black"
-                  style={{ color: isLight ? '#1E1E1E' : '#fff' }}
-                >
-                  Olá, Dr. {firstName} 👋
-                </h1>
-              </motion.div>
+        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)] gap-5 lg:gap-6 p-6 sm:p-8 lg:p-10 items-stretch">
+          <div className="flex flex-col gap-5 lg:gap-6 min-w-0">
+            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+              <h1 className="text-3xl md:text-4xl font-black" style={{ color: heroText }}>
+                Olá, Dr. {firstName} 👋
+              </h1>
+            </motion.div>
 
-              <GlassCard gold intensity={0.6} style={{ padding: 28, minHeight: 220, height: '100%' }}>
-                <div className="flex items-start gap-3">
-                  <div
-                    className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'rgba(212,175,55,0.18)', border: '1px solid rgba(212,175,55,0.35)' }}
-                  >
-                    <Brain size={26} color="#D4AF37" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-white text-xl">
-                      {totalDocs === 0 ? 'Gere sua primeira petição' : 'Nova petição'}
-                    </h3>
-                    <p className="text-xs mt-1.5 text-gray-400">
-                      Assistente para geração e orientação de peças com IA.
-                    </p>
-                  </div>
-                </div>
-
-                <Link
-                  href="/agentes"
-                  className="mt-8 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3.5 rounded-xl font-bold transition-all hover:brightness-105"
-                  style={{
-                    background: 'var(--form-btn-primary-bg, #D9A21B)',
-                    color: 'var(--form-btn-primary-text, #18213A)',
-                    boxShadow: '0 4px 20px rgba(217,162,27,0.35)',
-                  }}
-                >
-                  Gerar petição <ArrowRight size={16} />
-                </Link>
-              </GlassCard>
-            </div>
-
-            <div
-              className="lg:w-1/2 relative min-h-[240px]"
-              style={{
-                background: themeMounted
-                  ? (isLight ? '#F7F3EA' : '#0A0A0A')
-                  : 'transparent',
-              }}
+            <GlassCard
+              gold
+              intensity={0.6}
+              className="flex-1 min-h-0"
+              style={{ padding: 24 }}
+              contentClassName="flex flex-col h-full"
             >
-              {themeMounted && (
-                <img
-                  src={isLight ? '/hero-bg-light.png' : '/hero-bg.png'}
-                  alt="Hero"
-                  className="absolute inset-0 w-full h-full object-cover"
-                  style={{ opacity: isLight ? 0.9 : 0.7 }}
+              <div className="flex items-start gap-3">
+                <div
+                  className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
+                  style={{ background: 'rgba(212,175,55,0.18)', border: '1px solid rgba(212,175,55,0.35)' }}
+                >
+                  <Brain size={26} color="#D4AF37" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-bold text-xl" style={{ color: heroText }}>
+                    {totalDocs === 0 ? 'Gere sua primeira petição' : 'Nova petição'}
+                  </h3>
+                  <p className="text-xs mt-1.5" style={{ color: heroMuted }}>
+                    Assistente para geração e orientação de peças com IA.
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                href="/agentes"
+                className="mt-5 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3.5 rounded-xl font-bold transition-all hover:brightness-105"
+                style={{
+                  background: 'var(--form-btn-primary-bg, #D9A21B)',
+                  color: 'var(--form-btn-primary-text, #18213A)',
+                  boxShadow: '0 4px 20px rgba(217,162,27,0.35)',
+                }}
+              >
+                Gerar petição <ArrowRight size={16} />
+              </Link>
+
+              <div
+                className="mt-5 pt-4 border-t flex flex-col sm:flex-row sm:flex-wrap gap-2"
+                style={{ borderColor: isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)' }}
+              >
+                <span
+                  className="text-[10px] font-bold tracking-widest w-full sm:w-auto sm:mr-1 self-center"
+                  style={{ color: heroMuted }}
+                >
+                  ATALHOS
+                </span>
+                {beneficiosRapidos.map(({ key, label }) => (
+                  <Link
+                    key={key}
+                    href={`/agentes?agent=${key}`}
+                    className="text-[11px] font-semibold px-3 py-1.5 rounded-lg transition-colors hover:brightness-105 text-center sm:text-left"
+                    style={{
+                      color: isLight ? '#7A5A10' : '#E8C96A',
+                      background: isLight ? 'rgba(212,175,55,0.14)' : 'rgba(212,175,55,0.12)',
+                      border: isLight ? '1px solid rgba(212,175,55,0.35)' : '1px solid rgba(212,175,55,0.22)',
+                    }}
+                  >
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            </GlassCard>
+          </div>
+
+          <GlassCard
+            intensity={0.45}
+            className="flex flex-col min-h-0 h-full"
+            style={{ padding: 16 }}
+            contentClassName="flex flex-col h-full"
+          >
+            <h3 className="font-bold mb-3 text-sm flex-shrink-0" style={{ color: heroText }}>
+              Ações Rápidas
+            </h3>
+            <div className="space-y-2 flex-1 flex flex-col justify-start">
+              {acoesRapidas.map(({ href, icon: Icon, label }) => (
+                <Link
+                  key={label}
+                  href={href}
+                  className="group flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 w-full min-h-[44px]"
+                  style={{ border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.05)' }}
+                >
+                  <div
+                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110"
+                    style={{ background: 'rgba(212,175,55,0.12)' }}
+                  >
+                    <Icon size={15} color="#D4AF37" />
+                  </div>
+                  <span className="text-xs font-medium flex-1 text-left min-w-0" style={{ color: heroText }}>
+                    {label}
+                  </span>
+                  <ArrowRight
+                    size={13}
+                    color={isLight ? '#999' : '#555'}
+                    className="flex-shrink-0 group-hover:translate-x-1 transition-transform"
+                  />
+                </Link>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => setOpenSupport(true)}
+                className="group flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 w-full min-h-[44px] text-left"
+                style={{
+                  border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.05)',
+                  background: 'transparent',
+                }}
+              >
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110"
+                  style={{ background: 'rgba(212,175,55,0.12)' }}
+                >
+                  <Headphones size={15} color="#D4AF37" />
+                </div>
+                <span className="text-xs font-medium flex-1 text-left min-w-0" style={{ color: heroText }}>
+                  Fale com o suporte
+                </span>
+                <ArrowRight
+                  size={13}
+                  color={isLight ? '#999' : '#555'}
+                  className="flex-shrink-0 group-hover:translate-x-1 transition-transform"
                 />
-              )}
+              </button>
             </div>
-          </div>
-
-          {/* Ações Rápidas (desktop) */}
-          <div className="hidden lg:block absolute top-5 right-5 w-[320px]">
-            <GlassCard intensity={0.4} style={{ padding: 16 }}>
-              <h3 className="font-bold text-white mb-3 text-sm">Ações Rápidas</h3>
-              <div className="space-y-2">
-                {[
-                  { href: '/agentes', icon: Plus, label: 'Novo Documento Rápido' },
-                  { href: '/agentes', icon: FileText, label: 'Petição Inicial' },
-                  { href: '/jurisprudencia', icon: BookOpenIcon, label: 'Consultar Jurisprudência' },
-                  { href: '/analise-previdenciaria', icon: Brain, label: 'Análise Previdenciária' },
-                ].map(({ href, icon: Icon, label }) => (
-                  <Link
-                    key={label}
-                    href={href}
-                    className="flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 group"
-                    style={{ border: '1px solid rgba(255,255,255,0.05)' }}
-                  >
-                    <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all group-hover:scale-110"
-                      style={{ background: 'rgba(212,175,55,0.12)' }}
-                    >
-                      <Icon size={15} color="#D4AF37" />
-                    </div>
-                    <span className="text-xs font-medium text-white flex-1">{label}</span>
-                    <ArrowRight
-                      size={13}
-                      color="#555"
-                      className="group-hover:translate-x-1 transition-transform"
-                    />
-                  </Link>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={() => setOpenSupport(true)}
-                  className="flex items-center gap-3 w-full p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5"
-                  style={{ border: '1px solid rgba(255,255,255,0.05)', background: 'transparent' }}
-                >
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all group-hover:scale-110"
-                    style={{ background: 'rgba(212,175,55,0.12)' }}
-                  >
-                    <Headphones size={15} color="#D4AF37" />
-                  </div>
-                  <span className="text-xs font-medium text-white flex-1">Fale com o suporte</span>
-                  <ArrowRight
-                    size={13}
-                    color="#555"
-                    className="transition-transform group-hover:translate-x-1"
-                  />
-                </button>
-              </div>
-            </GlassCard>
-          </div>
-
-          {/* Ações Rápidas (mobile) */}
-          <div className="lg:hidden relative mt-5 px-4 pb-6">
-            <GlassCard intensity={0.4} style={{ padding: 16 }}>
-              <h3 className="font-bold text-white mb-3 text-sm">Ações Rápidas</h3>
-              <div className="space-y-2">
-                {[
-                  { href: '/agentes', icon: Plus, label: 'Novo Documento Rápido' },
-                  { href: '/agentes', icon: FileText, label: 'Petição Inicial' },
-                  { href: '/jurisprudencia', icon: BookOpenIcon, label: 'Consultar Jurisprudência' },
-                  { href: '/analise-previdenciaria', icon: Brain, label: 'Análise Previdenciária' },
-                ].map(({ href, icon: Icon, label }) => (
-                  <Link
-                    key={label}
-                    href={href}
-                    className="flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 group"
-                    style={{ border: '1px solid rgba(255,255,255,0.05)' }}
-                  >
-                    <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all group-hover:scale-110"
-                      style={{ background: 'rgba(212,175,55,0.12)' }}
-                    >
-                      <Icon size={15} color="#D4AF37" />
-                    </div>
-                    <span className="text-xs font-medium text-white flex-1">{label}</span>
-                    <ArrowRight
-                      size={13}
-                      color="#555"
-                      className="group-hover:translate-x-1 transition-transform"
-                    />
-                  </Link>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={() => setOpenSupport(true)}
-                  className="flex items-center gap-3 w-full p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5"
-                  style={{ border: '1px solid rgba(255,255,255,0.05)', background: 'transparent' }}
-                >
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all group-hover:scale-110"
-                    style={{ background: 'rgba(212,175,55,0.12)' }}
-                  >
-                    <Headphones size={15} color="#D4AF37" />
-                  </div>
-                  <span className="text-xs font-medium text-white flex-1">Fale com o suporte</span>
-                  <ArrowRight
-                    size={13}
-                    color="#555"
-                    className="transition-transform group-hover:translate-x-1"
-                  />
-                </button>
-              </div>
-            </GlassCard>
-          </div>
+          </GlassCard>
         </div>
       </div>
 
@@ -507,98 +466,27 @@ export default function Dashboard() {
       </motion.div>
 
       {/* PLANO + NOTIFICAÇÕES */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <GlassCard gold intensity={0.5} style={{ padding: 20, height: '100%' }}>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles size={16} color="#D4AF37" />
-                <h3 className="font-bold text-white text-sm">Plano Atual</h3>
-              </div>
-              <span
-                className="text-[8px] px-2 py-0.5 rounded-full font-bold capitalize"
-                style={{ background: 'rgba(212,175,55,0.2)', color: '#D4AF37' }}
-              >
-                {lawyer?.plan}
-              </span>
-            </div>
-            <div className="font-bold text-white mb-0.5">Plano Profissional</div>
-            <p className="text-[10px] text-gray-400 mb-3">Acesso completo a todos os recursos</p>
-            <div className="flex justify-between text-[10px] mb-1.5">
-              <span className="text-gray-400">Uso de documentos</span>
-              <span className="text-white font-bold">
-                {docsUsed} / {docsLimit}
-              </span>
-            </div>
-            <div className="w-full h-2 rounded-full mb-3" style={{ background: 'rgba(255,255,255,0.06)' }}>
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${Math.min((docsUsed / docsLimit) * 100, 100)}%`,
-                  background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] text-gray-500">Renova em 25 dias</span>
-              <Link
-                href="/assinatura"
-                className="text-[10px] px-3 py-1.5 rounded-lg font-bold"
-                style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
-              >
-                Gerenciar Plano
-              </Link>
-            </div>
-          </GlassCard>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 items-stretch">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col"
+        >
+          <CardPlanoAtual
+            lawyer={lawyer}
+            docs={teamDocs}
+            membros={membros}
+            isLight={isLight}
+          />
         </motion.div>
 
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <GlassCard intensity={0.4} style={{ padding: 20, height: '100%' }}>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-white text-sm flex items-center gap-2">
-                <Bell size={14} color="#D4AF37" /> Notificações
-              </h3>
-              {notificacoes.length > 0 && (
-                <span className="text-[10px]" style={{ color: '#666' }}>
-                  {notificacoes.length}
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-2" style={{ maxHeight: 280, overflow: 'auto', paddingRight: 4 }}>
-              {notificacoes.length === 0 ? (
-                <div className="text-center py-6 text-xs" style={{ color: '#666' }}>
-                  Nenhuma notificação
-                </div>
-              ) : (
-                notificacoes.map((n) => {
-                  const cor = n.type === 'success' ? '#22C55E' : n.type === 'warning' ? '#EF4444' : '#D4AF37'
-                  return (
-                    <div
-                      key={n.id}
-                      className="flex items-center gap-2.5 p-2 rounded-lg transition-colors group hover:bg-[rgba(212,175,55,0.05)]"
-                    >
-                      <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: cor }} />
-                      <span className="text-xs text-gray-300 flex-1 truncate">{n.title}</span>
-                      <span className="text-[9px] text-gray-600 flex-shrink-0">
-                        {new Date(n.created_at).toLocaleDateString('pt-BR')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => apagarNotificacao(n.id)}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 p-1 rounded"
-                        style={{ color: '#EF4444' }}
-                        aria-label="Excluir notificação"
-                        title="Excluir notificação"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          </GlassCard>
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="flex flex-col"
+        >
+          <CardNotificacoes isLight={isLight} />
         </motion.div>
       </div>
 

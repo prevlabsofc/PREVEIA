@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { BackButton } from '@/components/BackButton'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
@@ -51,6 +52,7 @@ import {
 } from '@/lib/validar-form-peticao'
 import { normalizarEstiloPeticao, type EstiloPeticao } from '@/lib/peticao-export'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaAlt } from '@/lib/dashboard-keyboard'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -331,7 +333,26 @@ export default function IAPage() {
       setActiveId(data.id)
       resetPeticaoLocal()
     }
+    requestAnimationFrame(() => inputRef.current?.focus())
   }
+
+  useEffect(() => {
+    function onNovaPedida() {
+      void novaConversa()
+    }
+    window.addEventListener(IA_NOVA_CONVERSA_EVENT, onNovaPedida)
+    return () => window.removeEventListener(IA_NOVA_CONVERSA_EVENT, onNovaPedida)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handler estável o suficiente para atalho global
+  }, [userId])
+
+  useEffect(() => {
+    if (!userId) return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('nova') !== '1') return
+    window.history.replaceState(null, '', '/ia')
+    void novaConversa()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId])
 
   async function apagarConversa(id: string) {
     await supabase.from('ia_conversations').delete().eq('id', id)
@@ -1110,15 +1131,28 @@ export default function IAPage() {
   )
 
   return (
-    <PageContainer variant="app" title={<span className="text-gradient-gold">IA Geral</span>} contentClassName="flex flex-row gap-4">
-      <div className="w-64 flex-shrink-0 flex flex-col min-h-0">
-        <button onClick={novaConversa} className="btn-gold flex items-center justify-center gap-2 py-3 rounded-xl text-sm mb-3 flex-shrink-0">
-          <Plus size={16}/> Nova Conversa
-        </button>
+    <PageContainer
+      variant="app"
+      hideBack
+      contentClassName="flex flex-row gap-4 min-h-0"
+    >
+      {/* ESQUERDA ~300px — voltar + nova conversa + histórico */}
+      <div className="w-[300px] flex-shrink-0 flex flex-col min-h-0">
+        <div className="flex items-center gap-2 mb-2 flex-shrink-0">
+          <BackButton iconOnly />
+          <button
+            type="button"
+            onClick={() => void novaConversa()}
+            title={`Nova conversa · ${shortcutNovaConversaIa()} · ${shortcutNovaConversaIaAlt()}`}
+            className="btn-gold flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm"
+          >
+            <Plus size={16} /> Nova conversa
+          </button>
+        </div>
         <GlassCard
           intensity={0.2}
           style={{ padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
-          contentClassName="flex flex-1 flex-col min-h-0 p-3"
+          contentClassName="flex flex-1 flex-col min-h-0 p-3 overflow-y-auto"
         >
           <HistoricoConversas
             conversas={conversas}
@@ -1134,6 +1168,7 @@ export default function IAPage() {
         </GlassCard>
       </div>
 
+      {/* CENTRO — conversa em toda a largura restante */}
       <div className="flex-1 flex flex-col min-h-0 min-w-0">
         <GlassCard
           intensity={0.2}
@@ -1142,14 +1177,14 @@ export default function IAPage() {
         >
           <div ref={messagesScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6">
             {isEmptyState ? (
-              <div className="h-full flex flex-col items-center justify-center text-center px-4">
+              <div className="h-full w-full flex flex-col items-center justify-center text-center px-4">
                 <motion.div
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
                   style={{ background: 'rgba(212,175,55,0.12)', border: '1px solid rgba(212,175,55,0.25)' }}
                 >
-                  <Sparkles size={30} color="#D4AF37"/>
+                  <Sparkles size={30} color="#D4AF37" />
                 </motion.div>
                 <h2 className="text-xl font-bold mb-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
                   IA Consultora Jurídica
@@ -1188,8 +1223,8 @@ export default function IAPage() {
                         }
                       >
                         {chip === CHIP_GERAR_PETICAO
-                          ? <FileText size={12} className="flex-shrink-0 mt-0.5" style={{ color: 'inherit' }}/>
-                          : <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5"/>}
+                          ? <FileText size={12} className="flex-shrink-0 mt-0.5" style={{ color: 'inherit' }} />
+                          : <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5" />}
                         <span>{chip}</span>
                       </button>
                     ))}
@@ -1197,94 +1232,70 @@ export default function IAPage() {
                 </div>
               </div>
             ) : (
-              <div className={`flex gap-4 mx-auto ${showPeticaoSide ? 'max-w-6xl' : 'max-w-4xl'}`}>
-                <div className="flex-1 min-w-0 space-y-4">
-                  {messages.map((msg, i) => (
-                    <div
-                      key={i}
-                      id={`msg-${i}`}
-                      className={`flex scroll-mt-6 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                    >
-                      {isFormStepMessage(msg) ? (
-                        <PeticaoFormStepView
-                          data={msg.formStep}
-                          isLight={isLight}
-                          clientes={clientes}
-                          formErrors={petErrors}
-                          imagensPreview={imagensPreview}
-                          cepLoading={cepLoading}
-                          subsecaoManual={subsecaoManual}
-                          streaming={petStreaming && i === messages.length - 1}
-                          handlers={handlers}
-                          liveForm={petForm}
-                          liveProvas={petProvas}
-                          liveContexto={petContexto}
-                          liveObs={petObs}
-                          liveCor={petCor}
-                          liveEstilo={petEstilo}
-                          liveClientId={petClientId}
-                          oabs={lawyerOabs}
-                        />
-                      ) : (
-                        <div className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${msg.role === 'user' ? 'whitespace-pre-wrap' : ''}`} style={{
-                          background: msg.role === 'user' ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))' : (isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.03)'),
-                          border: msg.role === 'user' ? '1px solid rgba(212,175,55,0.25)' : `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'}`,
-                          color: isLight ? '#1E1E1E' : '#ddd',
-                        }}>
-                          {msg.role === 'assistant' && msg.content ? (
-                            <MarkdownMessage
-                              content={msg.content}
-                              isLight={isLight}
-                              streaming={loading && i === messages.length - 1}
-                              fontes
-                            />
-                          ) : (
-                            msg.content || (loading && i === messages.length - 1 && <Loader2 size={16} className="animate-spin"/>)
-                          )}
-                          {msg.role === 'assistant' && msg.content && (
-                            <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3"/>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {showPeticaoSide && (
-                  <aside
-                    className={`sticky top-4 self-start flex-shrink-0 hidden lg:flex flex-col gap-3 ${
-                      previewCollapsed ? 'w-10' : 'w-72 xl:w-80'
-                    }`}
-                    aria-label="Progresso e prévia da petição"
-                    style={{ maxHeight: 'calc(100vh - 200px)' }}
+              <div className="w-full min-w-0 space-y-4">
+                {messages.map((msg, i) => (
+                  <div
+                    key={i}
+                    id={`msg-${i}`}
+                    className={`flex scroll-mt-6 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
-                    {!previewCollapsed && showChecklist && (
-                      <PeticaoChecklist
-                        items={checklistItems}
-                        current={fluxoAtivo?.step || null}
-                        doneIds={doneSteps}
+                    {isFormStepMessage(msg) ? (
+                      <PeticaoFormStepView
+                        data={msg.formStep}
                         isLight={isLight}
-                        variant="vertical"
+                        clientes={clientes}
+                        formErrors={petErrors}
+                        imagensPreview={imagensPreview}
+                        cepLoading={cepLoading}
+                        subsecaoManual={subsecaoManual}
+                        streaming={petStreaming && i === messages.length - 1}
+                        handlers={handlers}
+                        liveForm={petForm}
+                        liveProvas={petProvas}
+                        liveContexto={petContexto}
+                        liveObs={petObs}
+                        liveCor={petCor}
+                        liveEstilo={petEstilo}
+                        liveClientId={petClientId}
+                        oabs={lawyerOabs}
                       />
+                    ) : (
+                      <div
+                        className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${msg.role === 'user' ? 'whitespace-pre-wrap' : ''}`}
+                        style={{
+                          background:
+                            msg.role === 'user'
+                              ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))'
+                              : isLight
+                                ? 'rgba(0,0,0,0.04)'
+                                : 'rgba(255,255,255,0.03)',
+                          border:
+                            msg.role === 'user'
+                              ? '1px solid rgba(212,175,55,0.25)'
+                              : `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'}`,
+                          color: isLight ? '#1E1E1E' : '#ddd',
+                        }}
+                      >
+                        {msg.role === 'assistant' && msg.content ? (
+                          <MarkdownMessage
+                            content={msg.content}
+                            isLight={isLight}
+                            streaming={loading && i === messages.length - 1}
+                            fontes
+                          />
+                        ) : (
+                          msg.content ||
+                          (loading && i === messages.length - 1 && (
+                            <Loader2 size={16} className="animate-spin" />
+                          ))
+                        )}
+                        {msg.role === 'assistant' && msg.content && (
+                          <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3" />
+                        )}
+                      </div>
                     )}
-                    <div className="flex-1 min-h-0 overflow-hidden">
-                      <PetitionLivePreview
-                        formData={petForm}
-                        adv={advPeticao}
-                        streamingText={streamPreviewText || fluxoAtivo?.resultText || ''}
-                        streaming={petStreaming}
-                        isLight={isLight}
-                        estilo={petEstilo}
-                        corPeticao={petCor}
-                        agentType={agentMeta?.key || fluxoAtivo?.agentKey || null}
-                        collapsed={previewCollapsed}
-                        onToggleCollapse={() => setPreviewCollapsed(v => !v)}
-                        compact
-                        className="h-full max-h-[calc(100vh-280px)]"
-                      />
-                    </div>
-                  </aside>
-                )}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1302,7 +1313,7 @@ export default function IAPage() {
                 boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
               }}
             >
-              <ArrowDown size={11}/> Mensagens recentes
+              <ArrowDown size={11} /> Mensagens recentes
             </button>
           )}
 
@@ -1311,7 +1322,7 @@ export default function IAPage() {
             style={{ borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'}` }}
           >
             {!isEmptyState && (
-              <div className="flex gap-2 max-w-3xl mx-auto mb-2 overflow-x-auto items-center">
+              <div className="flex gap-2 mb-2 overflow-x-auto items-center">
                 <button
                   type="button"
                   onClick={() => enviar(CHIP_GERAR_PETICAO)}
@@ -1324,7 +1335,7 @@ export default function IAPage() {
                     boxShadow: '0 2px 12px rgba(217,162,27,0.35)',
                   }}
                 >
-                  <FileText size={12}/> {CHIP_GERAR_PETICAO}
+                  <FileText size={12} /> {CHIP_GERAR_PETICAO}
                 </button>
                 {showPeticaoSide && (
                   <button
@@ -1337,23 +1348,29 @@ export default function IAPage() {
                     }}
                     onClick={() => setPreviewDrawerOpen(true)}
                   >
-                    <Eye size={11}/> Ver prévia
+                    <Eye size={11} /> Ver prévia
                   </button>
                 )}
               </div>
             )}
             <div
-              className="flex items-center gap-2 max-w-3xl mx-auto rounded-2xl p-1 transition-all duration-300"
-              style={isEmptyState ? {
-                boxShadow: '0 0 0 2px rgba(212,175,55,0.35), 0 0 24px rgba(212,175,55,0.15)',
-                animation: 'glow-pulse 2.5s ease-in-out infinite',
-              } : undefined}
+              className="flex items-center gap-2 w-full rounded-2xl p-1 transition-all duration-300"
+              style={
+                isEmptyState
+                  ? {
+                      boxShadow: '0 0 0 2px rgba(212,175,55,0.35), 0 0 24px rgba(212,175,55,0.15)',
+                      animation: 'glow-pulse 2.5s ease-in-out infinite',
+                    }
+                  : undefined
+              }
             >
               <input
                 ref={inputRef}
                 value={input}
                 onChange={e => setInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') enviar() }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') enviar()
+                }}
                 placeholder={
                   fluxoAtivo
                     ? 'Envie dados em texto livre (ex.: cliente Maria, CPF…) ou continue nas caixinhas'
@@ -1373,22 +1390,72 @@ export default function IAPage() {
                 animate={isEmptyState && input.trim() ? { scale: [1, 1.06, 1] } : { scale: 1 }}
                 transition={{ duration: 1.5, repeat: isEmptyState && input.trim() ? Infinity : 0 }}
               >
-                {loading || petStreaming ? <Loader2 size={18} className="animate-spin"/> : <Send size={18}/>}
+                {loading || petStreaming ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
               </motion.button>
             </div>
             {(loading || petStreaming) && (
               <p className="text-center text-[10px] mt-2" style={{ color: '#888' }}>
-                Pressione <kbd className="px-1.5 py-0.5 rounded text-[9px]" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>Esc</kbd> para cancelar
+                Pressione{' '}
+                <kbd
+                  className="px-1.5 py-0.5 rounded text-[9px]"
+                  style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}
+                >
+                  Esc
+                </kbd>{' '}
+                para cancelar
               </p>
             )}
             {isEmptyState && !loading && (
               <p className="text-center text-[10px] mt-2" style={{ color: '#666' }}>
-                Pressione <kbd className="px-1.5 py-0.5 rounded text-[9px]" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}>Enter</kbd> para enviar
+                Pressione{' '}
+                <kbd
+                  className="px-1.5 py-0.5 rounded text-[9px]"
+                  style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}
+                >
+                  Enter
+                </kbd>{' '}
+                para enviar
               </p>
             )}
           </div>
         </GlassCard>
       </div>
+
+      {/* DIREITA ~360px — progresso + prévia (só no fluxo de petição) */}
+      {showPeticaoSide && (
+        <aside
+          className={`hidden lg:flex flex-col gap-3 min-h-0 flex-shrink-0 ${
+            previewCollapsed ? 'w-10' : 'w-[360px]'
+          }`}
+          aria-label="Progresso e prévia da petição"
+        >
+          {!previewCollapsed && showChecklist && (
+            <PeticaoChecklist
+              items={checklistItems}
+              current={fluxoAtivo?.step || null}
+              doneIds={doneSteps}
+              isLight={isLight}
+              variant="vertical"
+            />
+          )}
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <PetitionLivePreview
+              formData={petForm}
+              adv={advPeticao}
+              streamingText={streamPreviewText || fluxoAtivo?.resultText || ''}
+              streaming={petStreaming}
+              isLight={isLight}
+              estilo={petEstilo}
+              corPeticao={petCor}
+              agentType={agentMeta?.key || fluxoAtivo?.agentKey || null}
+              collapsed={previewCollapsed}
+              onToggleCollapse={() => setPreviewCollapsed(v => !v)}
+              compact
+              className="h-full"
+            />
+          </div>
+        </aside>
+      )}
 
       {previewDrawerOpen && showPeticaoSide && (
         <div

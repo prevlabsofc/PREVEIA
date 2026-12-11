@@ -9,6 +9,10 @@ import { useEscapeKey } from '@/lib/use-escape-key'
 import * as XLSX from 'xlsx'
 import { jsPDF } from 'jspdf'
 import { ClientesViewSelector, useViewMode } from '@/components/clientes/ClientesViewSelector'
+import {
+  AvisoCpfDuplicado,
+  ClientesDuplicadosBanner,
+} from '@/components/clientes/ClientesDuplicadosBanner'
 import { PageContainer } from '@/components/layout/PageContainer'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
@@ -18,6 +22,8 @@ import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
 import {
   fetchClientsByLawyer,
 } from '@/lib/clients-schema'
+import { cpfDigitos } from '@/lib/clientes-cpf'
+import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { isClienteArquivado } from '@/lib/client-archive'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
@@ -80,6 +86,9 @@ export default function ClientesPage() {
   const [viewMode, setViewMode] = useViewMode()
   const [showExportMenu, setShowExportMenu] = useState(false)
   const exportMenuRef = useRef<HTMLDivElement>(null)
+  const [cpfDuplicado, setCpfDuplicado] = useState<{ id: string; name?: string | null } | null>(null)
+  const [importDup, setImportDup] = useState<{ id: string; name: string } | null>(null)
+  const [bannerKey, setBannerKey] = useState(0)
 
   useEscapeKey(showModal, () => setShowModal(false))
 
@@ -179,14 +188,42 @@ export default function ClientesPage() {
   async function handleSave() {
     if (!validateForm()) return
     setSaving(true)
+    setCpfDuplicado(null)
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    if (!user) {
+      setSaving(false)
+      return
+    }
+
+    const cpfNorm = cpfDigitos(form.cpf)
+    const { data: lawyerRow } = await supabase
+      .from('lawyers')
+      .select('office_id')
+      .eq('id', user.id)
+      .maybeSingle()
+    const officeId = (lawyerRow?.office_id as string | null) ?? null
+
+    try {
+      const existente = await buscarClientePorCpfNoEscritorio(supabase, {
+        cpf: cpfNorm,
+        officeId,
+        lawyerId: user.id,
+      })
+      if (existente) {
+        setCpfDuplicado({ id: existente.id, name: existente.name })
+        setErrors((e) => ({ ...e, cpf: 'Já existe um cliente com este CPF' }))
+        setSaving(false)
+        return
+      }
+    } catch (err) {
+      console.error('[clientes] checagem CPF falhou:', err)
+    }
 
     // Preferência: somente colunas reais de `clients`.
-    const payload = {
+    const payload: Record<string, unknown> = {
       lawyer_id: user.id,
       name: form.name,
-      cpf: form.cpf.replace(/\D/g, ''),
+      cpf: cpfNorm,
       rg: form.rg || null,
       birth_date: form.birth_date || null,
       phone: form.phone,
@@ -205,6 +242,7 @@ export default function ClientesPage() {
       notes: form.notes,
       status: 'active',
     }
+    if (officeId) payload.office_id = officeId
 
     const { data: inserted, error } = await supabase
       .from('clients')
@@ -212,6 +250,19 @@ export default function ClientesPage() {
       .select('id')
       .maybeSingle()
     if (error) {
+      if (/unique|duplicate|clients_office_cpf|clients_lawyer_id_cpf/i.test(error.message)) {
+        try {
+          const existente = await buscarClientePorCpfNoEscritorio(supabase, {
+            cpf: cpfNorm,
+            officeId,
+            lawyerId: user.id,
+          })
+          if (existente) setCpfDuplicado({ id: existente.id, name: existente.name })
+        } catch { /* ignore */ }
+        setErrors((e) => ({ ...e, cpf: 'Já existe um cliente com este CPF' }))
+        setSaving(false)
+        return
+      }
       // Fallback: base sem colunas novas (rua/numero/bairro/sexo) ainda
       if (/rua|numero|bairro|sexo/i.test(error.message)) {
         const retryPayload: Record<string, unknown> = { ...payload }
@@ -229,6 +280,7 @@ export default function ClientesPage() {
         }
         await loadClients()
         setShowModal(false)
+        setCpfDuplicado(null)
         setForm({
           name: '', cpf: '', rg: '', birth_date: '', phone: '',
           whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
@@ -279,50 +331,92 @@ export default function ClientesPage() {
     if (!file) return
     setImporting(true)
     setImportMsg('')
+    setImportDup(null)
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) throw new Error('not authenticated')
+      const { data: lawyerRow } = await supabase
+        .from('lawyers')
+        .select('office_id')
+        .eq('id', user.id)
+        .maybeSingle()
+      const officeId = (lawyerRow?.office_id as string | null) ?? null
       const text = await file.text()
       const lines = text.split('\n').filter(l => l.trim())
       const headers = lines[0].split(',').map(h => h.trim().toLowerCase())
       const rows = lines.slice(1)
       let count = 0
+      let skippedDup = 0
+      const dupLinks: { id: string; name: string; cpf: string }[] = []
       for (const row of rows) {
         const cols = row.split(',').map(c => c.trim())
         const obj: any = {}
         headers.forEach((h, i) => { obj[h] = cols[i] || '' })
         if (obj.nome && obj.cpf) {
-          await supabase.from('clients').insert({
+          const cpfNorm = cpfDigitos(obj.cpf)
+          const existente = await buscarClientePorCpfNoEscritorio(supabase, {
+            cpf: cpfNorm,
+            officeId,
+            lawyerId: user.id,
+          })
+          if (existente) {
+            skippedDup++
+            if (dupLinks.length < 5) {
+              dupLinks.push({
+                id: existente.id,
+                name: existente.name || obj.nome,
+                cpf: cpfNorm,
+              })
+            }
+            continue
+          }
+          const insertPayload: Record<string, unknown> = {
             lawyer_id: user.id,
             name: obj.nome || obj.name,
-            cpf: obj.cpf,
+            cpf: cpfNorm,
             phone: obj.telefone || obj.phone || obj.whatsapp || '',
             whatsapp: obj.whatsapp || obj.telefone || obj.phone || '',
             email: obj.email || '',
             address: obj.endereco || obj.endereço || '',
             notes: obj.historico || obj.observacoes || obj.notas || '',
             status: 'active',
-          })
-          if (obj.processo || obj.numero_processo) {
-            const { data: cli } = await supabase.from('clients').select('id').eq('lawyer_id', user.id).eq('cpf', obj.cpf).single()
-            if (cli) {
-              await supabase.from('processos').insert({
-                lawyer_id: user.id,
-                numero: obj.processo || obj.numero_processo,
-                tribunal:
-                  obj.tribunal ||
-                  trfPorUf(String(obj.uf || obj.estado || obj.state || '')) ||
-                  '',
-                cliente: obj.nome,
-                cliente_id: cli.id,
-                obs: obj.historico || '',
-              })
+          }
+          if (officeId) insertPayload.office_id = officeId
+          const { data: novo, error: insErr } = await supabase
+            .from('clients')
+            .insert(insertPayload)
+            .select('id')
+            .maybeSingle()
+          if (insErr) {
+            if (/unique|duplicate/i.test(insErr.message)) {
+              skippedDup++
+              continue
             }
+            throw insErr
+          }
+          if ((obj.processo || obj.numero_processo) && novo?.id) {
+            await supabase.from('processos').insert({
+              lawyer_id: user.id,
+              numero: obj.processo || obj.numero_processo,
+              tribunal:
+                obj.tribunal ||
+                trfPorUf(String(obj.uf || obj.estado || obj.state || '')) ||
+                '',
+              cliente: obj.nome,
+              cliente_id: novo.id,
+              obs: obj.historico || '',
+            })
           }
           count++
         }
       }
-      setImportMsg(`${count} clientes importados com sucesso!`)
+      let msg = `${count} clientes importados com sucesso!`
+      if (skippedDup > 0) {
+        msg += ` ${skippedDup} ignorado(s): já existe cliente com este CPF.`
+        if (dupLinks[0]) setImportDup({ id: dupLinks[0].id, name: dupLinks[0].name })
+      }
+      setImportMsg(msg)
+      setBannerKey((k) => k + 1)
       const clientesAtualizados = await fetchClientsByLawyer(supabase, user.id)
       setClients(clientesAtualizados)
     } catch {
@@ -462,7 +556,18 @@ export default function ClientesPage() {
               <Upload size={15} /> Importar CSV
             </button>
             {importMsg && (
-              <p className="text-xs mt-2" style={{ color: importMsg.includes('sucesso') ? '#22C55E' : '#EF4444' }}>{importMsg}</p>
+              <div className="mt-2 space-y-1">
+                <p className="text-xs" style={{ color: importMsg.includes('Erro') ? '#EF4444' : '#22C55E' }}>{importMsg}</p>
+                {importDup && (
+                  <Link
+                    href={`/clientes/${importDup.id}`}
+                    className="inline-flex text-[11px] font-bold hover:underline"
+                    style={{ color: '#D4AF37' }}
+                  >
+                    Abrir ficha — {importDup.name}
+                  </Link>
+                )}
+              </div>
             )}
           </div>
           <button onClick={() => setShowModal(true)}
@@ -473,6 +578,14 @@ export default function ClientesPage() {
         </div>
       }
     >
+      <ClientesDuplicadosBanner
+        key={bannerKey}
+        isLight={isLight}
+        onMerged={() => {
+          void loadClients()
+          setBannerKey((k) => k + 1)
+        }}
+      />
 
       {/* FILTROS + BUSCA */}
       <div className="flex items-center gap-4 mb-6 flex-wrap">
@@ -579,7 +692,7 @@ export default function ClientesPage() {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
           {filtered.map((client, i) => {
             const zona = zonaColors[client.zone as keyof typeof zonaColors] || zonaColors.rural
             return (
@@ -727,12 +840,25 @@ export default function ClientesPage() {
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5"
                       style={{ color: 'rgba(212,175,55,0.7)' }}>CPF*</label>
                     <input type="text" value={form.cpf} placeholder="000.000.000-00" maxLength={14}
-                      style={{ ...inputStyle, borderColor: errors.cpf ? '#EF4444' : 'rgba(212,175,55,0.2)' }}
-                      onChange={e => setForm(p => ({ ...p, cpf: mascaraCPF(e.target.value) }))} spellCheck={true} />
+                      style={{ ...inputStyle, borderColor: errors.cpf || cpfDuplicado ? '#EF4444' : 'rgba(212,175,55,0.2)' }}
+                      onChange={e => {
+                        setCpfDuplicado(null)
+                        setForm(p => ({ ...p, cpf: mascaraCPF(e.target.value) }))
+                      }} spellCheck={true} />
                     {errors.cpf && (
                       <p className="text-xs mt-1 flex items-center gap-1" style={{ color: '#EF4444' }}>
                         <AlertCircle size={11} /> {errors.cpf}
                       </p>
+                    )}
+                    {cpfDuplicado && (
+                      <div className="mt-2">
+                        <AvisoCpfDuplicado
+                          clienteId={cpfDuplicado.id}
+                          clienteNome={cpfDuplicado.name}
+                          isLight={isLight}
+                          onDismiss={() => setCpfDuplicado(null)}
+                        />
+                      </div>
                     )}
                   </div>
                   <div>

@@ -968,7 +968,9 @@ export function FormularioSmRural({
             )}
           </button>
         </div>
-      ) : null}
+      ) : (
+        <div className="pb-6" aria-hidden />
+      )}
     </div>
   )
 }

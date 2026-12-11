@@ -203,7 +203,7 @@ export default function EquipePage() {
       {!semEscritorio && (
         <>
           {/* STATS DO ESCRITÓRIO */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <div className="grid gap-4 mb-6" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
             {([
               { icon: Users, label: 'Membros', value: members.length, color: '#D4AF37', tipo: 'membros' as MetricaTipo },
               { icon: FileText, label: 'Total de Petições', value: totalDocs, color: '#3B82F6', tipo: 'peticoes' as MetricaTipo },
@@ -284,7 +284,7 @@ export default function EquipePage() {
               <Users size={18} color="#D4AF37"/>
               <h3 className="font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Membros do Escritório ({members.length})</h3>
             </div>
-            <div className="space-y-3">
+            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
               {members.map((m) => {
                 const memberStats = stats[m.id] || { docs: 0, docs30d: 0, clients: 0, tarefas30d: 0 }
                 const docsPercent = m.docs_limit ? Math.min((m.docs_trial_used / m.docs_limit) * 100, 100) : 0

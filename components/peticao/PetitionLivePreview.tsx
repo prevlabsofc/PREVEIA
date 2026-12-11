@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Expand, Minimize2, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
@@ -55,6 +55,8 @@ export function PetitionLivePreview({
   compact = false,
 }: Props) {
   const [expanded, setExpanded] = useState(false)
+  const [logoSrc, setLogoSrc] = useState<string | null>(null)
+  const [logoFailed, setLogoFailed] = useState(false)
   const hasStream = Boolean(streamingText?.trim()) || streaming
 
   const enderecoCompleto = useMemo(() => {
@@ -74,12 +76,57 @@ export function PetitionLivePreview({
       formData.estado_civil)
 
   const subsecao = dash(formData.subsecao_judiciaria)
-  const logo = adv?.logo_url || null
   const escritorioNome = adv?.office_name || adv?.name || 'Escritório'
   const muted = isLight ? '#6B6457' : '#8E8E8E'
   const ink = isLight ? '#18213A' : '#F5F3EA'
   const paper = isLight ? '#FFFEFA' : '#14120E'
   const border = isLight ? '#EADFC4' : 'rgba(212,175,55,0.22)'
+
+  // Mesma origem do PDF: data URL ou proxy /api/logo-data-url; se falhar, some a imagem.
+  useEffect(() => {
+    let cancelled = false
+    setLogoFailed(false)
+
+    async function resolveLogo() {
+      const raw = String(adv?.logo_url || '').trim()
+      if (!raw) {
+        setLogoSrc(null)
+        return
+      }
+      if (raw.startsWith('data:image/')) {
+        setLogoSrc(raw)
+        return
+      }
+      if (!/^https?:\/\//i.test(raw)) {
+        setLogoSrc(null)
+        return
+      }
+      try {
+        const res = await fetch('/api/logo-data-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: raw }),
+        })
+        if (!res.ok) {
+          if (!cancelled) setLogoSrc(null)
+          return
+        }
+        const json = (await res.json().catch(() => ({}))) as { dataUrl?: string }
+        if (cancelled) return
+        if (json.dataUrl?.startsWith('data:image/')) setLogoSrc(json.dataUrl)
+        else setLogoSrc(null)
+      } catch {
+        if (!cancelled) setLogoSrc(null)
+      }
+    }
+
+    void resolveLogo()
+    return () => {
+      cancelled = true
+    }
+  }, [adv?.logo_url])
+
+  const showLogo = Boolean(logoSrc) && !logoFailed
 
   if (collapsed) {
     return (
@@ -164,23 +211,17 @@ export function PetitionLivePreview({
               boxShadow: isLight ? '0 1px 4px rgba(0,0,0,0.06)' : 'none',
             }}
           >
-            {/* Cabeçalho / logo */}
+            {/* Cabeçalho / logo — nunca exibe ícone de imagem quebrada */}
             <header className="flex items-start gap-3 mb-4 pb-3" style={{ borderBottom: `1px solid ${border}` }}>
-              {logo ? (
+              {showLogo ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={logo}
-                  alt="Logo"
+                  src={logoSrc!}
+                  alt=""
                   style={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 6 }}
+                  onError={() => setLogoFailed(true)}
                 />
-              ) : (
-                <div
-                  className="w-10 h-10 rounded-md flex items-center justify-center text-[9px] font-bold"
-                  style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
-                >
-                  LOGO
-                </div>
-              )}
+              ) : null}
               <div className="min-w-0">
                 <div className="font-bold text-xs truncate">{dash(escritorioNome)}</div>
                 <div style={{ color: muted, fontSize: 10 }}>

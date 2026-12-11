@@ -829,15 +829,27 @@ html.light input[type='date'] {
 }
 
 .peticao-form-footer {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 12px;
-  position: sticky;
-  bottom: 0;
+  flex-shrink: 0;
+  position: relative;
   z-index: 5;
-  padding: 12px 0 4px;
-  margin-top: 4px;
-  background: linear-gradient(to top, var(--form-bg) 70%, transparent);
+  padding: 14px 24px;
+  margin-top: 0;
+  background: var(--form-bg, #FBF7EE);
+  border-top: 1px solid var(--form-border, rgba(0, 0, 0, 0.08));
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+}
+
+.peticao-form-footer > * {
+  flex: 1;
+  min-width: 0;
+}
+
+html:not(.light) .peticao-form-footer {
+  background: var(--form-bg, #000000);
+  border-top-color: var(--form-border, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
 }
 
 .peticao-btn-secondary {

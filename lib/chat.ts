@@ -82,17 +82,35 @@ export function nomeConversa(
   return outro?.name || 'Conversa privada'
 }
 
-/** Rótulo de cargo legível. */
+/** Rótulo de cargo legível (legado office_members.role / lawyers.office_role). */
 export function rotuloCargoChat(cargo: string | null | undefined): string {
+  if (!cargo) return ''
+  const key = cargo.trim().toLowerCase()
   const mapa: Record<string, string> = {
     socio: 'Sócio',
     advogado: 'Advogado',
     secretaria: 'Secretária',
     estagiario: 'Estagiário',
-    dono: 'Dono',
+    dono: 'CEO / Dono',
+    owner: 'CEO / Dono',
     gestor: 'Gestor',
+    member: 'Membro',
+    membro: 'Membro',
   }
-  return cargo ? (mapa[cargo] ?? cargo) : ''
+  return mapa[key] ?? cargo
+}
+
+/** Prefere nome do cargo em office_roles; evita confundir todos com CEO/Dono. */
+export function cargoExibicaoMembro(opts: {
+  roleNome?: string | null
+  membershipRole?: string | null
+  legacyRole?: string | null
+}): string {
+  const nome = opts.roleNome?.trim()
+  if (nome) return nome
+  const fromMembership = rotuloCargoChat(opts.membershipRole)
+  if (fromMembership && fromMembership !== 'Membro') return fromMembership
+  return rotuloCargoChat(opts.legacyRole)
 }
 
 /** Separador de data nas mensagens: Hoje / Ontem / DD/MM. */

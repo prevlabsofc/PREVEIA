@@ -16,6 +16,7 @@ import {
   Loader2 as Loader,
   Scale,
   Eye,
+  FileText,
 } from 'lucide-react'
 import {
   FormSection,
@@ -70,6 +71,7 @@ import {
 import {
   AREAS_AGENTES as AREAS,
   GRUPOS_AGENTES,
+  encontrarAgenteNoCatalogo,
   gruposDoFiltro,
   rotuloDoFiltro,
 } from '@/lib/agentes/catalogo'
@@ -302,6 +304,20 @@ function AgentesPageContent() {
     }
     if (idPendente) setSelectedClientId(idPendente)
   }, [searchParams])
+
+  const agenteUrlAplicadoRef = useRef(false)
+
+  // Abre agente do catálogo via ?agent=<key> (ex.: dashboard → atalho rápido)
+  useEffect(() => {
+    const agentKey = searchParams.get('agent')
+    if (!agentKey || carregandoLista || agenteUrlAplicadoRef.current) return
+    const found = encontrarAgenteNoCatalogo(agentKey)
+    if (!found) return
+    agenteUrlAplicadoRef.current = true
+    openAgent({ ...found.agente }, found.grupo)
+    router.replace('/agentes', { scroll: false })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openAgent após carga da lista
+  }, [searchParams, carregandoLista, router])
 
   // Abre agente próprio vindo da ficha do cliente (?custom=id)
   useEffect(() => {
@@ -1132,7 +1148,7 @@ function AgentesPageContent() {
       : null
 
   return (
-    <div className={`p-8 max-w-7xl mx-auto ${isLight ? 'bg-[#F8F8F8]' : 'bg-transparent'}`}>
+    <div className={`p-6 w-full max-w-none ${isLight ? 'bg-[#F8F8F8]' : 'bg-transparent'}`}>
 
       {/* HEADER */}
       <div className="flex flex-col gap-4 mb-8 sm:flex-row sm:items-start sm:justify-between">
@@ -1442,8 +1458,12 @@ function AgentesPageContent() {
                     transition={{ duration: 0.25 }}
                     className="overflow-hidden">
                     <div
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 p-5 pt-0"
-                      style={{ background: isLight ? '#FFFFFF' : 'rgba(0,0,0,0.2)', border: isLight ? '1px solid #EDEDED' : 'none' }}
+                      className="grid gap-4 p-5 pt-0"
+                      style={{
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+                        background: isLight ? '#FFFFFF' : 'rgba(0,0,0,0.2)',
+                        border: isLight ? '1px solid #EDEDED' : 'none',
+                      }}
                     >
                       {grupo.agentes.map(agent => {
                         const AgentIcon = iconeDoAgente(agent.key, agent.nome)
@@ -1604,226 +1624,305 @@ function AgentesPageContent() {
               )}
 
               <div className="flex-1 min-h-0 flex flex-col min-[1200px]:flex-row">
-                {/* COLUNA FORMULÁRIO ~58% */}
+                {/* COLUNA FORMULÁRIO ~58% — cabeçalho já acima; aqui: scroll + rodapé fixo no fluxo */}
                 <div
-                  className={`flex flex-col min-h-0 overflow-y-auto p-6 ${
+                  className={`flex flex-col min-h-0 ${
                     modalPreviewCollapsed ? 'flex-1' : 'flex-1 min-[1200px]:w-[58%] min-[1200px]:flex-none'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-3 min-[1200px]:hidden">
-                    <button
-                      type="button"
-                      onClick={() => setModalPreviewDrawer(true)}
-                      className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl"
-                      style={{
-                        background: 'var(--form-btn-primary-bg, #D9A21B)',
-                        color: 'var(--form-btn-primary-text, #18213A)',
-                      }}
-                    >
-                      <Eye size={13} /> Ver prévia
-                    </button>
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 pb-8">
+                    <div className="flex items-center justify-between gap-2 mb-3 min-[1200px]:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setModalPreviewDrawer(true)}
+                        className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl"
+                        style={{
+                          background: 'var(--form-btn-primary-bg, #D9A21B)',
+                          color: 'var(--form-btn-primary-text, #18213A)',
+                        }}
+                      >
+                        <Eye size={13} /> Ver prévia
+                      </button>
+                    </div>
+
+                    {streaming && (
+                      <div className="mb-4">
+                        <AgentesEstado
+                          variant="gerando"
+                          titulo={
+                            progressStage === 'analisando'
+                              ? 'Analisando dados…'
+                              : progressStage === 'montando_pdf'
+                                ? 'Montando PDF…'
+                                : progressStage === 'persistindo'
+                                  ? 'Salvando documento…'
+                                  : 'Redigindo…'
+                          }
+                          mensagem={
+                            progressStage === 'analisando'
+                              ? 'Buscando advogado, cliente e montando o contexto.'
+                              : progressStage === 'montando_pdf'
+                                ? 'Preparando o logo e a prévia para exportação.'
+                                : progressStage === 'persistindo'
+                                  ? 'Gravando a petição no seu histórico.'
+                                  : 'A IA está redigindo — o texto aparece na prévia à direita.'
+                          }
+                          isLight={isLight}
+                        />
+                      </div>
+                    )}
+                    {resultEhErro && (
+                      <div className="mb-4">
+                        <AgentesEstado
+                          variant="erro"
+                          titulo="Não foi possível gerar"
+                          mensagem={result.replace(/^⚠️\s*/, '')}
+                          isLight={isLight}
+                        />
+                      </div>
+                    )}
+                    {resultConcluido && (
+                      <div className="mb-4">
+                        <AgentesEstado
+                          variant="concluido"
+                          titulo="Petição gerada"
+                          mensagem="Edite o texto abaixo — a prévia à direita acompanha em tempo real."
+                          isLight={isLight}
+                        />
+                      </div>
+                    )}
+
+                    {tab === 'pdf' && (
+                      <div>
+                        <label className="flex flex-col items-center justify-center cursor-pointer rounded-xl transition-all"
+                          style={{
+                            border: '1px dashed rgba(212,175,55,0.3)',
+                            background: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.02)',
+                            height: 160,
+                          }}>
+                          {uploading ? (
+                            <div className="text-center">
+                              <Loader2 size={32} color="#D4AF37" className="mx-auto mb-2 animate-spin"/>
+                              <p className="text-sm" style={{ color: '#D4AF37' }}>Extraindo dados com IA...</p>
+                            </div>
+                          ) : (
+                            <div className="text-center">
+                              <Upload size={32} color="rgba(212,175,55,0.4)" className="mx-auto mb-2"/>
+                              <p className={`text-sm font-medium ${isLight ? 'text-gray-900' : 'text-white'}`}>Arraste o PDF aqui ou clique para selecionar</p>
+                              <p className={`text-xs mt-1 ${isLight ? 'text-gray-400' : 'text-gray-600'}`}>Aceita .pdf — máx 10MB</p>
+                            </div>
+                          )}
+                          <input type="file" accept=".pdf" className="hidden" onChange={handlePDFUpload}/>
+                        </label>
+                      </div>
+                    )}
+
+                    {tab === 'form' && (
+                      <div className="space-y-4">
+                        {selectedAgent.key === 'salario-maternidade-rural' ? (
+                          <FormularioSmRural
+                            isLight={isLight}
+                            formData={formData}
+                            setFormData={setFormData}
+                            formErrors={formErrors}
+                            setFormErrors={setFormErrors}
+                            provas={provas}
+                            setProvas={setProvas}
+                            provasOpcoes={provasOpcoes}
+                            contexto={contexto}
+                            setContexto={setContexto}
+                            observacoesCliente={observacoesCliente}
+                            setObservacoesCliente={setObservacoesCliente}
+                            imagensPreview={imagensPreview}
+                            handleImagemUpload={handleImagemUpload}
+                            removerImagem={removerImagem}
+                            estiloPeticao={estiloPeticao}
+                            setEstiloPeticao={setEstiloPeticao}
+                            corPeticao={corPeticao}
+                            setCorPeticao={setCorPeticao}
+                            cepLoading={cepLoading}
+                            buscarCepAutor={buscarCepAutor}
+                            atualizarEnderecoAutor={atualizarEnderecoAutor}
+                            subsecaoManual={subsecaoManual}
+                            setSubsecaoManual={setSubsecaoManual}
+                            selectedClientId={selectedClientId}
+                            clientes={clientes}
+                            onSelecionarCliente={selecionarCliente}
+                            oabs={lawyerOabs}
+                            agentType={selectedAgent.key}
+                            showFooter={false}
+                            optionStyle={
+                              isLight
+                                ? { background: '#FFFFFF', color: '#18213A' }
+                                : { background: '#121212', color: '#FFFFFF' }
+                            }
+                            onSalvarRascunho={() => {
+                              try {
+                                const payload = {
+                                  formData,
+                                  provas,
+                                  contexto,
+                                  observacoesCliente,
+                                  estiloPeticao,
+                                  corPeticao,
+                                  selectedClientId,
+                                  savedAt: new Date().toISOString(),
+                                }
+                                localStorage.setItem(
+                                  `marple:form-rascunho:${selectedAgent.key}`,
+                                  JSON.stringify(payload),
+                                )
+                                alert('Rascunho salvo neste navegador.')
+                              } catch {
+                                alert('Não foi possível salvar o rascunho.')
+                              }
+                            }}
+                            onGerar={iniciarGeracao}
+                            gerando={streaming}
+                            progressoLabel={
+                              progressStage === 'analisando'
+                                ? 'Analisando dados…'
+                                : progressStage === 'montando_pdf' || progressStage === 'persistindo'
+                                  ? 'Montando PDF…'
+                                  : 'Redigindo…'
+                            }
+                          />
+                        ) : (
+                          <FormularioAgenteGenerico
+                            agentKey={selectedAgent.key}
+                            isLight={isLight}
+                            formData={formData}
+                            setFormData={setFormData}
+                            formErrors={formErrors}
+                            setFormErrors={setFormErrors}
+                            provas={provas}
+                            setProvas={setProvas}
+                            provasOpcoes={provasOpcoes}
+                            contexto={contexto}
+                            setContexto={setContexto}
+                            imagensPreview={imagensPreview}
+                            handleImagemUpload={handleImagemUpload}
+                            removerImagem={removerImagem}
+                            estiloPeticao={estiloPeticao}
+                            setEstiloPeticao={setEstiloPeticao}
+                            corPeticao={corPeticao}
+                            setCorPeticao={setCorPeticao}
+                            selectedClientId={selectedClientId}
+                            clientes={clientes}
+                            onSelecionarCliente={selecionarCliente}
+                            oabs={lawyerOabs}
+                            optionStyle={optionStyle}
+                            showFooter={false}
+                            onGerar={iniciarGeracao}
+                            gerando={streaming}
+                            progressoLabel={
+                              progressStage === 'analisando'
+                                ? 'Analisando dados…'
+                                : progressStage === 'montando_pdf' || progressStage === 'persistindo'
+                                  ? 'Montando PDF…'
+                                  : 'Redigindo…'
+                            }
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {resultConcluido && (
+                      <div className="mt-6">
+                        <PeticaoEditorComPreview
+                          text={result}
+                          onChange={setResult}
+                          fileName={docFileName}
+                          onFileNameChange={setDocFileName}
+                          estilo={estiloPeticao}
+                          streaming={false}
+                          editable
+                          isLight={isLight}
+                          adv={advPeticao}
+                          corPeticao={corPeticao}
+                          agentType={selectedAgent?.key || null}
+                          clientId={selectedClient || null}
+                          clientName={(formData.nome || '').trim() || null}
+                          alertaAmarelo={alertaProvasRurais}
+                          formData={formData}
+                          onFormDataChange={setFormData}
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  {streaming && (
-                    <div className="mb-4">
-                      <AgentesEstado
-                        variant="gerando"
-                        titulo={
-                          progressStage === 'analisando'
-                            ? 'Analisando dados…'
-                            : progressStage === 'montando_pdf'
-                              ? 'Montando PDF…'
-                              : progressStage === 'persistindo'
-                                ? 'Salvando documento…'
-                                : 'Redigindo…'
-                        }
-                        mensagem={
-                          progressStage === 'analisando'
-                            ? 'Buscando advogado, cliente e montando o contexto.'
-                            : progressStage === 'montando_pdf'
-                              ? 'Preparando o logo e a prévia para exportação.'
-                              : progressStage === 'persistindo'
-                                ? 'Gravando a petição no seu histórico.'
-                                : 'A IA está redigindo — o texto aparece na prévia à direita.'
-                        }
-                        isLight={isLight}
-                      />
-                    </div>
-                  )}
-                  {resultEhErro && (
-                    <div className="mb-4">
-                      <AgentesEstado
-                        variant="erro"
-                        titulo="Não foi possível gerar"
-                        mensagem={result.replace(/^⚠️\s*/, '')}
-                        isLight={isLight}
-                      />
-                    </div>
-                  )}
-                  {resultConcluido && (
-                    <div className="mb-4">
-                      <AgentesEstado
-                        variant="concluido"
-                        titulo="Petição gerada"
-                        mensagem="Edite o texto abaixo — a prévia à direita acompanha em tempo real."
-                        isLight={isLight}
-                      />
-                    </div>
-                  )}
-
-                  {tab === 'pdf' && (
-                    <div>
-                      <label className="flex flex-col items-center justify-center cursor-pointer rounded-xl transition-all"
-                        style={{
-                          border: '1px dashed rgba(212,175,55,0.3)',
-                          background: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.02)',
-                          height: 160,
-                        }}>
-                        {uploading ? (
-                          <div className="text-center">
-                            <Loader2 size={32} color="#D4AF37" className="mx-auto mb-2 animate-spin"/>
-                            <p className="text-sm" style={{ color: '#D4AF37' }}>Extraindo dados com IA...</p>
-                          </div>
-                        ) : (
-                          <div className="text-center">
-                            <Upload size={32} color="rgba(212,175,55,0.4)" className="mx-auto mb-2"/>
-                            <p className={`text-sm font-medium ${isLight ? 'text-gray-900' : 'text-white'}`}>Arraste o PDF aqui ou clique para selecionar</p>
-                            <p className={`text-xs mt-1 ${isLight ? 'text-gray-400' : 'text-gray-600'}`}>Aceita .pdf — máx 10MB</p>
-                          </div>
-                        )}
-                        <input type="file" accept=".pdf" className="hidden" onChange={handlePDFUpload}/>
-                      </label>
-                    </div>
-                  )}
-
-                  {tab === 'form' && (
-                    <div className="space-y-4">
+                  {tab === 'form' && !resultConcluido && (
+                    <div className="peticao-form-footer">
                       {selectedAgent.key === 'salario-maternidade-rural' ? (
-                        <FormularioSmRural
-                          isLight={isLight}
-                          formData={formData}
-                          setFormData={setFormData}
-                          formErrors={formErrors}
-                          setFormErrors={setFormErrors}
-                          provas={provas}
-                          setProvas={setProvas}
-                          provasOpcoes={provasOpcoes}
-                          contexto={contexto}
-                          setContexto={setContexto}
-                          observacoesCliente={observacoesCliente}
-                          setObservacoesCliente={setObservacoesCliente}
-                          imagensPreview={imagensPreview}
-                          handleImagemUpload={handleImagemUpload}
-                          removerImagem={removerImagem}
-                          estiloPeticao={estiloPeticao}
-                          setEstiloPeticao={setEstiloPeticao}
-                          corPeticao={corPeticao}
-                          setCorPeticao={setCorPeticao}
-                          cepLoading={cepLoading}
-                          buscarCepAutor={buscarCepAutor}
-                          atualizarEnderecoAutor={atualizarEnderecoAutor}
-                          subsecaoManual={subsecaoManual}
-                          setSubsecaoManual={setSubsecaoManual}
-                          selectedClientId={selectedClientId}
-                          clientes={clientes}
-                          onSelecionarCliente={selecionarCliente}
-                          oabs={lawyerOabs}
-                          agentType={selectedAgent.key}
-                          optionStyle={
-                            isLight
-                              ? { background: '#FFFFFF', color: '#18213A' }
-                              : { background: '#121212', color: '#FFFFFF' }
-                          }
-                          onSalvarRascunho={() => {
-                            try {
-                              const payload = {
-                                formData,
-                                provas,
-                                contexto,
-                                observacoesCliente,
-                                estiloPeticao,
-                                corPeticao,
-                                selectedClientId,
-                                savedAt: new Date().toISOString(),
+                        <>
+                          <button
+                            type="button"
+                            className="peticao-btn-secondary"
+                            onClick={() => {
+                              try {
+                                const payload = {
+                                  formData,
+                                  provas,
+                                  contexto,
+                                  observacoesCliente,
+                                  estiloPeticao,
+                                  corPeticao,
+                                  selectedClientId,
+                                  savedAt: new Date().toISOString(),
+                                }
+                                localStorage.setItem(
+                                  `marple:form-rascunho:${selectedAgent.key}`,
+                                  JSON.stringify(payload),
+                                )
+                                alert('Rascunho salvo neste navegador.')
+                              } catch {
+                                alert('Não foi possível salvar o rascunho.')
                               }
-                              localStorage.setItem(
-                                `marple:form-rascunho:${selectedAgent.key}`,
-                                JSON.stringify(payload),
-                              )
-                              alert('Rascunho salvo neste navegador.')
-                            } catch {
-                              alert('Não foi possível salvar o rascunho.')
-                            }
-                          }}
-                          onGerar={iniciarGeracao}
-                          gerando={streaming}
-                          progressoLabel={
-                            progressStage === 'analisando'
-                              ? 'Analisando dados…'
-                              : progressStage === 'montando_pdf' || progressStage === 'persistindo'
-                                ? 'Montando PDF…'
-                                : 'Redigindo…'
-                          }
-                        />
+                            }}
+                          >
+                            Salvar rascunho
+                          </button>
+                          <button
+                            type="button"
+                            className="peticao-btn-primary"
+                            onClick={iniciarGeracao}
+                            disabled={streaming}
+                          >
+                            {streaming ? (
+                              progressStage === 'analisando'
+                                ? 'Analisando dados…'
+                                : progressStage === 'montando_pdf' || progressStage === 'persistindo'
+                                  ? 'Montando PDF…'
+                                  : 'Redigindo…'
+                            ) : (
+                              <>
+                                <FileText size={16} strokeWidth={2} />
+                                Gerar Petição
+                              </>
+                            )}
+                          </button>
+                        </>
                       ) : (
-                        <FormularioAgenteGenerico
-                          agentKey={selectedAgent.key}
-                          isLight={isLight}
-                          formData={formData}
-                          setFormData={setFormData}
-                          formErrors={formErrors}
-                          setFormErrors={setFormErrors}
-                          provas={provas}
-                          setProvas={setProvas}
-                          provasOpcoes={provasOpcoes}
-                          contexto={contexto}
-                          setContexto={setContexto}
-                          imagensPreview={imagensPreview}
-                          handleImagemUpload={handleImagemUpload}
-                          removerImagem={removerImagem}
-                          estiloPeticao={estiloPeticao}
-                          setEstiloPeticao={setEstiloPeticao}
-                          corPeticao={corPeticao}
-                          setCorPeticao={setCorPeticao}
-                          selectedClientId={selectedClientId}
-                          clientes={clientes}
-                          onSelecionarCliente={selecionarCliente}
-                          oabs={lawyerOabs}
-                          optionStyle={optionStyle}
-                          onGerar={iniciarGeracao}
-                          gerando={streaming}
-                          progressoLabel={
+                        <button
+                          type="button"
+                          className="peticao-btn-primary"
+                          onClick={iniciarGeracao}
+                          disabled={streaming}
+                        >
+                          {streaming ? (
                             progressStage === 'analisando'
                               ? 'Analisando dados…'
                               : progressStage === 'montando_pdf' || progressStage === 'persistindo'
                                 ? 'Montando PDF…'
                                 : 'Redigindo…'
-                          }
-                        />
+                          ) : (
+                            <>
+                              <FileText size={16} strokeWidth={2} />
+                              Gerar Petição
+                            </>
+                          )}
+                        </button>
                       )}
-                    </div>
-                  )}
-
-                  {resultConcluido && (
-                    <div className="mt-6">
-                      <PeticaoEditorComPreview
-                        text={result}
-                        onChange={setResult}
-                        fileName={docFileName}
-                        onFileNameChange={setDocFileName}
-                        estilo={estiloPeticao}
-                        streaming={false}
-                        editable
-                        isLight={isLight}
-                        adv={advPeticao}
-                        corPeticao={corPeticao}
-                        agentType={selectedAgent?.key || null}
-                        clientId={selectedClient || null}
-                        clientName={(formData.nome || '').trim() || null}
-                        alertaAmarelo={alertaProvasRurais}
-                        formData={formData}
-                        onFormDataChange={setFormData}
-                      />
                     </div>
                   )}
                 </div>

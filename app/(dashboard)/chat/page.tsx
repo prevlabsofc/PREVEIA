@@ -6,7 +6,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 
 function ChatFallback() {
   return (
-    <PageContainer variant="app" title={<span className="text-gradient-gold">Chat Interno</span>}>
+    <PageContainer variant="app" hideBack>
       <div className="flex-1 flex items-center justify-center">
         <div
           className="w-8 h-8 rounded-full border-2 animate-spin"

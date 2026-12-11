@@ -1,6 +1,6 @@
 ﻿'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import Link from 'next/link'
@@ -56,6 +56,18 @@ import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
 import { OfficeSelector } from '@/components/office/OfficeSelector'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
+import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
+import {
+  dispatchNovaConversaIa,
+  hasBlockingOverlay,
+  isAtalhosHelpKey,
+  isEditableTarget,
+  isNovaConversaShortcut,
+  isSidebarToggleShortcut,
+  shortcutNovaConversaIa,
+  shortcutSidebarToggle,
+  OPEN_NOTIFICATIONS_EVENT,
+} from '@/lib/dashboard-keyboard'
 
 interface Lawyer {
   id: string
@@ -115,6 +127,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [toastModulo, setToastModulo] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const [tourChecked, setTourChecked] = useState(false)
+  const [showAtalhos, setShowAtalhos] = useState(false)
+
+  const layoutModalOpen =
+    showSearch ||
+    showProfile ||
+    showNotif ||
+    showSobre ||
+    menuOpen ||
+    tourOpen ||
+    showAtalhos
 
   useEffect(() => {
     try {
@@ -123,7 +145,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } catch { /* localStorage indisponível */ }
   }, [])
 
-  function toggleSidebarCollapsed() {
+  const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev
       try {
@@ -131,7 +153,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       } catch { /* ignora */ }
       return next
     })
-  }
+  }, [])
+
+  const abrirNovaConversaIa = useCallback(() => {
+    if (pathname === '/ia') {
+      dispatchNovaConversaIa()
+      return
+    }
+    router.push('/ia?nova=1')
+  }, [pathname, router])
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -272,6 +302,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => window.removeEventListener(TUTORIAL_EVENT, onReplay)
   }, [])
 
+  useEffect(() => {
+    function onAbrirNotificacoes() { setShowNotif(true) }
+    window.addEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
+    return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
+  }, [])
+
   async function concluirTutorial() {
     setTourOpen(false)
     if (!lawyer?.id) return
@@ -286,6 +322,35 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   useEscapeKey(showSobre, () => setShowSobre(false))
+  useEscapeKey(showAtalhos, () => setShowAtalhos(false))
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (isEditableTarget(e.target)) return
+      if (hasBlockingOverlay(layoutModalOpen)) return
+
+      if (isSidebarToggleShortcut(e)) {
+        e.preventDefault()
+        toggleSidebarCollapsed()
+        return
+      }
+
+      if (isNovaConversaShortcut(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+        abrirNovaConversaIa()
+        return
+      }
+
+      if (isAtalhosHelpKey(e)) {
+        e.preventDefault()
+        setShowAtalhos(true)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [layoutModalOpen, toggleSidebarCollapsed, abrirNovaConversaIa])
 
   const rotaMap: Record<string, string> = {
     'Documento': '/documentos',
@@ -542,7 +607,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             type="button"
             className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ml-auto"
             onClick={toggleSidebarCollapsed}
-            title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+            title={
+              sidebarCollapsed
+                ? `Expandir menu · ${shortcutSidebarToggle()}`
+                : `Recolher menu · ${shortcutSidebarToggle()}`
+            }
             aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
             style={{
               color: isLight ? '#666' : '#888',
@@ -1044,6 +1113,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           Este módulo está desativado para o escritório.
         </div>
       )}
+
+      <AtalhosTecladoModal open={showAtalhos} isLight={isLight} onClose={() => setShowAtalhos(false)} />
 
       <GuidedTour open={tourOpen} isLight={isLight} onFinish={concluirTutorial} />
     </div>

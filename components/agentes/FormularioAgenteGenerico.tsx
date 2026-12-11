@@ -61,6 +61,8 @@ export type FormularioAgenteGenericoProps = {
   onGerar: () => void
   gerando?: boolean
   progressoLabel?: string
+  /** Quando false, o rodapé fica no shell do modal (fora da área rolável). */
+  showFooter?: boolean
 }
 
 export function FormularioAgenteGenerico({
@@ -90,6 +92,7 @@ export function FormularioAgenteGenerico({
   onGerar,
   gerando = false,
   progressoLabel,
+  showFooter = true,
 }: FormularioAgenteGenericoProps) {
   const isSm = agentKey.includes('salario-maternidade')
   const mostraProvas =
@@ -611,23 +614,27 @@ export function FormularioAgenteGenerico({
         />
       </FormSection>
 
-      <div className="peticao-form-footer">
-        <button
-          type="button"
-          className="peticao-btn-primary"
-          onClick={onGerar}
-          disabled={gerando}
-        >
-          {gerando ? (
-            progressoLabel || 'Gerando…'
-          ) : (
-            <>
-              <FileText size={16} strokeWidth={2} />
-              Gerar Petição
-            </>
-          )}
-        </button>
-      </div>
+      {showFooter ? (
+        <div className="peticao-form-footer">
+          <button
+            type="button"
+            className="peticao-btn-primary"
+            onClick={onGerar}
+            disabled={gerando}
+          >
+            {gerando ? (
+              progressoLabel || 'Gerando…'
+            ) : (
+              <>
+                <FileText size={16} strokeWidth={2} />
+                Gerar Petição
+              </>
+            )}
+          </button>
+        </div>
+      ) : (
+        <div className="pb-6" aria-hidden />
+      )}
     </div>
   )
 }

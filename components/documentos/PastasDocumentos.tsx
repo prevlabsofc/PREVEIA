@@ -232,9 +232,14 @@ export function PastasDocumentos({
                           Nenhum documento neste protocolo ainda
                         </p>
                       ) : (
-                        prot.documentos.map((doc, i) => (
-                          <div key={doc.id}>{renderDocumento(doc, i)}</div>
-                        ))
+                        <div
+                          className="grid gap-2"
+                          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}
+                        >
+                          {prot.documentos.map((doc, i) => (
+                            <div key={doc.id}>{renderDocumento(doc, i)}</div>
+                          ))}
+                        </div>
                       )}
                     </div>
                   )}

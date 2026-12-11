@@ -25,9 +25,9 @@ type Props = {
 
 /**
  * Container padrão das páginas internas do dashboard.
- * - Largura total da área de conteúdo
- * - Padding lateral 16px (mobile) / 24px (md+)
- * - max-width 1600px só em telas muito grandes (sem centralizar coluna estreita)
+ * - Largura total da área de conteúdo (borda do menu → borda direita)
+ * - Padding lateral 24px
+ * - Sem max-width que deixe faixa vazia à direita
  * - Voltar na mesma linha do título
  */
 export function PageContainer({
@@ -46,6 +46,9 @@ export function PageContainer({
   const showHeader = Boolean(title) || !hideBack || Boolean(actions)
   const [isLight, setIsLight] = useState(false)
 
+  // Não forçar flex-col se a página já pediu flex-row (evita colunas empilhadas).
+  const hasExplicitDirection = /\bflex-(row|col)\b/.test(contentClassName)
+
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -57,8 +60,8 @@ export function PageContainer({
   return (
     <div
       className={[
-        'w-full max-w-[1600px]',
-        'px-4 md:px-6',
+        'w-full max-w-none',
+        'px-6',
         isApp
           ? 'flex flex-col h-[calc(100vh-7.5rem)] min-h-0 overflow-hidden pt-2 pb-2'
           : 'pt-2 pb-6',
@@ -110,7 +113,8 @@ export function PageContainer({
       <div
         className={[
           'min-w-0 w-full',
-          isApp ? 'flex-1 min-h-0 overflow-hidden flex flex-col' : '',
+          isApp ? 'flex-1 min-h-0 overflow-hidden flex' : '',
+          isApp && !hasExplicitDirection ? 'flex-col' : '',
           contentClassName,
         ]
           .filter(Boolean)

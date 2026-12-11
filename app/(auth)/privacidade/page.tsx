@@ -5,8 +5,8 @@ import { ArrowLeft } from 'lucide-react'
 
 export default function PrivacidadePage() {
   return (
-    <div className="min-h-screen py-12 px-6" style={{ background: '#050505' }}>
-      <div className="max-w-3xl mx-auto">
+    <div className="min-h-screen py-12 px-6 w-full" style={{ background: '#050505' }}>
+      <div className="w-full max-w-3xl mx-auto rounded-2xl p-6 md:p-8" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
         <Link href="/registro" className="flex items-center gap-2 text-sm mb-8" style={{ color: '#D4AF37' }}>
           <ArrowLeft size={16}/> Voltar
         </Link>

@@ -110,10 +110,28 @@ export async function carregarMembrosEscritorio(
   const membros: MembroEquipe[] = lawyers.map((l) => {
     const mem = memByLawyer.get(l.id)
     const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
+    const membershipRole = (mem?.role as string) || null
     const officeName =
       (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
       l.office_name ||
       null
+    // Cargo de exibição: SEMPRE office_roles.nome via role_id; fallback office_members.role.
+    // Nunca usar lawyers.office_role (owner/member) como rótulo visual.
+    const roleNome =
+      role?.nome ||
+      (membershipRole === 'dono'
+        ? 'CEO / Dono'
+        : membershipRole === 'gestor'
+          ? 'Gestor'
+          : membershipRole === 'advogado'
+            ? 'Advogado'
+            : membershipRole === 'secretaria'
+              ? 'Secretária'
+              : membershipRole === 'estagiario'
+                ? 'Estagiário'
+                : membershipRole === 'socio'
+                  ? 'Sócio'
+                  : null)
     return {
       id: l.id,
       name: nomeExibicao({
@@ -122,9 +140,9 @@ export async function carregarMembrosEscritorio(
         email: l.email,
         office_name: officeName,
       }),
-      office_role: l.office_role,
+      office_role: membershipRole || l.office_role,
       role_id: (mem?.role_id as string) || null,
-      role_nome: role?.nome || null,
+      role_nome: roleNome,
       role_cor: role?.cor || null,
       display_name: (mem?.display_name as string) || null,
     }

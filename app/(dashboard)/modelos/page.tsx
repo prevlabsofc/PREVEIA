@@ -180,7 +180,7 @@ export default function ModelosPage() {
             <Loader2 className="animate-spin" size={24} color="#D4AF37" />
           </div>
         ) : (
-          <div className="grid gap-3">
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
             {filtrados.map((m) => {
               const Icon = ICONE_TIPO[m.tipo] || FileText
               const busy = busyId === m.id

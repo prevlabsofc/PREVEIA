@@ -7,13 +7,15 @@ type Props = {
   /** Rota usada quando não há histórico para voltar. */
   fallbackHref?: string
   className?: string
+  /** Só o ícone ← (ex.: topo da coluna esquerda em /ia). */
+  iconOnly?: boolean
 }
 
 /**
  * Botão "Voltar" padrão das páginas internas.
  * Usa `router.back()`; sem histórico, navega para `fallbackHref` (ou `/dashboard`).
  */
-export function BackButton({ fallbackHref = '/dashboard', className = '' }: Props) {
+export function BackButton({ fallbackHref = '/dashboard', className = '', iconOnly = false }: Props) {
   const router = useRouter()
 
   function handleBack() {
@@ -26,6 +28,21 @@ export function BackButton({ fallbackHref = '/dashboard', className = '' }: Prop
       }
     }
     router.push(fallbackHref)
+  }
+
+  if (iconOnly) {
+    return (
+      <button
+        type="button"
+        onClick={handleBack}
+        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg transition-opacity hover:opacity-70 ${className}`}
+        style={{ color: '#D4AF37' }}
+        aria-label="Voltar"
+        title="Voltar"
+      >
+        <ArrowLeft size={16} />
+      </button>
+    )
   }
 
   return (

@@ -1,5 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 
+import { cpfDigitos } from "@/lib/clientes-cpf";
+import { buscarClientePorCpfNoEscritorio } from "@/lib/clientes-mesclar";
 import { normalizeStatusToDb } from "@/lib/clients-schema";
 import { permissoesDoCargo, sanitizarCliente } from "@/lib/permissions/clientes";
 import { sessaoComAcesso } from "@/lib/permissions/sessao";
@@ -65,13 +67,59 @@ export async function POST(req: Request) {
 
   // CHECK clients_status_check: só 'active' | 'archived'
   const statusFinal = normalizeStatusToDb(corpo.status ?? "active");
+  const cpfNorm = cpfDigitos(corpo.cpf);
 
-  const { error } = await sessao.supabase.from("clients").insert({
+  if (cpfNorm) {
+    try {
+      const existente = await buscarClientePorCpfNoEscritorio(sessao.supabase, {
+        cpf: cpfNorm,
+        officeId: acesso.officeId,
+        lawyerId: sessao.user.id,
+      });
+      if (existente) {
+        return Response.json(
+          {
+            error: "cpf_duplicado",
+            mensagem: "Já existe um cliente com este CPF",
+            cliente: {
+              id: existente.id,
+              name: existente.name,
+              cpf: existente.cpf,
+            },
+          },
+          { status: 409 }
+        );
+      }
+    } catch {
+      // Se a checagem falhar, ainda tenta inserir — a constraint única cobre no banco.
+    }
+  }
+
+  const payload: Record<string, unknown> = {
     ...corpo,
     lawyer_id: sessao.user.id,
     status: statusFinal,
-  });
+  };
+  if (cpfNorm) payload.cpf = cpfNorm;
+  if (acesso.officeId) payload.office_id = acesso.officeId;
 
-  if (error) return Response.json({ error: "erro_gravacao" }, { status: 500 });
-  return Response.json({ ok: true });
+  const { data, error } = await sessao.supabase
+    .from("clients")
+    .insert(payload)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    if (/unique|duplicate|clients_office_cpf/i.test(error.message)) {
+      return Response.json(
+        {
+          error: "cpf_duplicado",
+          mensagem: "Já existe um cliente com este CPF",
+        },
+        { status: 409 }
+      );
+    }
+    return Response.json({ error: "erro_gravacao", detalhe: error.message }, { status: 500 });
+  }
+  return Response.json({ ok: true, id: data?.id ?? null });
 }
