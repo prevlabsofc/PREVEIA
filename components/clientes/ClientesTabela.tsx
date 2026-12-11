@@ -41,8 +41,9 @@ export default function ClientesTabela({
   isLight = false,
   permissoes,
   busca,
-  onNovoCliente,
+  onNovoCliente: _onNovoCliente,
 }: Props) {
+  void _onNovoCliente
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
   const [edicao, setEdicao] = useState<Edicao | null>(null)
@@ -168,17 +169,8 @@ export default function ClientesTabela({
         <p style={{ color: '#555', fontSize: 13 }}>
           {busca
             ? 'Nenhum resultado para a busca atual.'
-            : 'Cadastre um cliente para começar a editar em lote.'}
+            : 'Use Novo Cliente no topo para começar a editar em lote.'}
         </p>
-        {!busca && onNovoCliente && (
-          <button
-            onClick={onNovoCliente}
-            className="mt-4 px-5 py-2 rounded-xl text-sm font-bold"
-            style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
-          >
-            + Novo Cliente
-          </button>
-        )}
       </div>
     )
   }

@@ -2,7 +2,7 @@
 
 import { ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, Plus, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, Plus, Trash2 } from 'lucide-react'
 
 export interface AgenteCardItem {
   id: string
@@ -54,18 +54,19 @@ export function MeusAgentesCard({
 
   if (itens.length === 0) {
     return (
-      <div
-        className="p-6 rounded-2xl text-center"
-        style={{ border: '1px dashed rgba(212,175,55,0.2)', background: 'rgba(212,175,55,0.03)' }}
+      <button
+        type="button"
+        onClick={onCriar}
+        className="w-full flex items-center gap-2 min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-medium text-left transition-colors hover:bg-[rgba(212,175,55,0.06)]"
+        style={{
+          border: `1px dashed ${isLight ? 'rgba(0,0,0,0.12)' : 'rgba(212,175,55,0.25)'}`,
+          color: '#D4AF37',
+          background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(212,175,55,0.03)',
+        }}
       >
-        <Upload size={28} color="#D4AF37" className="mx-auto mb-2" aria-hidden />
-        <p className="text-sm mb-3" style={{ color: mutedColor }}>
-          Suba seu modelo de petição em PDF e crie um agente personalizado
-        </p>
-        <button type="button" onClick={onCriar} className="btn-gold px-5 py-2 rounded-xl text-sm">
-          Criar meu primeiro agente
-        </button>
-      </div>
+        <Plus size={16} aria-hidden />
+        Criar agente com meu modelo
+      </button>
     )
   }
 
@@ -236,7 +237,7 @@ export function MeusAgentesCard({
         className="w-full flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold transition-colors hover:bg-[rgba(212,175,55,0.06)]"
         style={{ borderTop: `1px solid ${divider}`, color: '#D4AF37' }}
       >
-        <Plus size={14} aria-hidden /> Novo agente personalizado
+        <Plus size={14} aria-hidden /> Criar agente com meu modelo
       </button>
     </div>
   )

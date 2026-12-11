@@ -78,6 +78,7 @@ import {
   rotuloDoFiltro,
 } from '@/lib/agentes/catalogo'
 import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
+import { PageContainer } from '@/components/layout/PageContainer'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -1189,23 +1190,20 @@ function AgentesPageContent() {
       : null
 
   return (
-    <div className={`p-6 w-full max-w-none ${isLight ? 'bg-[#F8F8F8]' : 'bg-transparent'}`}>
-
-      {/* HEADER */}
-      <div className="flex flex-col gap-4 mb-8 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className={`text-3xl font-black mb-1 ${isLight ? 'text-gray-900' : 'text-white'}`}>
-            <span className="text-gradient-gold">Petição</span>
-          </h1>
-          <p className={`text-sm ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>
-            Escolha o tipo de petição, preencha os dados e gere — cada card tem a ação principal à vista.
-          </p>
-        </div>
-        <button onClick={() => setShowCustomForm(true)} className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap flex-shrink-0 transition-all hover:opacity-90"
-          style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
-          <Plus size={16}/> Novo fluxo
+    <PageContainer
+      title={<span className="text-gradient-gold">Petição</span>}
+      subtitle="Escolha o tipo de petição, preencha os dados e gere — cada modelo tem a ação principal à vista."
+      primaryAction={
+        <button
+          type="button"
+          onClick={() => setShowCustomForm(true)}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all hover:opacity-90"
+          style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
+        >
+          <Plus size={16} /> Novo fluxo
         </button>
-      </div>
+      }
+    >
 
       {clienteLinkErro && (
         <div className="mb-6">
@@ -1251,7 +1249,7 @@ function AgentesPageContent() {
               Cliente pronto: {clientePreselecionado.name}
             </p>
             <p className="text-xs" style={{ color: isLight ? '#6B7280' : '#888' }}>
-              Ao abrir um agente, os dados serão preenchidos automaticamente — sem escolher de novo.
+              Ao abrir um modelo, os dados serão preenchidos automaticamente — sem escolher de novo.
             </p>
           </div>
         </div>
@@ -1272,7 +1270,7 @@ function AgentesPageContent() {
         <div className="flex-1 min-w-48 relative">
           <Search size={15} color={isLight ? '#9CA3AF' : '#555'} className="absolute left-3 top-1/2 -translate-y-1/2"/>
           <input value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar agente..."
+            placeholder="Buscar modelo..."
             className="input-glass w-full h-9 pl-9 pr-4 rounded-xl text-sm outline-none"
             spellCheck={true} />
         </div>
@@ -1316,7 +1314,7 @@ function AgentesPageContent() {
         <div className="mb-8">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-              Meus agentes personalizados
+              Meus modelos personalizados
               <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>{customAgents.length}</span>
             </h2>
           </div>
@@ -1325,8 +1323,8 @@ function AgentesPageContent() {
             <div className="mb-4">
               <AgentesEstado
                 variant="carregando"
-                titulo="Carregando seus agentes…"
-                mensagem="Buscando agentes personalizados e clientes vinculados."
+                titulo="Carregando seus modelos…"
+                mensagem="Buscando modelos personalizados e clientes vinculados."
                 isLight={isLight}
               />
             </div>
@@ -1334,12 +1332,12 @@ function AgentesPageContent() {
 
           {showCustomForm && (
             <div className="peticao-form mb-4">
-              <FormSection title="Criar agente personalizado">
+              <FormSection title="Criar modelo personalizado">
                 <div className="peticao-form-grid-2">
-                  <FormField label="Nome do agente" required>
+                  <FormField label="Nome do modelo" required>
                     <input value={customName} onChange={e => setCustomName(e.target.value)} placeholder="Ex: Meu modelo de aposentadoria" className="input-glass w-full" spellCheck={true} />
                   </FormField>
-                  <FormField label="Tipo de documento que este agente gera" required>
+                  <FormField label="Tipo de documento que este modelo gera" required>
                     <select
                       value={customDocType}
                       onChange={e => {
@@ -1371,7 +1369,7 @@ function AgentesPageContent() {
                 )}
                 {customDocType && (
                   <p className="peticao-form-help">
-                    Nome + tipo aparecem juntos na listagem. Este tipo associa o agente ao botão correspondente na ficha do cliente
+                    Nome + tipo aparecem juntos na listagem. Este tipo associa o modelo ao botão correspondente na ficha do cliente
                     ({tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'peticao'
                       ? 'Gerar petição'
                       : tipoDocumentoAgentePorId(customDocType)?.botaoCliente === 'contrato'
@@ -1383,7 +1381,7 @@ function AgentesPageContent() {
                 )}
                 <FormField
                   label="Instruções do escritório (opcional)"
-                  help="Essas instruções serão usadas em todas as petições geradas por este agente"
+                  help="Essas instruções serão usadas em todas as petições geradas por este modelo"
                 >
                   <textarea value={customInstrucoes} onChange={e => setCustomInstrucoes(e.target.value)}
                     placeholder="Ex: Sempre use linguagem formal. O escritório fica em São Luís/MA. OAB/MA 886/2016. Sempre incluir cláusula de honorários de 30%. Tom técnico mas acessível..."
@@ -1396,7 +1394,7 @@ function AgentesPageContent() {
                 <div className="peticao-form-footer" style={{ marginTop: 8 }}>
                   <button onClick={fecharFormCustom} type="button" className="peticao-btn-secondary">Cancelar</button>
                   <button onClick={uploadCustomAgent} disabled={uploadingCustom} type="button" className="peticao-btn-primary flex items-center gap-2">
-                    {uploadingCustom ? <><Loader size={14} className="animate-spin"/> Analisando PDF...</> : <><Upload size={14}/> Criar Agente</>}
+                    {uploadingCustom ? <><Loader size={14} className="animate-spin"/> Analisando PDF...</> : <><Upload size={14}/> Criar modelo</>}
                   </button>
                 </div>
                 {uploadingCustom && <p className="peticao-form-help">A IA está analisando seu PDF e identificando os campos... isso pode levar alguns segundos.</p>}
@@ -1477,26 +1475,32 @@ function AgentesPageContent() {
           const Icon = grupo.icon
           const isOpen = openGroups.includes(grupo.id)
           return (
-            <div key={grupo.id} className="rounded-2xl overflow-hidden"
+            <div key={grupo.id} className="rounded-xl overflow-hidden"
               style={{ border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}>
-              <button onClick={() => toggleGroup(grupo.id)}
-                className="w-full flex items-center justify-between px-6 py-4 transition-all hover:bg-black/[0.02]"
-                style={{ background: isOpen
-                  ? `rgba(${grupo.color === '#D4AF37' ? '212,175,55' : grupo.color === '#22C55E' ? '34,197,94' : grupo.color === '#3B82F6' ? '59,130,246' : grupo.color === '#EF4444' ? '239,68,68' : grupo.color === '#A855F7' ? '168,85,247' : '100,100,100'},0.08)`
-                  : (isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)') }}>
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg flex items-center justify-center"
-                    style={{ background: `${grupo.color}18`, border: `1px solid ${grupo.color}30` }}>
-                    <Icon size={16} color={grupo.color}/>
-                  </div>
-                  <span className={`font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>{grupo.label}</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full"
-                    style={{ background: `${grupo.color}15`, color: grupo.color }}>
-                    {grupo.agentes.length} agentes
-                  </span>
+              <button
+                type="button"
+                onClick={() => toggleGroup(grupo.id)}
+                className="w-full flex items-center gap-3 h-14 px-3 sm:px-4 text-left transition-all hover:bg-black/[0.02]"
+                style={{
+                  background: isOpen
+                    ? (isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)')
+                    : (isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)'),
+                }}
+              >
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+                  style={{ background: `${grupo.color}18` }}
+                >
+                  <Icon size={16} color={grupo.color} />
                 </div>
-                <motion.div animate={{ rotate: isOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
-                  <ChevronDown size={18} color="#555"/>
+                <span className={`flex-1 min-w-0 font-semibold text-sm truncate ${isLight ? 'text-gray-900' : 'text-white'}`}>
+                  {grupo.label}
+                </span>
+                <span className="text-xs flex-shrink-0" style={{ color: isLight ? '#6B7280' : '#888' }}>
+                  {grupo.agentes.length} modelos
+                </span>
+                <motion.div animate={{ rotate: isOpen ? 180 : 0 }} transition={{ duration: 0.2 }} className="flex-shrink-0">
+                  <ChevronDown size={18} color="#555" />
                 </motion.div>
               </button>
 
@@ -1507,13 +1511,12 @@ function AgentesPageContent() {
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
                     transition={{ duration: 0.25 }}
-                    className="overflow-hidden">
+                    className="overflow-hidden"
+                  >
                     <div
-                      className="grid gap-4 p-5 pt-0"
+                      className="flex flex-col gap-1.5 px-2 sm:px-3 pb-3"
                       style={{
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
-                        background: isLight ? '#FFFFFF' : 'rgba(0,0,0,0.2)',
-                        border: isLight ? '1px solid #EDEDED' : 'none',
+                        background: isLight ? '#FFFFFF' : 'rgba(0,0,0,0.15)',
                       }}
                     >
                       {grupo.agentes.map(agent => {
@@ -1540,7 +1543,7 @@ function AgentesPageContent() {
         {filteredGroups.length === 0 && (
           <AgentesEstado
             variant="vazio"
-            titulo="Nenhum agente encontrado"
+            titulo="Nenhum modelo encontrado"
             mensagem="Ajuste a busca ou limpe o filtro de categoria para ver o catálogo completo."
             isLight={isLight}
             acao={{
@@ -2049,6 +2052,6 @@ function AgentesPageContent() {
           onConfirm={(data) => void handleGenerate(data)}
         />
       )}
-    </div>
+    </PageContainer>
   )
 }

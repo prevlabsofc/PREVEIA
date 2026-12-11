@@ -35,12 +35,12 @@ export function BackButton({ fallbackHref = '/dashboard', className = '', iconOn
       <button
         type="button"
         onClick={handleBack}
-        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg transition-opacity hover:opacity-70 ${className}`}
+        className={`inline-flex items-center justify-center w-10 h-10 rounded-xl transition-opacity hover:opacity-70 ${className}`}
         style={{ color: '#D4AF37' }}
         aria-label="Voltar"
         title="Voltar"
       >
-        <ArrowLeft size={16} />
+        <ArrowLeft size={18} />
       </button>
     )
   }

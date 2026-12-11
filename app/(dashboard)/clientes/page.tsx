@@ -19,6 +19,7 @@ import {
   ClientesDuplicadosBanner,
 } from '@/components/clientes/ClientesDuplicadosBanner'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { ScrollPills } from '@/components/layout/ScrollPills'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
 import { ListScopeSelector } from '@/components/office/ListScopeSelector'
@@ -644,41 +645,40 @@ export default function ClientesPage() {
     <PageContainer
       title="Carteira de Clientes"
       subtitle="Gerencie seus segurados e acesse os históricos."
-      actions={
-        <div className="flex gap-3">
-          <div>
-            <button
-              type="button"
-              onClick={() => setImportModalOpen(true)}
-              disabled={importing}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:bg-white/5"
-              style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
-            >
-              <Upload size={15} /> Importar CSV/XLSX
-            </button>
-            {importMsg && (
-              <div className="mt-2 space-y-1">
-                <p className="text-xs" style={{ color: importMsg.includes('Erro') ? '#EF4444' : '#22C55E' }}>{importMsg}</p>
-                {importDup && (
-                  <Link
-                    href={`/clientes/${importDup.id}`}
-                    className="inline-flex text-[11px] font-bold hover:underline"
-                    style={{ color: '#D4AF37' }}
-                  >
-                    Abrir ficha — {importDup.name}
-                  </Link>
-                )}
-              </div>
-            )}
-          </div>
-          <button onClick={() => setShowModal(true)}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
-            style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
-            <Plus size={16} /> Novo Cliente
-          </button>
-        </div>
+      primaryAction={
+        <button
+          type="button"
+          onClick={() => setShowModal(true)}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
+          style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
+        >
+          <Plus size={16} /> Novo Cliente
+        </button>
       }
+      secondaryActions={[
+        {
+          id: 'import',
+          label: importing ? 'Importando…' : 'Importar CSV/XLSX',
+          icon: <Upload size={15} />,
+          disabled: importing,
+          onClick: () => setImportModalOpen(true),
+        },
+      ]}
     >
+      {importMsg && (
+        <div className="mb-3 space-y-1">
+          <p className="text-xs" style={{ color: importMsg.includes('Erro') ? '#EF4444' : '#22C55E' }}>{importMsg}</p>
+          {importDup && (
+            <Link
+              href={`/clientes/${importDup.id}`}
+              className="inline-flex text-[11px] font-bold hover:underline"
+              style={{ color: '#D4AF37' }}
+            >
+              Abrir ficha — {importDup.name}
+            </Link>
+          )}
+        </div>
+      )}
       <ClientesDuplicadosBanner
         key={bannerKey}
         isLight={isLight}
@@ -689,43 +689,42 @@ export default function ClientesPage() {
       />
 
       {/* FILTROS + BUSCA + ESCOPO */}
-      <div className="flex items-center gap-4 mb-6 flex-wrap">
-        <div className="flex gap-2 flex-wrap">
-          {['Todos', 'Ativos', 'Arquivados', 'Rural', 'Urbano'].map(f => (
-            <button key={f} onClick={() => setFilter(f)}
-              className="px-4 py-1.5 rounded-full text-xs font-bold transition-all"
-              style={{
-                background: filter === f ? '#D4AF37' : 'rgba(255,255,255,0.04)',
-                color: filter === f ? '#000' : '#888',
-                border: `1px solid ${filter === f ? '#D4AF37' : 'rgba(255,255,255,0.08)'}`,
-              }}>
-              {f}
-            </button>
-          ))}
-        </div>
-        <ListScopeSelector
-          value={listScope}
-          onChange={mudarListScope}
+      <div className="flex flex-col gap-3 mb-6">
+        <ScrollPills
+          aria-label="Filtro de clientes"
           isLight={isLight}
-          visible={showScopeSelector}
+          value={filter}
+          onChange={setFilter}
+          items={['Todos', 'Ativos', 'Arquivados', 'Rural', 'Urbano'].map((f) => ({
+            id: f,
+            label: f,
+          }))}
         />
-        {showOfficeBadge && (
-          <OfficeMultiFilter
-            accessible={accessible}
-            selectedIds={officeFilterIds}
-            onChange={setOfficeFilterIds}
-            includePersonal
+        <div className="flex items-center gap-3 flex-wrap">
+          <ListScopeSelector
+            value={listScope}
+            onChange={mudarListScope}
             isLight={isLight}
+            visible={showScopeSelector}
           />
-        )}
-        <div className="flex-1 min-w-48 relative">
-          <Search size={15} color="#555" className="absolute left-3 top-1/2 -translate-y-1/2" />
-          <input value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar por nome ou CPF..."
-            className="w-full h-9 pl-9 pr-4 rounded-xl text-sm outline-none"
-            style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#fff' }} spellCheck={true} />
+          {showOfficeBadge && (
+            <OfficeMultiFilter
+              accessible={accessible}
+              selectedIds={officeFilterIds}
+              onChange={setOfficeFilterIds}
+              includePersonal
+              isLight={isLight}
+            />
+          )}
+          <div className="flex-1 min-w-48 relative">
+            <Search size={15} color="#555" className="absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar por nome ou CPF..."
+              className="w-full h-9 pl-9 pr-4 rounded-xl text-sm outline-none"
+              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#fff' }} spellCheck={true} />
+          </div>
+          <ClientesViewSelector mode={viewMode} onChange={setViewMode} isLight={isLight} />
         </div>
-        <ClientesViewSelector mode={viewMode} onChange={setViewMode} isLight={isLight} />
       </div>
 
         {clients.length > 0 && (
@@ -798,15 +797,8 @@ export default function ClientesPage() {
           <Users size={48} color="#2A2A2A" className="mx-auto mb-4" />
           <p className="font-bold mb-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Nenhum cliente encontrado</p>
           <p style={{ color: '#555', fontSize: 13 }}>
-            {search ? 'Tente outro termo de busca.' : 'Cadastre seu primeiro cliente.'}
+            {search ? 'Tente outro termo de busca.' : 'Use Novo Cliente no topo para cadastrar o primeiro.'}
           </p>
-          {!search && (
-            <button onClick={() => setShowModal(true)}
-              className="mt-4 px-5 py-2 rounded-xl text-sm font-bold"
-              style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
-              + Novo Cliente
-            </button>
-          )}
         </div>
       ) : (
         <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>

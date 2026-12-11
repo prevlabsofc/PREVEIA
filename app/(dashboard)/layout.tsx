@@ -84,6 +84,16 @@ import {
   shortcutSidebarToggle,
   OPEN_NOTIFICATIONS_EVENT,
 } from '@/lib/dashboard-keyboard'
+import {
+  applyThemePreference,
+  normalizeThemePreference,
+  readStoredThemePreference,
+  themeMenuLabel,
+  THEME_MENU_OPTIONS,
+  toggleThemePreference,
+  writeStoredThemePreference,
+  type ThemePreference,
+} from '@/lib/theme-preference'
 
 interface Lawyer {
   id: string
@@ -102,6 +112,7 @@ interface Lawyer {
   office_role?: string | null
   cargo?: string | null
   tutorial_concluido?: boolean | null
+  theme_preference?: string | null
 }
 
 // Recorta um trecho do conteúdo em torno do termo buscado, para mostrar
@@ -123,13 +134,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [showSearch, setShowSearch] = useState(false)
   const [showNotif, setShowNotif] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
-  const [darkMode, setDarkMode] = useState(true)
+  const [themePref, setThemePref] = useState<ThemePreference>('system')
   useEffect(() => {
-    const saved = localStorage.getItem('theme')
-    if (saved === 'light') { setDarkMode(false); return }
-    if (saved === 'dark') { setDarkMode(true); return }
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-    setDarkMode(prefersDark)
+    setThemePref(readStoredThemePreference())
   }, [])
   const [showProfile, setShowProfile] = useState(false)
   const [searchResults, setSearchResults] = useState<any[]>([])
@@ -201,15 +208,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => observer.disconnect()
   }, [])
 
+  const persistThemePreference = useCallback(
+    async (pref: ThemePreference) => {
+      setThemePref(pref)
+      writeStoredThemePreference(pref)
+      applyThemePreference(pref)
+      const lawyerId = lawyer?.id
+      if (!lawyerId) return
+      try {
+        await supabase.from('lawyers').update({ theme_preference: pref }).eq('id', lawyerId)
+      } catch {
+        /* coluna pode ainda não existir no ambiente */
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- supabase client estável
+    [lawyer?.id],
+  )
+
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.remove('light')
-      localStorage.setItem('theme', 'dark')
-    } else {
-      document.documentElement.classList.add('light')
-      localStorage.setItem('theme', 'light')
-    }
-  }, [darkMode])
+    applyThemePreference(themePref)
+    if (themePref !== 'system') return
+    const mq = window.matchMedia('(prefers-color-scheme: light)')
+    const onChange = () => applyThemePreference('system')
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [themePref])
 
   useEffect(() => {
     async function init() {
@@ -233,6 +256,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       // super_admin pode usar /dashboard normalmente; /admin e /escolha ficam separados
       setLawyer(lawyer as Lawyer)
+
+      const fromProfile = normalizeThemePreference(
+        (lawyer as Lawyer).theme_preference ?? readStoredThemePreference(),
+      )
+      // Perfil vence se tiver valor; senão mantém localStorage / system
+      if ((lawyer as Lawyer).theme_preference) {
+        setThemePref(fromProfile)
+        writeStoredThemePreference(fromProfile)
+        applyThemePreference(fromProfile)
+      }
 
       try {
         let office: Record<string, unknown> | null = null
@@ -1032,6 +1065,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <Search size={17} />
               </button>
 
+              <button
+                type="button"
+                aria-label="Alternar tema"
+                title={`Tema: ${themeMenuLabel(themePref)}`}
+                onClick={() => void persistThemePreference(toggleThemePreference(themePref))}
+                className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
+                style={{ color: isLight ? '#2C2C2C' : '#999' }}
+              >
+                {isLight ? <Sun size={17} /> : <Moon size={17} />}
+              </button>
+
               <NotificationBell
                 isLight={isLight}
                 open={showNotif}
@@ -1049,15 +1093,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   }
                 }}
               />
-
-              <button
-                aria-label="Alternar tema"
-                onClick={() => setDarkMode((d) => !d)}
-                className="hidden md:flex w-9 h-9 rounded-full items-center justify-center transition-all hover:bg-white/5"
-                style={{ color: isLight ? '#2C2C2C' : '#999' }}
-              >
-                {isLight ? <Sun size={17} /> : <Moon size={17} />}
-              </button>
 
               <div className="relative">
                 <button
@@ -1132,6 +1167,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       className="pt-2 mb-1 space-y-0.5"
                       style={{ borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
                     >
+                      <div className="px-3 py-1.5 text-[10px] font-bold tracking-wide uppercase" style={{ color: isLight ? '#9E9E9E' : '#666' }}>
+                        Tema: {themeMenuLabel(themePref)}
+                      </div>
+                      {THEME_MENU_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => void persistThemePreference(opt.id)}
+                          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(212,175,55,0.25)] hover:bg-[rgba(212,175,55,0.08)]"
+                          style={{
+                            color: themePref === opt.id ? '#D4AF37' : isLight ? '#374151' : '#aaa',
+                            background: themePref === opt.id ? 'rgba(212,175,55,0.08)' : 'transparent',
+                          }}
+                        >
+                          {opt.id === 'light' ? <Sun size={14} /> : opt.id === 'dark' ? <Moon size={14} /> : <Settings size={14} />}
+                          {opt.label}
+                        </button>
+                      ))}
                       {[
                         { href: '/equipe', icon: Briefcase, label: 'Gerenciar equipe' },
                         { href: '/institucional?tab=cargos', icon: ShieldCheck, label: 'Permissões' },
@@ -1187,6 +1240,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         verFinanceiro={verFinanceiro}
         tarefasAbertas={tarefasAbertas}
         chatNaoLidas={chatNaoLidas}
+        themePreference={themePref}
+        onThemeChange={(pref) => void persistThemePreference(pref)}
         onOpenSupport={() => setSupportOpen(true)}
         onSignOut={async () => {
           await supabase.auth.signOut()

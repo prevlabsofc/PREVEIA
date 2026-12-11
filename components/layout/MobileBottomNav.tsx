@@ -15,10 +15,12 @@ import {
   LayoutGrid,
   LogOut,
   MessageSquare,
+  Moon,
   MoreHorizontal,
   Scale,
   Settings,
   Sparkles,
+  Sun,
   Users,
   Briefcase,
   BookOpen,
@@ -31,6 +33,11 @@ import {
   type ModulosAtivos,
 } from '@/lib/modulos-escritorio'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import {
+  THEME_MENU_OPTIONS,
+  themeMenuLabel,
+  type ThemePreference,
+} from '@/lib/theme-preference'
 
 type Props = {
   isLight: boolean
@@ -40,6 +47,8 @@ type Props = {
   onSignOut: () => void
   tarefasAbertas?: number
   chatNaoLidas?: number
+  themePreference?: ThemePreference
+  onThemeChange?: (pref: ThemePreference) => void
 }
 
 const PRIMARY = [
@@ -57,6 +66,8 @@ export function MobileBottomNav({
   onSignOut,
   tarefasAbertas = 0,
   chatNaoLidas = 0,
+  themePreference = 'system',
+  onThemeChange,
 }: Props) {
   const pathname = usePathname()
   const router = useRouter()
@@ -250,6 +261,47 @@ export function MobileBottomNav({
               </div>
 
               <div className="px-4 pb-4 overflow-y-auto" style={{ maxHeight: 'calc(min(78dvh, 640px) - 4rem)' }}>
+                {onThemeChange && (
+                  <div
+                    className="mb-3 p-3 rounded-2xl"
+                    style={{
+                      background: sheetCard,
+                      border: isLight
+                        ? '1px solid rgba(0,0,0,0.05)'
+                        : '1px solid rgba(255,255,255,0.06)',
+                    }}
+                  >
+                    <div className="text-[11px] font-semibold mb-2" style={{ color: muted }}>
+                      Tema: {themeMenuLabel(themePreference)}
+                    </div>
+                    <div className="flex gap-1.5">
+                      {THEME_MENU_OPTIONS.map((opt) => {
+                        const active = themePreference === opt.id
+                        const Icon = opt.id === 'light' ? Sun : opt.id === 'dark' ? Moon : Settings
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onThemeChange(opt.id)}
+                            className="flex-1 flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-[10px] font-medium"
+                            style={{
+                              background: active ? activeBg : 'transparent',
+                              color: active ? activeText : muted,
+                              border: active
+                                ? '1px solid rgba(217,162,27,0.35)'
+                                : isLight
+                                  ? '1px solid rgba(0,0,0,0.06)'
+                                  : '1px solid rgba(255,255,255,0.08)',
+                            }}
+                          >
+                            <Icon size={16} />
+                            {opt.id === 'system' ? 'Auto' : opt.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-4 gap-2">
                   {maisItems.map((item) => {
                     const Icon = item.icon

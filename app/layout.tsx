@@ -31,11 +31,14 @@ export const viewport: Viewport = {
   themeColor: '#D4AF37',
 }
 
+const themeBootScript = `(function(){try{var t=localStorage.getItem('theme');var light=t==='light'||(t!=='dark'&&window.matchMedia('(prefers-color-scheme: light)').matches);document.documentElement.classList.toggle('light',light);}catch(e){}})();`
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
       <head>
-       <link rel="manifest" href="/api/manifest"/>
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <link rel="manifest" href="/api/manifest"/>
         <meta name="theme-color" content="#D4AF37"/>
         <meta name="apple-mobile-web-app-capable" content="yes"/>
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>

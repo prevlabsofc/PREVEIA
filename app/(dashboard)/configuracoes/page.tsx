@@ -7,6 +7,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { ScrollPills } from '@/components/layout/ScrollPills'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
 import { pedirTutorialNovamente } from '@/lib/tutorial'
@@ -310,40 +311,38 @@ export default function ConfiguracoesPage() {
   return (
     <PageContainer
       title={
-        <span className="flex items-center gap-2">
-          <Settings size={28} color="#D4AF37" />
-          <span className="text-gradient-gold">Configurações</span>
+        <span className="flex items-center gap-2 min-w-0">
+          <Settings size={22} color="#D4AF37" className="flex-shrink-0" />
+          <span className="text-gradient-gold truncate">Configurações</span>
         </span>
       }
       subtitle="Gerencie seus dados e preferências"
-      actions={
-        <button
-          type="button"
-          onClick={() => pedirTutorialNovamente()}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
-          style={{
-            border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(212,175,55,0.35)',
-            color: isLight ? '#1E1E1E' : '#D4AF37',
-            background: isLight ? '#fff' : 'rgba(212,175,55,0.08)',
-          }}
-        >
-          <Compass size={15} /> Ver tutorial novamente
-        </button>
-      }
+      secondaryActions={[
+        {
+          id: 'tutorial',
+          label: 'Ver tutorial novamente',
+          icon: <Compass size={15} />,
+          onClick: () => pedirTutorialNovamente(),
+        },
+      ]}
     >
 
       <FadeUp index={0}>
-        <div className="flex gap-2 mb-6 flex-wrap">
-          {tabs.map(t => {
-            const Icon = t.icon
-            const active = tab === t.id
-            return (
-              <button key={t.id} onClick={() => setTab(t.id)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
-                style={{ background: active ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.05))' : 'rgba(255,255,255,0.02)', color: active ? '#D4AF37' : '#888', border: active ? '1px solid rgba(212,175,55,0.3)' : '1px solid rgba(255,255,255,0.05)' }}>
-                <Icon size={15}/> {t.label}
-              </button>
-            )
-          })}
+        <div className="mb-6">
+          <ScrollPills
+            aria-label="Seções de configurações"
+            isLight={isLight}
+            value={tab}
+            onChange={setTab}
+            items={tabs.map((t) => {
+              const Icon = t.icon
+              return {
+                id: t.id,
+                label: t.label,
+                icon: <Icon size={14} />,
+              }
+            })}
+          />
         </div>
       </FadeUp>
 

@@ -355,11 +355,12 @@ html.light .marple-dashboard-header {
 }
 @media (max-width: 767px) {
   .marple-dashboard-main {
-    /* Espaço para a barra flutuante + safe-area do iPhone */
-    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+    /* Barra flutuante (~56px) + offset 12px + safe-area + 16px de folga */
+    padding-bottom: calc(var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px) + 16px);
   }
   .marple-page-pad {
-    padding-bottom: 0.5rem !important;
+    /* Não zerar o respiro inferior: campos/botões não ficam sob a barra */
+    padding-bottom: 1rem !important;
   }
 }
 @media (min-width: 1024px) {

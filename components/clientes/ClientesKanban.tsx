@@ -38,8 +38,9 @@ export default function ClientesKanban({
   isLight = false,
   permissoes,
   busca,
-  onNovoCliente,
+  onNovoCliente: _onNovoCliente,
 }: Props) {
+  void _onNovoCliente
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
 
@@ -118,17 +119,8 @@ export default function ClientesKanban({
         <p style={{ color: '#555', fontSize: 13 }}>
           {busca
             ? 'Nenhum cliente corresponde à busca atual.'
-            : 'Cadastre um cliente para acompanhá-lo pelas etapas do atendimento.'}
+            : 'Use Novo Cliente no topo para acompanhar as etapas do atendimento.'}
         </p>
-        {!busca && onNovoCliente && (
-          <button
-            onClick={onNovoCliente}
-            className="mt-4 px-5 py-2 rounded-xl text-sm font-bold"
-            style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
-          >
-            + Novo Cliente
-          </button>
-        )}
       </div>
     )
   }

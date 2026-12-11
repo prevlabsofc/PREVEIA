@@ -115,13 +115,14 @@ export function PeticaoFormStepView({
 
   if (data.step === 'categoria') {
     return (
-      <PeticaoChatCard isLight={isLight} title="Escolha a categoria" done={done}>
+      <PeticaoChatCard isLight={isLight} title="Escolha a categoria" subtitle="Categorias de petição" done={done}>
         {done ? (
           <span>{data.grupoLabel}</span>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {GRUPOS_AGENTES.map(g => {
+          <div className="grid grid-cols-2 gap-2">
+            {GRUPOS_AGENTES.map((g, idx) => {
               const Icon = ICONE_GRUPO_MAP[g.icon]
+              const highlight = idx === 0
               return (
                 <button
                   key={g.id}
@@ -131,21 +132,32 @@ export function PeticaoFormStepView({
                     e.stopPropagation()
                     void handlers.onEscolherCategoria(g)
                   }}
-                  className="text-left p-3 rounded-xl transition-all hover:scale-[1.01]"
+                  className="flex items-center gap-2 h-11 px-2.5 rounded-xl text-left transition-colors min-w-0"
                   style={{
-                    background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
-                    border: `1px solid ${g.color}44`,
+                    background: highlight
+                      ? 'rgba(212,175,55,0.12)'
+                      : isLight
+                        ? 'rgba(0,0,0,0.03)'
+                        : 'rgba(255,255,255,0.03)',
+                    border: highlight
+                      ? '1px solid rgba(212,175,55,0.4)'
+                      : isLight
+                        ? '1px solid rgba(0,0,0,0.08)'
+                        : '1px solid rgba(255,255,255,0.1)',
                   }}
                 >
-                  <div className="flex items-center gap-2 mb-1">
-                    <Icon size={16} color={g.color} />
-                    <span className="text-xs font-bold" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
+                  <Icon size={16} color={g.color} className="flex-shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className="block text-xs font-semibold truncate"
+                      style={{ color: isLight ? '#1E1E1E' : '#eee' }}
+                    >
                       {g.label}
                     </span>
-                  </div>
-                  <p className="text-[10px]" style={{ color: '#888' }}>
-                    {g.agentes.length} agentes
-                  </p>
+                    <span className="block text-[10px] truncate" style={{ color: '#888' }}>
+                      {g.agentes.length} modelos
+                    </span>
+                  </span>
                 </button>
               )
             })}
@@ -158,11 +170,11 @@ export function PeticaoFormStepView({
   if (data.step === 'agente') {
     const grupo = GRUPOS_AGENTES.find(g => g.id === data.grupoId)
     return (
-      <PeticaoChatCard isLight={isLight} title="Escolha o agente" done={done}>
+      <PeticaoChatCard isLight={isLight} title="Escolha o modelo" subtitle="Modelos desta categoria" done={done}>
         {done ? (
           <span>{data.agentNome}</span>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {(grupo?.agentes || []).map(agente => {
               const Icon = iconeDoAgente(agente.key, agente.nome)
               return (
@@ -174,23 +186,21 @@ export function PeticaoFormStepView({
                     e.stopPropagation()
                     if (grupo) void handlers.onEscolherAgente(agente, grupo)
                   }}
-                  className="w-full text-left p-3 rounded-xl transition-all hover:bg-[rgba(212,175,55,0.08)]"
+                  className="w-full flex items-center gap-2 h-11 px-2.5 rounded-xl text-left transition-colors hover:bg-[rgba(212,175,55,0.08)] min-w-0"
                   style={{
-                    border: '1px solid rgba(212,175,55,0.22)',
+                    border: isLight ? '1px solid rgba(0,0,0,0.08)' : '1px solid rgba(255,255,255,0.1)',
                     background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.02)',
                   }}
                 >
-                  <div className="flex items-start gap-2">
-                    <Icon size={16} color={grupo?.color || '#D4AF37'} className="mt-0.5 flex-shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
-                        {agente.nome}
-                      </div>
-                      <p className="text-[10px] mt-0.5" style={{ color: '#888' }}>
-                        {agente.desc}
-                      </p>
-                    </div>
-                  </div>
+                  <Icon size={16} color={grupo?.color || '#D4AF37'} className="flex-shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold truncate" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
+                      {agente.nome}
+                    </span>
+                    <span className="block text-[10px] truncate" style={{ color: '#888' }}>
+                      {agente.desc}
+                    </span>
+                  </span>
                 </button>
               )
             })}
