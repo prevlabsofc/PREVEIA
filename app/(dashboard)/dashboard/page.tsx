@@ -263,19 +263,19 @@ export default function Dashboard() {
                 </h1>
               </motion.div>
 
-              <GlassCard gold intensity={0.6} style={{ padding: 22, height: '100%' }}>
+              <GlassCard gold intensity={0.6} style={{ padding: 28, minHeight: 220, height: '100%' }}>
                 <div className="flex items-start gap-3">
                   <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'rgba(212,175,55,0.15)', border: '1px solid rgba(212,175,55,0.3)' }}
+                    className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
+                    style={{ background: 'rgba(212,175,55,0.18)', border: '1px solid rgba(212,175,55,0.35)' }}
                   >
-                    <Brain size={22} color="#D4AF37" />
+                    <Brain size={26} color="#D4AF37" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-white text-lg">
+                    <h3 className="font-bold text-white text-xl">
                       {totalDocs === 0 ? 'Gere sua primeira petição' : 'Nova petição'}
                     </h3>
-                    <p className="text-[10px] mt-1 text-gray-400">
+                    <p className="text-xs mt-1.5 text-gray-400">
                       Assistente para geração e orientação de peças com IA.
                     </p>
                   </div>
@@ -283,10 +283,14 @@ export default function Dashboard() {
 
                 <Link
                   href="/agentes"
-                  className="mt-5 inline-flex items-center justify-center gap-2 text-[11px] px-4 py-2 rounded-lg font-bold"
-                  style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
+                  className="mt-8 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3.5 rounded-xl font-bold transition-all hover:brightness-105"
+                  style={{
+                    background: 'var(--form-btn-primary-bg, #D9A21B)',
+                    color: 'var(--form-btn-primary-text, #18213A)',
+                    boxShadow: '0 4px 20px rgba(217,162,27,0.35)',
+                  }}
                 >
-                  Gerar petição <ArrowRight size={14} />
+                  Gerar petição <ArrowRight size={16} />
                 </Link>
               </GlassCard>
             </div>

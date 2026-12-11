@@ -24,6 +24,7 @@ import {
   YAxis,
 } from 'recharts'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { StatCard } from '@/components/dashboard/StatCard'
 import {
   calcularControladoria,
@@ -32,6 +33,7 @@ import {
   type ResumoControladoria,
 } from '@/lib/controladoria-metrics'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 
 const supabase = createBrowserClient(
@@ -97,6 +99,7 @@ const RESUMO_ZERADO = calcularControladoria([], [], [])
 export function ControladoriaDashboard() {
   const isLight = useIsLight()
   const { officeIds, loadMemberIdsOfScope } = useOfficeScope()
+  const { openMemberProfile } = useMembroPerfil()
   const [loading, setLoading] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
   const [resumo, setResumo] = useState<ResumoControladoria>(RESUMO_ZERADO)
@@ -344,8 +347,10 @@ export function ControladoriaDashboard() {
   }
 
   return (
-    <div className="max-w-[1100px] mx-auto px-4 pb-8">
-      <Cabecalho isLight={isLight} />
+    <PageContainer
+      title="Controladoria"
+      subtitle="Métricas do funil do escritório com base em etapas, petições e timestamps já existentes. Indicadores de “erro” e “tempo de resposta” são proxies explícitos — não há telemetria dedicada."
+    >
 
       {aviso ? (
         <div
@@ -569,9 +574,19 @@ export function ControladoriaDashboard() {
                       style={{ borderColor: isLight ? '#F0F0F0' : 'rgba(255,255,255,0.06)' }}
                     >
                       <td className="py-3 pl-1">
-                        <div className="font-medium" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline cursor-pointer text-left"
+                          style={{
+                            color: isLight ? '#1E1E1E' : '#fff',
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                          }}
+                          onClick={() => openMemberProfile(m.id)}
+                        >
                           {m.nome}
-                        </div>
+                        </button>
                         <div className="mt-1.5 max-w-[180px]">
                           <BarraHorizontal valor={m.documentos} max={maxDocsMembro} color="#D4AF37" />
                         </div>
@@ -602,20 +617,6 @@ export function ControladoriaDashboard() {
           )}
         </GlassCard>
       </motion.div>
-    </div>
-  )
-}
-
-function Cabecalho({ isLight }: { isLight: boolean }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-5">
-      <h1 className="text-2xl sm:text-3xl font-black" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-        Controladoria
-      </h1>
-      <p className="text-sm mt-1 max-w-2xl" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
-        Métricas do funil do escritório com base em etapas, petições e timestamps já existentes.
-        Indicadores de “erro” e “tempo de resposta” são proxies explícitos — não há telemetria dedicada.
-      </p>
-    </motion.div>
+    </PageContainer>
   )
 }

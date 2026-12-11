@@ -170,13 +170,20 @@ export default function AdminPanel() {
       const profile = data as unknown as Lawyer
       setLawyer(profile)
       setPerfilForm({ name: profile.name || '', email: profile.email || '' })
-      const { data: lawyersData, error: lawyersError } = await supabase.from('lawyers').select('*').order('created_at', { ascending: false })
-      console.log('lawyers query:', lawyersData?.length, lawyersError)
-      setAllLawyers((lawyersData as Lawyer[]) || [])
+      // Lista de usuários via API protegida (requireSuperAdmin → 403 se não for).
+      const usersRes = await fetch('/api/admin/usuarios')
+      if (usersRes.status === 403 || usersRes.status === 401) {
+        router.replace('/dashboard')
+        return
+      }
+      const usersJson = await usersRes.json().catch(() => ({}))
+      const lawyersData = (usersJson.lawyers || []) as Lawyer[]
+      console.log('lawyers query:', lawyersData.length, usersRes.ok ? null : usersJson.error)
+      setAllLawyers(lawyersData)
 
-      const { count: totalLawyersCount } = await supabase.from('lawyers').select('*', { count: 'exact', head: true })
+      const totalLawyersCount = lawyersData.length
 
-      const mrrInit = ((lawyersData as Lawyer[]) || []).reduce((sum, l) => {
+      const mrrInit = lawyersData.reduce((sum, l) => {
         const prices: Record<string, number> = {
           starter: 97,
           plus: 197,
@@ -187,78 +194,75 @@ export default function AdminPanel() {
       }, 0)
       setReceitaPeriodo(mrrInit)
 
-      // Métricas de documentos
+      // Dados cross-tenant só via API protegida (não confiar em RLS do client).
+      const dashRes = await fetch('/api/admin/dashboard')
+      if (dashRes.status === 403 || dashRes.status === 401) {
+        router.replace('/dashboard')
+        return
+      }
+      const dash = await dashRes.json().catch(() => ({}))
+
       const agora = new Date()
       const hoje = new Date(agora.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }))
-      hoje.setHours(0,0,0,0)
-      const semana = new Date(); semana.setDate(semana.getDate() - 7)
-      const mes = new Date(); mes.setDate(1); mes.setHours(0,0,0,0)
+      hoje.setHours(0, 0, 0, 0)
 
-      const { count: totalDocsCount } = await supabase.from('documents').select('*', { count: 'exact', head: true })
-      const { count: docsHojeCount } = await supabase.from('documents').select('*', { count: 'exact', head: true }).gte('created_at', hoje.toISOString())
-      const { count: docsSemanaCount } = await supabase.from('documents').select('*', { count: 'exact', head: true }).gte('created_at', semana.toISOString())
-      const { count: docsMesCount } = await supabase.from('documents').select('*', { count: 'exact', head: true }).gte('created_at', mes.toISOString())
-
-      // Métricas de cadastros
-      const { count: cadastrosHojeCount } = await supabase.from('lawyers').select('*', { count: 'exact', head: true }).gte('created_at', hoje.toISOString())
-      const { count: cadastrosSemanaCount } = await supabase.from('lawyers').select('*', { count: 'exact', head: true }).gte('created_at', semana.toISOString())
-      const { count: cadastrosMesCount } = await supabase.from('lawyers').select('*', { count: 'exact', head: true }).gte('created_at', mes.toISOString())
-
-      // Usuários ativos (com docs no último mês)
-      const { data: ativos } = await supabase.from('documents').select('lawyer_id').gte('created_at', mes.toISOString())
-      const uniqueAtivos = new Set((ativos || []).map((d: any) => d.lawyer_id)).size
-
-      const lawyersDataList = (lawyersData as Lawyer[]) || []
-
-      // Docs por usuário
-      const { data: allDocs } = await supabase.from('documents').select('lawyer_id')
+      const ativos = (dash.docs_ativos_mes || []) as { lawyer_id: string }[]
+      const uniqueAtivos = new Set(ativos.map((d) => d.lawyer_id)).size
+      const allDocs = (dash.docs_por_lawyer || []) as { lawyer_id: string }[]
       const docsMap: Record<string, number> = {}
-      ;(allDocs || []).forEach((d: any) => { docsMap[d.lawyer_id] = (docsMap[d.lawyer_id] || 0) + 1 })
+      allDocs.forEach((d) => {
+        docsMap[d.lawyer_id] = (docsMap[d.lawyer_id] || 0) + 1
+      })
       setDocsPerUser(docsMap)
 
-      // Inativos (sem docs no último mês)
-      const inativos = lawyersDataList.filter((l: any) => !ativos?.find((a: any) => a.lawyer_id === l.id)).length
+      const lawyersDataList = lawyersData
+      const inativos = lawyersDataList.filter((l) => !ativos.find((a) => a.lawyer_id === l.id)).length
       setUsuariosInativos(inativos)
 
-      // Plano mais vendido
       const planCount: Record<string, number> = {}
-      lawyersDataList.forEach((l: any) => { if (l.plan && l.plan !== 'trial') planCount[l.plan] = (planCount[l.plan] || 0) + 1 })
-      const top = Object.entries(planCount).sort((a: any, b: any) => b[1] - a[1])[0]
+      lawyersDataList.forEach((l) => {
+        if (l.plan && l.plan !== 'trial') planCount[l.plan] = (planCount[l.plan] || 0) + 1
+      })
+      const top = Object.entries(planCount).sort((a, b) => b[1] - a[1])[0]
       setPlanoMaisVendido(top ? `${top[0]} (${top[1]} users)` : 'Nenhum')
 
-      // Receita hoje
-      const recHoje = lawyersDataList.filter((l: any) => new Date(l.created_at) >= hoje && l.plan !== 'trial')
-        .reduce((s: number, l: any) => {
+      const recHoje = lawyersDataList
+        .filter((l) => new Date(l.created_at) >= hoje && l.plan !== 'trial')
+        .reduce((s, l) => {
           const prices: Record<string, number> = { starter: 97, plus: 197, premium: 397, enterprise: 797 }
           return s + (prices[l.plan] || 0)
         }, 0)
       setReceitaHoje(recHoje)
 
-      // Gastos e lucro
+      const totalDocsCount = Number(dash.total_docs || 0)
+      const docsHojeCount = Number(dash.docs_hoje || 0)
+      const docsSemanaCount = Number(dash.docs_semana || 0)
+      const docsMesCount = Number(dash.docs_mes || 0)
+      const cadastrosHojeCount = Number(dash.cadastros_hoje || 0)
+      const cadastrosSemanaCount = Number(dash.cadastros_semana || 0)
+      const cadastrosMesCount = Number(dash.cadastros_mes || 0)
+
       const totalDocsAll = Object.values(docsMap).reduce((s, v) => s + v, 0)
       const gasto = parseFloat((totalDocsAll * 0.08 * 5.5).toFixed(2))
       setGastoTotal(gasto)
       setLucroTotal(parseFloat((mrrInit - gasto).toFixed(2)))
 
-      setTotalDocs(totalDocsCount || 0)
-      setDocsHoje(docsHojeCount || 0)
-      setDocsSemana(docsSemanaCount || 0)
-      setDocsMes(docsMesCount || 0)
-      setCadastrosHoje(cadastrosHojeCount || 0)
-      setCadastrosSemana(cadastrosSemanaCount || 0)
-      setCadastrosMes(cadastrosMesCount || 0)
+      setTotalDocs(totalDocsCount)
+      setDocsHoje(docsHojeCount)
+      setDocsSemana(docsSemanaCount)
+      setDocsMes(docsMesCount)
+      setCadastrosHoje(cadastrosHojeCount)
+      setCadastrosSemana(cadastrosSemanaCount)
+      setCadastrosMes(cadastrosMesCount)
       setUsuariosAtivos(uniqueAtivos)
-      setTokensCusto(parseFloat(((totalDocsCount || 0) * 0.015).toFixed(2)))
+      setTokensCusto(parseFloat((totalDocsCount * 0.015).toFixed(2)))
       setTotalLawyersReal(totalLawyersCount || 0)
       setLastUpdate(new Date())
+      setAllDocsAdmin(dash.documentos || [])
 
-      const { data: allDocsData } = await supabase.from('documents').select('*').order('created_at', { ascending: false }).limit(100)
-      setAllDocsAdmin(allDocsData || [])
-
-      // Gerar alertas automáticos
       const trialLawyersInit = lawyersDataList.filter((l) => l.plan === 'trial').length
       const paidLawyersInit = lawyersDataList.filter((l) => l.plan !== 'trial').length
-      const tokensCustoInit = parseFloat(((totalDocsCount || 0) * 0.015).toFixed(2))
+      const tokensCustoInit = parseFloat((totalDocsCount * 0.015).toFixed(2))
       const alertasList: string[] = []
       if (cadastrosHojeCount === 0) alertasList.push('⚠️ Nenhum novo cadastro hoje')
       if (docsHojeCount === 0) alertasList.push('⚠️ Nenhum documento gerado hoje')
@@ -267,27 +271,12 @@ export default function AdminPanel() {
       if (tokensCustoInit > mrrInit * 0.3) alertasList.push('💸 Custo de API acima de 30% da receita')
       setAlertas(alertasList)
 
-      const { data: tData } = await supabase.from('support_tickets').select('*').order('created_at', { ascending: false })
-      setTickets(tData || [])
-
-      const [{ data: subsData }, { data: enviosData }, { data: lembretesData }, { data: docsAtiv }] =
-        await Promise.all([
-          supabase.from('newsletter_subscribers').select('*').order('created_at', { ascending: false }).limit(200),
-          supabase.from('newsletter_envios').select('*').order('created_at', { ascending: false }).limit(50),
-          supabase
-            .from('email_lembretes')
-            .select('id, user_id, tipo, etapa, enviado_em, aberto_em, clicado_em')
-            .order('enviado_em', { ascending: false })
-            .limit(2000),
-          supabase.from('documents').select('lawyer_id, created_at').limit(5000),
-        ])
-      setNewsletterSubs(subsData || [])
-      setNewsletterEnvios(enviosData || [])
-      setEmailLembretes(lembretesData || [])
-      setDocsAtivacao((docsAtiv || []) as { lawyer_id: string; created_at: string }[])
-
-      const { data: logsData } = await supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100)
-      setLogs(logsData || [])
+      setTickets(dash.tickets || [])
+      setNewsletterSubs(dash.newsletter_subscribers || [])
+      setNewsletterEnvios(dash.newsletter_envios || [])
+      setEmailLembretes(dash.email_lembretes || [])
+      setDocsAtivacao((dash.docs_ativacao || []) as { lawyer_id: string; created_at: string }[])
+      setLogs(dash.audit_logs || [])
       setLoading(false)
     }
     init()
@@ -512,20 +501,33 @@ export default function AdminPanel() {
   }
 
   async function alterarStatusAdvogado(id: string, novoStatus: 'active' | 'suspended') {
-    await supabase.from('lawyers').update({ status: novoStatus }).eq('id', id)
+    const res = await fetch(`/api/admin/usuarios/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: novoStatus }),
+    })
+    if (!res.ok) return
     setAllLawyers(prev => prev.map(l => l.id === id ? { ...l, status: novoStatus } : l))
   }
 
   async function alterarPlanoAdvogado(id: string, novoPlano: string) {
-    const docsLimits: Record<string, number> = { trial: 5, starter: 100, plus: 200, premium: 500, enterprise: 999999 }
-    await supabase.from('lawyers').update({ plan: novoPlano, docs_limit: docsLimits[novoPlano] || 100 }).eq('id', id)
-    setAllLawyers(prev => prev.map(l => l.id === id ? { ...l, plan: novoPlano } : l))
+    const res = await fetch(`/api/admin/usuarios/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: novoPlano }),
+    })
+    if (!res.ok) return
+    setAllLawyers(prev => prev.map(l => (l.id === id ? { ...l, plan: novoPlano } : l)))
   }
 
   async function responderTicket(id: string) {
     if (!adminReply.trim()) return
     setSendingReply(true)
-    await supabase.from('support_tickets').update({ admin_reply: adminReply, status: 'closed', updated_at: new Date().toISOString() }).eq('id', id)
+    await fetch(`/api/admin/tickets/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ admin_reply: adminReply, status: 'closed' }),
+    })
     // Notificar advogado por email
     if (selectedTicket?.lawyer_email) {
       fetch('/api/enviar-email', {
@@ -562,8 +564,13 @@ export default function AdminPanel() {
   }
 
   async function mudarStatus(id: string, status: string) {
-    await supabase.from('support_tickets').update({ status }).eq('id', id)
-    setTickets(prev => prev.map(t => t.id === id ? { ...t, status } : t))
+    const res = await fetch(`/api/admin/tickets/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    })
+    if (!res.ok) return
+    setTickets(prev => prev.map(t => (t.id === id ? { ...t, status } : t)))
   }
 
   async function salvarPerfilAdmin() {

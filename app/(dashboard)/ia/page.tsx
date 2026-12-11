@@ -2,13 +2,15 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Send, Plus, Loader2, Sparkles, ListOrdered, ArrowDown, FileText } from 'lucide-react'
+import { Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { PeticaoChecklist } from '@/components/ia/peticao/PeticaoChecklist'
 import { PeticaoFormStepView, type PeticaoFormStepHandlers } from '@/components/ia/peticao/PeticaoFormStepView'
+import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
 import {
   type IaMessage,
   isFormStepMessage,
@@ -19,10 +21,12 @@ import {
   detectaIntencaoPeticao,
   labelDaSecao,
   proximaSecao,
+  secaoDoCampo,
   secoesDoAgente,
   type PeticaoChatStepId,
   type PeticaoFormStepData,
 } from '@/lib/agentes/peticao-chat-fluxo'
+import type { DadosAdvogadoPeticao } from '@/lib/peticao-export'
 import { isAgenteSalarioMaternidade, isAgenteSmRural } from '@/lib/agentes/catalogo'
 import {
   extrairDadosPeticaoDeTexto,
@@ -106,7 +110,6 @@ export default function IAPage() {
   const [isLight, setIsLight] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const messagesScrollRef = useRef<HTMLDivElement>(null)
-  const [activeQuestionIdx, setActiveQuestionIdx] = useState<number | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const abortRef = useRef<AbortController | null>(null)
   /** Evita race: saves antigos não sobrescrevem mensagens mais novas no estado local. */
@@ -132,6 +135,14 @@ export default function IAPage() {
   }>({})
   const [petStreaming, setPetStreaming] = useState(false)
   const [agentMeta, setAgentMeta] = useState<{ key: string; nome: string; grupoId: number; grupoLabel: string } | null>(null)
+  const [voltarAoResumo, setVoltarAoResumo] = useState(false)
+  const [previewCollapsed, setPreviewCollapsed] = useState(false)
+  const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false)
+  const [avisosResumo, setAvisosResumo] = useState<
+    { campo: string; label: string; step: PeticaoChatStepId }[]
+  >([])
+  const [advPeticao, setAdvPeticao] = useState<DadosAdvogadoPeticao | null>(null)
+  const [streamPreviewText, setStreamPreviewText] = useState('')
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
@@ -145,11 +156,10 @@ export default function IAPage() {
   )
   const doneSteps = useMemo(() => collectDoneSteps(messages), [messages])
 
-  const userMessageEntries = useMemo(
-    () => messages.map((msg, index) => ({ msg, index })).filter(({ msg }) => msg.role === 'user'),
-    [messages],
-  )
-  const showQuestionIndex = userMessageEntries.length >= 1
+  const showPeticaoSide =
+    Boolean(fluxoAtivo) &&
+    fluxoAtivo?.step !== 'categoria' &&
+    fluxoAtivo?.step !== 'agente'
 
   const cancelarGeracao = useCallback(() => {
     abortRef.current?.abort()
@@ -160,21 +170,12 @@ export default function IAPage() {
 
   useEscapeKey(loading || petStreaming, cancelarGeracao)
 
-  const scrollToQuestion = useCallback((messageIndex: number) => {
-    const el = document.getElementById(`msg-${messageIndex}`)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      setActiveQuestionIdx(messageIndex)
-    }
-  }, [])
-
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     const el = messagesScrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior })
   }, [])
 
   useEffect(() => {
-    setActiveQuestionIdx(null)
     setAtBottom(true)
     scrollToBottom('auto')
   }, [activeId, scrollToBottom])
@@ -203,28 +204,6 @@ export default function IAPage() {
   }, [messages, loading, petStreaming, atBottom, scrollToBottom])
 
   useEffect(() => {
-    const root = messagesScrollRef.current
-    if (!root || !showQuestionIndex) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter(e => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-        if (visible.length > 0) {
-          const idx = Number(visible[0].target.id.replace('msg-', ''))
-          if (!Number.isNaN(idx)) setActiveQuestionIdx(idx)
-        }
-      },
-      { root, rootMargin: '-15% 0px -55% 0px', threshold: 0 },
-    )
-    userMessageEntries.forEach(({ index }) => {
-      const el = document.getElementById(`msg-${index}`)
-      if (el) observer.observe(el)
-    })
-    return () => observer.disconnect()
-  }, [showQuestionIndex, userMessageEntries, activeId])
-
-  useEffect(() => {
     async function loadConversas() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
@@ -234,7 +213,7 @@ export default function IAPage() {
         supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
         supabase
           .from('lawyers')
-          .select('cor_peticao, estilo_peticao, oab_number, oab_uf')
+          .select('name, cor_peticao, estilo_peticao, oab_number, oab_uf, logo_url, office_id')
           .eq('id', user.id)
           .maybeSingle(),
         supabase
@@ -249,14 +228,35 @@ export default function IAPage() {
       setLawyerOabs(oabs)
       if (lawyer) {
         const lw = lawyer as {
+          name?: string
           cor_peticao?: string
           estilo_peticao?: string
           oab_number?: string
           oab_uf?: string
+          logo_url?: string | null
+          office_id?: string | null
         }
         setPetCor(lw.cor_peticao || '#1d4ed8')
         setPetEstilo(normalizarEstiloPeticao(lw.estilo_peticao))
         setLawyerOabLegado({ oab_number: lw.oab_number, oab_uf: lw.oab_uf })
+        let officeNome: string | null = null
+        let officeLogo: string | null = null
+        if (lw.office_id) {
+          const { data: office } = await supabase
+            .from('offices')
+            .select('nome, logo_url')
+            .eq('id', lw.office_id)
+            .maybeSingle()
+          officeNome = office?.nome || null
+          officeLogo = office?.logo_url || null
+        }
+        setAdvPeticao({
+          name: lw.name,
+          office_name: officeNome,
+          oab_number: lw.oab_number,
+          oab_uf: lw.oab_uf,
+          logo_url: officeLogo || lw.logo_url || null,
+        })
         const oabIni = escolherOabParaPeticao(oabs, null, {
           oab_number: lw.oab_number,
           oab_uf: lw.oab_uf,
@@ -318,6 +318,9 @@ export default function IAPage() {
     setImagensNomes([])
     setAgentMeta(null)
     setSubsecaoManual(false)
+    setVoltarAoResumo(false)
+    setAvisosResumo([])
+    setStreamPreviewText('')
   }
 
   async function novaConversa() {
@@ -568,6 +571,25 @@ export default function IAPage() {
     }
   }
 
+  const LABELS_CAMPO_PETICAO: Record<string, string> = {
+    nome: 'Nome completo',
+    cpf: 'CPF',
+    data_nascimento: 'Data de nascimento',
+    estado_civil: 'Estado civil',
+    profissao: 'Profissão',
+    sexo_parte_autora: 'Sexo',
+    autor_logradouro: 'Logradouro',
+    autor_municipio: 'Município',
+    autor_uf: 'UF',
+    subsecao_judiciaria: 'Subseção judiciária',
+    periodo_segurado: 'Período de atividade rural',
+    nome_crianca: 'Nome da criança',
+    data_nascimento_crianca: 'Nascimento da criança',
+    data_requerimento: 'Data do requerimento',
+    data_indeferimento: 'Data do indeferimento',
+    nb: 'NB',
+  }
+
   function rolarEDestacarErro(erros: ErrosFormSm, toastMsg?: string) {
     setPetErrors(erros)
     const primeiro = Object.keys(erros).find(k => erros[k as keyof ErrosFormSm])
@@ -577,10 +599,11 @@ export default function IAPage() {
           document.querySelector(`[data-field="${primeiro}"]`) ||
           document.querySelector('.peticao-form-error')
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        const input = el?.querySelector('input, select, textarea') as HTMLElement | null
+        input?.focus?.()
       })
     }
     if (toastMsg) {
-      // Toast leve via elemento fixo (sem alert nativo)
       const existing = document.getElementById('marple-toast-validacao')
       existing?.remove()
       const toast = document.createElement('div')
@@ -607,6 +630,16 @@ export default function IAPage() {
     }
   }
 
+  function montarAvisosResumo(erros: ErrosFormSm, agentKey: string) {
+    return Object.keys(erros)
+      .filter(k => erros[k as keyof ErrosFormSm])
+      .map(campo => ({
+        campo,
+        label: LABELS_CAMPO_PETICAO[campo] || campo,
+        step: secaoDoCampo(campo, agentKey),
+      }))
+  }
+
   function validarSecaoAtual(step: PeticaoChatStepId): boolean {
     if (!agentMeta) return true
     if (step === 'cliente' || step === 'mae' || step === 'dados_gerais') {
@@ -618,29 +651,16 @@ export default function IAPage() {
     if (isAgenteSalarioMaternidade(agentMeta.key) && step === 'resumo') {
       const erros = validarFormularioSm(petForm, { rural: isAgenteSmRural(agentMeta.key) })
       if (formSmTemErros(erros)) {
-        const labels: Record<string, string> = {
-          nome: 'Nome completo',
-          cpf: 'CPF',
-          data_nascimento: 'Data de nascimento',
-          estado_civil: 'Estado civil',
-          profissao: 'Profissão',
-          sexo_parte_autora: 'Sexo',
-          autor_logradouro: 'Logradouro',
-          autor_municipio: 'Município',
-          autor_uf: 'UF',
-          subsecao_judiciaria: 'Subseção judiciária',
-          periodo_segurado: 'Período de atividade rural',
-          nome_crianca: 'Nome da criança',
-          data_nascimento_crianca: 'Nascimento da criança',
-          data_requerimento: 'Data do requerimento',
-          data_indeferimento: 'Data do indeferimento',
-          nb: 'NB',
+        const avisos = montarAvisosResumo(erros, agentMeta.key)
+        setAvisosResumo(avisos)
+        setPetErrors(erros)
+        const primeiro = avisos[0]
+        if (primeiro) {
+          rolarEDestacarErro(erros, `Preencha: ${primeiro.label}`)
         }
-        const key = Object.keys(erros).find(k => erros[k as keyof ErrosFormSm]) || ''
-        const nomeCampo = labels[key] || key || 'campo pendente'
-        rolarEDestacarErro(erros, `Preencha: ${nomeCampo}`)
         return false
       }
+      setAvisosResumo([])
     }
     if (step === 'filho' && isAgenteSalarioMaternidade(agentMeta.key)) {
       if (!(petForm.nome_crianca || '').trim()) {
@@ -650,6 +670,30 @@ export default function IAPage() {
     }
     setPetErrors({})
     return true
+  }
+
+  async function abrirEtapaParaEdicao(step: PeticaoChatStepId, fieldKey?: string) {
+    const convId = activeIdRef.current || activeId
+    if (!convId || !agentMeta?.key) return
+    setVoltarAoResumo(true)
+    setAvisosResumo([])
+    await pushFormStep(convId, {
+      kind: 'peticao_flow',
+      step,
+      status: 'active',
+      agentKey: agentMeta.key,
+      agentNome: agentMeta.nome,
+      grupoId: agentMeta.grupoId,
+      grupoLabel: agentMeta.grupoLabel,
+    }, `Editar: ${labelDaSecao(step, agentMeta.key)}`)
+    if (fieldKey) {
+      window.setTimeout(() => {
+        const el = document.querySelector(`[data-field="${fieldKey}"]`)
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        const input = el?.querySelector('input, select, textarea') as HTMLElement | null
+        input?.focus?.()
+      }, 120)
+    }
   }
 
   async function gerarPeticaoNoChat() {
@@ -714,15 +758,39 @@ export default function IAPage() {
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let acc = ''
+      let buffer = ''
       let documentId: string | null = null
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
-        acc += decoder.decode(value)
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          let msg: { type?: string; text?: string; documentId?: string | null; message?: string }
+          try {
+            msg = JSON.parse(trimmed)
+          } catch {
+            acc += trimmed
+            continue
+          }
+          if (msg.type === 'token' && typeof msg.text === 'string') {
+            acc += msg.text
+          } else if (msg.type === 'done' && msg.documentId) {
+            documentId = msg.documentId
+          } else if (msg.type === 'error') {
+            throw new Error(msg.message || 'Erro na geração')
+          }
+        }
+
         const idMatch = acc.match(/\[DOCUMENT_ID\]\s*([a-f0-9-]+)/i)
         if (idMatch) documentId = idMatch[1]
 
+        setStreamPreviewText(acc)
         setConversas(prev => prev.map(c => {
           if (c.id !== convId) return c
           const msgs = [...c.messages]
@@ -856,7 +924,8 @@ export default function IAPage() {
       const convId = activeIdRef.current || activeId
       if (!convId || !fluxoAtivo || !agentMeta?.key) return
       if (!validarSecaoAtual(fluxoAtivo.step)) return
-      const next = proximaSecao(agentMeta.key, fluxoAtivo.step)
+      const next = voltarAoResumo ? 'resumo' as PeticaoChatStepId : proximaSecao(agentMeta.key, fluxoAtivo.step)
+      setVoltarAoResumo(false)
       if (!next) return
       await pushFormStep(convId, {
         kind: 'peticao_flow',
@@ -869,18 +938,12 @@ export default function IAPage() {
       })
     },
     onEditarSecao: async (step) => {
-      const convId = activeIdRef.current || activeId
-      if (!convId || !agentMeta?.key) return
-      await pushFormStep(convId, {
-        kind: 'peticao_flow',
-        step,
-        status: 'active',
-        agentKey: agentMeta.key,
-        agentNome: agentMeta.nome,
-        grupoId: agentMeta.grupoId,
-        grupoLabel: agentMeta.grupoLabel,
-      }, `Editar: ${labelDaSecao(step, agentMeta.key)}`)
+      await abrirEtapaParaEdicao(step)
     },
+    onPreencherCampo: async (step, fieldKey) => {
+      await abrirEtapaParaEdicao(step, fieldKey)
+    },
+    avisosResumo,
     onGerar: () => { void gerarPeticaoNoChat() },
     onCancelarFluxo: () => {
       cancelarGeracao()
@@ -1047,7 +1110,7 @@ export default function IAPage() {
   )
 
   return (
-    <div className="flex h-[calc(100vh-104px)] gap-4 p-4">
+    <PageContainer variant="app" title={<span className="text-gradient-gold">IA Geral</span>} contentClassName="flex flex-row gap-4">
       <div className="w-64 flex-shrink-0 flex flex-col min-h-0">
         <button onClick={novaConversa} className="btn-gold flex items-center justify-center gap-2 py-3 rounded-xl text-sm mb-3 flex-shrink-0">
           <Plus size={16}/> Nova Conversa
@@ -1108,32 +1171,34 @@ export default function IAPage() {
                         onClick={() => enviar(chip)}
                         disabled={loading}
                         className="flex items-start gap-2 text-xs p-3 rounded-xl text-left transition-all duration-200 hover:bg-[rgba(212,175,55,0.08)] hover:border-[rgba(212,175,55,0.4)] hover:text-[#ddd] disabled:opacity-50"
-                        style={{
-                          background: chip === CHIP_GERAR_PETICAO ? 'rgba(212,175,55,0.1)' : 'rgba(255,255,255,0.03)',
-                          border: `1px solid ${chip === CHIP_GERAR_PETICAO ? 'rgba(212,175,55,0.4)' : 'rgba(212,175,55,0.18)'}`,
-                          color: '#aaa',
-                        }}
+                        style={
+                          chip === CHIP_GERAR_PETICAO
+                            ? {
+                                background: 'var(--form-btn-primary-bg, #D9A21B)',
+                                border: '1px solid rgba(217,162,27,0.6)',
+                                color: 'var(--form-btn-primary-text, #18213A)',
+                                fontWeight: 700,
+                                boxShadow: '0 4px 16px rgba(217,162,27,0.3)',
+                              }
+                            : {
+                                background: 'rgba(255,255,255,0.03)',
+                                border: '1px solid rgba(212,175,55,0.18)',
+                                color: '#aaa',
+                              }
+                        }
                       >
                         {chip === CHIP_GERAR_PETICAO
-                          ? <FileText size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5"/>
+                          ? <FileText size={12} className="flex-shrink-0 mt-0.5" style={{ color: 'inherit' }}/>
                           : <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5"/>}
-                        <span style={chip === CHIP_GERAR_PETICAO ? { color: '#D4AF37', fontWeight: 700 } : undefined}>{chip}</span>
+                        <span>{chip}</span>
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="flex gap-4 max-w-4xl mx-auto">
+              <div className={`flex gap-4 mx-auto ${showPeticaoSide ? 'max-w-6xl' : 'max-w-4xl'}`}>
                 <div className="flex-1 min-w-0 space-y-4">
-                  {showChecklist && (
-                    <PeticaoChecklist
-                      items={checklistItems}
-                      current={fluxoAtivo?.step || null}
-                      doneIds={doneSteps}
-                      isLight={isLight}
-                    />
-                  )}
                   {messages.map((msg, i) => (
                     <div
                       key={i}
@@ -1185,42 +1250,40 @@ export default function IAPage() {
                   ))}
                 </div>
 
-                {showQuestionIndex && (
-                  <nav className="sticky top-4 self-start w-44 flex-shrink-0 hidden lg:flex flex-col" aria-label="Índice da conversa">
-                    <div className="flex items-center gap-1.5 mb-2 px-1">
-                      <ListOrdered size={11} color="#D4AF37"/>
-                      <span className="text-[9px] font-bold tracking-widest" style={{ color: '#666' }}>PERGUNTAS</span>
+                {showPeticaoSide && (
+                  <aside
+                    className={`sticky top-4 self-start flex-shrink-0 hidden lg:flex flex-col gap-3 ${
+                      previewCollapsed ? 'w-10' : 'w-72 xl:w-80'
+                    }`}
+                    aria-label="Progresso e prévia da petição"
+                    style={{ maxHeight: 'calc(100vh - 200px)' }}
+                  >
+                    {!previewCollapsed && showChecklist && (
+                      <PeticaoChecklist
+                        items={checklistItems}
+                        current={fluxoAtivo?.step || null}
+                        doneIds={doneSteps}
+                        isLight={isLight}
+                        variant="vertical"
+                      />
+                    )}
+                    <div className="flex-1 min-h-0 overflow-hidden">
+                      <PetitionLivePreview
+                        formData={petForm}
+                        adv={advPeticao}
+                        streamingText={streamPreviewText || fluxoAtivo?.resultText || ''}
+                        streaming={petStreaming}
+                        isLight={isLight}
+                        estilo={petEstilo}
+                        corPeticao={petCor}
+                        agentType={agentMeta?.key || fluxoAtivo?.agentKey || null}
+                        collapsed={previewCollapsed}
+                        onToggleCollapse={() => setPreviewCollapsed(v => !v)}
+                        compact
+                        className="h-full max-h-[calc(100vh-280px)]"
+                      />
                     </div>
-                    <div
-                      className="rounded-xl p-1.5 space-y-0.5 max-h-[calc(100vh-280px)] overflow-y-auto"
-                      style={{
-                        background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
-                        border: '1px solid rgba(212,175,55,0.15)',
-                      }}
-                    >
-                      {userMessageEntries.map(({ msg, index }, qNum) => {
-                        const isActiveQ = activeQuestionIdx === index
-                        const label = msg.content.slice(0, 40) + (msg.content.length > 40 ? '…' : '')
-                        return (
-                          <button
-                            key={index}
-                            type="button"
-                            onClick={() => scrollToQuestion(index)}
-                            className="w-full text-left px-2 py-1.5 rounded-lg text-[10px] leading-snug transition-all duration-200 hover:bg-[rgba(212,175,55,0.08)]"
-                            style={{
-                              background: isActiveQ ? 'rgba(212,175,55,0.15)' : 'transparent',
-                              border: isActiveQ ? '1px solid rgba(212,175,55,0.35)' : '1px solid transparent',
-                              color: isActiveQ ? '#D4AF37' : (isLight ? '#666' : '#888'),
-                            }}
-                            title={msg.content}
-                          >
-                            <span className="font-bold mr-1 opacity-80">{qNum + 1}.</span>
-                            <span className="line-clamp-2">{label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </nav>
+                  </aside>
                 )}
               </div>
             )}
@@ -1248,20 +1311,35 @@ export default function IAPage() {
             style={{ borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'}` }}
           >
             {!isEmptyState && (
-              <div className="flex gap-2 max-w-3xl mx-auto mb-2 overflow-x-auto">
+              <div className="flex gap-2 max-w-3xl mx-auto mb-2 overflow-x-auto items-center">
                 <button
                   type="button"
                   onClick={() => enviar(CHIP_GERAR_PETICAO)}
                   disabled={loading || petStreaming}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full text-[11px] font-bold whitespace-nowrap"
                   style={{
-                    background: 'rgba(212,175,55,0.1)',
-                    border: '1px solid rgba(212,175,55,0.35)',
-                    color: '#D4AF37',
+                    background: 'var(--form-btn-primary-bg, #D9A21B)',
+                    border: '1px solid rgba(217,162,27,0.55)',
+                    color: 'var(--form-btn-primary-text, #18213A)',
+                    boxShadow: '0 2px 12px rgba(217,162,27,0.35)',
                   }}
                 >
-                  <FileText size={11}/> {CHIP_GERAR_PETICAO}
+                  <FileText size={12}/> {CHIP_GERAR_PETICAO}
                 </button>
+                {showPeticaoSide && (
+                  <button
+                    type="button"
+                    className="lg:hidden flex items-center gap-1.5 px-3 py-2 rounded-full text-[10px] font-bold"
+                    style={{
+                      background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)',
+                      border: '1px solid rgba(212,175,55,0.3)',
+                      color: '#D4AF37',
+                    }}
+                    onClick={() => setPreviewDrawerOpen(true)}
+                  >
+                    <Eye size={11}/> Ver prévia
+                  </button>
+                )}
               </div>
             )}
             <div
@@ -1311,6 +1389,57 @@ export default function IAPage() {
           </div>
         </GlassCard>
       </div>
-    </div>
+
+      {previewDrawerOpen && showPeticaoSide && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+          style={{ background: 'rgba(0,0,0,0.55)' }}
+          onClick={() => setPreviewDrawerOpen(false)}
+        >
+          <div
+            className="rounded-t-2xl p-4 max-h-[85vh] overflow-y-auto"
+            style={{
+              background: isLight ? '#F8F8F8' : '#0A0A0A',
+              borderTop: '1px solid rgba(212,175,55,0.25)',
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-[10px] font-bold tracking-widest" style={{ color: '#D4AF37' }}>
+                PRÉVIA DA PETIÇÃO
+              </span>
+              <button
+                type="button"
+                className="text-xs"
+                style={{ color: '#888' }}
+                onClick={() => setPreviewDrawerOpen(false)}
+              >
+                Fechar
+              </button>
+            </div>
+            {showChecklist && (
+              <PeticaoChecklist
+                items={checklistItems}
+                current={fluxoAtivo?.step || null}
+                doneIds={doneSteps}
+                isLight={isLight}
+                variant="vertical"
+              />
+            )}
+            <PetitionLivePreview
+              formData={petForm}
+              adv={advPeticao}
+              streamingText={streamPreviewText || fluxoAtivo?.resultText || ''}
+              streaming={petStreaming}
+              isLight={isLight}
+              estilo={petEstilo}
+              corPeticao={petCor}
+              agentType={agentMeta?.key || fluxoAtivo?.agentKey || null}
+              compact
+            />
+          </div>
+        </div>
+      )}
+    </PageContainer>
   )
 }

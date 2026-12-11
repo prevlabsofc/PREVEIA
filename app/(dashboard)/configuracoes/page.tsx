@@ -6,6 +6,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { pedirTutorialNovamente } from '@/lib/tutorial'
 import { ModulosEscritorio } from '@/components/configuracoes/ModulosEscritorio'
 import { MeusDadosTab } from '@/components/configuracoes/MeusDadosTab'
@@ -26,6 +27,7 @@ import {
 } from '@/lib/auth/google-oauth'
 import type { UserIdentity } from '@supabase/supabase-js'
 import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
+import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
 import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 
 const PLANO_NOMES: Record<string, string> = {
@@ -304,27 +306,29 @@ export default function ConfiguracoesPage() {
   const docsPercent = docsLimit ? Math.min((docsUsed / docsLimit) * 100, 100) : 0
 
   return (
-    <div className="p-8 max-w-4xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-black mb-1 flex items-center gap-2"><Settings size={28} color="#D4AF37"/> <span className="text-gradient-gold">Configurações</span></h1>
-            <p className="" style={{ color: isLight ? '#5E5E5E' : undefined }}>Gerencie seus dados e preferências</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => pedirTutorialNovamente()}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
-            style={{
-              border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(212,175,55,0.35)',
-              color: isLight ? '#1E1E1E' : '#D4AF37',
-              background: isLight ? '#fff' : 'rgba(212,175,55,0.08)',
-            }}
-          >
-            <Compass size={15} /> Ver tutorial novamente
-          </button>
-        </div>
-      </motion.div>
+    <PageContainer
+      title={
+        <span className="flex items-center gap-2">
+          <Settings size={28} color="#D4AF37" />
+          <span className="text-gradient-gold">Configurações</span>
+        </span>
+      }
+      subtitle="Gerencie seus dados e preferências"
+      actions={
+        <button
+          type="button"
+          onClick={() => pedirTutorialNovamente()}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
+          style={{
+            border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(212,175,55,0.35)',
+            color: isLight ? '#1E1E1E' : '#D4AF37',
+            background: isLight ? '#fff' : 'rgba(212,175,55,0.08)',
+          }}
+        >
+          <Compass size={15} /> Ver tutorial novamente
+        </button>
+      }
+    >
 
       <div className="flex gap-2 mb-6 flex-wrap">
         {tabs.map(t => {
@@ -633,6 +637,7 @@ export default function ConfiguracoesPage() {
 
         {tab === 'notificacoes' && (
           <div className="space-y-5">
+            <NotifPrefsPanel isLight={isLight} />
             <div>
               <h3 className="font-bold text-sm mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
                 Lembretes de ativação
@@ -789,7 +794,7 @@ export default function ConfiguracoesPage() {
           </div>
         )}
       </GlassCard>
-    </div>
+    </PageContainer>
   )
 }
 

@@ -6,6 +6,7 @@ import {
   Search, ExternalLink, BookmarkPlus, Trash2, Scale, Bell, RefreshCw, Loader2, BellOff,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { ScrollFade } from '@/components/ScrollFade'
 import { ConsultaProcessoDatajud } from '@/components/ConsultaProcessoDatajud'
@@ -378,15 +379,16 @@ Forneça:
     : false
 
   return (
-    <div className="p-8 max-w-5xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-          <Scale size={28} color="#D4AF37"/>
-          <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Consulta de </span>
+    <PageContainer
+      title={
+        <span className="flex items-center gap-2">
+          <Scale size={28} color="#D4AF37" />
+          <span>Consulta de </span>
           <span className="text-gradient-gold">Processos</span>
-        </h1>
-        <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Acesse processos nos tribunais e monitore seus casos</p>
-      </motion.div>
+        </span>
+      }
+      subtitle="Acesse processos nos tribunais e monitore seus casos"
+    >
 
       <div className="grid grid-cols-5 gap-6">
         <div className="col-span-2 space-y-4">
@@ -702,6 +704,6 @@ Forneça:
           </div>
         </GlassCard>
       </div>
-    </div>
+    </PageContainer>
   )
 }

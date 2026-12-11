@@ -1,6 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { createServerComponentClient } from '@/lib/supabase/server'
-import { isSuperAdmin } from '@/lib/auth/super-admin'
+import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { processarLembretesAtivacao } from '@/lib/lembretes-ativacao/processar'
 
 export const runtime = 'nodejs'
@@ -33,21 +32,8 @@ export async function GET(req: Request) {
   const dry = url.searchParams.get('dry') === '1' || url.searchParams.get('dry') === 'true'
 
   if (dry) {
-    const supabase = await createServerComponentClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return Response.json({ error: 'unauthorized' }, { status: 401 })
-    }
-    const { data: law } = await supabase
-      .from('lawyers')
-      .select('role, is_super_admin')
-      .eq('id', user.id)
-      .maybeSingle()
-    if (!isSuperAdmin(law)) {
-      return Response.json({ error: 'somente super admin' }, { status: 403 })
-    }
+    const gate = await requireSuperAdminRequest(req)
+    if (!gate.ok) return gate.response
   } else {
     if (!process.env.CRON_SECRET) {
       return Response.json(

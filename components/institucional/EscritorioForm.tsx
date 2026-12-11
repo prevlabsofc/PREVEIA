@@ -42,6 +42,8 @@ type Props = {
   saved: boolean
   onSalvar: () => void
   canEdit: boolean
+  /** Esconde o botão Salvar (quando o rodapé sticky da Institucional assume). */
+  hideSalvar?: boolean
 }
 
 export function EscritorioForm({
@@ -58,6 +60,7 @@ export function EscritorioForm({
   saved,
   onSalvar,
   canEdit,
+  hideSalvar,
 }: Props) {
   const [cnpjBuscando, setCnpjBuscando] = useState(false)
   const [cnpjMsg, setCnpjMsg] = useState('')
@@ -435,7 +438,7 @@ export function EscritorioForm({
           />
         </div>
 
-        {canEdit && (
+        {canEdit && !hideSalvar && (
           <button
             type="button"
             onClick={onSalvar}

@@ -1,9 +1,8 @@
-'use client'
+﻿'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
-import { Building2, Shield, UserRound, Users } from 'lucide-react'
 import { AdvogadoTab } from '@/components/institucional/AdvogadoTab'
 import { CargosPermissoesTab } from '@/components/institucional/CargosPermissoesTab'
 import {
@@ -19,6 +18,11 @@ import {
   MembroPerfilPanel,
   type MembroPerfil,
 } from '@/components/institucional/MembroPerfilPanel'
+import { InstitucionalStepFooter } from '@/components/institucional/InstitucionalStepFooter'
+import {
+  InstitucionalStepsNav,
+  type StepDef,
+} from '@/components/institucional/InstitucionalStepsNav'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
   cnpjSomenteDigitos,
@@ -28,6 +32,7 @@ import {
 } from '@/lib/escritorio'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { nomeExibicao } from '@/lib/nome-exibicao'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { can, type CanContext, type OfficeRoleRow } from '@/lib/permissions/can'
 import {
   carregarPermissoesUsuario,
@@ -35,13 +40,18 @@ import {
   listarCargosEscritorio,
 } from '@/lib/permissions/office-roles'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+import {
+  contarEtapasCompletas,
+  progressoEtapa,
+  type InstitucionalTabId,
+} from '@/lib/institucional-progresso'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
 
-type TabId = 'escritorio' | 'advogado' | 'equipe' | 'cargos'
+type TabId = InstitucionalTabId
 
 const emptyForm: EscritorioFormState = {
   nome: '',
@@ -58,6 +68,23 @@ const emptyForm: EscritorioFormState = {
   email_intimacao: '',
   email_comercial: '',
   telefone: '',
+}
+
+const STEP_HINTS: Record<TabId, string> = {
+  escritorio:
+    'Dados do escritório no timbre e nas petições. Em seguida, complete seu perfil de advogado.',
+  advogado:
+    'Estes dados aparecem na assinatura das petições. Depois, convide sua equipe.',
+  equipe:
+    'Convide colegas para colaborar. Depois, defina cargos e permissões.',
+  cargos:
+    'Defina o que cada cargo pode fazer. Ao concluir, seu escritório está pronto.',
+}
+
+const STEP_HINTS_MEMBER: Partial<Record<TabId, string>> = {
+  advogado:
+    'Estes dados aparecem na assinatura das petições. Depois, veja ou convide a equipe.',
+  equipe: 'Acompanhe a equipe do escritório e convide novos membros, se tiver permissão.',
 }
 
 function officeToForm(o: Office): EscritorioFormState {
@@ -79,7 +106,33 @@ function officeToForm(o: Office): EscritorioFormState {
   }
 }
 
+function mostrarToast(msg: string) {
+  const existing = document.getElementById('marple-toast-institucional')
+  existing?.remove()
+  const toast = document.createElement('div')
+  toast.id = 'marple-toast-institucional'
+  toast.textContent = msg
+  Object.assign(toast.style, {
+    position: 'fixed',
+    bottom: '24px',
+    right: '24px',
+    zIndex: '70',
+    padding: '12px 16px',
+    borderRadius: '12px',
+    fontSize: '12px',
+    fontWeight: '600',
+    maxWidth: '20rem',
+    background: 'rgba(40,30,10,0.96)',
+    border: '1px solid rgba(212,175,55,0.45)',
+    color: '#F0D060',
+    boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+  })
+  document.body.appendChild(toast)
+  window.setTimeout(() => toast.remove(), 3500)
+}
+
 export default function InstitucionalPage() {
+  const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -101,6 +154,11 @@ export default function InstitucionalPage() {
   const [meLawyer, setMeLawyer] = useState<Record<string, unknown> | null>(null)
   const [advForm, setAdvForm] = useState<Record<string, unknown>>({})
   const [perfilAberto, setPerfilAberto] = useState<string | null>(null)
+  const [meuRoleNome, setMeuRoleNome] = useState<string | null>(null)
+  const [nextHintId, setNextHintId] = useState<TabId | null>(null)
+  const advSalvarRef = useRef<(() => Promise<boolean>) | null>(null)
+  const prevCompletoRef = useRef<Partial<Record<TabId, boolean>>>({})
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -178,6 +236,7 @@ export default function InstitucionalPage() {
     const perms = await carregarPermissoesUsuario(supabase, user.id)
     setIsDono(perms.isDono)
     setCanCtx(perms.context)
+    setMeuRoleNome(perms.role?.nome || null)
 
     const [{ data: office }, { data: memRows }, rolesList, { data: inviteRows }] =
       await Promise.all([
@@ -328,8 +387,8 @@ export default function InstitucionalPage() {
     setUploading(false)
   }
 
-  async function salvar() {
-    if (!officeId || !can(canCtx, 'edit_office')) return
+  async function salvar(): Promise<boolean> {
+    if (!officeId || !can(canCtx, 'edit_office')) return false
     setSaving(true)
     const emailComercial = mesmoEmail ? form.email_intimacao : form.email_comercial
     const { error } = await supabase
@@ -362,11 +421,12 @@ export default function InstitucionalPage() {
     setSaving(false)
     if (error) {
       alert('Erro ao salvar: ' + error.message)
-      return
+      return false
     }
     setOfficeNome(form.nome.trim())
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
+    return true
   }
 
   const memberCounts = useMemo(() => {
@@ -377,16 +437,125 @@ export default function InstitucionalPage() {
     return map
   }, [members])
 
-  const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const canEditOffice = can(canCtx, 'edit_office')
+  /** Fluxo completo com “Concluir configuração” (só dono vê Cargos). */
+  const isDonoFlow = isDono
 
-  const tabs: { id: TabId; label: string; icon: typeof Building2; show?: boolean }[] = [
-    { id: 'escritorio', label: 'Escritório', icon: Building2 },
-    { id: 'advogado', label: 'Advogado', icon: UserRound },
-    { id: 'equipe', label: 'Equipe', icon: Users },
-    { id: 'cargos', label: 'Cargos e permissões', icon: Shield, show: isDono },
-  ]
+  const visibleSteps = useMemo((): StepDef[] => {
+    const steps: StepDef[] = []
+    let n = 1
+    if (canEditOffice) {
+      steps.push({ id: 'escritorio', label: 'Escritório', shortLabel: 'Escritório', number: n++ })
+    }
+    steps.push({ id: 'advogado', label: 'Advogado', shortLabel: 'Advogado', number: n++ })
+    steps.push({ id: 'equipe', label: 'Equipe', shortLabel: 'Equipe', number: n++ })
+    if (isDono) {
+      steps.push({
+        id: 'cargos',
+        label: 'Cargos e permissões',
+        shortLabel: 'Cargos',
+        number: n++,
+      })
+    }
+    return steps
+  }, [canEditOffice, isDono])
+
+  const progressoCtx = useMemo(
+    () => ({
+      form,
+      lawyer: { ...meLawyer, ...advForm },
+      memberCount: members.length,
+      inviteCount: invites.length,
+      roleCount: roles.length,
+    }),
+    [form, meLawyer, advForm, members.length, invites.length, roles.length],
+  )
+
+  const etapas = useMemo(
+    () => visibleSteps.map((s) => progressoEtapa(s.id, progressoCtx)),
+    [visibleSteps, progressoCtx],
+  )
+
+  const { feitas, total } = useMemo(() => contarEtapasCompletas(etapas), [etapas])
+
+  useEffect(() => {
+    const atual = etapas.find((e) => e.id === tab)
+    if (!atual) return
+    const was = prevCompletoRef.current[tab]
+    prevCompletoRef.current[tab] = atual.completo
+    if (was === false && atual.completo) {
+      const idx = visibleSteps.findIndex((s) => s.id === tab)
+      const next = visibleSteps[idx + 1]
+      if (next) {
+        setNextHintId(next.id)
+        if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+        hintTimerRef.current = setTimeout(() => setNextHintId(null), 4500)
+      }
+    }
+  }, [etapas, tab, visibleSteps])
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!visibleSteps.some((s) => s.id === tab) && visibleSteps[0]) {
+      setTab(visibleSteps[0].id)
+    }
+  }, [visibleSteps, tab])
+
+  function goTab(id: TabId) {
+    setTab(id)
+    const url = new URL(window.location.href)
+    url.searchParams.set('tab', id)
+    window.history.replaceState({}, '', url.toString())
+  }
+
+  function tabAnterior(): TabId | null {
+    const idx = visibleSteps.findIndex((s) => s.id === tab)
+    return idx > 0 ? visibleSteps[idx - 1].id : null
+  }
+
+  function tabProxima(): TabId | null {
+    const idx = visibleSteps.findIndex((s) => s.id === tab)
+    return idx >= 0 && idx < visibleSteps.length - 1 ? visibleSteps[idx + 1].id : null
+  }
+
+  async function onPrimary() {
+    if (tab === 'escritorio') {
+      const ok = await salvar()
+      if (!ok) return
+      goTab('advogado')
+      return
+    }
+    if (tab === 'advogado') {
+      setSaving(true)
+      const ok = (await advSalvarRef.current?.()) ?? true
+      setSaving(false)
+      if (!ok) return
+      setMeLawyer((prev) => ({ ...(prev || {}), ...advForm }))
+      const next = tabProxima()
+      if (next) goTab(next)
+      return
+    }
+    if (tab === 'equipe') {
+      if (isDono) {
+        goTab('cargos')
+      } else {
+        router.push('/dashboard')
+      }
+      return
+    }
+    if (tab === 'cargos') {
+      mostrarToast('Escritório configurado!')
+      router.push('/dashboard')
+    }
+  }
+
+  const hint = isDonoFlow ? STEP_HINTS[tab] : STEP_HINTS_MEMBER[tab] || STEP_HINTS[tab]
 
   if (loading) {
     return (
@@ -399,56 +568,39 @@ export default function InstitucionalPage() {
     )
   }
 
-  return (
-    <div
-      className="p-4 md:p-8 w-full max-w-none"
-      style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
-    >
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1" style={{ color: title }}>
-          Dados <span className="text-gradient-gold">Institucionais</span>
-        </h1>
-        <p style={{ color: muted }}>
-          Escritório, perfil, equipe e permissões em um só lugar.
-        </p>
-      </motion.div>
+  const backId = tabAnterior()
 
-      <div className="flex flex-wrap gap-2 mb-6">
-        {tabs
-          .filter((t) => t.show !== false)
-          .map((t) => {
-            const active = tab === t.id
-            const Icon = t.icon
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setTab(t.id)
-                  const url = new URL(window.location.href)
-                  url.searchParams.set('tab', t.id)
-                  window.history.replaceState({}, '', url.toString())
-                }}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors"
-                style={{
-                  background: active ? 'rgba(212,175,55,0.15)' : isLight ? '#FFFFFF' : 'rgba(255,255,255,0.03)',
-                  border: active
-                    ? '1px solid rgba(212,175,55,0.45)'
-                    : isLight
-                      ? '1px solid #EDEDED'
-                      : '1px solid rgba(255,255,255,0.06)',
-                  color: active ? '#D4AF37' : muted,
-                }}
-              >
-                <Icon size={15} />
-                {t.label}
-              </button>
-            )
-          })}
+  return (
+    <PageContainer
+      title={<>Dados <span className="text-gradient-gold">Institucionais</span></>}
+      subtitle="Escritório, perfil, equipe e permissões em um só lugar."
+      className="flex flex-col min-h-[calc(100dvh-7.5rem)]"
+    >
+
+      <InstitucionalStepsNav
+        steps={visibleSteps}
+        activeId={tab}
+        etapas={etapas}
+        feitas={feitas}
+        total={total}
+        isLight={isLight}
+        nextHintId={nextHintId}
+        onSelect={goTab}
+      />
+
+      <div
+        className="mb-4 rounded-xl px-4 py-3 text-sm"
+        style={{
+          background: isLight ? 'rgba(212,175,55,0.07)' : 'rgba(212,175,55,0.06)',
+          border: '1px solid rgba(212,175,55,0.2)',
+          color: muted,
+        }}
+      >
+        {hint}
       </div>
 
-      <div className="grid grid-cols-1 gap-6">
-        {tab === 'escritorio' && (
+      <div className="grid grid-cols-1 gap-6 flex-1 pb-2">
+        {tab === 'escritorio' && canEditOffice && (
           <EscritorioForm
             form={form}
             setForm={setForm}
@@ -463,6 +615,7 @@ export default function InstitucionalPage() {
             saved={saved}
             onSalvar={() => void salvar()}
             canEdit={canEditOffice}
+            hideSalvar
           />
         )}
 
@@ -474,6 +627,10 @@ export default function InstitucionalPage() {
             setForm={setAdvForm}
             supabase={supabase}
             isLight={isLight}
+            hideSalvar
+            onBindSalvar={(fn) => {
+              advSalvarRef.current = fn
+            }}
           />
         )}
 
@@ -508,6 +665,16 @@ export default function InstitucionalPage() {
         )}
       </div>
 
+      <InstitucionalStepFooter
+        tab={tab}
+        isDonoFlow={isDonoFlow}
+        isLight={isLight}
+        saving={saving}
+        onBack={backId ? () => goTab(backId) : undefined}
+        onPrimary={() => void onPrimary()}
+        onSkip={tab === 'equipe' && isDono ? () => goTab('cargos') : undefined}
+      />
+
       {officeId && meId && (
         <MembroPerfilPanel
           open={!!perfilAberto}
@@ -521,8 +688,18 @@ export default function InstitucionalPage() {
           isLight={isLight}
           officeName={officeNome}
           onChanged={() => void load()}
+          podeApresentar={
+            !!perfilAberto &&
+            (perfilAberto === meId ||
+              isDono ||
+              !!canCtx?.isSystemCeo ||
+              (meuRoleNome || '').toLowerCase().includes('gestor'))
+          }
+          podeVerContatoSensivel={
+            !!perfilAberto && (perfilAberto === meId || isDono)
+          }
         />
       )}
-    </div>
+    </PageContainer>
   )
 }

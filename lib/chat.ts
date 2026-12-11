@@ -89,8 +89,55 @@ export function rotuloCargoChat(cargo: string | null | undefined): string {
     advogado: 'Advogado',
     secretaria: 'Secretária',
     estagiario: 'Estagiário',
+    dono: 'Dono',
+    gestor: 'Gestor',
   }
   return cargo ? (mapa[cargo] ?? cargo) : ''
+}
+
+/** Separador de data nas mensagens: Hoje / Ontem / DD/MM. */
+export function rotuloDiaMensagem(iso: string): string {
+  const d = new Date(iso)
+  const hoje = new Date()
+  if (d.toDateString() === hoje.toDateString()) return 'Hoje'
+  const ontem = new Date(hoje)
+  ontem.setDate(hoje.getDate() - 1)
+  if (d.toDateString() === ontem.toDateString()) return 'Ontem'
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+/** Agrupa mensagens seguidas do mesmo autor no mesmo dia. */
+export type MensagemGrupo = {
+  key: string
+  senderId: string
+  senderName: string | null
+  dayLabel: string | null
+  items: ChatMessage[]
+}
+
+export function agruparMensagens(msgs: ChatMessage[]): MensagemGrupo[] {
+  const grupos: MensagemGrupo[] = []
+  for (const m of msgs) {
+    const day = rotuloDiaMensagem(m.created_at)
+    const ultimo = grupos[grupos.length - 1]
+    const mesmoAutor = ultimo && ultimo.senderId === m.sender_id
+    const mesmoDia =
+      ultimo &&
+      ultimo.items[0] &&
+      rotuloDiaMensagem(ultimo.items[0].created_at) === day
+    if (mesmoAutor && mesmoDia && ultimo) {
+      ultimo.items.push(m)
+    } else {
+      grupos.push({
+        key: m.id,
+        senderId: m.sender_id,
+        senderName: m.sender_name,
+        dayLabel: !ultimo || rotuloDiaMensagem(ultimo.items[0].created_at) !== day ? day : null,
+        items: [m],
+      })
+    }
+  }
+  return grupos
 }
 
 /** Mescla listas de mensagens por id sem duplicar. */

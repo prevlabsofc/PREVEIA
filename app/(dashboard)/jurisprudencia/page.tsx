@@ -13,6 +13,7 @@ import { InserirNaPeticao } from '@/components/jurisprudencia/InserirNaPeticao'
 import { ExportarPdfSelecionados } from '@/components/jurisprudencia/ExportarPdfSelecionados'
 import { JurisprudenciaLista } from '@/components/jurisprudencia/JurisprudenciaLista'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
+import { PageContainer } from '@/components/layout/PageContainer'
 import type { Feedback } from '@/components/clientes/clientes-shared'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -223,20 +224,18 @@ export default function JurisprudenciaPage() {
   void Plus
 
   return (
-    <div className="p-8 max-w-7xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <FeedbackToast feedback={feedback} />
-
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-black mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Administração de Jurisprudência</h1>
-          <p style={{ color: '#666', fontSize: 14 }}>Cadastre e gerencie decisões judiciais para a base de conhecimento.</p>
-        </div>
+    <PageContainer
+      title="Administração de Jurisprudência"
+      subtitle="Cadastre e gerencie decisões judiciais para a base de conhecimento."
+      actions={
         <button onClick={() => setShowModal(true)}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
           style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
           + Nova Jurisprudência
         </button>
-      </div>
+      }
+    >
+      <FeedbackToast feedback={feedback} />
 
       <div className="p-4 rounded-2xl mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4"
         style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)' }}>
@@ -589,6 +588,6 @@ export default function JurisprudenciaPage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </PageContainer>
   )
 }

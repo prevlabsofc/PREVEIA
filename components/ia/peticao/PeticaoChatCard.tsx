@@ -20,7 +20,7 @@ export function PeticaoChatCard({
 }) {
   return (
     <div
-      className="w-full max-w-xl rounded-2xl overflow-hidden"
+      className="w-full rounded-2xl overflow-hidden"
       style={{
         background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
         border: `1px solid ${done ? 'rgba(34,197,94,0.35)' : 'rgba(212,175,55,0.28)'}`,

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
+import { AuthSplitLayout, useAuthTheme } from '@/components/auth/AuthSplitLayout'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
 import {
@@ -85,8 +86,14 @@ export default function RegistroPage() {
   const [error, setError] = useState('')
   const [accept, setAccept] = useState(false)
 
+  const isLight = useAuthTheme()
   const convidado = conviteStatus === 'valido'
   const verificandoConvite = conviteStatus === 'verificando'
+  const muted = isLight ? '#5E5E5E' : '#bbb'
+  const soft = isLight ? '#6B6B6B' : '#777'
+  const labelColor = isLight ? '#5E5E5E' : '#bbb'
+  const divider = isLight ? '#EDEDED' : 'rgba(255,255,255,0.08)'
+  const titleColor = isLight ? '#1E1E1E' : '#fff'
 
   function set(k: string, v: string) {
     setForm((f) => ({ ...f, [k]: v }))
@@ -240,344 +247,304 @@ export default function RegistroPage() {
   }
 
   return (
-    <div
-      className="min-h-screen flex items-center justify-center relative overflow-hidden px-4 py-10"
-      style={{ background: '#050505' }}
-    >
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(212,175,55,0.1) 0%, transparent 65%)',
-        }}
-      />
-
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
-        className="relative z-10 w-full max-w-lg"
+    <AuthSplitLayout>
+      <GlassCard
+        gold
+        intensity={0.4}
+        style={{ padding: 36, borderRadius: 28, border: isLight ? '1px solid #EDEDED' : undefined }}
       >
-        <GlassCard gold intensity={0.4} style={{ padding: 40, borderRadius: 28 }}>
-          {convidado && (
-            <div
-              className="mb-4 p-3.5 rounded-xl text-center"
-              style={{
-                background: 'rgba(212,175,55,0.1)',
-                border: '1px solid rgba(212,175,55,0.25)',
-              }}
-            >
-              <div className="text-xs font-bold mb-1" style={{ color: '#D4AF37' }}>
-                {escritorio
-                  ? `Você foi convidado por ${escritorio}`
-                  : 'Você foi convidado por um escritório'}
-              </div>
-              <div className="text-[11px] leading-relaxed" style={{ color: '#bbb' }}>
-                Sua conta já está incluída no plano do escritório — você não precisa contratar nada.
-              </div>
+        {convidado && (
+          <div
+            className="mb-4 p-3.5 rounded-xl text-center"
+            style={{
+              background: 'rgba(212,175,55,0.1)',
+              border: '1px solid rgba(212,175,55,0.25)',
+            }}
+          >
+            <div className="text-xs font-bold mb-1" style={{ color: '#D4AF37' }}>
+              {escritorio
+                ? `Você foi convidado por ${escritorio}`
+                : 'Você foi convidado por um escritório'}
             </div>
-          )}
-          {conviteStatus === 'invalido' && (
-            <div
-              className="mb-4 p-3.5 rounded-xl text-center"
-              style={{
-                background:
-                  conviteMotivo === 'expirado'
-                    ? 'rgba(239,68,68,0.08)'
+            <div className="text-[11px] leading-relaxed" style={{ color: muted }}>
+              Sua conta já está incluída no plano do escritório — você não precisa contratar nada.
+            </div>
+          </div>
+        )}
+        {conviteStatus === 'invalido' && (
+          <div
+            className="mb-4 p-3.5 rounded-xl text-center"
+            style={{
+              background:
+                conviteMotivo === 'expirado'
+                  ? 'rgba(239,68,68,0.08)'
+                  : isLight
+                    ? 'rgba(0,0,0,0.03)'
                     : 'rgba(255,255,255,0.04)',
-                border:
-                  conviteMotivo === 'expirado'
-                    ? '1px solid rgba(239,68,68,0.35)'
+              border:
+                conviteMotivo === 'expirado'
+                  ? '1px solid rgba(239,68,68,0.35)'
+                  : isLight
+                    ? '1px solid #E0E0E0'
                     : '1px solid rgba(255,255,255,0.12)',
+            }}
+          >
+            <div
+              className="text-xs font-bold mb-1"
+              style={{
+                color: conviteMotivo === 'expirado' ? '#f87171' : isLight ? '#333' : '#ddd',
               }}
             >
-              <div
-                className="text-xs font-bold mb-1"
-                style={{ color: conviteMotivo === 'expirado' ? '#f87171' : '#ddd' }}
-              >
-                {conviteMotivo === 'expirado'
-                  ? 'Convite expirado'
-                  : conviteMotivo === 'usado'
-                    ? 'Convite já utilizado'
-                    : conviteMotivo === 'revogado'
-                      ? 'Convite revogado'
-                      : 'Convite indisponível'}
-              </div>
-              <div className="text-[11px] leading-relaxed" style={{ color: '#888' }}>
-                {conviteMotivo === 'expirado'
-                  ? 'Este link de convite expirou (válido por 10 minutos). Peça ao dono do escritório para gerar um novo convite. Você ainda pode criar sua conta no período de teste.'
-                  : 'Este link de convite não está mais disponível. Você ainda pode criar sua conta normalmente e começar pelo período de teste.'}
-              </div>
+              {conviteMotivo === 'expirado'
+                ? 'Convite expirado'
+                : conviteMotivo === 'usado'
+                  ? 'Convite já utilizado'
+                  : conviteMotivo === 'revogado'
+                    ? 'Convite revogado'
+                    : 'Convite indisponível'}
             </div>
+            <div className="text-[11px] leading-relaxed" style={{ color: soft }}>
+              {conviteMotivo === 'expirado'
+                ? 'Este link de convite expirou (válido por 10 minutos). Peça ao dono do escritório para gerar um novo convite. Você ainda pode criar sua conta no período de teste.'
+                : 'Este link de convite não está mais disponível. Você ainda pode criar sua conta normalmente e começar pelo período de teste.'}
+            </div>
+          </div>
+        )}
+
+        <h1 className="text-xl font-bold text-center mb-1" style={{ color: titleColor }}>
+          {convidado ? (
+            <>
+              Complete seu <span className="text-gradient-gold">cadastro</span>
+            </>
+          ) : verificandoConvite ? (
+            <>
+              Crie sua <span className="text-gradient-gold">conta</span>
+            </>
+          ) : (
+            <>
+              Crie sua conta <span className="text-gradient-gold">gratuita</span>
+            </>
           )}
-          <div className="flex flex-col items-center mb-6">
-            <div className="flex items-center gap-2.5 mb-2">
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 12,
-                  overflow: 'hidden',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/logo.png"
-                  alt="Marple"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                />
-              </div>
-              <span className="text-2xl font-black">
-                <span className="text-white">Mar</span>
-                <span className="text-gradient-gold">ple</span>
-              </span>
-            </div>
-            <p
-              className="text-[11px] tracking-[0.2em] font-bold"
-              style={{ color: '#D4AF37' }}
-            >
-              INTELIGÊNCIA JURÍDICA PARA ADVOGADOS
-            </p>
-          </div>
+        </h1>
+        <p className="text-center text-sm mb-6" style={{ color: soft }}>
+          {convidado
+            ? escritorio
+              ? `Conta inclusa no plano de ${escritorio} · Sem cartão`
+              : 'Conta inclusa no plano do escritório · Sem cartão'
+            : verificandoConvite
+              ? 'Verificando seu convite...'
+              : '7 dias grátis · 5 petições · Sem cartão'}
+        </p>
 
-          <h1 className="text-white text-xl font-bold text-center mb-1">
-            {convidado ? (
-              <>
-                Complete seu <span className="text-gradient-gold">cadastro</span>
-              </>
-            ) : verificandoConvite ? (
-              <>
-                Crie sua <span className="text-gradient-gold">conta</span>
-              </>
-            ) : (
-              <>
-                Crie sua conta <span className="text-gradient-gold">gratuita</span>
-              </>
-            )}
-          </h1>
-          <p className="text-center text-sm mb-6" style={{ color: '#777' }}>
-            {convidado
-              ? escritorio
-                ? `Conta inclusa no plano de ${escritorio} · Sem cartão`
-                : 'Conta inclusa no plano do escritório · Sem cartão'
-              : verificandoConvite
-                ? 'Verificando seu convite...'
-                : '7 dias grátis · 5 petições · Sem cartão'}
-          </p>
-
-          <form onSubmit={handleRegister} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                NOME COMPLETO
-              </label>
-              <div className="relative">
-                <User
-                  size={16}
-                  className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
-                />
-                <input
-                  value={form.name}
-                  onChange={(e) => set('name', e.target.value)}
-                  placeholder="Maria da Silva"
-                  required
-                  className="input-glass w-full pl-11 pr-4 text-sm"
-                  style={{ height: 48 }}
-                  spellCheck
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                EMAIL
-              </label>
-              <div className="relative">
-                <Mail
-                  size={16}
-                  className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
-                />
-                <input
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => set('email', e.target.value)}
-                  placeholder="seu@email.com"
-                  required
-                  className="input-glass w-full pl-11 pr-4 text-sm"
-                  style={{ height: 48 }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                WHATSAPP
-              </label>
-              <div className="relative">
-                <Phone
-                  size={16}
-                  className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
-                />
-                <input
-                  value={form.whatsapp}
-                  onChange={(e) => set('whatsapp', mascaraWhatsApp(e.target.value))}
-                  placeholder="(99) 99999-9999"
-                  required
-                  inputMode="tel"
-                  className="input-glass w-full pl-11 pr-4 text-sm"
-                  style={{ height: 48 }}
-                />
-              </div>
-            </div>
-
-            <SelectCidadeUf
-              uf={form.estado}
-              cidade={form.cidade}
-              onUfChange={(estado) => set('estado', estado)}
-              onCidadeChange={(cidade) => set('cidade', cidade)}
-              required
-            />
-
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                SENHA
-              </label>
-              <div className="relative">
-                <Lock
-                  size={16}
-                  className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
-                />
-                <input
-                  type={showPwd ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={(e) => set('password', e.target.value)}
-                  placeholder="Mínimo 8 caracteres"
-                  required
-                  className="input-glass w-full pl-11 pr-12 text-sm"
-                  style={{ height: 48 }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd(!showPwd)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
-                  aria-label={showPwd ? 'Ocultar senha' : 'Mostrar senha'}
-                >
-                  {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
-                CONFIRMAR SENHA
-              </label>
-              <div className="relative">
-                <Lock
-                  size={16}
-                  className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
-                />
-                <input
-                  type={showPwd ? 'text' : 'password'}
-                  value={form.confirm}
-                  onChange={(e) => set('confirm', e.target.value)}
-                  placeholder="Repita a senha"
-                  required
-                  className="input-glass w-full pl-11 pr-4 text-sm"
-                  style={{ height: 48 }}
-                />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={accept}
-                onChange={(e) => setAccept(e.target.checked)}
-                style={{ accentColor: '#D4AF37' }}
-              />
-              <span className="text-xs" style={{ color: '#999' }}>
-                Li e aceito os{' '}
-                <Link href="/termos" target="_blank" className="font-semibold" style={{ color: '#D4AF37' }}>
-                  Termos de Uso
-                </Link>{' '}
-                e a{' '}
-                <Link
-                  href="/privacidade"
-                  target="_blank"
-                  className="font-semibold"
-                  style={{ color: '#D4AF37' }}
-                >
-                  Política de Privacidade
-                </Link>
-                .
-              </span>
+        <form onSubmit={handleRegister} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: labelColor }}>
+              NOME COMPLETO
             </label>
-
-            <button
-              type="submit"
-              disabled={loading || verificandoConvite}
-              className="btn-gold w-full rounded-2xl font-bold text-sm flex items-center justify-center gap-2"
-              style={{ height: 50 }}
-            >
-              {loading ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" /> Criando conta...
-                </>
-              ) : convidado ? (
-                'Entrar no escritório'
-              ) : (
-                'Criar conta grátis'
-              )}
-            </button>
-          </form>
-
-          <div className="flex items-center gap-3 my-5">
-            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
-            <span style={{ color: '#555', fontSize: 12 }}>ou</span>
-            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
+            <div className="relative">
+              <User
+                size={16}
+                className="absolute left-4 top-1/2 -translate-y-1/2"
+                style={{ color: '#666' }}
+              />
+              <input
+                value={form.name}
+                onChange={(e) => set('name', e.target.value)}
+                placeholder="Maria da Silva"
+                required
+                className="input-glass w-full pl-11 pr-4 text-sm"
+                style={{ height: 48 }}
+                spellCheck
+              />
+            </div>
           </div>
 
-          <GoogleSignInButton
-            supabase={supabase}
-            onError={setError}
-            isLight={false}
-            label="Entrar com Google"
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: labelColor }}>
+              EMAIL
+            </label>
+            <div className="relative">
+              <Mail
+                size={16}
+                className="absolute left-4 top-1/2 -translate-y-1/2"
+                style={{ color: '#666' }}
+              />
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => set('email', e.target.value)}
+                placeholder="seu@email.com"
+                required
+                className="input-glass w-full pl-11 pr-4 text-sm"
+                style={{ height: 48 }}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: labelColor }}>
+              WHATSAPP
+            </label>
+            <div className="relative">
+              <Phone
+                size={16}
+                className="absolute left-4 top-1/2 -translate-y-1/2"
+                style={{ color: '#666' }}
+              />
+              <input
+                value={form.whatsapp}
+                onChange={(e) => set('whatsapp', mascaraWhatsApp(e.target.value))}
+                placeholder="(99) 99999-9999"
+                required
+                inputMode="tel"
+                className="input-glass w-full pl-11 pr-4 text-sm"
+                style={{ height: 48 }}
+              />
+            </div>
+          </div>
+
+          <SelectCidadeUf
+            uf={form.estado}
+            cidade={form.cidade}
+            onUfChange={(estado) => set('estado', estado)}
+            onCidadeChange={(cidade) => set('cidade', cidade)}
+            required
           />
 
-          <AnimatePresence>
-            {error && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="flex items-center gap-2 p-3 rounded-xl mt-4"
-                style={{
-                  background: 'rgba(239,68,68,0.1)',
-                  border: '1px solid rgba(239,68,68,0.25)',
-                }}
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: labelColor }}>
+              SENHA
+            </label>
+            <div className="relative">
+              <Lock
+                size={16}
+                className="absolute left-4 top-1/2 -translate-y-1/2"
+                style={{ color: '#666' }}
+              />
+              <input
+                type={showPwd ? 'text' : 'password'}
+                value={form.password}
+                onChange={(e) => set('password', e.target.value)}
+                placeholder="Mínimo 8 caracteres"
+                required
+                className="input-glass w-full pl-11 pr-12 text-sm"
+                style={{ height: 48 }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd(!showPwd)}
+                className="absolute right-4 top-1/2 -translate-y-1/2"
+                style={{ color: '#666' }}
+                aria-label={showPwd ? 'Ocultar senha' : 'Mostrar senha'}
               >
-                <AlertCircle size={16} color="#EF4444" />
-                <span style={{ color: '#EF4444', fontSize: 13 }}>{error}</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
+          </div>
 
-          <p className="text-center text-sm mt-5" style={{ color: '#777' }}>
-            Já tem conta?{' '}
-            <Link href="/login" className="font-semibold" style={{ color: '#D4AF37' }}>
-              Entrar →
-            </Link>
-          </p>
-        </GlassCard>
-      </motion.div>
-    </div>
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: labelColor }}>
+              CONFIRMAR SENHA
+            </label>
+            <div className="relative">
+              <Lock
+                size={16}
+                className="absolute left-4 top-1/2 -translate-y-1/2"
+                style={{ color: '#666' }}
+              />
+              <input
+                type={showPwd ? 'text' : 'password'}
+                value={form.confirm}
+                onChange={(e) => set('confirm', e.target.value)}
+                placeholder="Repita a senha"
+                required
+                className="input-glass w-full pl-11 pr-4 text-sm"
+                style={{ height: 48 }}
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={accept}
+              onChange={(e) => setAccept(e.target.checked)}
+              style={{ accentColor: '#D4AF37' }}
+            />
+            <span className="text-xs" style={{ color: soft }}>
+              Li e aceito os{' '}
+              <Link href="/termos" target="_blank" className="font-semibold" style={{ color: '#D4AF37' }}>
+                Termos de Uso
+              </Link>{' '}
+              e a{' '}
+              <Link
+                href="/privacidade"
+                target="_blank"
+                className="font-semibold"
+                style={{ color: '#D4AF37' }}
+              >
+                Política de Privacidade
+              </Link>
+              .
+            </span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading || verificandoConvite}
+            className="btn-gold w-full rounded-2xl font-bold text-sm flex items-center justify-center gap-2"
+            style={{ height: 50 }}
+          >
+            {loading ? (
+              <>
+                <Loader2 size={18} className="animate-spin" /> Criando conta...
+              </>
+            ) : convidado ? (
+              'Entrar no escritório'
+            ) : (
+              'Criar conta grátis'
+            )}
+          </button>
+        </form>
+
+        <div className="flex items-center gap-3 my-5">
+          <div className="flex-1 h-px" style={{ background: divider }} />
+          <span style={{ color: isLight ? '#888' : '#555', fontSize: 12 }}>ou</span>
+          <div className="flex-1 h-px" style={{ background: divider }} />
+        </div>
+
+        <GoogleSignInButton
+          supabase={supabase}
+          onError={setError}
+          isLight={isLight}
+          label="Entrar com Google"
+        />
+
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="flex items-center gap-2 p-3 rounded-xl mt-4"
+              style={{
+                background: 'rgba(239,68,68,0.1)',
+                border: '1px solid rgba(239,68,68,0.25)',
+              }}
+            >
+              <AlertCircle size={16} color="#EF4444" />
+              <span style={{ color: '#EF4444', fontSize: 13 }}>{error}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <p className="text-center text-sm mt-5" style={{ color: soft }}>
+          Já tem conta?{' '}
+          <Link href="/login" className="font-semibold" style={{ color: '#D4AF37' }}>
+            Entrar →
+          </Link>
+        </p>
+      </GlassCard>
+    </AuthSplitLayout>
   )
 }

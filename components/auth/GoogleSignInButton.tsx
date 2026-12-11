@@ -1,9 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { mensagemErroGoogleOAuth, signInWithGoogle } from '@/lib/auth/google-oauth'
+
+const CONNECTING_TIMEOUT_MS = 15_000
+const OAUTH_PENDING_KEY = 'marple_google_oauth_pending'
 
 function GoogleIcon({ size = 18 }: { size?: number }) {
   return (
@@ -25,9 +28,20 @@ type Props = {
   className?: string
 }
 
+function clearOAuthPendingFlag() {
+  try {
+    sessionStorage.removeItem(OAUTH_PENDING_KEY)
+  } catch {
+    /* sessionStorage indisponível */
+  }
+}
+
 /**
  * Botão "Entrar com Google".
  * Requer provider Google habilitado no painel Supabase (Auth → Providers → Google).
+ *
+ * "Conectando…" só após o clique. Volta ao normal se: erro, usuário retorna à página
+ * (bfcache / pageshow / visibility), ou timeout de 15s.
  */
 export function GoogleSignInButton({
   supabase,
@@ -37,20 +51,71 @@ export function GoogleSignInButton({
   className = '',
 }: Props) {
   const [loading, setLoading] = useState(false)
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const leftPageRef = useRef(false)
+
+  const resetConnecting = useCallback(() => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current)
+      timeoutRef.current = null
+    }
+    clearOAuthPendingFlag()
+    leftPageRef.current = false
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    // Sempre inicia no estado normal — evita UI travada por bfcache / flag antiga.
+    resetConnecting()
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      // Volta do histórico (bfcache) ou reload após OAuth.
+      if (event.persisted || leftPageRef.current) {
+        resetConnecting()
+      }
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        leftPageRef.current = true
+        return
+      }
+      if (leftPageRef.current) resetConnecting()
+    }
+
+    window.addEventListener('pageshow', onPageShow)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (timeoutRef.current) clearTimeout(timeoutRef.current)
+    }
+  }, [resetConnecting])
 
   async function handleClick() {
     setLoading(true)
     onError('')
+    leftPageRef.current = false
+    try {
+      sessionStorage.setItem(OAUTH_PENDING_KEY, String(Date.now()))
+    } catch {
+      /* ignore */
+    }
+
+    timeoutRef.current = setTimeout(() => {
+      resetConnecting()
+      onError('A conexão com o Google demorou demais. Tente novamente.')
+    }, CONNECTING_TIMEOUT_MS)
+
     try {
       const { error } = await signInWithGoogle(supabase)
       if (error) {
         onError(mensagemErroGoogleOAuth(error))
-        setLoading(false)
+        resetConnecting()
       }
-      // Sucesso: o browser redireciona para o Google; loading permanece.
+      // Sucesso: browser redireciona. Se não redirecionar, o timeout / pageshow limpa.
     } catch (e) {
       onError(mensagemErroGoogleOAuth({ message: e instanceof Error ? e.message : String(e) }))
-      setLoading(false)
+      resetConnecting()
     }
   }
 
@@ -67,10 +132,11 @@ export function GoogleSignInButton({
         color: isLight ? '#1E1E1E' : '#eee',
       }}
       aria-label={label}
+      aria-busy={loading}
     >
       {loading ? (
         <>
-          <Loader2 size={18} className="animate-spin" /> Conectando...
+          <Loader2 size={18} className="animate-spin" /> Conectando…
         </>
       ) : (
         <>

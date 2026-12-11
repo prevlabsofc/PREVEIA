@@ -24,6 +24,10 @@ type Props = {
   supabase: SupabaseClient
   isLight?: boolean
   highlightCampo?: string | null
+  /** Esconde o botão Salvar (quando o rodapé sticky da Institucional assume). */
+  hideSalvar?: boolean
+  /** Expõe a função salvar para o pai (ex.: Salvar e continuar). */
+  onBindSalvar?: (fn: () => Promise<boolean>) => void
 }
 
 type OfficeAddr = {
@@ -44,6 +48,8 @@ export function MeusDadosTab({
   supabase,
   isLight,
   highlightCampo,
+  hideSalvar,
+  onBindSalvar,
 }: Props) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -262,11 +268,11 @@ export function MeusDadosTab({
     setUploading(false)
   }
 
-  async function salvar() {
+  const salvar = useCallback(async (): Promise<boolean> => {
     const errCpf = validarCpf(form.cpf || '', { obrigatorio: false })
     if (errCpf && String(form.cpf || '').trim()) {
       setCpfErro(errCpf)
-      return
+      return false
     }
     setCpfErro(null)
     setSaving(true)
@@ -300,11 +306,20 @@ export function MeusDadosTab({
       payload.endereco_uf = officeAddr.uf || form.estado || form.endereco_uf
     }
 
-    await supabase.from('lawyers').update(payload).eq('id', me.id)
+    const { error } = await supabase.from('lawyers').update(payload).eq('id', me.id)
     setSaving(false)
+    if (error) {
+      alert('Erro ao salvar: ' + error.message)
+      return false
+    }
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
-  }
+    return true
+  }, [form, officeAddr, me.id, supabase])
+
+  useEffect(() => {
+    onBindSalvar?.(salvar)
+  }, [onBindSalvar, salvar])
 
   const inputCls = 'input-glass w-full px-4 text-sm'
   const labelCls = 'block text-xs font-medium mb-1.5'
@@ -690,24 +705,26 @@ export function MeusDadosTab({
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={salvar}
-        disabled={saving}
-        className="btn-gold flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm mt-2"
-      >
-        {saving ? (
-          <>
-            <Loader2 size={15} className="animate-spin" /> Salvando...
-          </>
-        ) : saved ? (
-          <>
-            <Check size={15} /> Salvo!
-          </>
-        ) : (
-          'Salvar Alterações'
-        )}
-      </button>
+      {!hideSalvar && (
+        <button
+          type="button"
+          onClick={() => void salvar()}
+          disabled={saving}
+          className="btn-gold flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm mt-2"
+        >
+          {saving ? (
+            <>
+              <Loader2 size={15} className="animate-spin" /> Salvando...
+            </>
+          ) : saved ? (
+            <>
+              <Check size={15} /> Salvo!
+            </>
+          ) : (
+            'Salvar Alterações'
+          )}
+        </button>
+      )}
     </div>
   )
 }

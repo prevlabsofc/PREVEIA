@@ -1,10 +1,69 @@
 import { Resend } from 'resend'
+import { createClient } from '@supabase/supabase-js'
+import { createServerComponentClient } from '@/lib/supabase/server'
+import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
+import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
+/**
+ * Envio de e-mail.
+ * - HTML/assunto customizados (ex.: resposta de ticket no /admin): só super admin.
+ * - Boas-vindas (template padrão): usuário autenticado, somente para o próprio e-mail.
+ */
 export async function POST(req: Request) {
   try {
     const { to, name, subject, html, convidado, escritorio } = await req.json()
+    const hasCustomHtml = typeof html === 'string' && html.trim().length > 0
+    const hasCustomSubject =
+      typeof subject === 'string' &&
+      subject.trim().length > 0 &&
+      subject.trim() !== 'Bem-vindo ao Marple! 🎉'
+
+    if (hasCustomHtml || hasCustomSubject) {
+      const gate = await requireSuperAdminRequest(req)
+      if (!gate.ok) return gate.response
+    } else {
+      // Welcome: cookies ou Bearer; só para o próprio e-mail (exceto super admin).
+      let userEmail = ''
+      let userId = ''
+      let supabaseForFlag = await createServerComponentClient()
+      {
+        const {
+          data: { user },
+        } = await supabaseForFlag.auth.getUser()
+        if (user) {
+          userEmail = user.email || ''
+          userId = user.id
+        }
+      }
+      if (!userId) {
+        const auth = req.headers.get('authorization') || ''
+        const token = auth.replace(/^Bearer\s+/i, '').trim()
+        if (!token) return Response.json({ error: 'unauthorized' }, { status: 401 })
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+        const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+        const bearerClient = createClient(url, anon, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        })
+        const {
+          data: { user },
+        } = await bearerClient.auth.getUser(token)
+        if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 })
+        userEmail = user.email || ''
+        userId = user.id
+        supabaseForFlag = bearerClient
+      }
+
+      const dest = typeof to === 'string' ? to.trim().toLowerCase() : ''
+      const self = userEmail.trim().toLowerCase()
+      if (!dest || !self || dest !== self) {
+        const isAdmin = await resolveIsSuperAdmin(supabaseForFlag, userId)
+        if (!isAdmin) {
+          return Response.json({ error: 'forbidden' }, { status: 403 })
+        }
+      }
+    }
 
     const nomeEscritorio = typeof escritorio === 'string' && escritorio.trim() ? escritorio.trim() : null
     const intro = convidado

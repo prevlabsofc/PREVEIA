@@ -379,7 +379,16 @@ export function EquipeTab({
           {members.map((m) => (
             <div
               key={m.lawyer_id}
-              className="flex flex-wrap items-center gap-3 p-4 rounded-2xl"
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpenMember(m.lawyer_id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onOpenMember(m.lawyer_id)
+                }
+              }}
+              className="flex flex-wrap items-center gap-3 p-4 rounded-2xl cursor-pointer transition-opacity hover:opacity-90"
               style={{
                 background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)',
                 border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)',
@@ -401,14 +410,12 @@ export function EquipeTab({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
+                  <span
                     className="text-sm font-bold truncate text-left hover:underline"
                     style={{ color: title }}
-                    onClick={() => onOpenMember(m.lawyer_id)}
                   >
                     {m.name}
-                  </button>
+                  </span>
                   <RoleTag nome={m.role_nome} cor={m.role_cor} />
                 </div>
                 <div className="text-xs truncate" style={{ color: muted }}>
@@ -421,6 +428,7 @@ export function EquipeTab({
                   className="text-xs rounded-lg px-2 py-1.5 outline-none"
                   style={inputStyle}
                   value={m.role_id || ''}
+                  onClick={(e) => e.stopPropagation()}
                   onChange={(e) => void mudarCargo(m.lawyer_id, e.target.value)}
                 >
                   {roles.map((r) => (
@@ -433,7 +441,10 @@ export function EquipeTab({
               {podeConvidar && m.lawyer_id !== meId && m.role !== 'dono' && (
                 <button
                   type="button"
-                  onClick={() => void removerMembro(m.lawyer_id)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void removerMembro(m.lawyer_id)
+                  }}
                   className="p-2 rounded-lg"
                   title="Remover"
                   style={{ color: '#ef4444' }}

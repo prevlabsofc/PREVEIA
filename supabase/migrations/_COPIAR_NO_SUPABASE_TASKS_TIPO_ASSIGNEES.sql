@@ -1,0 +1,4 @@
+-- Copiar e executar no SQL Editor do Supabase (idempotente).
+-- Fonte: 20261217_tasks_tipo_assignees_watchers.sql
+-- Cole o conteúdo completo da migration 20261217_tasks_tipo_assignees_watchers.sql
+-- neste editor (o arquivo \i não funciona no Dashboard).

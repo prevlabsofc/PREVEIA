@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Calculator, CheckSquare, Clock, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { CARENCIAS_INSS as CARENCIAS, CHECKLIST_INSS as CHECKLIST } from '@/lib/checklist-inss'
 import { getSalarioMinimo } from '@/lib/salario-minimo'
 
@@ -168,15 +169,16 @@ export default function FerramentasPage() {
   const inputCls = "input-glass w-full px-4 text-sm"
 
   return (
-    <div className="p-8 max-w-5xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-          <Calculator size={28} color="#D4AF37"/>
-          <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Ferramentas </span>
+    <PageContainer
+      title={
+        <span className="flex items-center gap-2">
+          <Calculator size={28} color="#D4AF37" />
+          <span>Ferramentas </span>
           <span className="text-gradient-gold">Previdenciárias</span>
-        </h1>
-        <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Simulador de benefícios, checklist INSS e calculadora de tempo</p>
-      </motion.div>
+        </span>
+      }
+      subtitle="Simulador de benefícios, checklist INSS e calculadora de tempo"
+    >
 
       {/* ABAS */}
       <div className="flex items-center gap-2 mb-6">
@@ -454,6 +456,6 @@ export default function FerramentasPage() {
           )}
         </div>
       )}
-    </div>
+    </PageContainer>
   )
 }

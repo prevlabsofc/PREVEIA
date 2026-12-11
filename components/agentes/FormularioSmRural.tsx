@@ -38,6 +38,7 @@ import {
   type ErrosFormSm,
 } from '@/lib/validar-form-peticao'
 import type { EstiloPeticao } from '@/lib/peticao-export'
+import { toDateInputValue } from '@/lib/to-date-input'
 import { getModelosByAgente } from '@/lib/modelos-peticao'
 import {
   FormSection,
@@ -282,7 +283,7 @@ export function FormularioSmRural({
               min="1900-01-01"
               max="2100-12-31"
               className="input-glass w-full"
-              value={formData.data_nascimento || ''}
+              value={toDateInputValue(formData.data_nascimento)}
               onChange={e => setCampo({ data_nascimento: e.target.value })}
               onBlur={e => {
                 const erros = validarFormularioSm(
@@ -732,7 +733,7 @@ export function FormularioSmRural({
               min="1900-01-01"
               max="2100-12-31"
               className="input-glass w-full"
-              value={formData.data_nascimento_crianca || ''}
+              value={toDateInputValue(formData.data_nascimento_crianca)}
               onChange={e => setCampo({ data_nascimento_crianca: e.target.value })}
               onBlur={e => {
                 const erros = validarFormularioSm(
@@ -824,7 +825,7 @@ export function FormularioSmRural({
               min="1900-01-01"
               max="2100-12-31"
               className="input-glass w-full"
-              value={formData.data_requerimento || ''}
+              value={toDateInputValue(formData.data_requerimento)}
               onChange={e => setCampo({ data_requerimento: e.target.value })}
               onBlur={e => {
                 const erros = validarFormularioSm(
@@ -846,7 +847,7 @@ export function FormularioSmRural({
               min="1900-01-01"
               max="2100-12-31"
               className="input-glass w-full"
-              value={formData.data_indeferimento || ''}
+              value={toDateInputValue(formData.data_indeferimento)}
               onChange={e => setCampo({ data_indeferimento: e.target.value })}
               onBlur={e => {
                 const erros = validarFormularioSm(

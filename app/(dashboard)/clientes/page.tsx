@@ -9,6 +9,7 @@ import { useEscapeKey } from '@/lib/use-escape-key'
 import * as XLSX from 'xlsx'
 import { jsPDF } from 'jspdf'
 import { ClientesViewSelector, useViewMode } from '@/components/clientes/ClientesViewSelector'
+import { PageContainer } from '@/components/layout/PageContainer'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
@@ -244,10 +245,18 @@ export default function ClientesPage() {
     }
 
     if (user) {
-      await supabase.from('notifications').insert({
-        lawyer_id: user.id,
-        title: 'Novo cliente cadastrado!',
-        type: 'success',
+      const { criarNotificacoes } = await import('@/lib/notifications')
+      await criarNotificacoes(supabase, {
+        userIds: [user.id],
+        titulo: 'Novo cliente cadastrado!',
+        tipo: 'client_created',
+        categoria: 'sistema',
+        corpo: form.name || null,
+        link: inserted?.id ? `/clientes/${inserted.id}` : '/clientes',
+        refId: inserted?.id ? String(inserted.id) : null,
+        atorId: user.id,
+        status: 'done',
+        progress: 100,
       })
     }
 
@@ -440,16 +449,10 @@ export default function ClientesPage() {
   void Eye; void Archive; void MapPin
 
   return (
-    <div className="p-8 max-w-7xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-
-      {/* HEADER */}
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-black mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Carteira de Clientes</h1>
-          <p style={{ color: '#666', fontSize: 14 }}>
-            Gerencie seus segurados e acesse os históricos.
-          </p>
-        </div>
+    <PageContainer
+      title="Carteira de Clientes"
+      subtitle="Gerencie seus segurados e acesse os históricos."
+      actions={
         <div className="flex gap-3">
           <div>
             <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportCSV} style={{ display: 'none' }}/>
@@ -468,7 +471,8 @@ export default function ClientesPage() {
             <Plus size={16} /> Novo Cliente
           </button>
         </div>
-      </div>
+      }
+    >
 
       {/* FILTROS + BUSCA */}
       <div className="flex items-center gap-4 mb-6 flex-wrap">
@@ -936,6 +940,6 @@ export default function ClientesPage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </PageContainer>
   )
 }

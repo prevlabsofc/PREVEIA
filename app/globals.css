@@ -5,6 +5,7 @@
 * { box-sizing: border-box; padding: 0; margin: 0; }
 
 :root {
+  color-scheme: dark;
   --bg-primary: #050505;
   --bg-secondary: #0A0A0A;
   --bg-card: rgba(255,255,255,0.025);
@@ -15,9 +16,13 @@
   --scrollbar-thumb: rgba(212,175,55,0.55);
   --scrollbar-thumb-hover: rgba(212,175,55,0.9);
   --scroll-fade: #0B0B0B;
+  /* Form tokens globais — selects/options em qualquer tela */
+  --form-input-bg: #121212;
+  --form-text: #FFFFFF;
 }
 
 html.light {
+  color-scheme: light;
   --bg-primary: #F8F8F8;
   --bg-secondary: #FFFFFF;
   --bg-card: #FFFFFF;
@@ -29,6 +34,20 @@ html.light {
   --gold-light: #F7D34A;
   --gold-soft: #FFF4D6;
   --gold-ultra-soft: #FFF9EC;
+  --form-input-bg: #FFFFFF;
+  --form-text: #18213A;
+}
+
+/* SELECTS — dropdown nativo legível em tema claro e escuro */
+select {
+  color-scheme: dark;
+}
+html.light select {
+  color-scheme: light;
+}
+select option {
+  background: var(--form-input-bg);
+  color: var(--form-text);
 }
 
 html.light body {
@@ -307,7 +326,14 @@ html.light .input-glass.input-erro:focus {
 
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 @keyframes glow-pulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+@keyframes institucional-step-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(212,175,55,0.0); }
+  40% { box-shadow: 0 0 18px 2px rgba(212,175,55,0.45); }
+}
 .animate-float { animation: float 6s ease-in-out infinite; }
+.institucional-step-pulse {
+  animation: institucional-step-glow 1.4s ease-in-out 3;
+}
 
 html.light main {
   background: #F8F8F8;
@@ -768,12 +794,14 @@ html.light .form-sm-rural select.input-glass {
 }
 
 .peticao-form input[type='date'].input-glass,
-.form-sm-rural input[type='date'].input-glass {
+.form-sm-rural input[type='date'].input-glass,
+input[type='date'] {
   color-scheme: dark;
 }
 
 html.light .peticao-form input[type='date'].input-glass,
-html.light .form-sm-rural input[type='date'].input-glass {
+html.light .form-sm-rural input[type='date'].input-glass,
+html.light input[type='date'] {
   color-scheme: light;
 }
 

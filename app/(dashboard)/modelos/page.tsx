@@ -18,6 +18,7 @@ import {
   Scale,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import {
   listarModelosEscritorio,
   listarModelosUnificados,
@@ -120,26 +121,25 @@ export default function ModelosPage() {
   const corSec = isLight ? '#5E5E5E' : '#9ca3af'
 
   return (
-    <div className="p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
+    <PageContainer
+      title={
+        <span className="flex items-center gap-2">
+          <BookTemplate size={28} color="#D4AF37" />
+          <span>Modelos</span>
+          <span className="text-gradient-gold">de documento</span>
+        </span>
+      }
+      subtitle="Padrões do sistema protegidos + cópias editáveis do escritório com variáveis {{dinamicas}}."
+      actions={
+        <Link
+          href="/modelos/novo"
+          className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
+        >
+          <Plus size={16} /> Novo modelo
+        </Link>
+      }
+    >
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-              <BookTemplate size={28} color="#D4AF37" />
-              <span style={{ color: corTexto }}>Modelos</span>
-              <span className="text-gradient-gold">de documento</span>
-            </h1>
-            <p className="text-sm" style={{ color: corSec }}>
-              Padrões do sistema protegidos + cópias editáveis do escritório com variáveis {'{{dinamicas}}'}.
-            </p>
-          </div>
-          <Link
-            href="/modelos/novo"
-            className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
-          >
-            <Plus size={16} /> Novo modelo
-          </Link>
-        </div>
 
         <div className="flex flex-wrap gap-2 mb-5">
           <button
@@ -298,6 +298,6 @@ export default function ModelosPage() {
           {toast}
         </div>
       )}
-    </div>
+    </PageContainer>
   )
 }

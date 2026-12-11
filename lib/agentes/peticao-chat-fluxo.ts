@@ -115,6 +115,42 @@ export function labelDaSecao(step: PeticaoChatStepId, agentKey?: string): string
   return secoesDoAgente(agentKey).find(s => s.id === step)?.label || step
 }
 
+/** Mapeia campo de validação → etapa do fluxo (para “Preencher agora”). */
+export function secaoDoCampo(
+  campo: string,
+  agentKey?: string,
+): PeticaoChatStepId {
+  const map: Record<string, PeticaoChatStepId> = {
+    nome: 'cliente',
+    cpf: 'mae',
+    data_nascimento: 'mae',
+    estado_civil: 'mae',
+    profissao: 'mae',
+    sexo_parte_autora: 'mae',
+    autor_logradouro: 'endereco',
+    autor_municipio: 'endereco',
+    autor_uf: 'endereco',
+    subsecao_judiciaria: 'endereco',
+    periodo_segurado: 'atividade_rural',
+    nome_crianca: 'filho',
+    data_nascimento_crianca: 'filho',
+    data_requerimento: 'processo',
+    data_indeferimento: 'processo',
+    nb: 'processo',
+    motivo_inss: 'processo',
+  }
+  const step = map[campo]
+  if (!step) return 'resumo'
+  const secoes = secoesDoAgente(agentKey)
+  if (secoes.some(s => s.id === step)) return step
+  // Agente geral: campos de mãe/processo caem em dados_gerais
+  if (['mae', 'filho', 'processo', 'endereco', 'atividade_rural'].includes(step)) {
+    if (secoes.some(s => s.id === 'dados_gerais')) return 'dados_gerais'
+    if (secoes.some(s => s.id === 'cliente')) return 'cliente'
+  }
+  return secoes[0]?.id || 'resumo'
+}
+
 /** Detecta pedido explícito de gerar petição no chat. */
 export function detectaIntencaoPeticao(texto: string): boolean {
   const t = String(texto || '')

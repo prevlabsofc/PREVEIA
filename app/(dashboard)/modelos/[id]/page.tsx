@@ -7,6 +7,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { Loader2, Save, Shield, Copy, Eye } from 'lucide-react'
 import { ModeloEditor } from '@/components/modelos/ModeloEditor'
+import { PageContainer } from '@/components/layout/PageContainer'
 import {
   obterModeloPorId,
   salvarCopiaModelo,
@@ -178,11 +179,25 @@ function EditarModeloContent() {
     )
   }
 
+  const tituloPagina = soVisualizar
+    ? modelo?.nome || 'Visualizar modelo'
+    : isNovo
+      ? 'Novo modelo'
+      : protegido
+        ? 'Personalizar modelo'
+        : 'Editar modelo'
+
   return (
-    <div className="p-8 max-w-5xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-        <div className="flex items-center gap-3 mb-6 flex-wrap">
-          <div className="flex-1" />
+    <PageContainer
+      title={tituloPagina}
+      backFallback="/modelos"
+      subtitle={
+        soVisualizar
+          ? 'Prévia somente leitura. Variáveis aparecem como chips destacados.'
+          : 'Use o botão "Inserir variável" para campos no formato {{nome_variavel}}.'
+      }
+      actions={
+        <div className="flex items-center gap-2 flex-wrap">
           {protegido && (
             <span
               className="text-[10px] px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1"
@@ -200,21 +215,9 @@ function EditarModeloContent() {
             </span>
           )}
         </div>
-
-        <h1 className="text-2xl font-black mb-1" style={{ color: corTexto }}>
-          {soVisualizar
-            ? modelo?.nome || 'Visualizar modelo'
-            : isNovo
-              ? 'Novo modelo'
-              : protegido
-                ? 'Personalizar modelo'
-                : 'Editar modelo'}
-        </h1>
-        <p className="text-sm mb-5" style={{ color: corSec }}>
-          {soVisualizar
-            ? 'Prévia somente leitura. Variáveis aparecem como chips destacados.'
-            : 'Use o botão "Inserir variável" para campos no formato {{nome_variavel}}.'}
-        </p>
+      }
+    >
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
 
         {!soVisualizar && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
@@ -324,6 +327,6 @@ function EditarModeloContent() {
           )}
         </div>
       </motion.div>
-    </div>
+    </PageContainer>
   )
 }

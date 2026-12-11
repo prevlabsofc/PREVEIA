@@ -8,11 +8,13 @@ import {
   Loader2,
   Mail,
   MessageSquare,
+  Presentation,
   Trash2,
   User,
   X,
 } from 'lucide-react'
 import { RoleTag } from '@/components/institucional/RoleTag'
+import { MembroApresentacaoView } from '@/components/institucional/MembroApresentacaoView'
 import {
   PERMISSAO_KEYS,
   PERMISSOES,
@@ -63,6 +65,10 @@ type Props = {
   isLight: boolean
   officeName: string
   onChanged: () => void
+  /** CEO/Dono, Gestor ou a própria pessoa — default: só self/dono */
+  podeApresentar?: boolean
+  /** Self ou dono — WhatsApp/e-mail sensíveis */
+  podeVerContatoSensivel?: boolean
 }
 
 function toOverrideState(
@@ -85,6 +91,8 @@ export function MembroPerfilPanel({
   isLight,
   officeName,
   onChanged,
+  podeApresentar: podeApresentarProp,
+  podeVerContatoSensivel: podeVerContatoProp,
 }: Props) {
   const router = useRouter()
   const [stats, setStats] = useState<Stats>({
@@ -98,6 +106,7 @@ export function MembroPerfilPanel({
   const [overrides, setOverrides] = useState<PermissionOverrides>({})
   const [savingOverride, setSavingOverride] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
+  const [apresentar, setApresentar] = useState(false)
 
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
@@ -162,6 +171,8 @@ export function MembroPerfilPanel({
   const foto = membro.selfie_url || membro.logo_url
   const cargo = roles.find((r) => r.id === (roleId || membro.role_id))
   const isSelf = membro.lawyer_id === meId
+  const podeVerContato = podeVerContatoProp ?? (isSelf || isDono)
+  const podeApresentar = podeApresentarProp ?? (isSelf || isDono)
 
   async function salvarDisplayName() {
     if (!isDono || !membro) return
@@ -281,6 +292,7 @@ export function MembroPerfilPanel({
   }
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex justify-end">
       <button
         type="button"
@@ -310,9 +322,23 @@ export function MembroPerfilPanel({
               Perfil do membro
             </span>
           </div>
-          <button type="button" onClick={onClose} style={{ color: muted }}>
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-1">
+            {podeApresentar && (
+              <button
+                type="button"
+                onClick={() => setApresentar(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
+                style={{ color: '#D4AF37', border: '1px solid rgba(212,175,55,0.35)' }}
+                title="Apresentar perfil"
+              >
+                <Presentation size={14} />
+                <span className="hidden sm:inline">Apresentar perfil</span>
+              </button>
+            )}
+            <button type="button" onClick={onClose} style={{ color: muted }} aria-label="Fechar">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-5">
@@ -338,12 +364,20 @@ export function MembroPerfilPanel({
                 </h3>
                 <RoleTag nome={cargo?.nome || membro.role_nome} cor={cargo?.cor || membro.role_cor} />
               </div>
-              <p className="text-xs mt-1 flex items-center gap-1" style={{ color: muted }}>
-                <Mail size={12} /> {membro.email || '—'}
-              </p>
-              {membro.whatsapp && (
-                <p className="text-xs mt-0.5" style={{ color: muted }}>
-                  WhatsApp: {membro.whatsapp}
+              {podeVerContato ? (
+                <>
+                  <p className="text-xs mt-1 flex items-center gap-1" style={{ color: muted }}>
+                    <Mail size={12} /> {membro.email || '—'}
+                  </p>
+                  {membro.whatsapp && (
+                    <p className="text-xs mt-0.5" style={{ color: muted }}>
+                      WhatsApp: {membro.whatsapp}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs mt-1" style={{ color: muted }}>
+                  Contato oculto (privacidade)
                 </p>
               )}
             </div>
@@ -563,5 +597,14 @@ export function MembroPerfilPanel({
         </div>
       </aside>
     </div>
+    {podeApresentar && (
+      <MembroApresentacaoView
+        open={apresentar}
+        onClose={() => setApresentar(false)}
+        lawyerId={membro.lawyer_id}
+        isLight={isLight}
+      />
+    )}
+    </>
   )
 }

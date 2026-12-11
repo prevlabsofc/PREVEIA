@@ -5,18 +5,29 @@ import { createBrowserClient } from '@supabase/ssr'
 import { useSearchParams } from 'next/navigation'
 import { motion } from 'framer-motion'
 import {
-  CheckSquare,
-  Columns3,
-  List,
-  Plus,
-  Trash2,
-  X,
+  Briefcase,
   Calendar,
+  CircleDot,
+  Clock,
+  Columns3,
+  FileText,
   Filter,
+  FolderPlus,
+  List,
   Loader2,
+  Phone,
+  Plus,
+  Scale,
+  Send,
+  Trash2,
+  Users,
+  X,
+  type LucideIcon,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
+import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
+import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import {
   PRIORIDADE_COR,
   PRIORIDADE_ROTULO,
@@ -24,12 +35,16 @@ import {
   STATUS_ROTULO,
   TASK_PRIORIDADES,
   TASK_STATUS,
+  TASK_TIPOS,
+  TIPO_TAREFA_ROTULO,
+  TIPO_TAREFA_VISUAL,
   diasAtePrazo,
   novoChecklistItem,
   type TaskChecklistItem,
   type TaskPrioridade,
   type TaskRow,
   type TaskStatus,
+  type TaskTipo,
 } from '@/lib/tasks'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { listarCargosEscritorio, type OfficeRoleRow } from '@/lib/permissions/office-roles'
@@ -41,22 +56,25 @@ const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
-type MembroUI = {
-  id: string
-  name: string | null
-  cargo?: string | null
-  roleNome?: string | null
-  roleCor?: string | null
-}
-
 type ClienteOpt = { id: string; name: string }
-
 type Visao = 'minhas' | 'equipe'
 type Modo = 'lista' | 'quadro'
 
 const AGENTES = GRUPOS_AGENTES.flatMap((g) =>
   g.agentes.map((a) => ({ key: a.key, nome: a.nome }))
 )
+
+const TIPO_ICONS: Record<string, LucideIcon> = {
+  FileText,
+  Phone,
+  Users,
+  Send,
+  Clock,
+  FolderPlus,
+  Scale,
+  Briefcase,
+  CircleDot,
+}
 
 function iniciais(nome: string | null | undefined) {
   if (!nome?.trim()) return '?'
@@ -68,20 +86,36 @@ function iniciais(nome: string | null | undefined) {
     .toUpperCase()
 }
 
+function TipoBadge({ tipo }: { tipo: TaskTipo }) {
+  const vis = TIPO_TAREFA_VISUAL[tipo] || TIPO_TAREFA_VISUAL.outro
+  const Icon = TIPO_ICONS[vis.icon] || CircleDot
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+      style={{ background: `${vis.cor}22`, color: vis.cor }}
+    >
+      <Icon size={11} />
+      {TIPO_TAREFA_ROTULO[tipo]}
+    </span>
+  )
+}
+
 function AvatarCargo({
   membro,
   isLight,
+  onOpen,
 }: {
-  membro?: MembroUI | null
+  membro?: MembroOpt | null
   isLight: boolean
+  onOpen?: () => void
 }) {
   const cor = membro?.roleCor || '#D4AF37'
   const label =
     membro?.roleNome ||
     (membro?.cargo ? rotuloCargo(membro.cargo) : null) ||
     'Membro'
-  return (
-    <div className="flex items-center gap-2 min-w-0">
+  const inner = (
+    <>
       <div
         className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
         style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
@@ -90,7 +124,10 @@ function AvatarCargo({
         {iniciais(membro?.name)}
       </div>
       <div className="min-w-0">
-        <div className="text-xs font-semibold truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+        <div
+          className="text-xs font-semibold truncate"
+          style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+        >
           {membro?.name || '—'}
         </div>
         <span
@@ -100,6 +137,79 @@ function AvatarCargo({
           {label}
         </span>
       </div>
+    </>
+  )
+  if (!onOpen || !membro?.id) {
+    return <div className="flex items-center gap-2 min-w-0">{inner}</div>
+  }
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen()
+      }}
+      className="flex items-center gap-2 min-w-0 cursor-pointer hover:opacity-80 text-left"
+      style={{ background: 'transparent', border: 'none', padding: 0 }}
+      title="Ver perfil"
+    >
+      {inner}
+    </button>
+  )
+}
+
+function AvataresResponsaveis({
+  ids,
+  membroMap,
+  isLight,
+  onOpen,
+}: {
+  ids: string[]
+  membroMap: Map<string, MembroOpt>
+  isLight: boolean
+  onOpen: (id: string) => void
+}) {
+  const list = ids.length ? ids : []
+  if (list.length === 0) return null
+  if (list.length === 1) {
+    return (
+      <AvatarCargo
+        membro={membroMap.get(list[0])}
+        isLight={isLight}
+        onOpen={() => onOpen(list[0])}
+      />
+    )
+  }
+  return (
+    <div className="flex items-center gap-1">
+      {list.slice(0, 4).map((id) => {
+        const m = membroMap.get(id)
+        const cor = m?.roleCor || '#D4AF37'
+        return (
+          <button
+            key={id}
+            type="button"
+            title={m?.name || ''}
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpen(id)
+            }}
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold cursor-pointer hover:opacity-80 -ml-1 first:ml-0 border-2"
+            style={{
+              background: `linear-gradient(135deg, ${cor}, #B8941F)`,
+              color: '#000',
+              borderColor: isLight ? '#fff' : '#141410',
+            }}
+          >
+            {iniciais(m?.name)}
+          </button>
+        )
+      })}
+      {list.length > 4 && (
+        <span className="text-[10px] ml-1" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
+          +{list.length - 4}
+        </span>
+      )}
     </div>
   )
 }
@@ -146,12 +256,13 @@ export default function TarefasPage() {
 
 function TarefasPageInner() {
   const searchParams = useSearchParams()
+  const { openMemberProfile } = useMembroPerfil()
   const [isLight, setIsLight] = useState(false)
   const [loading, setLoading] = useState(true)
   const [tarefas, setTarefas] = useState<TaskRow[]>([])
   const [visao, setVisao] = useState<Visao>('minhas')
   const [modo, setModo] = useState<Modo>('quadro')
-  const [membros, setMembros] = useState<MembroUI[]>([])
+  const [membros, setMembros] = useState<MembroOpt[]>([])
   const [cargos, setCargos] = useState<OfficeRoleRow[]>([])
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
   const [userId, setUserId] = useState<string | null>(null)
@@ -159,6 +270,7 @@ function TarefasPageInner() {
   const [podeVerTodas, setPodeVerTodas] = useState(false)
   const [podeAtribuir, setPodeAtribuir] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const [dicaEscritorio, setDicaEscritorio] = useState(false)
   const [showForm, setShowForm] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [detalhe, setDetalhe] = useState<TaskRow | null>(null)
@@ -167,14 +279,17 @@ function TarefasPageInner() {
   const [filtroCargo, setFiltroCargo] = useState('')
   const [filtroCliente, setFiltroCliente] = useState('')
   const [filtroPrazoAte, setFiltroPrazoAte] = useState('')
+  const [filtroTipo, setFiltroTipo] = useState('')
 
   const [form, setForm] = useState({
     titulo: '',
     descricao: '',
-    responsavel_id: '',
+    responsavel_ids: [] as string[],
+    observador_ids: [] as string[],
     prioridade: 'normal' as TaskPrioridade,
     prazo: '',
     cliente_id: '',
+    tipo_tarefa: 'outro' as TaskTipo,
     tipo_peticao: '',
     checklist: [] as TaskChecklistItem[],
   })
@@ -205,46 +320,56 @@ function TarefasPageInner() {
       .eq('id', user.id)
       .maybeSingle()
 
-    setOfficeId(me?.office_id || null)
-    if (!me?.office_id) {
-      setTarefas([])
-      setLoading(false)
-      setErro('Associe-se a um escritório para usar Tarefas.')
-      return
-    }
+    const oid = me?.office_id || null
+    setOfficeId(oid)
+    setDicaEscritorio(!oid)
 
-    const time = await carregarMembrosEscritorio(supabase, user.id)
-    const { data: lawyersExtra } = await supabase
-      .from('lawyers')
-      .select('id, name, cargo')
-      .eq('office_id', me.office_id)
+    let membrosUI: MembroOpt[] = []
+    if (oid) {
+      const time = await carregarMembrosEscritorio(supabase, user.id)
+      const { data: lawyersExtra } = await supabase
+        .from('lawyers')
+        .select('id, name, cargo')
+        .eq('office_id', oid)
 
-    const roles = await listarCargosEscritorio(supabase, me.office_id)
-    setCargos(roles)
+      const roles = await listarCargosEscritorio(supabase, oid)
+      setCargos(roles)
 
-    const { data: memRoles } = await supabase
-      .from('office_members')
-      .select('lawyer_id, role_id')
-      .eq('office_id', me.office_id)
+      const { data: memRoles } = await supabase
+        .from('office_members')
+        .select('lawyer_id, role_id')
+        .eq('office_id', oid)
 
-    const roleByLawyer = new Map<string, string>()
-    for (const m of memRoles || []) {
-      if (m.role_id) roleByLawyer.set(m.lawyer_id, m.role_id)
-    }
-    const roleMap = new Map(roles.map((r) => [r.id, r]))
-
-    const membrosUI: MembroUI[] = (lawyersExtra || time).map((m) => {
-      const rid = roleByLawyer.get(m.id)
-      const role = rid ? roleMap.get(rid) : undefined
-      const law = (lawyersExtra || []).find((l) => l.id === m.id)
-      return {
-        id: m.id,
-        name: m.name,
-        cargo: law?.cargo ?? null,
-        roleNome: role?.nome,
-        roleCor: role?.cor,
+      const roleByLawyer = new Map<string, string>()
+      for (const m of memRoles || []) {
+        if (m.role_id) roleByLawyer.set(m.lawyer_id, m.role_id)
       }
-    })
+      const roleMap = new Map(roles.map((r) => [r.id, r]))
+
+      membrosUI = (lawyersExtra || time).map((m) => {
+        const rid = roleByLawyer.get(m.id)
+        const role = rid ? roleMap.get(rid) : undefined
+        const law = (lawyersExtra || []).find((l) => l.id === m.id)
+        return {
+          id: m.id,
+          name: m.name,
+          cargo: law?.cargo ?? null,
+          roleNome: role?.nome,
+          roleCor: role?.cor,
+        }
+      })
+    } else {
+      membrosUI = [
+        {
+          id: user.id,
+          name: me?.name || 'Eu',
+          cargo: me?.cargo || null,
+        },
+      ]
+      setCargos([])
+      setPodeAtribuir(false)
+      setPodeVerTodas(false)
+    }
     setMembros(membrosUI)
 
     const memberIds = membrosUI.map((m) => m.id)
@@ -256,27 +381,34 @@ function TarefasPageInner() {
     setClientes((cli as ClienteOpt[]) || [])
 
     const qs = new URLSearchParams()
-    qs.set('visao', visao)
+    qs.set('visao', oid && visao === 'equipe' ? 'equipe' : 'minhas')
     if (filtroResponsavel) qs.set('responsavel', filtroResponsavel)
     if (filtroCargo) qs.set('cargo', filtroCargo)
     if (filtroCliente) qs.set('cliente', filtroCliente)
     if (filtroPrazoAte) qs.set('prazo_ate', filtroPrazoAte)
+    if (filtroTipo) qs.set('tipo', filtroTipo)
 
     const res = await fetch(`/api/tarefas?${qs.toString()}`)
     const json = await res.json()
     if (!res.ok) {
-      setErro(json.error === 'sem_permissao' ? 'Sem permissão para ver tarefas da equipe.' : json.error || 'Erro')
+      setErro(
+        json.error === 'sem_permissao'
+          ? 'Sem permissão para ver tarefas da equipe.'
+          : json.error || 'Erro'
+      )
       setTarefas([])
     } else {
       setTarefas((json.tarefas || []) as TaskRow[])
-      setPodeVerTodas(!!json.permissoes?.podeVerTodas)
-      setPodeAtribuir(!!json.permissoes?.podeAtribuir)
+      if (oid) {
+        setPodeVerTodas(!!json.permissoes?.podeVerTodas)
+        setPodeAtribuir(!!json.permissoes?.podeAtribuir)
+      }
       if (json.error === 'migration_pendente') {
         setErro('Execute a migration de tasks no Supabase para ativar Tarefas.')
       }
     }
     setLoading(false)
-  }, [visao, filtroResponsavel, filtroCargo, filtroCliente, filtroPrazoAte])
+  }, [visao, filtroResponsavel, filtroCargo, filtroCliente, filtroPrazoAte, filtroTipo])
 
   useEffect(() => {
     carregar()
@@ -290,7 +422,7 @@ function TarefasPageInner() {
   }, [searchParams, tarefas])
 
   const membroMap = useMemo(() => {
-    const m = new Map<string, MembroUI>()
+    const m = new Map<string, MembroOpt>()
     for (const x of membros) m.set(x.id, x)
     return m
   }, [membros])
@@ -301,14 +433,22 @@ function TarefasPageInner() {
     return m
   }, [clientes])
 
+  const fieldStyle = {
+    background: isLight ? '#F8F8F8' : '#1a1a16',
+    color: isLight ? '#1E1E1E' : '#fff',
+    border: isLight ? '1px solid #EDEDED' : '1px solid #333',
+  }
+
   function abrirNova() {
     setForm({
       titulo: '',
       descricao: '',
-      responsavel_id: userId || '',
+      responsavel_ids: userId ? [userId] : [],
+      observador_ids: [],
       prioridade: 'normal',
       prazo: '',
       cliente_id: '',
+      tipo_tarefa: 'outro',
       tipo_peticao: '',
       checklist: [],
     })
@@ -324,11 +464,17 @@ function TarefasPageInner() {
       body: JSON.stringify({
         titulo: form.titulo,
         descricao: form.descricao || null,
-        responsavel_id: form.responsavel_id || userId,
+        responsavel_ids: form.responsavel_ids.length
+          ? form.responsavel_ids
+          : userId
+            ? [userId]
+            : [],
+        observador_ids: form.observador_ids,
         prioridade: form.prioridade,
         prazo: form.prazo || null,
         cliente_id: form.cliente_id || null,
-        tipo_peticao: form.tipo_peticao || null,
+        tipo_tarefa: form.tipo_tarefa,
+        tipo_peticao: form.tipo_tarefa === 'peticao' ? form.tipo_peticao || null : null,
         checklist: form.checklist,
       }),
     })
@@ -392,7 +538,7 @@ function TarefasPageInner() {
   const text = isLight ? '#1E1E1E' : '#fff'
 
   function CardTarefa({ t }: { t: TaskRow }) {
-    const resp = membroMap.get(t.responsavel_id)
+    const ids = t.responsavel_ids?.length ? t.responsavel_ids : [t.responsavel_id]
     return (
       <div
         role="button"
@@ -405,6 +551,7 @@ function TarefasPageInner() {
         style={{
           background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.03)',
           border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
+          borderLeft: `3px solid ${TIPO_TAREFA_VISUAL[t.tipo_tarefa]?.cor || '#94A3B8'}`,
         }}
       >
         <div className="flex items-start justify-between gap-2 mb-2">
@@ -421,13 +568,21 @@ function TarefasPageInner() {
             {PRIORIDADE_ROTULO[t.prioridade]}
           </span>
         </div>
+        <div className="mb-1.5">
+          <TipoBadge tipo={t.tipo_tarefa} />
+        </div>
         {t.cliente_id && (
           <div className="text-[11px] mb-1 truncate" style={{ color: muted }}>
             {clienteMap.get(t.cliente_id) || 'Cliente'}
           </div>
         )}
         <div className="flex items-center justify-between gap-2 mt-2">
-          <AvatarCargo membro={resp} isLight={isLight} />
+          <AvataresResponsaveis
+            ids={ids}
+            membroMap={membroMap}
+            isLight={isLight}
+            onOpen={openMemberProfile}
+          />
           <PrazoBadge prazo={t.prazo} isLight={isLight} />
         </div>
         {t.checklist.length > 0 && (
@@ -460,7 +615,9 @@ function TarefasPageInner() {
               <span className="text-gradient-gold">Tarefas</span>
             </h1>
             <p className="text-sm" style={{ color: muted }}>
-              Organize o trabalho da equipe e acompanhe petições vinculadas
+              {officeId
+                ? 'Organize o trabalho da equipe e acompanhe petições vinculadas'
+                : 'Suas tarefas pessoais'}
             </p>
           </div>
           <button type="button" onClick={abrirNova} className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm">
@@ -468,6 +625,12 @@ function TarefasPageInner() {
           </button>
         </div>
       </motion.div>
+
+      {dicaEscritorio && (
+        <p className="text-xs mb-4 px-1" style={{ color: muted }}>
+          Crie ou entre num escritório pra atribuir tarefas à equipe.
+        </p>
+      )}
 
       {erro && (
         <div
@@ -497,7 +660,7 @@ function TarefasPageInner() {
           >
             Minhas tarefas
           </button>
-          {podeVerTodas && (
+          {podeVerTodas && officeId && (
             <button
               type="button"
               onClick={() => setVisao('equipe')}
@@ -544,12 +707,25 @@ function TarefasPageInner() {
             Filtros
           </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+          <select
+            value={filtroTipo}
+            onChange={(e) => setFiltroTipo(e.target.value)}
+            className="text-xs rounded-lg px-2 py-2"
+            style={fieldStyle}
+          >
+            <option value="">Tipo</option>
+            {TASK_TIPOS.map((t) => (
+              <option key={t} value={t}>
+                {TIPO_TAREFA_ROTULO[t]}
+              </option>
+            ))}
+          </select>
           <select
             value={filtroResponsavel}
             onChange={(e) => setFiltroResponsavel(e.target.value)}
             className="text-xs rounded-lg px-2 py-2"
-            style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
+            style={fieldStyle}
           >
             <option value="">Responsável</option>
             {membros.map((m) => (
@@ -558,24 +734,26 @@ function TarefasPageInner() {
               </option>
             ))}
           </select>
-          <select
-            value={filtroCargo}
-            onChange={(e) => setFiltroCargo(e.target.value)}
-            className="text-xs rounded-lg px-2 py-2"
-            style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
-          >
-            <option value="">Cargo</option>
-            {cargos.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nome}
-              </option>
-            ))}
-          </select>
+          {officeId && (
+            <select
+              value={filtroCargo}
+              onChange={(e) => setFiltroCargo(e.target.value)}
+              className="text-xs rounded-lg px-2 py-2"
+              style={fieldStyle}
+            >
+              <option value="">Cargo</option>
+              {cargos.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={filtroCliente}
             onChange={(e) => setFiltroCliente(e.target.value)}
             className="text-xs rounded-lg px-2 py-2"
-            style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
+            style={fieldStyle}
           >
             <option value="">Cliente</option>
             {clientes.map((c) => (
@@ -589,28 +767,20 @@ function TarefasPageInner() {
             value={filtroPrazoAte}
             onChange={(e) => setFiltroPrazoAte(e.target.value)}
             className="text-xs rounded-lg px-2 py-2"
-            style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
+            style={fieldStyle}
             title="Prazo até"
           />
         </div>
       </GlassCard>
 
-      {!officeId ? (
-        <GlassCard style={{ padding: 32, textAlign: 'center' }}>
-          <CheckSquare size={32} color="#666" className="mx-auto mb-3" />
-          <p style={{ color: muted }}>Crie ou entre em um escritório para gerenciar tarefas.</p>
-        </GlassCard>
-      ) : modo === 'quadro' ? (
+      {modo === 'quadro' ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {TASK_STATUS.map((st) => {
             const col = tarefas.filter((t) => t.status === st)
             return (
               <div key={st}>
                 <div className="flex items-center gap-2 mb-3 px-1">
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ background: STATUS_COR[st] }}
-                  />
+                  <span className="w-2 h-2 rounded-full" style={{ background: STATUS_COR[st] }} />
                   <span className="text-xs font-bold uppercase tracking-wide" style={{ color: muted }}>
                     {STATUS_ROTULO[st]}
                   </span>
@@ -654,26 +824,35 @@ function TarefasPageInner() {
       ) : (
         <GlassCard intensity={0.5} style={{ padding: 8 }}>
           <div className="space-y-1">
-            {tarefas.map((t) => (
-              <div
-                key={t.id}
-                className="flex flex-wrap items-center gap-3 px-3 py-3 rounded-xl cursor-pointer"
-                style={{ background: isLight ? '#fff' : 'rgba(255,255,255,0.02)' }}
-                onClick={() => setDetalhe(t)}
-              >
-                <span
-                  className="text-[9px] px-2 py-0.5 rounded-full font-bold"
-                  style={{ background: `${STATUS_COR[t.status]}22`, color: STATUS_COR[t.status] }}
+            {tarefas.map((t) => {
+              const ids = t.responsavel_ids?.length ? t.responsavel_ids : [t.responsavel_id]
+              return (
+                <div
+                  key={t.id}
+                  className="flex flex-wrap items-center gap-3 px-3 py-3 rounded-xl cursor-pointer"
+                  style={{ background: isLight ? '#fff' : 'rgba(255,255,255,0.02)' }}
+                  onClick={() => setDetalhe(t)}
                 >
-                  {STATUS_ROTULO[t.status]}
-                </span>
-                <div className="flex-1 min-w-0 text-sm font-medium truncate" style={{ color: text }}>
-                  {t.titulo}
+                  <span
+                    className="text-[9px] px-2 py-0.5 rounded-full font-bold"
+                    style={{ background: `${STATUS_COR[t.status]}22`, color: STATUS_COR[t.status] }}
+                  >
+                    {STATUS_ROTULO[t.status]}
+                  </span>
+                  <TipoBadge tipo={t.tipo_tarefa} />
+                  <div className="flex-1 min-w-0 text-sm font-medium truncate" style={{ color: text }}>
+                    {t.titulo}
+                  </div>
+                  <AvataresResponsaveis
+                    ids={ids}
+                    membroMap={membroMap}
+                    isLight={isLight}
+                    onOpen={openMemberProfile}
+                  />
+                  <PrazoBadge prazo={t.prazo} isLight={isLight} />
                 </div>
-                <AvatarCargo membro={membroMap.get(t.responsavel_id)} isLight={isLight} />
-                <PrazoBadge prazo={t.prazo} isLight={isLight} />
-              </div>
-            ))}
+              )
+            })}
             {tarefas.length === 0 && (
               <p className="text-sm text-center py-10" style={{ color: muted }}>
                 Nenhuma tarefa nesta visão
@@ -699,83 +878,152 @@ function TarefasPageInner() {
               </button>
             </div>
             <div className="space-y-3">
-              <input
-                placeholder="Título *"
-                value={form.titulo}
-                onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
-                className="w-full rounded-xl px-3 py-2.5 text-sm"
-                style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
+              <div>
+                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                  Título *
+                </label>
+                <input
+                  placeholder="Título"
+                  value={form.titulo}
+                  onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm"
+                  style={fieldStyle}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                  Descrição
+                </label>
+                <textarea
+                  placeholder="Descrição"
+                  value={form.descricao}
+                  onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))}
+                  rows={3}
+                  className="w-full rounded-xl px-3 py-2.5 text-sm"
+                  style={fieldStyle}
+                />
+              </div>
+
+              <MembroMultiSelect
+                label="Responsável"
+                membros={membros}
+                selected={form.responsavel_ids}
+                onChange={(ids) => setForm((f) => ({ ...f, responsavel_ids: ids }))}
+                isLight={isLight}
+                euMesmoId={userId}
+                soEu={!podeAtribuir || !officeId}
               />
-              <textarea
-                placeholder="Descrição"
-                value={form.descricao}
-                onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))}
-                rows={3}
-                className="w-full rounded-xl px-3 py-2.5 text-sm"
-                style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
-              />
-              <div className="grid grid-cols-2 gap-2">
+
+              {podeAtribuir && officeId && (
+                <MembroMultiSelect
+                  label="Acompanhar (opcional)"
+                  membros={membros.filter((m) => !form.responsavel_ids.includes(m.id))}
+                  selected={form.observador_ids}
+                  onChange={(ids) => setForm((f) => ({ ...f, observador_ids: ids }))}
+                  isLight={isLight}
+                  euMesmoId={userId}
+                  placeholder="Buscar observador…"
+                />
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                  Tipo de tarefa
+                </label>
                 <select
-                  value={form.responsavel_id}
-                  onChange={(e) => setForm((f) => ({ ...f, responsavel_id: e.target.value }))}
-                  disabled={!podeAtribuir}
-                  className="text-sm rounded-xl px-3 py-2"
-                  style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
-                >
-                  {(podeAtribuir ? membros : membros.filter((m) => m.id === userId)).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={form.prioridade}
+                  value={form.tipo_tarefa}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, prioridade: e.target.value as TaskPrioridade }))
+                    setForm((f) => ({
+                      ...f,
+                      tipo_tarefa: e.target.value as TaskTipo,
+                      tipo_peticao: e.target.value === 'peticao' ? f.tipo_peticao : '',
+                    }))
                   }
-                  className="text-sm rounded-xl px-3 py-2"
-                  style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
+                  className="w-full text-sm rounded-xl px-3 py-2"
+                  style={fieldStyle}
                 >
-                  {TASK_PRIORIDADES.map((p) => (
-                    <option key={p} value={p}>
-                      {PRIORIDADE_ROTULO[p]}
+                  {TASK_TIPOS.map((t) => (
+                    <option key={t} value={t}>
+                      {TIPO_TAREFA_ROTULO[t]}
                     </option>
                   ))}
                 </select>
               </div>
-              <input
-                type="date"
-                value={form.prazo}
-                onChange={(e) => setForm((f) => ({ ...f, prazo: e.target.value }))}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
-              />
-              <select
-                value={form.cliente_id}
-                onChange={(e) => setForm((f) => ({ ...f, cliente_id: e.target.value }))}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
-              >
-                <option value="">Cliente (opcional)</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={form.tipo_peticao}
-                onChange={(e) => setForm((f) => ({ ...f, tipo_peticao: e.target.value }))}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={{ background: isLight ? '#F8F8F8' : '#1a1a16', color: text, border: isLight ? '1px solid #EDEDED' : '1px solid #333' }}
-              >
-                <option value="">Tipo de petição / agente (opcional)</option>
-                {AGENTES.map((a) => (
-                  <option key={a.key} value={a.key}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                    Prioridade
+                  </label>
+                  <select
+                    value={form.prioridade}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, prioridade: e.target.value as TaskPrioridade }))
+                    }
+                    className="w-full text-sm rounded-xl px-3 py-2"
+                    style={fieldStyle}
+                  >
+                    {TASK_PRIORIDADES.map((p) => (
+                      <option key={p} value={p}>
+                        {PRIORIDADE_ROTULO[p]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                    Prazo
+                  </label>
+                  <input
+                    type="date"
+                    value={form.prazo}
+                    onChange={(e) => setForm((f) => ({ ...f, prazo: e.target.value }))}
+                    className="w-full text-sm rounded-xl px-3 py-2"
+                    style={fieldStyle}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                  Cliente (opcional)
+                </label>
+                <select
+                  value={form.cliente_id}
+                  onChange={(e) => setForm((f) => ({ ...f, cliente_id: e.target.value }))}
+                  className="w-full text-sm rounded-xl px-3 py-2"
+                  style={fieldStyle}
+                >
+                  <option value="">Nenhum</option>
+                  {clientes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {form.tipo_tarefa === 'peticao' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                    Tipo de petição / agente
+                  </label>
+                  <select
+                    value={form.tipo_peticao}
+                    onChange={(e) => setForm((f) => ({ ...f, tipo_peticao: e.target.value }))}
+                    className="w-full text-sm rounded-xl px-3 py-2"
+                    style={fieldStyle}
+                  >
+                    <option value="">Selecione (opcional)</option>
+                    {AGENTES.map((a) => (
+                      <option key={a.key} value={a.key}>
+                        {a.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <div className="text-xs font-semibold mb-1" style={{ color: muted }}>
                   Checklist
@@ -785,7 +1033,7 @@ function TarefasPageInner() {
                   isLight={isLight}
                   onChange={(checklist) => setForm((f) => ({ ...f, checklist }))}
                 />
-                {form.cliente_id && form.tipo_peticao && (
+                {form.tipo_tarefa === 'peticao' && form.cliente_id && form.tipo_peticao && (
                   <button
                     type="button"
                     className="text-[11px] mt-1"
@@ -843,13 +1091,24 @@ function TarefasPageInner() {
                 <X size={18} color={muted} />
               </button>
             </div>
+            <div className="mb-2">
+              <TipoBadge tipo={detalhe.tipo_tarefa} />
+            </div>
             {detalhe.descricao && (
               <p className="text-sm mb-3 whitespace-pre-wrap" style={{ color: muted }}>
                 {detalhe.descricao}
               </p>
             )}
             <div className="mb-3">
-              <AvatarCargo membro={membroMap.get(detalhe.responsavel_id)} isLight={isLight} />
+              <div className="text-xs font-semibold mb-1" style={{ color: muted }}>
+                Responsável
+              </div>
+              <AvataresResponsaveis
+                ids={detalhe.responsavel_ids?.length ? detalhe.responsavel_ids : [detalhe.responsavel_id]}
+                membroMap={membroMap}
+                isLight={isLight}
+                onOpen={openMemberProfile}
+              />
             </div>
             <div className="flex flex-wrap gap-2 mb-3">
               {TASK_STATUS.map((st) => (
@@ -874,7 +1133,7 @@ function TarefasPageInner() {
                 Cliente: {clienteMap.get(detalhe.cliente_id) || detalhe.cliente_id}
               </div>
             )}
-            {detalhe.tipo_peticao && (
+            {detalhe.tipo_tarefa === 'peticao' && detalhe.tipo_peticao && (
               <div className="text-xs mt-1" style={{ color: muted }}>
                 Agente: {AGENTES.find((a) => a.key === detalhe.tipo_peticao)?.nome || detalhe.tipo_peticao}
               </div>

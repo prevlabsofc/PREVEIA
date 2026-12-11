@@ -7,6 +7,7 @@ import { motion } from 'framer-motion'
 import { Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Sparkles, Plus, Eye, Briefcase, User, Scale, Handshake } from 'lucide-react'
 import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import HistoricoAprovacoesCliente from '@/components/clientes/HistoricoAprovacoesCliente'
 import EtapaFunilCliente from '@/components/clientes/EtapaFunilCliente'
 import { ResumoDocumentosCliente } from '@/components/clientes/ResumoDocumentosCliente'
@@ -340,26 +341,26 @@ export default function ClienteDetalhesPage() {
   const tipoBeneficioFicha = client.tipo_beneficio || null
 
   return (
-    <div className="p-4 sm:p-8 max-w-5xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-
-        {/* HEADER */}
-        <div className="flex items-center gap-4 mb-4 sm:mb-6">
-          <div className="flex-1"/>
-          <div className="flex items-center gap-2 flex-wrap justify-end">
-            <span className="text-xs px-3 py-1 rounded-full font-bold" style={{ background: `${statusColor}18`, color: statusColor }}>
-              {isClienteArquivado(client) ? 'Arquivado' : 'Ativo'}
+    <PageContainer
+      title={client.name || 'Cliente'}
+      backFallback="/clientes"
+      actions={
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <span className="text-xs px-3 py-1 rounded-full font-bold" style={{ background: `${statusColor}18`, color: statusColor }}>
+            {isClienteArquivado(client) ? 'Arquivado' : 'Ativo'}
+          </span>
+          {rotuloStatusFinal(client.status_final) && (
+            <span className="text-xs px-3 py-1 rounded-full font-bold" style={{ background: 'rgba(34,197,94,0.12)', color: '#22C55E' }}>
+              {rotuloStatusFinal(client.status_final)}
             </span>
-            {rotuloStatusFinal(client.status_final) && (
-              <span className="text-xs px-3 py-1 rounded-full font-bold" style={{ background: 'rgba(34,197,94,0.12)', color: '#22C55E' }}>
-                {rotuloStatusFinal(client.status_final)}
-              </span>
-            )}
-            <button onClick={arquivar} className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 flex items-center gap-1.5" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-              <Archive size={13}/> {isClienteArquivado(client) ? 'Reativar' : 'Arquivar'}
-            </button>
-          </div>
+          )}
+          <button onClick={arquivar} className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 flex items-center gap-1.5" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
+            <Archive size={13}/> {isClienteArquivado(client) ? 'Reativar' : 'Arquivar'}
+          </button>
         </div>
+      }
+    >
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
 
         {/* TOPO: próximo passo + dados básicos */}
         <ProximoPassoCliente
@@ -888,6 +889,6 @@ export default function ClienteDetalhesPage() {
       )}
 
       <FeedbackToast feedback={feedback} />
-    </div>
+    </PageContainer>
   )
 }

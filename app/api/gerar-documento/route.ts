@@ -845,23 +845,59 @@ ${JSON.stringify(formComSexo ?? {})}`
                   agentType.startsWith('procuracao')
                 ? 'Procuração gerada com sucesso!'
                 : 'Nova petição gerada com sucesso!'
-          const notificacao = {
-            lawyer_id: userId,
-            title: tituloNotif,
-            type: 'success',
-          }
 
-          const { error: notifError } = await supabaseAdmin
-            .from('notifications')
-            .insert({
-              ...notificacao,
-              document_id: novoDoc?.id ?? null,
-              status: 'done',
-              progress: 100,
-            })
+          const { criarNotificacoes } = await import('@/lib/notifications')
+          await criarNotificacoes(supabaseAdmin, {
+            userIds: [userId],
+            titulo: tituloNotif,
+            tipo: 'success',
+            categoria: 'sistema',
+            documentId: novoDoc?.id ?? null,
+            link: novoDoc?.id ? `/documentos` : null,
+            refId: novoDoc?.id ?? null,
+            atorId: userId,
+            officeId: officeId || null,
+            status: 'done',
+            progress: 100,
+          })
 
-          if (notifError) {
-            await supabaseAdmin.from('notifications').insert(notificacao)
+          // Petição gerada por alguém da equipe numa tarefa que eu criei
+          if (novoDoc?.id && resolvedClientId && officeId) {
+            try {
+              const { data: tarefasCriador } = await supabaseAdmin
+                .from('tasks')
+                .select('id, titulo, criado_por')
+                .eq('office_id', officeId)
+                .eq('cliente_id', resolvedClientId)
+                .eq('tipo_peticao', agentType)
+                .neq('criado_por', userId)
+                .limit(20)
+              const criadores = [
+                ...new Set(
+                  (tarefasCriador || [])
+                    .map((t) => String(t.criado_por || ''))
+                    .filter((id) => id && id !== userId)
+                ),
+              ]
+              if (criadores.length) {
+                await criarNotificacoes(supabaseAdmin, {
+                  userIds: criadores,
+                  titulo: 'Petição gerada na sua tarefa',
+                  tipo: 'petition_generated',
+                  categoria: 'tarefas',
+                  corpo: tituloNotif,
+                  documentId: novoDoc.id,
+                  link: `/tarefas?task=${tarefasCriador?.[0]?.id || ''}`,
+                  refId: String(tarefasCriador?.[0]?.id || novoDoc.id),
+                  atorId: userId,
+                  officeId,
+                  status: 'done',
+                  progress: 100,
+                })
+              }
+            } catch (errPetNotif) {
+              console.error('[gerar-documento] notif criador tarefa:', errPetNotif)
+            }
           }
 
           await supabaseAdmin.from('audit_logs').insert({

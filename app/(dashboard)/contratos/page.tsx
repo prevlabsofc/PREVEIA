@@ -30,6 +30,7 @@ import {
 } from '@/lib/lawyer-oabs'
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
+import { PageContainer } from '@/components/layout/PageContainer'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -534,46 +535,45 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
   const exibirErroTipoAcao = tentouGerar || (modoOutroAcao && tipoAcaoOutroBorrado && tipoAcaoOutroTexto.trim() !== '')
 
   return (
-    <div className="p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-          <FileText size={28} color="#D4AF37"/>
+    <PageContainer
+      title={
+        <span className="flex items-center gap-2">
+          <FileText size={28} color="#D4AF37" />
           <span className="text-gradient-gold">Contratos</span>
-        </h1>
-        <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
-          Contrato de honorários e procuração ad judicia et extra, personalizados com IA
-        </p>
-        <div className="flex gap-2 mt-4">
-          {([
-            { id: 'contrato' as const, label: 'Contrato de honorários' },
-            { id: 'procuracao' as const, label: 'Procuração' },
-          ]).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                setAba(t.id)
-                setContrato('')
-              }}
-              className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
-              style={
-                aba === t.id
-                  ? { background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }
-                  : {
-                      background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
-                      color: isLight ? '#333' : '#ccc',
-                    }
-              }
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </motion.div>
+        </span>
+      }
+      subtitle="Contrato de honorários e procuração ad judicia et extra, personalizados com IA"
+    >
+      <div className="flex gap-2 mb-4">
+        {([
+          { id: 'contrato' as const, label: 'Contrato de honorários' },
+          { id: 'procuracao' as const, label: 'Procuração' },
+        ]).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setAba(t.id)
+              setContrato('')
+            }}
+            className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+            style={
+              aba === t.id
+                ? { background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }
+                : {
+                    background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+                    color: isLight ? '#333' : '#ccc',
+                  }
+            }
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <div className="grid grid-cols-5 gap-6">
-        {/* FORMULÁRIO */}
-        <div className="col-span-2">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+        {/* FORMULÁRIO ~40% */}
+        <div className="lg:col-span-2">
           <GlassCard intensity={0.4} style={{ padding: 24 }}>
             <h3 className="font-bold mb-4" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
               {aba === 'contrato' ? 'Dados do Contrato' : 'Dados da Procuração'}
@@ -794,10 +794,10 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
           </GlassCard>
         </div>
 
-        {/* CONTRATO GERADO */}
-        <div className="col-span-3">
-          <GlassCard intensity={0.3} style={{ padding: 24, minHeight: 500 }}>
-            <div className="flex items-center justify-between mb-4">
+        {/* DOCUMENTO ~60% sticky enquanto o form rola */}
+        <div className="lg:col-span-3 lg:sticky lg:top-24 self-start">
+          <GlassCard intensity={0.3} style={{ padding: 24, minHeight: 500, maxHeight: 'calc(100vh - 8rem)', display: 'flex', flexDirection: 'column' }}>
+            <div className="flex items-center justify-between mb-4 flex-shrink-0">
               <h3 className="font-bold flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
                 {aba === 'contrato' ? 'Contrato gerado' : 'Procuração gerada'}
                 {salvandoContrato && (
@@ -815,7 +815,7 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
             </div>
 
             {!contrato && !loading && (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="flex flex-col items-center justify-center py-16 text-center flex-1">
                 <FileText size={40} color="#333" className="mx-auto mb-3"/>
                 <p className="text-sm text-gray-500">
                   {aba === 'contrato'
@@ -831,7 +831,7 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
             )}
 
             {loading && !contrato && (
-              <div className="flex items-center justify-center py-16">
+              <div className="flex items-center justify-center py-16 flex-1">
                 <div className="text-center">
                   <Loader2 size={32} className="animate-spin mx-auto mb-3" color="#D4AF37"/>
                   <p className="text-sm text-gray-400">
@@ -844,7 +844,7 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
             )}
 
             {contrato && (
-              <ScrollFade className="pr-1" style={{ maxHeight: 520 }}>
+              <ScrollFade className="pr-1 flex-1 min-h-0" style={{ maxHeight: 'calc(100vh - 14rem)' }}>
                 <div
                   className="text-sm leading-relaxed"
                   style={{
@@ -860,6 +860,6 @@ Estrutura: título PROCURAÇÃO PARTICULAR AD JUDICIA ET EXTRA; qualificação d
         </div>
       </div>
       <FeedbackToast feedback={feedback} />
-    </div>
+    </PageContainer>
   )
 }

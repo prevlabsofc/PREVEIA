@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { Clock, Plus, Trash2, AlertTriangle, CheckCircle, Calendar, Search, UserSearch, Loader2 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { ImportarPrazosDjen } from '@/components/prazos/ImportarPrazosDjen'
 import {
   carregarMembrosEscritorio,
@@ -193,35 +194,34 @@ export default function PrazosPage() {
   }, [prazos, membros])
 
   return (
-    <div className="p-8 max-w-5xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-              <Calendar size={28} color="#D4AF37"/>
-              <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Controle de </span>
-              <span className="text-gradient-gold">Prazos</span>
-            </h1>
-            <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Gerencie prazos processuais e receba alertas de vencimento</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowBusca(v => !v)}
-              className="flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-colors"
-              style={{
-                background: showBusca ? 'rgba(59,130,246,0.15)' : 'transparent',
-                color: '#3B82F6',
-                border: '1px solid rgba(59,130,246,0.35)',
-              }}
-            >
-              <UserSearch size={16}/> Buscar por OAB/CPF
-            </button>
-            <button onClick={() => setShowForm(true)} className="btn-gold flex items-center gap-2 px-5 py-3 rounded-xl text-sm">
-              <Plus size={16}/> Novo Prazo
-            </button>
-          </div>
+    <PageContainer
+      title={
+        <span className="flex items-center gap-2">
+          <Calendar size={28} color="#D4AF37" />
+          <span>Controle de </span>
+          <span className="text-gradient-gold">Prazos</span>
+        </span>
+      }
+      subtitle="Gerencie prazos processuais e receba alertas de vencimento"
+      actions={
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowBusca(v => !v)}
+            className="flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-colors"
+            style={{
+              background: showBusca ? 'rgba(59,130,246,0.15)' : 'transparent',
+              color: '#3B82F6',
+              border: '1px solid rgba(59,130,246,0.35)',
+            }}
+          >
+            <UserSearch size={16}/> Buscar por OAB/CPF
+          </button>
+          <button onClick={() => setShowForm(true)} className="btn-gold flex items-center gap-2 px-5 py-3 rounded-xl text-sm">
+            <Plus size={16}/> Novo Prazo
+          </button>
         </div>
-      </motion.div>
+      }
+    >
 
       {/* BUSCA AUTOMÁTICA (DJEN/CNJ) */}
       {showBusca && (
@@ -431,6 +431,6 @@ export default function PrazosPage() {
           </div>
         </div>
       )}
-    </div>
+    </PageContainer>
   )
 }

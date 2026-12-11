@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { createHash } from 'crypto'
+import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -127,16 +128,20 @@ async function sincronizar() {
   }
 }
 
+/**
+ * Cron (CRON_SECRET) OU sessão de super admin (painel).
+ * Conta normal → 403.
+ */
+async function autorizarAdminOuCron(req: Request): Promise<Response | null> {
+  if (autorizar(req)) return null
+  const gate = await requireSuperAdminRequest(req)
+  if (gate.ok) return null
+  return gate.response
+}
+
 export async function GET(req: Request) {
-  if (!process.env.CRON_SECRET) {
-    return Response.json(
-      { error: 'CRON_SECRET não configurado no ambiente' },
-      { status: 503 }
-    )
-  }
-  if (!autorizar(req)) {
-    return Response.json({ error: 'unauthorized' }, { status: 401 })
-  }
+  const denied = await autorizarAdminOuCron(req)
+  if (denied) return denied
   try {
     const result = await sincronizar()
     return Response.json(result)

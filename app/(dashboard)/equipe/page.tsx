@@ -4,10 +4,12 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { Users, Copy, Plus, Check, Crown, Link2, FileText, UserCheck, TrendingUp, ShieldCheck, ChevronRight, RefreshCw } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { MetricaDetalheModal, type MetricaTipo } from '@/components/equipe/MetricaDetalheModal'
 import { EntrarEscritorioCard } from '@/components/equipe/EntrarEscritorioCard'
 import { EspacoIndividual } from '@/components/equipe/EspacoIndividual'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { formatCountdown, OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
 
@@ -24,6 +26,7 @@ interface Stats {
 
 export default function EquipePage() {
   const { officeIds, isAllMode, accessible } = useOfficeScope()
+  const { openMemberProfile } = useMembroPerfil()
   const [me, setMe] = useState<any>(null)
   const [members, setMembers] = useState<(Member & { office_id?: string | null })[]>([])
   const [stats, setStats] = useState<Stats>({})
@@ -188,13 +191,10 @@ export default function EquipePage() {
   }))
 
   return (
-    <div className="p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-          Gestão de <span className="text-gradient-gold">Equipe</span>
-        </h1>
-        <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Gerencie os advogados do seu escritório e acompanhe as estatísticas</p>
-      </motion.div>
+    <PageContainer
+      title={<>Gestão de <span className="text-gradient-gold">Equipe</span></>}
+      subtitle="Gerencie os advogados do seu escritório e acompanhe as estatísticas"
+    >
 
       {/* ENTRAR EM ESCRITÓRIO — só sem office_id */}
       {semEscritorio && <EntrarEscritorioCard isLight={isLight} />}
@@ -289,14 +289,27 @@ export default function EquipePage() {
                 const memberStats = stats[m.id] || { docs: 0, docs30d: 0, clients: 0, tarefas30d: 0 }
                 const docsPercent = m.docs_limit ? Math.min((m.docs_trial_used / m.docs_limit) * 100, 100) : 0
                 return (
-                  <div key={m.id} className="p-4 rounded-2xl" style={{ background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)' }}>
+                  <div
+                    key={m.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openMemberProfile(m.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        openMemberProfile(m.id)
+                      }
+                    }}
+                    className="p-4 rounded-2xl cursor-pointer transition-opacity hover:opacity-90"
+                    style={{ background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)' }}
+                  >
                     <div className="flex items-center gap-3 mb-3">
                       <div className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)', color: '#000' }}>
                         {m.name?.split(' ').map((w: string) => w[0]).slice(0,2).join('').toUpperCase()}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{m.name}</span>
+                          <span className="text-sm font-bold hover:underline" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{m.name}</span>
                           {m.office_role === 'owner' && <Crown size={13} color="#D4AF37"/>}
                         </div>
                         <div className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
@@ -422,6 +435,6 @@ export default function EquipePage() {
         membros={membrosDetalhe}
         onClose={() => setMetricaAberta(null)}
       />
-    </div>
+    </PageContainer>
   )
 }

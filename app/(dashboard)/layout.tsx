@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
 import Link from 'next/link'
 import {
   LayoutGrid,
@@ -14,7 +13,6 @@ import {
   BookOpen,
   BookTemplate,
   MapPin,
-  Bell,
   Search,
   Moon,
   Sun,
@@ -30,19 +28,19 @@ import {
   Clock,
   Mail,
   MessageSquare,
-  Trash2,
-  Loader2,
   ShieldCheck,
   Receipt,
   BarChart3,
   Building2,
   CheckSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { SupportChat } from '@/components/SupportChat'
-import { DownloadButtons } from '@/components/DownloadButtons'
-import { BackButton } from '@/components/BackButton'
+import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
+import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import {
   filtrarPorModulos,
@@ -52,11 +50,12 @@ import {
   type ModulosAtivos,
 } from '@/lib/modulos-escritorio'
 import { ensureLawyerProfileForOAuth } from '@/lib/auth/google-oauth'
-import { isSuperAdmin } from '@/lib/auth/super-admin'
+import { getIsSuperAdmin } from '@/lib/auth/super-admin'
 import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
 import { OfficeSelector } from '@/components/office/OfficeSelector'
+import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
 
 interface Lawyer {
   id: string
@@ -75,39 +74,6 @@ interface Lawyer {
   office_role?: string | null
   cargo?: string | null
   tutorial_concluido?: boolean | null
-}
-
-// Campos opcionais: podem não existir enquanto a migração não for aplicada
-interface Notif {
-  id: string
-  title: string
-  type?: string
-  created_at: string
-  read?: boolean
-  document_id?: string | null
-  status?: string | null
-  progress?: number | null
-  link?: string | null
-}
-
-interface NotifDoc {
-  id: string
-  title?: string | null
-  agent_type?: string | null
-  type?: string | null
-  client_name?: string | null
-  content?: string | null
-  created_at: string
-}
-
-const STATUS_EM_ANDAMENTO = ['pending', 'running', 'processing', 'in_progress', 'em_andamento']
-
-function estaEmAndamento(n: Notif) {
-  return typeof n.status === 'string' && STATUS_EM_ANDAMENTO.includes(n.status)
-}
-
-function tituloDocumento(d: NotifDoc) {
-  return d.title || d.agent_type || d.type || 'Documento'
 }
 
 // Recorta um trecho do conteúdo em torno do termo buscado, para mostrar
@@ -139,20 +105,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [])
   const [showProfile, setShowProfile] = useState(false)
   const [searchResults, setSearchResults] = useState<any[]>([])
-  const [notifs, setNotifs] = useState<Notif[]>([])
-  const [docModalOpen, setDocModalOpen] = useState(false)
-  const [notifDoc, setNotifDoc] = useState<NotifDoc | null>(null)
-  const [notifDocLoading, setNotifDocLoading] = useState(false)
-  const [notifDocError, setNotifDocError] = useState('')
   const [isLight, setIsLight] = useState(false)
   const [showSobre, setShowSobre] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [categoriaTop, setCategoriaTop] = useState<string | undefined>()
   const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
   const [modulosCarregados, setModulosCarregados] = useState(false)
   const [toastModulo, setToastModulo] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const [tourChecked, setTourChecked] = useState(false)
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('marple:sidebar-collapsed')
+      if (saved === '1') setSidebarCollapsed(true)
+    } catch { /* localStorage indisponível */ }
+  }, [])
+
+  function toggleSidebarCollapsed() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('marple:sidebar-collapsed', next ? '1' : '0')
+      } catch { /* ignora */ }
+      return next
+    })
+  }
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -306,85 +285,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   }
 
-  useEffect(() => {
-    async function loadNotifs() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) return
-      const { data } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('lawyer_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(8)
-      setNotifs((data as Notif[]) || [])
-    }
-    loadNotifs()
-    const interval = setInterval(loadNotifs, 30000)
-    return () => clearInterval(interval)
-  }, [])
-
-  async function apagarNotificacao(id: string) {
-    setNotifs((prev) => prev.filter((n) => n.id !== id))
-    await supabase.from('notifications').delete().eq('id', id)
-  }
-
-  async function abrirNotificacao(n: Notif) {
-    if (estaEmAndamento(n)) return
-
-    if (n.read !== true) {
-      setNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)))
-      await supabase.from('notifications').update({ read: true }).eq('id', n.id)
-    }
-
-    if (n.document_id) {
-      setShowNotif(false)
-      setNotifDoc(null)
-      setNotifDocError('')
-      setNotifDocLoading(true)
-      setDocModalOpen(true)
-      const { data, error } = await supabase
-        .from('documents')
-        .select('id, title, agent_type, client_name, content, created_at')
-        .eq('id', n.document_id)
-        .maybeSingle()
-      setNotifDocLoading(false)
-      if (error || !data) {
-        setNotifDocError('Documento não encontrado. Ele pode ter sido excluído.')
-        return
-      }
-      setNotifDoc(data as NotifDoc)
-      return
-    }
-
-    if (n.link) {
-      setShowNotif(false)
-      router.push(n.link)
-    }
-  }
-
-  function fecharDocumento() {
-    setDocModalOpen(false)
-    setNotifDoc(null)
-    setNotifDocError('')
-    setNotifDocLoading(false)
-  }
-
-  useEscapeKey(docModalOpen, fecharDocumento)
   useEscapeKey(showSobre, () => setShowSobre(false))
-
-  const backFallback =
-    pathname && pathname.split('/').filter(Boolean).length > 1
-      ? `/${pathname.split('/').filter(Boolean).slice(0, -1).join('/')}`
-      : '/dashboard'
-
-  async function limparNotificacoes() {
-    if (!confirm('Excluir todas as notificações?')) return
-    const ids = notifs.map((n) => n.id)
-    setNotifs([])
-    if (ids.length > 0) await supabase.from('notifications').delete().in('id', ids)
-  }
 
   const rotaMap: Record<string, string> = {
     'Documento': '/documentos',
@@ -502,7 +403,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       .slice(0, 2)
       .join('')
       .toUpperCase() || 'AD'
-  const isAdmin = isSuperAdmin(lawyer)
+  // Painel Admin / /admin / /escolha: SOMENTE lawyers.is_super_admin.
+  // NÃO usar office_role owner nem cargo CEO/Dono do escritório.
+  const isAdmin = getIsSuperAdmin(lawyer)
   const verControladoria = podeAcessarControladoria(
     lawyer as { cargo?: string; role?: string; office_role?: string } | null
   )
@@ -574,16 +477,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     modulosAtivos
   )
 
-  const notifCount = notifs.filter((n) => n.read !== true).length
+  const sidebarWidth = sidebarCollapsed ? 72 : 240
+  const mainMarginLg = sidebarCollapsed ? 'lg:ml-[5.5rem]' : 'lg:ml-64'
 
   return (
     <OfficeProvider>
+    <MembroPerfilProvider>
     <div className="flex min-h-screen" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
       {/* SIDEBAR */}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col transition-transform duration-300 ${menuOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
+        className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col transition-all duration-300 ${menuOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
         style={{
-          width: 240,
+          width: sidebarWidth,
           background: isLight ? '#FFFFFF' : '#111',
           borderRight: isLight ? '1px solid #EDEDED' : '1px solid #1A1A1A',
           margin: '0.75rem',
@@ -592,52 +497,75 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           height: 'calc(100vh - 1.5rem)',
         }}
       >
-        {/* Logo */}
-        <div className="flex items-center gap-2.5 px-5 py-5 cursor-pointer" onClick={() => setShowSobre(true)}>
+        {/* Logo + toggle collapse (desktop) */}
+        <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2 px-2 py-4' : 'gap-2.5 px-4 py-4'}`}>
           <div
+            className="flex items-center gap-2.5 cursor-pointer min-w-0"
+            onClick={() => setShowSobre(true)}
+          >
+            <div
+              style={{
+                width: sidebarCollapsed ? 36 : 42,
+                height: sidebarCollapsed ? 36 : 42,
+                borderRadius: 10,
+                overflow: 'hidden',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'rgba(212,175,55,0.1)',
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo.png"
+                alt="Logo"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none'
+                }}
+              />
+            </div>
+            {!sidebarCollapsed && (
+              <div>
+                <div className="font-black text-lg leading-none">
+                  <span className="text-white">Mar</span>
+                  <span className="text-gradient-gold">ple</span>
+                </div>
+                <div className="text-[7px] tracking-[0.25em] text-gray-500 mt-0.5">
+                  INTELIGÊNCIA JURÍDICA
+                </div>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ml-auto"
+            onClick={toggleSidebarCollapsed}
+            title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+            aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
             style={{
-              width: 42,
-              height: 42,
-              borderRadius: 10,
-              overflow: 'hidden',
-              flexShrink: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'rgba(212,175,55,0.1)',
+              color: isLight ? '#666' : '#888',
+              background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)',
+              marginLeft: sidebarCollapsed ? 0 : 'auto',
             }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo.png"
-              alt="Logo"
-              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-              onError={(e) => {
-                e.currentTarget.style.display = 'none'
-              }}
-            />
-          </div>
-          <div>
-            <div className="font-black text-lg leading-none">
-              <span className="text-white">Mar</span>
-              <span className="text-gradient-gold">ple</span>
-            </div>
-            <div className="text-[7px] tracking-[0.25em] text-gray-500 mt-0.5">
-              INTELIGÊNCIA JURÍDICA
-            </div>
-          </div>
+            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
         </div>
 
         {/* Nav sections */}
-        <nav className="flex-1 px-3 overflow-y-auto">
+        <nav className={`flex-1 overflow-y-auto ${sidebarCollapsed ? 'px-1.5' : 'px-3'}`}>
           {sidebarSections.map((section) => (
             <div key={section.title} className="mb-5">
-              <div
-                className="px-3 mb-2 text-[9px] font-bold tracking-[0.2em]"
-                style={{ color: '#555' }}
-              >
-                {section.title}
-              </div>
+              {!sidebarCollapsed && (
+                <div
+                  className="px-3 mb-2 text-[9px] font-bold tracking-[0.2em]"
+                  style={{ color: '#555' }}
+                >
+                  {section.title}
+                </div>
+              )}
               <div className="space-y-0.5">
                 {section.items.map((item) => {
                   const active = pathname === item.href
@@ -647,7 +575,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       key={item.href}
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
+                      title={sidebarCollapsed ? item.label : undefined}
+                      className={`relative flex items-center rounded-xl text-sm font-medium transition-all duration-200 ${
+                        sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5'
+                      }`}
                       style={{
                         background: active
                           ? (isLight ? '#FFF4D6' : 'linear-gradient(to right, rgba(212,175,55,0.12), transparent)')
@@ -657,7 +588,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         boxShadow: 'none',
                       }}
                     >
-                      <Icon size={17} /> {item.label}
+                      <Icon size={17} className="flex-shrink-0" />
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      {!sidebarCollapsed && item.href === '/chat' && <ChatUnreadBadge />}
+                      {sidebarCollapsed && item.href === '/chat' && (
+                        <span className="absolute right-1 top-1">
+                          <ChatUnreadBadge />
+                        </span>
+                      )}
                     </Link>
                   )
                 })}
@@ -667,47 +605,59 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </nav>
 
         {/* Consumo */}
-        <div
-          className="mx-3 mb-3 p-3 rounded-2xl"
-          style={{
-            background: isLight ? (isUrgent ? '#FEE2E2' : '#FFF4D6') : (isUrgent ? 'rgba(239,68,68,0.08)' : 'rgba(212,175,55,0.06)'),
-            border: '1px solid rgba(212,175,55,0.15)',
-          }}
-        >
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>
-              CONSUMO
-            </span>
-            <span className="text-[8px]" style={{ color: '#666' }}>
-              Atualizado agora
-            </span>
-          </div>
-          <div className="text-right text-[10px] mb-1" style={{ color: '#999' }}>
-            {docsUsed} / {docsLimit}
-          </div>
+        {!sidebarCollapsed && (
           <div
-            className="w-full h-1.5 rounded-full mb-3"
-            style={{ background: 'rgba(255,255,255,0.06)' }}
+            className="mx-3 mb-3 p-3 rounded-2xl"
+            style={{
+              background: isLight ? (isUrgent ? '#FEE2E2' : '#FFF4D6') : (isUrgent ? 'rgba(239,68,68,0.08)' : 'rgba(212,175,55,0.06)'),
+              border: '1px solid rgba(212,175,55,0.15)',
+            }}
           >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>
+                CONSUMO
+              </span>
+              <span className="text-[8px]" style={{ color: '#666' }}>
+                Atualizado agora
+              </span>
+            </div>
+            <div className="text-right text-[10px] mb-1" style={{ color: '#999' }}>
+              {docsUsed} / {docsLimit}
+            </div>
             <div
-              className="h-full rounded-full"
-              style={{
-                width: `${Math.min((docsUsed / docsLimit) * 100, 100)}%`,
-                background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
-              }}
-            />
+              className="w-full h-1.5 rounded-full mb-3"
+              style={{ background: 'rgba(255,255,255,0.06)' }}
+            >
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${Math.min((docsUsed / docsLimit) * 100, 100)}%`,
+                  background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
+                }}
+              />
+            </div>
+            <Link
+              href="/assinatura"
+              className="btn-gold flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-bold"
+            >
+              <Zap size={12} /> FAZER UPGRADE
+            </Link>
           </div>
+        )}
+        {sidebarCollapsed && (
           <Link
             href="/assinatura"
-            className="btn-gold flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-bold"
+            title="Fazer upgrade"
+            className="mx-auto mb-3 w-9 h-9 rounded-xl flex items-center justify-center"
+            style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
           >
-            <Zap size={12} /> FAZER UPGRADE
+            <Zap size={15} />
           </Link>
-        </div>
+        )}
 
         {/* Usuário */}
         <div
-          className="mx-3 mb-3 p-2.5 rounded-2xl flex items-center gap-2.5"
+          className={`mx-2 mb-3 rounded-2xl flex items-center ${sidebarCollapsed ? 'justify-center p-2' : 'gap-2.5 p-2.5'}`}
           style={{
             background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.02)',
             border: isLight ? '1px solid #EDEDED' : 'none',
@@ -716,30 +666,35 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div
             className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0"
             style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)', color: '#000' }}
+            title={lawyer?.name || ''}
           >
             {initials}
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-bold text-white truncate">{lawyer?.name}</div>
-            <div className="text-[9px] truncate" style={{ color: '#666' }}>
-              {isAdmin ? 'Administrador' : 'Advogado'}
-            </div>
-          </div>
-          <button
-            onClick={async () => {
-              await supabase.auth.signOut()
-              router.push('/login')
-            }}
-            style={{ color: '#666' }}
-            aria-label="Sair"
-          >
-            <LogOut size={15} />
-          </button>
+          {!sidebarCollapsed && (
+            <>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-bold text-white truncate">{lawyer?.name}</div>
+                <div className="text-[9px] truncate" style={{ color: '#666' }}>
+                  {isAdmin ? 'Administrador' : 'Advogado'}
+                </div>
+              </div>
+              <button
+                onClick={async () => {
+                  await supabase.auth.signOut()
+                  router.push('/login')
+                }}
+                style={{ color: '#666' }}
+                aria-label="Sair"
+              >
+                <LogOut size={15} />
+              </button>
+            </>
+          )}
         </div>
       </aside>
 
       {/* MAIN */}
-      <div className="flex-1 flex flex-col lg:ml-64" style={{ marginLeft: undefined, background: isLight ? '#F8F8F8' : 'transparent' }}>
+      <div className={`flex-1 flex flex-col ${mainMarginLg} transition-[margin] duration-300`} style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
         {/* TOP NAV */}
         <header className="sticky top-0 z-30 flex items-center gap-4 px-6 h-20 mx-3 mt-3">
           <div
@@ -777,33 +732,38 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 }}
               />
             </div>
-            <OfficeSelector isLight={isLight} />
-            <div className="w-px h-6" style={{ background: 'rgba(255,255,255,0.1)' }} />
-            <nav className="hidden lg:flex items-center gap-1">
+            <div className="w-px h-6 hidden lg:block" style={{ background: 'rgba(255,255,255,0.1)' }} />
+            <nav className="hidden lg:flex items-center gap-1 flex-wrap">
               {topNav.map((item) => {
                 const active = pathname === item.href
+                const afterPeticao = item.href === '/agentes'
                 return (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    data-tour={'tour' in item ? item.tour : undefined}
-                    className="px-4 py-2 rounded-full text-sm font-medium transition-all duration-200"
-                    style={{
-                      background: active
-                        ? 'linear-gradient(135deg, rgba(212,175,55,0.25), rgba(212,175,55,0.1))'
-                        : 'transparent',
-                      color: active ? '#D4AF37' : '#999',
-                      border: active
-                        ? '1px solid rgba(212,175,55,0.4)'
-                        : '1px solid transparent',
-                      boxShadow: active ? '0 0 20px rgba(212,175,55,0.15)' : 'none',
-                    }}
-                  >
-                    {item.label}
-                  </Link>
+                  <span key={item.label} className="contents">
+                    <Link
+                      href={item.href}
+                      data-tour={'tour' in item ? item.tour : undefined}
+                      className="px-4 py-2 rounded-full text-sm font-medium transition-all duration-200"
+                      style={{
+                        background: active
+                          ? 'linear-gradient(135deg, rgba(212,175,55,0.25), rgba(212,175,55,0.1))'
+                          : 'transparent',
+                        color: active ? '#D4AF37' : '#999',
+                        border: active
+                          ? '1px solid rgba(212,175,55,0.4)'
+                          : '1px solid transparent',
+                        boxShadow: active ? '0 0 20px rgba(212,175,55,0.15)' : 'none',
+                      }}
+                    >
+                      {item.label}
+                    </Link>
+                    {afterPeticao ? <OfficeSelector isLight={isLight} /> : null}
+                  </span>
                 )
               })}
             </nav>
+            <div className="lg:hidden">
+              <OfficeSelector isLight={isLight} />
+            </div>
             <div className="flex items-center gap-2 ml-auto relative">
               {showSearch && (
                 <div className="absolute right-0 top-12 w-80 z-50">
@@ -894,155 +854,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <Search size={17} />
               </button>
 
-              <div className="relative">
-                <button
-                  aria-label="Notificações"
-                  onClick={() => {
-                    setShowNotif((s) => !s)
-                    setShowSearch(false)
-                    setShowProfile(false)
-                  }}
-                  className="relative w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
-                  style={{ color: isLight ? '#2C2C2C' : '#999' }}
-                >
-                  <Bell size={17} />
-                  {notifCount > 0 && (
-                    <span
-                      className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full text-[8px] flex items-center justify-center font-bold"
-                      style={{ background: '#D4AF37', color: '#000' }}
-                    >
-                      {notifCount}
-                    </span>
-                  )}
-                </button>
-                {showNotif && (
-                  <div
-                    className="absolute right-0 top-12 w-80 rounded-2xl p-4 z-40"
-                    style={{ background: isLight ? '#FFFFFF' : '#141410', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)', boxShadow: isLight ? '0 10px 30px rgba(0,0,0,0.10)' : '0 12px 40px rgba(0,0,0,0.6)' }}
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Notificações</div>
-                      {notifs.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={limparNotificacoes}
-                          className="text-[10px] transition-opacity hover:opacity-80"
-                          style={{ color: '#EF4444' }}
-                        >
-                          Limpar todas
-                        </button>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      {notifs.length === 0 ? (
-                        <div className="text-center py-4 text-xs text-gray-500">
-                          Nenhuma notificação
-                        </div>
-                      ) : (
-                        notifs.map((n) => {
-                          const emAndamento = estaEmAndamento(n)
-                          const clicavel = !emAndamento && Boolean(n.document_id || n.link)
-                          const cor = emAndamento
-                            ? '#D4AF37'
-                            : n.type === 'success'
-                              ? '#22C55E'
-                              : n.type === 'warning'
-                                ? '#EF4444'
-                                : '#D4AF37'
-                          const pct =
-                            typeof n.progress === 'number'
-                              ? Math.max(0, Math.min(100, n.progress))
-                              : null
-                          return (
-                            <div
-                              key={n.id}
-                              role={clicavel ? 'button' : undefined}
-                              tabIndex={clicavel ? 0 : undefined}
-                              onClick={clicavel ? () => abrirNotificacao(n) : undefined}
-                              onKeyDown={
-                                clicavel
-                                  ? (e) => {
-                                      if (e.key === 'Enter' || e.key === ' ') {
-                                        e.preventDefault()
-                                        abrirNotificacao(n)
-                                      }
-                                    }
-                                  : undefined
-                              }
-                              className={`flex items-start gap-2.5 p-2 rounded-lg transition-colors group ${clicavel ? 'cursor-pointer hover:bg-[rgba(212,175,55,0.10)]' : 'hover:bg-[rgba(212,175,55,0.05)]'}`}
-                            >
-                              <div
-                                className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${emAndamento ? 'animate-pulse' : ''}`}
-                                style={{ background: cor }}
-                              />
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-start gap-2">
-                                  <span className="text-xs flex-1" style={{ color: isLight ? '#374151' : undefined }}>{n.title}</span>
-                                  <span className="text-[9px] flex-shrink-0 mt-0.5" style={{ color: isLight ? '#9CA3AF' : undefined }}>
-                                    {new Date(n.created_at).toLocaleDateString('pt-BR')}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      apagarNotificacao(n.id)
-                                    }}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 p-1 rounded -mt-1"
-                                    style={{ color: '#EF4444' }}
-                                    aria-label="Excluir notificação"
-                                    title="Excluir notificação"
-                                  >
-                                    <Trash2 size={12} />
-                                  </button>
-                                </div>
-                                {emAndamento && (
-                                  <div className="mt-1.5">
-                                    <div
-                                      className="w-full h-1 rounded-full overflow-hidden"
-                                      style={{ background: isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)' }}
-                                    >
-                                      {pct === null ? (
-                                        <motion.div
-                                          className="h-full rounded-full"
-                                          style={{
-                                            width: '40%',
-                                            background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
-                                          }}
-                                          animate={{ x: ['-100%', '250%'] }}
-                                          transition={{ duration: 1.4, repeat: Infinity, ease: 'linear' }}
-                                        />
-                                      ) : (
-                                        <div
-                                          className="h-full rounded-full transition-all duration-500"
-                                          style={{
-                                            width: `${pct}%`,
-                                            background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
-                                          }}
-                                        />
-                                      )}
-                                    </div>
-                                    <div className="text-[9px] mt-1" style={{ color: '#D4AF37' }}>
-                                      {pct === null ? 'Em andamento...' : `Em andamento · ${pct}%`}
-                                    </div>
-                                  </div>
-                                )}
-                                {clicavel && n.document_id && (
-                                  <span
-                                    className="inline-flex items-center gap-1 text-[9px] mt-1"
-                                    style={{ color: '#D4AF37' }}
-                                  >
-                                    <FileText size={9} /> Ver documento
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <NotificationBell
+                isLight={isLight}
+                open={showNotif}
+                onOpenChange={setShowNotif}
+                onCloseOthers={() => {
+                  setShowSearch(false)
+                  setShowProfile(false)
+                }}
+              />
 
               <button
                 aria-label="Alternar tema"
@@ -1148,12 +968,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <main className="flex-1 overflow-auto px-3 pb-3" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-          {pathname !== '/dashboard' && (
-            <div className="px-5 pt-4 pb-1 max-w-[1400px]">
-              <BackButton fallbackHref={backFallback} />
-            </div>
-          )}
+        <main
+          className="flex-1 min-h-0 overflow-auto pb-2"
+          style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
+        >
           {children}
         </main>
       </div>
@@ -1161,87 +979,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="fixed inset-0 z-30 lg:hidden" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={() => setMenuOpen(false)}/>
       )}
       <SupportChat/>
-      {docModalOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }}
-          onClick={fecharDocumento}
-        >
-          <div
-            className="w-full max-w-3xl max-h-[85vh] overflow-auto rounded-2xl p-8"
-            style={{
-              background: isLight ? '#FFFFFF' : '#0A0A0A',
-              border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            {notifDocLoading ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-16">
-                <Loader2 size={24} className="animate-spin" style={{ color: '#D4AF37' }} />
-                <p className="text-xs" style={{ color: '#888' }}>Carregando documento...</p>
-              </div>
-            ) : notifDocError ? (
-              <div className="text-center py-12">
-                <FileText size={36} className="mx-auto mb-3" style={{ color: '#444' }} />
-                <p className="text-sm mb-4" style={{ color: isLight ? '#374151' : '#ccc' }}>{notifDocError}</p>
-                <button
-                  onClick={fecharDocumento}
-                  className="text-xs px-4 py-2 rounded-lg"
-                  style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                >
-                  Fechar
-                </button>
-              </div>
-            ) : notifDoc ? (
-              <>
-                <div className="flex items-start justify-between gap-4 mb-4">
-                  <div className="min-w-0">
-                    <h2 className="text-xl font-bold truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                      {tituloDocumento(notifDoc)}
-                    </h2>
-                    <p className="text-xs mt-1" style={{ color: '#888' }}>
-                      {notifDoc.client_name ? `Cliente: ${notifDoc.client_name}` : 'Sem cliente vinculado'}
-                      {' · '}
-                      {new Date(notifDoc.created_at).toLocaleDateString('pt-BR')}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <DownloadButtons
-                      text={notifDoc.content || ''}
-                      fileName={(notifDoc.title || 'peticao').replace(/\s+/g, '-').toLowerCase()}
-                    />
-                    <button
-                      onClick={fecharDocumento}
-                      className="text-lg ml-1 transition-colors hover:text-white"
-                      style={{ color: isLight ? '#5E5E5E' : '#888' }}
-                      aria-label="Fechar"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-                <div
-                  className="font-mono text-xs leading-relaxed whitespace-pre-wrap"
-                  style={{ color: isLight ? '#374151' : '#ccc' }}
-                >
-                  {notifDoc.content || 'Conteúdo não disponível.'}
-                </div>
-                <div className="mt-6 pt-4" style={{ borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}>
-                  <Link
-                    href="/documentos"
-                    onClick={fecharDocumento}
-                    className="text-xs"
-                    style={{ color: '#D4AF37' }}
-                  >
-                    Abrir em Meus Documentos →
-                  </Link>
-                </div>
-              </>
-            ) : null}
-          </div>
-        </div>
-      )}
       {showSobre && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(12px)' }} onClick={() => setShowSobre(false)}>
           <div className="w-full max-w-2xl rounded-3xl p-8 overflow-auto max-h-[85vh]" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.25)', boxShadow: '0 20px 60px rgba(0,0,0,0.7)' }} onClick={e => e.stopPropagation()}>
@@ -1310,6 +1047,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <GuidedTour open={tourOpen} isLight={isLight} onFinish={concluirTutorial} />
     </div>
+    </MembroPerfilProvider>
     </OfficeProvider>
   )
 }

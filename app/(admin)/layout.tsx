@@ -3,8 +3,9 @@ import { createServerComponentClient } from '@/lib/supabase/server'
 import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
 
 /**
- * Barreira server-side: /admin só para super admin.
+ * Barreira server-side: /admin só se lawyers.is_super_admin = true.
  * Complementa o proxy e a checagem client-side da página.
+ * NÃO usa cargo CEO/Dono de escritório.
  */
 export default async function AdminLayout({
   children,

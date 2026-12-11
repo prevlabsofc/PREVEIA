@@ -6,6 +6,7 @@ import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 
 import Link from 'next/link'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { GlassCard } from '@/components/GlassCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
@@ -294,16 +295,15 @@ export default function DocumentosPage() {
   )
 
   return (
-    <div className="p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-3xl font-black mb-1">Meus <span className="text-gradient-gold">Documentos</span></h1>
-          <p className="" style={{ color: isLight ? '#5E5E5E' : undefined }}>Organizados por cliente (CPF) e protocolo de processo</p>
-        </div>
+    <PageContainer
+      title={<>Meus <span className="text-gradient-gold">Documentos</span></>}
+      subtitle="Organizados por cliente (CPF) e protocolo de processo"
+      actions={
         <Link href="/agentes" className="btn-gold flex items-center gap-2 px-5 py-3 rounded-xl text-sm">
           <Plus size={16}/> Novo Documento
         </Link>
-      </motion.div>
+      }
+    >
 
       <div className="mb-8">
         <ExtracaoPdfDocumento
@@ -657,6 +657,6 @@ export default function DocumentosPage() {
           </div>
         </div>
       )}
-    </div>
+    </PageContainer>
   )
 }

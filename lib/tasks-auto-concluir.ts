@@ -39,17 +39,30 @@ export async function autoConcluirTarefasPorPeticao(opts: {
   // Fallback sem RPC (migration ainda não aplicada ou função ausente)
   const { data: rows, error } = await db
     .from('tasks')
-    .select('id, checklist, document_id')
+    .select('id, checklist, document_id, tipo_tarefa, responsavel_id')
     .eq('office_id', officeId)
-    .eq('responsavel_id', lawyerId)
     .eq('cliente_id', clientId)
     .eq('tipo_peticao', tipoPeticao)
     .neq('status', 'concluida')
 
   if (error || !rows?.length) return 0
 
+  const taskIds = rows.map((r) => r.id as string)
+  const { data: asg } = await db
+    .from('task_assignees')
+    .select('task_id, lawyer_id')
+    .in('task_id', taskIds)
+    .eq('lawyer_id', lawyerId)
+  const assigneeSet = new Set((asg || []).map((a: { task_id: string }) => a.task_id))
+
   let n = 0
   for (const row of rows) {
+    const tipo = String((row as { tipo_tarefa?: string }).tipo_tarefa || 'peticao')
+    if (tipo !== 'peticao') continue
+    const isResp =
+      row.responsavel_id === lawyerId || assigneeSet.has(row.id as string)
+    if (!isResp) continue
+
     const checklist = marcarItemGerarPeticao(parseChecklist(row.checklist))
     const { error: upErr } = await db
       .from('tasks')

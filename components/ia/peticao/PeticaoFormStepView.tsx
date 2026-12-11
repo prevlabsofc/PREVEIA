@@ -11,6 +11,7 @@ import {
 import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 import {
   labelDaSecao,
+  secoesDoAgente,
   type PeticaoFormStepData,
 } from '@/lib/agentes/peticao-chat-fluxo'
 import {
@@ -34,10 +35,12 @@ import { DownloadButtons } from '@/components/DownloadButtons'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { PeticaoChatCard, PeticaoContinuarBtn } from './PeticaoChatCard'
 import {
+  FormSection,
   FormField,
   ProvasChecklist,
   EstiloFormatacao,
 } from '@/components/ia/peticao/form'
+import { toDateInputValue } from '@/lib/to-date-input'
 
 type ClienteOpt = { id: string; name: string; cpf?: string | null }
 
@@ -61,6 +64,10 @@ export type PeticaoFormStepHandlers = {
   buscarCep: (cep: string) => void
   atualizarEndereco: (patch: Record<string, string>) => void
   setSubsecaoManual: (v: boolean) => void
+  /** Abre a etapa do campo pendente a partir do resumo/validação. */
+  onPreencherCampo?: (step: PeticaoFormStepData['step'], fieldKey?: string) => void
+  /** Lista de avisos de campos obrigatórios no resumo. */
+  avisosResumo?: { campo: string; label: string; step: PeticaoFormStepData['step'] }[]
 }
 
 export function PeticaoFormStepView({
@@ -252,57 +259,90 @@ export function PeticaoFormStepView({
   }
 
   if (data.step === 'resumo') {
-    const secoesResumo = [
-      { id: 'cliente' as const, label: 'Cliente', valor: liveForm.nome || '—' },
-      { id: 'mae' as const, label: 'Dados', valor: `${liveForm.cpf || '—'} · ${liveForm.data_nascimento || '—'}` },
-      { id: 'endereco' as const, label: 'Endereço', valor: liveForm.endereco || liveForm.autor_municipio || '—' },
-      { id: 'filho' as const, label: 'Filho', valor: liveForm.nome_crianca || '—' },
-      { id: 'processo' as const, label: 'Processo', valor: liveForm.motivo_inss || '—' },
-      { id: 'provas' as const, label: 'Provas', valor: `${liveProvas.length} marcada(s)` },
-      { id: 'complementos' as const, label: 'Complementos', valor: liveContexto ? 'Preenchido' : '—' },
-      { id: 'personalizacao' as const, label: 'Estilo', valor: `${liveEstilo} · ${liveCor}` },
-    ]
+    const secoesAgente = secoesDoAgente(data.agentKey)
+    const valorDaSecao = (id: string): string => {
+      if (id === 'cliente') return liveForm.nome || '—'
+      if (id === 'mae') return `${liveForm.cpf || '—'} · ${liveForm.data_nascimento || '—'}`
+      if (id === 'endereco') return liveForm.endereco || liveForm.autor_municipio || '—'
+      if (id === 'atividade_rural') return liveForm.periodo_segurado || '—'
+      if (id === 'filho') return liveForm.nome_crianca || '—'
+      if (id === 'processo' || id === 'dados_gerais') {
+        return [liveForm.nb, liveForm.motivo_inss, liveForm.data_indeferimento]
+          .filter(Boolean)
+          .join(' · ') || '—'
+      }
+      if (id === 'provas') return `${liveProvas.length} marcada(s)`
+      if (id === 'complementos') return liveContexto ? 'Preenchido' : '—'
+      if (id === 'personalizacao') return `${liveEstilo} · ${liveCor}`
+      return '—'
+    }
+    const secoesResumo = secoesAgente
+      .filter(s => s.id !== 'resumo')
+      .map(s => ({ id: s.id, label: s.label, valor: valorDaSecao(s.id) }))
+    const avisos = handlers.avisosResumo || []
     return (
-      <PeticaoChatCard
-        isLight={isLight}
-        title="Resumo — conferir antes de gerar"
-        done={done}
-        footer={
-          !done ? (
-            <PeticaoContinuarBtn onClick={() => handlers.onGerar()} label="Gerar petição" />
-          ) : undefined
-        }
-      >
-        {done ? (
-          <span>Petição enviada para geração</span>
-        ) : (
-          <div className="space-y-2">
-            <p className="text-[11px]" style={{ color: '#888' }}>
-              Agente: <strong style={{ color: '#D4AF37' }}>{data.agentNome}</strong>
-            </p>
-            {secoesResumo.map(s => (
-              <div
-                key={s.id}
-                className="flex items-start justify-between gap-2 py-1.5"
-                style={{ borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)'}` }}
-              >
-                <div className="min-w-0">
-                  <div className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>{s.label}</div>
-                  <div className="text-xs truncate" style={{ color: isLight ? '#333' : '#ccc' }}>{s.valor}</div>
-                </div>
-                <button
-                  type="button"
-                  className="text-[10px] font-bold flex-shrink-0"
-                  style={{ color: '#D4AF37' }}
-                  onClick={() => handlers.onEditarSecao(s.id)}
+      <div className="peticao-form w-full">
+        <FormSection title="Resumo — conferir antes de gerar">
+          {done ? (
+            <span className="text-xs" style={{ color: '#888' }}>Petição enviada para geração</span>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-[11px]" style={{ color: '#888' }}>
+                Agente: <strong style={{ color: '#D4AF37' }}>{data.agentNome}</strong>
+              </p>
+              {avisos.length > 0 && (
+                <div
+                  className="rounded-xl p-3 space-y-2"
+                  style={{
+                    background: 'rgba(239,68,68,0.08)',
+                    border: '1px solid rgba(239,68,68,0.35)',
+                  }}
                 >
-                  Editar
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </PeticaoChatCard>
+                  {avisos.map(a => (
+                    <div key={a.campo} className="flex items-center justify-between gap-2">
+                      <span className="text-xs" style={{ color: isLight ? '#991B1B' : '#FCA5A5' }}>
+                        Preencha: {a.label}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-[10px] font-bold px-2.5 py-1 rounded-lg flex-shrink-0"
+                        style={{
+                          background: 'var(--form-btn-primary-bg, #D9A21B)',
+                          color: 'var(--form-btn-primary-text, #18213A)',
+                        }}
+                        onClick={() => handlers.onPreencherCampo?.(a.step, a.campo)}
+                      >
+                        Preencher agora
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {secoesResumo.map(s => (
+                <div
+                  key={s.id}
+                  className="flex items-start justify-between gap-2 py-1.5"
+                  style={{ borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)'}` }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>{s.label}</div>
+                    <div className="text-xs truncate" style={{ color: isLight ? '#333' : '#ccc' }}>{s.valor}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-[10px] font-bold flex-shrink-0"
+                    style={{ color: '#D4AF37' }}
+                    onClick={() => handlers.onEditarSecao(s.id)}
+                  >
+                    Editar
+                  </button>
+                </div>
+              ))}
+              <PeticaoContinuarBtn onClick={() => handlers.onGerar()} label="Gerar petição" />
+            </div>
+          )}
+        </FormSection>
+      </div>
     )
   }
 
@@ -317,41 +357,39 @@ export function PeticaoFormStepView({
   })()
 
   return (
-    <PeticaoChatCard
-      isLight={isLight}
-      title={title}
-      done={done}
-      footer={
-        !done ? (
-          <PeticaoContinuarBtn onClick={() => handlers.onContinuarSecao()} />
-        ) : undefined
-      }
-    >
+    <div className="peticao-form w-full">
       {done ? (
-        <span>{summaryDone}</span>
+        <PeticaoChatCard isLight={isLight} title={title} done>
+          <span>{summaryDone}</span>
+        </PeticaoChatCard>
       ) : (
-        <SecaoCampos
-          step={data.step}
-          isLight={isLight}
-          optStyle={optStyle}
-          form={liveForm}
-          errors={formErrors}
-          clientes={clientes}
-          selectedClientId={liveClientId}
-          provas={liveProvas}
-          contexto={liveContexto}
-          observacoes={liveObs}
-          cor={liveCor}
-          estilo={liveEstilo}
-          imagensPreview={imagensPreview}
-          cepLoading={cepLoading}
-          subsecaoManual={subsecaoManual}
-          prefill={data.prefillFromText}
-          handlers={handlers}
-          oabs={oabs}
-        />
+        <FormSection title={title}>
+          <SecaoCampos
+            step={data.step}
+            isLight={isLight}
+            optStyle={optStyle}
+            form={liveForm}
+            errors={formErrors}
+            clientes={clientes}
+            selectedClientId={liveClientId}
+            provas={liveProvas}
+            contexto={liveContexto}
+            observacoes={liveObs}
+            cor={liveCor}
+            estilo={liveEstilo}
+            imagensPreview={imagensPreview}
+            cepLoading={cepLoading}
+            subsecaoManual={subsecaoManual}
+            prefill={data.prefillFromText}
+            handlers={handlers}
+            oabs={oabs}
+          />
+          <div className="mt-4">
+            <PeticaoContinuarBtn onClick={() => handlers.onContinuarSecao()} />
+          </div>
+        </FormSection>
       )}
-    </PeticaoChatCard>
+    </div>
   )
 }
 
@@ -472,11 +510,11 @@ function SecaoCampos({
             <FormField label="RG">
               <input className="input-glass w-full" value={form.rg || ''} onChange={e => set({ rg: e.target.value })} />
             </FormField>
-            <FormField label="Data de nascimento" required error={errors.data_nascimento}>
+            <FormField label="Data de nascimento" required error={errors.data_nascimento} fieldKey="data_nascimento">
               <input
                 type="date"
                 className="input-glass w-full"
-                value={form.data_nascimento || ''}
+                value={toDateInputValue(form.data_nascimento)}
                 onChange={e => set({ data_nascimento: e.target.value })}
                 style={errors.data_nascimento ? { borderColor: '#ef4444' } : undefined}
               />
@@ -706,8 +744,8 @@ function SecaoCampos({
           <FormField label="Nome da criança" required error={errors.nome_crianca}>
             <input className="input-glass w-full" value={form.nome_crianca || ''} onChange={e => set({ nome_crianca: e.target.value })} style={errors.nome_crianca ? { borderColor: '#ef4444' } : undefined} />
           </FormField>
-          <FormField label="Nascimento" required error={errors.data_nascimento_crianca}>
-            <input type="date" className="input-glass w-full" value={form.data_nascimento_crianca || ''} onChange={e => set({ data_nascimento_crianca: e.target.value })} />
+          <FormField label="Nascimento" required error={errors.data_nascimento_crianca} fieldKey="data_nascimento_crianca">
+            <input type="date" className="input-glass w-full" value={toDateInputValue(form.data_nascimento_crianca)} onChange={e => set({ data_nascimento_crianca: e.target.value })} />
           </FormField>
           <FormField label="CPF da criança">
             <input className="input-glass w-full" value={form.cpf_crianca || ''} onChange={e => set({ cpf_crianca: mascaraCPF(e.target.value) })} />
@@ -733,11 +771,11 @@ function SecaoCampos({
             </FormField>
           </div>
           <div className="peticao-form-grid-2">
-            <FormField label="Data do requerimento" required error={errors.data_requerimento}>
-              <input type="date" className="input-glass w-full" value={form.data_requerimento || ''} onChange={e => set({ data_requerimento: e.target.value })} />
+            <FormField label="Data do requerimento" required error={errors.data_requerimento} fieldKey="data_requerimento">
+              <input type="date" className="input-glass w-full" value={toDateInputValue(form.data_requerimento)} onChange={e => set({ data_requerimento: e.target.value })} />
             </FormField>
-            <FormField label="Data do indeferimento" required error={errors.data_indeferimento}>
-              <input type="date" className="input-glass w-full" value={form.data_indeferimento || ''} onChange={e => set({ data_indeferimento: e.target.value })} />
+            <FormField label="Data do indeferimento" required error={errors.data_indeferimento} fieldKey="data_indeferimento">
+              <input type="date" className="input-glass w-full" value={toDateInputValue(form.data_indeferimento)} onChange={e => set({ data_indeferimento: e.target.value })} />
             </FormField>
           </div>
         </>

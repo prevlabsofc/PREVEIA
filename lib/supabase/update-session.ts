@@ -21,7 +21,8 @@ function clearPanelCookie(res: NextResponse) {
 
 /**
  * Atualiza a sessão Supabase nos cookies.
- * Gate: /admin e /escolha só para super admin (role ou is_super_admin).
+ * Gate: /admin e /escolha só se lawyers.is_super_admin (resolveIsSuperAdmin).
+ * Não confundir com office_role owner / cargo CEO-Dono.
  * Não manda super_admin de /dashboard para /escolha.
  * Se o usuário já escolheu "Sistema" (cookie), impede bounce de volta a /escolha.
  */

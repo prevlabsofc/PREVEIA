@@ -8,6 +8,20 @@ export type TaskStatus = (typeof TASK_STATUS)[number]
 export const TASK_PRIORIDADES = ['baixa', 'normal', 'alta', 'urgente'] as const
 export type TaskPrioridade = (typeof TASK_PRIORIDADES)[number]
 
+/** Tipos genéricos de tarefa (não só petição). */
+export const TASK_TIPOS = [
+  'peticao',
+  'ligar_contatar',
+  'reuniao_atendimento',
+  'protocolo',
+  'prazo_processual',
+  'juntar_documentos',
+  'pericia_audiencia',
+  'administrativo',
+  'outro',
+] as const
+export type TaskTipo = (typeof TASK_TIPOS)[number]
+
 export type TaskChecklistItem = {
   id: string
   texto: string
@@ -16,11 +30,14 @@ export type TaskChecklistItem = {
 
 export type TaskRow = {
   id: string
-  office_id: string
+  office_id: string | null
   titulo: string
   descricao: string | null
   criado_por: string
   responsavel_id: string
+  responsavel_ids: string[]
+  observador_ids: string[]
+  tipo_tarefa: TaskTipo
   status: TaskStatus
   prioridade: TaskPrioridade
   prazo: string | null
@@ -58,6 +75,34 @@ export const STATUS_COR: Record<TaskStatus, string> = {
   concluida: '#22C55E',
 }
 
+export const TIPO_TAREFA_ROTULO: Record<TaskTipo, string> = {
+  peticao: 'Petição',
+  ligar_contatar: 'Ligar/contatar cliente',
+  reuniao_atendimento: 'Reunião/atendimento',
+  protocolo: 'Protocolo',
+  prazo_processual: 'Prazo processual',
+  juntar_documentos: 'Juntar documentos',
+  pericia_audiencia: 'Perícia/audiência',
+  administrativo: 'Administrativo',
+  outro: 'Outro',
+}
+
+/** Cor e ícone Lucide (nome) por tipo — UI resolve o componente. */
+export const TIPO_TAREFA_VISUAL: Record<
+  TaskTipo,
+  { cor: string; icon: string }
+> = {
+  peticao: { cor: '#D4AF37', icon: 'FileText' },
+  ligar_contatar: { cor: '#22C55E', icon: 'Phone' },
+  reuniao_atendimento: { cor: '#3B82F6', icon: 'Users' },
+  protocolo: { cor: '#8B5CF6', icon: 'Send' },
+  prazo_processual: { cor: '#EF4444', icon: 'Clock' },
+  juntar_documentos: { cor: '#F59E0B', icon: 'FolderPlus' },
+  pericia_audiencia: { cor: '#EC4899', icon: 'Scale' },
+  administrativo: { cor: '#6B7280', icon: 'Briefcase' },
+  outro: { cor: '#94A3B8', icon: 'CircleDot' },
+}
+
 export const CHECKLIST_GERAR_PETICAO = 'Gerar petição'
 
 export function isTaskStatus(v: unknown): v is TaskStatus {
@@ -66,6 +111,10 @@ export function isTaskStatus(v: unknown): v is TaskStatus {
 
 export function isTaskPrioridade(v: unknown): v is TaskPrioridade {
   return typeof v === 'string' && (TASK_PRIORIDADES as readonly string[]).includes(v)
+}
+
+export function isTaskTipo(v: unknown): v is TaskTipo {
+  return typeof v === 'string' && (TASK_TIPOS as readonly string[]).includes(v)
 }
 
 export function novoChecklistItem(texto: string, feito = false): TaskChecklistItem {
@@ -123,14 +172,41 @@ export function checklistComGerarPeticao(
   return base
 }
 
+function parseIdList(raw: unknown, fallback: string[]): string[] {
+  if (Array.isArray(raw)) {
+    const ids = raw
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+    return [...new Set(ids)]
+  }
+  return [...new Set(fallback.filter(Boolean))]
+}
+
 export function normalizeTaskRow(row: Record<string, unknown>): TaskRow {
+  const responsavelId = String(row.responsavel_id || '')
+  const responsavelIds = parseIdList(
+    row.responsavel_ids,
+    responsavelId ? [responsavelId] : []
+  )
+  if (responsavelId && !responsavelIds.includes(responsavelId)) {
+    responsavelIds.unshift(responsavelId)
+  }
+  const observadorIds = parseIdList(row.observador_ids, [])
+
+  let tipo: TaskTipo = 'outro'
+  if (isTaskTipo(row.tipo_tarefa)) tipo = row.tipo_tarefa
+  else if (row.tipo_peticao) tipo = 'peticao'
+
   return {
     id: String(row.id),
-    office_id: String(row.office_id),
+    office_id: row.office_id != null ? String(row.office_id) : null,
     titulo: String(row.titulo || ''),
     descricao: row.descricao != null ? String(row.descricao) : null,
     criado_por: String(row.criado_por),
-    responsavel_id: String(row.responsavel_id),
+    responsavel_id: responsavelIds[0] || responsavelId,
+    responsavel_ids: responsavelIds,
+    observador_ids: observadorIds,
+    tipo_tarefa: tipo,
     status: isTaskStatus(row.status) ? row.status : 'a_fazer',
     prioridade: isTaskPrioridade(row.prioridade) ? row.prioridade : 'normal',
     prazo: row.prazo != null ? String(row.prazo).slice(0, 10) : null,
