@@ -33,11 +33,9 @@ export async function POST(req: Request) {
       const status =
         result.codigo === 'precisa_confirmar_multi'
           ? 409
-          : result.codigo === 'limite_assentos'
+          : result.codigo === 'email_mismatch'
             ? 403
-            : result.codigo === 'email_mismatch'
-              ? 403
-              : 400
+            : 400
       return Response.json(result, { status })
     }
 

@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
@@ -14,6 +14,23 @@ export default function RecuperarPage() {
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
+  const [isLight, setIsLight] = useState(false)
+
+  useEffect(() => {
+    const check = () => setIsLight(document.documentElement.classList.contains('light'))
+    check()
+    const observer = new MutationObserver(check)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
+
+  const title = isLight ? '#18213A' : '#F5F0E6'
+  const muted = isLight ? '#6B6457' : '#9CA3AF'
+  const link = isLight ? '#A8770F' : '#D9A21B'
+  const pageBg = isLight ? '#FBF7EE' : 'var(--bg-primary, #050505)'
+  const cardBg = isLight ? '#FFFFFF' : '#16181D'
+  const cardBorder = isLight ? '#EADFC4' : 'rgba(255,255,255,0.07)'
+  const iconMuted = isLight ? '#8A8274' : '#666'
 
   async function handleReset(e: React.FormEvent) {
     e.preventDefault()
@@ -28,26 +45,46 @@ export default function RecuperarPage() {
   }
 
   return (
-    <div className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-hidden px-4" style={{ background: '#050505' }}>
-      <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(212,175,55,0.1) 0%, transparent 65%)' }}/>
+    <div className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-hidden px-4" style={{ background: pageBg }}>
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background: isLight
+            ? 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(168,119,15,0.06) 0%, transparent 65%)'
+            : 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(212,175,55,0.1) 0%, transparent 65%)',
+        }}
+      />
       <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} className="relative z-10 w-full max-w-md">
-        <GlassCard gold intensity={0.5} style={{ padding: 44, borderRadius: 28 }}>
+        <GlassCard
+          intensity={0.5}
+          style={{
+            padding: 44,
+            borderRadius: 28,
+            background: cardBg,
+            border: `1px solid ${cardBorder}`,
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            boxShadow: isLight ? '0 1px 3px rgba(0,0,0,0.04)' : '0 20px 60px rgba(0,0,0,0.45)',
+          }}
+        >
           {sent ? (
             <div className="text-center">
               <CheckCircle size={48} color="#22C55E" className="mx-auto mb-4"/>
-              <h1 className="text-xl font-bold text-white mb-2">Email enviado!</h1>
-              <p className="text-sm text-gray-400 mb-6">Enviamos um link de recuperação para <strong className="text-white">{email}</strong>. Verifique sua caixa de entrada e spam.</p>
-              <Link href="/login" className="text-sm" style={{ color: '#D4AF37' }}>← Voltar ao login</Link>
+              <h1 className="text-xl font-bold mb-2" style={{ color: title }}>Email enviado!</h1>
+              <p className="text-sm mb-6" style={{ color: muted }}>
+                Enviamos um link de recuperação para <strong style={{ color: title }}>{email}</strong>. Verifique sua caixa de entrada e spam.
+              </p>
+              <Link href="/login" className="text-sm" style={{ color: link }}>← Voltar ao login</Link>
             </div>
           ) : (
             <>
-              <h1 className="text-xl font-bold text-white mb-1 text-center">Recuperar senha</h1>
-              <p className="text-center text-sm mb-8" style={{ color: '#777' }}>Digite seu email para receber o link de recuperação</p>
+              <h1 className="text-xl font-bold mb-1 text-center" style={{ color: title }}>Recuperar senha</h1>
+              <p className="text-center text-sm mb-8" style={{ color: muted }}>Digite seu email para receber o link de recuperação</p>
               <form onSubmit={handleReset} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium mb-2" style={{ color: '#bbb' }}>Email</label>
+                  <label className="block text-sm font-medium mb-2" style={{ color: muted }}>Email</label>
                   <div className="relative">
-                    <Mail size={17} className="absolute left-4 top-1/2 -translate-y-1/2" style={{ color: '#666' }}/>
+                    <Mail size={17} className="absolute left-4 top-1/2 -translate-y-1/2" style={{ color: iconMuted }}/>
                     <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="seu@email.com" required className="input-glass w-full pl-12 pr-4" style={{ height: 52 }}/>
                   </div>
                 </div>
@@ -56,7 +93,7 @@ export default function RecuperarPage() {
                   {loading ? <><Loader2 size={18} className="animate-spin"/> Enviando...</> : 'Enviar link de recuperação'}
                 </button>
               </form>
-              <Link href="/login" className="flex items-center justify-center gap-1 text-sm mt-6" style={{ color: '#777' }}>
+              <Link href="/login" className="flex items-center justify-center gap-1 text-sm mt-6" style={{ color: muted }}>
                 <ArrowLeft size={14}/> Voltar ao login
               </Link>
             </>

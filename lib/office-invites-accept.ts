@@ -1,11 +1,12 @@
 /**
  * Aceite/recusa de convite de escritório (server-side, service role).
- * Multi-membership + notificação ao convidador + checagem de assentos.
+ * Multi-membership + notificação ao convidador.
+ * Limite de assentos é checado só na geração do convite — convite válido sempre pode ser aceito.
+ * O plano efetivo é o do escritório (obterPlanoEfetivo), não o da conta que entra.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { criarNotificacoes, NOTIF_TIPO } from '@/lib/notifications'
-import { checarLimiteUsuariosConvite } from '@/lib/planos/limite-usuarios-escritorio'
 
 export type AceitarConviteResultado =
   | {
@@ -25,7 +26,6 @@ export type AceitarConviteResultado =
         | 'usado'
         | 'revogado'
         | 'email_mismatch'
-        | 'limite_assentos'
         | 'precisa_confirmar_multi'
         | 'falha'
       escritorio_atual?: string | null
@@ -148,15 +148,6 @@ export async function aceitarConviteEscritorio(
       codigo: 'precisa_confirmar_multi',
       escritorio_atual: nomeAtual,
       escritorio_novo: officeNome,
-    }
-  }
-
-  const limite = await checarLimiteUsuariosConvite(admin, invite.office_id)
-  if (!limite.ok) {
-    return {
-      ok: false,
-      erro: limite.message,
-      codigo: 'limite_assentos',
     }
   }
 

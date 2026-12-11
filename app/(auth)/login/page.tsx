@@ -78,16 +78,24 @@ export default function LoginPage() {
     window.location.href = postLoginPath(lawyer)
   }
 
+  const title = isLight ? '#18213A' : '#F5F0E6'
+  const muted = isLight ? '#6B6457' : '#9CA3AF'
+  const link = isLight ? '#A8770F' : '#D9A21B'
+  const pageBg = isLight ? '#FBF7EE' : 'var(--bg-primary, #050505)'
+  const cardBg = isLight ? '#FFFFFF' : '#16181D'
+  const cardBorder = isLight ? '#EADFC4' : 'rgba(255,255,255,0.07)'
+  const divider = isLight ? '#EADFC4' : 'rgba(255,255,255,0.08)'
+
   return (
     <div
       className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-hidden px-4"
-      style={{ background: isLight ? '#F8F8F8' : '#050505' }}
+      style={{ background: pageBg }}
     >
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background: isLight
-            ? 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(212,175,55,0.05) 0%, transparent 65%)'
+            ? 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(168,119,15,0.06) 0%, transparent 65%)'
             : 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(212,175,55,0.1) 0%, transparent 65%)',
         }}
       />
@@ -98,7 +106,18 @@ export default function LoginPage() {
         transition={{ duration: 0.6, ease: 'easeOut' }}
         className="relative z-10 w-full max-w-md"
       >
-        <GlassCard gold intensity={0.6} style={{ padding: 'clamp(24px, 6vw, 44px)', borderRadius: 28, border: isLight ? '1px solid #EDEDED' : undefined }}>
+        <GlassCard
+          intensity={0.6}
+          style={{
+            padding: 'clamp(24px, 6vw, 44px)',
+            borderRadius: 28,
+            background: cardBg,
+            border: `1px solid ${cardBorder}`,
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            boxShadow: isLight ? '0 1px 3px rgba(0,0,0,0.04)' : '0 20px 60px rgba(0,0,0,0.45)',
+          }}
+        >
           <div className="flex flex-col items-center mb-8">
             <motion.div
               initial={{ scale: 0 }}
@@ -111,21 +130,21 @@ export default function LoginPage() {
                 <img src="/logo.png" alt="Marple" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/>
               </div>
               <span className="text-2xl font-black">
-                <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Mar</span>
+                <span style={{ color: title }}>Mar</span>
                 <span className="text-gradient-gold">ple</span>
               </span>
             </motion.div>
-            <p style={{ color: isLight ? '#5E5E5E' : '#999', fontSize: 13 }}>Inteligência Jurídica com IA</p>
+            <p style={{ color: muted, fontSize: 13 }}>Inteligência Jurídica com IA</p>
           </div>
 
-          <h1 className="text-2xl font-bold text-center mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Bem-vindo de volta</h1>
-          <p className="text-center text-sm mb-8" style={{ color: isLight ? '#5E5E5E' : '#777' }}>
+          <h1 className="text-2xl font-bold text-center mb-1" style={{ color: title }}>Bem-vindo de volta</h1>
+          <p className="text-center text-sm mb-8" style={{ color: muted }}>
             Entre na sua conta para continuar
           </p>
 
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium mb-2" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
+              <label className="block text-sm font-medium mb-2" style={{ color: muted }}>
                 Email
               </label>
               <div className="relative">
@@ -148,10 +167,10 @@ export default function LoginPage() {
 
             <div>
               <div className="flex justify-between items-center mb-2">
-                <label className="text-sm font-medium" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
+                <label className="text-sm font-medium" style={{ color: muted }}>
                   Senha
                 </label>
-                <Link href="/recuperar" className="text-xs" style={{ color: '#D4AF37' }}>
+                <Link href="/recuperar" className="text-xs" style={{ color: link }}>
                   Esqueci a senha
                 </Link>
               </div>
@@ -199,9 +218,9 @@ export default function LoginPage() {
           </form>
 
           <div className="flex items-center gap-3 my-6">
-            <div className="flex-1 h-px" style={{ background: isLight ? '#EDEDED' : 'rgba(255,255,255,0.08)' }} />
-            <span style={{ color: isLight ? '#888' : '#555', fontSize: 12 }}>ou</span>
-            <div className="flex-1 h-px" style={{ background: isLight ? '#EDEDED' : 'rgba(255,255,255,0.08)' }} />
+            <div className="flex-1 h-px" style={{ background: divider }} />
+            <span style={{ color: muted, fontSize: 12 }}>ou</span>
+            <div className="flex-1 h-px" style={{ background: divider }} />
           </div>
 
           {/* Google OAuth: Client ID/Secret só no painel Supabase (Auth → Providers → Google). */}
@@ -229,9 +248,9 @@ export default function LoginPage() {
             )}
           </AnimatePresence>
 
-          <p className="text-center text-sm mt-6" style={{ color: isLight ? '#5E5E5E' : '#777' }}>
+          <p className="text-center text-sm mt-6" style={{ color: muted }}>
             Não tem conta?{' '}
-            <Link href="/registro" className="font-semibold" style={{ color: '#D4AF37' }}>
+            <Link href="/registro" className="font-semibold" style={{ color: link }}>
               Criar conta grátis →
             </Link>
           </p>

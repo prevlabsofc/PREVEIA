@@ -63,9 +63,27 @@ export default function RegistroPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [accept, setAccept] = useState(false)
+  const [isLight, setIsLight] = useState(false)
+
+  useEffect(() => {
+    const check = () => setIsLight(document.documentElement.classList.contains('light'))
+    check()
+    const observer = new MutationObserver(check)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
 
   const convidado = conviteStatus === 'valido'
   const verificandoConvite = conviteStatus === 'verificando'
+  const title = isLight ? '#18213A' : '#F5F0E6'
+  const muted = isLight ? '#6B6457' : '#9CA3AF'
+  const link = isLight ? '#A8770F' : '#D9A21B'
+  const pageBg = isLight ? '#FBF7EE' : 'var(--bg-primary, #050505)'
+  const cardBg = isLight ? '#FFFFFF' : '#16181D'
+  const cardBorder = isLight ? '#EADFC4' : 'rgba(255,255,255,0.07)'
+  const divider = isLight ? '#EADFC4' : 'rgba(255,255,255,0.08)'
+  const inviteBoxBg = isLight ? '#F3ECD8' : '#1C1F26'
+  const iconMuted = isLight ? '#8A8274' : '#666'
 
   function set(k: string, v: string) {
     setForm((f) => ({ ...f, [k]: v }))
@@ -239,13 +257,14 @@ export default function RegistroPage() {
   return (
     <div
       className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-y-auto px-4 py-6"
-      style={{ background: '#050505' }}
+      style={{ background: pageBg }}
     >
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background:
-            'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(212,175,55,0.1) 0%, transparent 65%)',
+          background: isLight
+            ? 'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(168,119,15,0.06) 0%, transparent 65%)'
+            : 'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(212,175,55,0.1) 0%, transparent 65%)',
         }}
       />
 
@@ -255,21 +274,32 @@ export default function RegistroPage() {
         transition={{ duration: 0.6 }}
         className="relative z-10 w-full max-w-lg my-auto"
       >
-        <GlassCard gold intensity={0.4} style={{ padding: 40, borderRadius: 28 }}>
+        <GlassCard
+          intensity={0.4}
+          style={{
+            padding: 40,
+            borderRadius: 28,
+            background: cardBg,
+            border: `1px solid ${cardBorder}`,
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            boxShadow: isLight ? '0 1px 3px rgba(0,0,0,0.04)' : '0 20px 60px rgba(0,0,0,0.45)',
+          }}
+        >
           {convidado && (
             <div
               className="mb-4 p-3.5 rounded-xl text-center"
               style={{
-                background: 'rgba(212,175,55,0.1)',
-                border: '1px solid rgba(212,175,55,0.25)',
+                background: inviteBoxBg,
+                border: `1px solid ${cardBorder}`,
               }}
             >
-              <div className="text-xs font-bold mb-1" style={{ color: '#D4AF37' }}>
+              <div className="text-xs font-bold mb-1" style={{ color: link }}>
                 {escritorio
                   ? `Você foi convidado por ${escritorio}`
                   : 'Você foi convidado por um escritório'}
               </div>
-              <div className="text-[11px] leading-relaxed" style={{ color: '#bbb' }}>
+              <div className="text-[11px] leading-relaxed" style={{ color: muted }}>
                 Sua conta já está incluída no plano do escritório — você não precisa contratar nada.
               </div>
             </div>
@@ -281,16 +311,16 @@ export default function RegistroPage() {
                 background:
                   conviteMotivo === 'expirado'
                     ? 'rgba(239,68,68,0.08)'
-                    : 'rgba(255,255,255,0.04)',
+                    : inviteBoxBg,
                 border:
                   conviteMotivo === 'expirado'
                     ? '1px solid rgba(239,68,68,0.35)'
-                    : '1px solid rgba(255,255,255,0.12)',
+                    : `1px solid ${cardBorder}`,
               }}
             >
               <div
                 className="text-xs font-bold mb-1"
-                style={{ color: conviteMotivo === 'expirado' ? '#f87171' : '#ddd' }}
+                style={{ color: conviteMotivo === 'expirado' ? '#DC2626' : title }}
               >
                 {conviteMotivo === 'expirado'
                   ? 'Convite expirado'
@@ -300,7 +330,7 @@ export default function RegistroPage() {
                       ? 'Convite revogado'
                       : 'Convite indisponível'}
               </div>
-              <div className="text-[11px] leading-relaxed" style={{ color: '#888' }}>
+              <div className="text-[11px] leading-relaxed" style={{ color: muted }}>
                 {conviteMotivo === 'expirado'
                   ? 'Este link de convite expirou (válido por 10 minutos). Peça ao dono do escritório para gerar um novo convite. Você ainda pode criar sua conta no período de teste.'
                   : 'Este link de convite não está mais disponível. Você ainda pode criar sua conta normalmente e começar pelo período de teste.'}
@@ -328,19 +358,19 @@ export default function RegistroPage() {
                 />
               </div>
               <span className="text-2xl font-black">
-                <span className="text-white">Mar</span>
+                <span style={{ color: title }}>Mar</span>
                 <span className="text-gradient-gold">ple</span>
               </span>
             </div>
             <p
               className="text-[11px] tracking-[0.2em] font-bold"
-              style={{ color: '#D4AF37' }}
+              style={{ color: link }}
             >
               INTELIGÊNCIA JURÍDICA PARA ADVOGADOS
             </p>
           </div>
 
-          <h1 className="text-white text-xl font-bold text-center mb-1">
+          <h1 className="text-xl font-bold text-center mb-1" style={{ color: title }}>
             {convidado ? (
               <>
                 Complete seu <span className="text-gradient-gold">cadastro</span>
@@ -355,7 +385,7 @@ export default function RegistroPage() {
               </>
             )}
           </h1>
-          <p className="text-center text-sm mb-6" style={{ color: '#777' }}>
+          <p className="text-center text-sm mb-6" style={{ color: muted }}>
             {convidado
               ? escritorio
                 ? `Conta inclusa no plano de ${escritorio} · Sem cartão`
@@ -367,14 +397,14 @@ export default function RegistroPage() {
 
           <form onSubmit={handleRegister} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: muted }}>
                 NOME COMPLETO
               </label>
               <div className="relative">
                 <User
                   size={16}
                   className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
+                  style={{ color: iconMuted }}
                 />
                 <input
                   value={form.name}
@@ -389,14 +419,14 @@ export default function RegistroPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: muted }}>
                 EMAIL
               </label>
               <div className="relative">
                 <Mail
                   size={16}
                   className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
+                  style={{ color: iconMuted }}
                 />
                 <input
                   type="email"
@@ -411,14 +441,14 @@ export default function RegistroPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: muted }}>
                 WHATSAPP
               </label>
               <div className="relative">
                 <Phone
                   size={16}
                   className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
+                  style={{ color: iconMuted }}
                 />
                 <input
                   value={form.whatsapp}
@@ -441,14 +471,14 @@ export default function RegistroPage() {
             />
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: muted }}>
                 SENHA
               </label>
               <div className="relative">
                 <Lock
                   size={16}
                   className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
+                  style={{ color: iconMuted }}
                 />
                 <input
                   type={showPwd ? 'text' : 'password'}
@@ -463,7 +493,7 @@ export default function RegistroPage() {
                   type="button"
                   onClick={() => setShowPwd(!showPwd)}
                   className="absolute right-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
+                  style={{ color: iconMuted }}
                   aria-label={showPwd ? 'Ocultar senha' : 'Mostrar senha'}
                 >
                   {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -472,14 +502,14 @@ export default function RegistroPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: muted }}>
                 CONFIRMAR SENHA
               </label>
               <div className="relative">
                 <Lock
                   size={16}
                   className="absolute left-4 top-1/2 -translate-y-1/2"
-                  style={{ color: '#666' }}
+                  style={{ color: iconMuted }}
                 />
                 <input
                   type={showPwd ? 'text' : 'password'}
@@ -498,11 +528,11 @@ export default function RegistroPage() {
                 type="checkbox"
                 checked={accept}
                 onChange={(e) => setAccept(e.target.checked)}
-                style={{ accentColor: '#D4AF37' }}
+                style={{ accentColor: link }}
               />
-              <span className="text-xs" style={{ color: '#999' }}>
+              <span className="text-xs" style={{ color: muted }}>
                 Li e aceito os{' '}
-                <Link href="/termos" target="_blank" className="font-semibold" style={{ color: '#D4AF37' }}>
+                <Link href="/termos" target="_blank" className="font-semibold" style={{ color: link }}>
                   Termos de Uso
                 </Link>{' '}
                 e a{' '}
@@ -510,7 +540,7 @@ export default function RegistroPage() {
                   href="/privacidade"
                   target="_blank"
                   className="font-semibold"
-                  style={{ color: '#D4AF37' }}
+                  style={{ color: link }}
                 >
                   Política de Privacidade
                 </Link>
@@ -537,15 +567,15 @@ export default function RegistroPage() {
           </form>
 
           <div className="flex items-center gap-3 my-5">
-            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
-            <span style={{ color: '#555', fontSize: 12 }}>ou</span>
-            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
+            <div className="flex-1 h-px" style={{ background: divider }} />
+            <span style={{ color: muted, fontSize: 12 }}>ou</span>
+            <div className="flex-1 h-px" style={{ background: divider }} />
           </div>
 
           <GoogleSignInButton
             supabase={supabase}
             onError={setError}
-            isLight={false}
+            isLight={isLight}
             label="Entrar com Google"
           />
 
@@ -567,9 +597,9 @@ export default function RegistroPage() {
             )}
           </AnimatePresence>
 
-          <p className="text-center text-sm mt-5" style={{ color: '#777' }}>
+          <p className="text-center text-sm mt-5" style={{ color: muted }}>
             Já tem conta?{' '}
-            <Link href="/login" className="font-semibold" style={{ color: '#D4AF37' }}>
+            <Link href="/login" className="font-semibold" style={{ color: link }}>
               Entrar →
             </Link>
           </p>

@@ -62,6 +62,7 @@ export default function ConvitePage() {
   const [sessionReady, setSessionReady] = useState(false)
   const [modo, setModo] = useState<Modo>('login')
   const [nowMs, setNowMs] = useState(Date.now())
+  const [isLight, setIsLight] = useState(false)
 
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPwd, setLoginPwd] = useState('')
@@ -82,6 +83,26 @@ export default function ConvitePage() {
     atual: string | null
     novo: string | null
   } | null>(null)
+
+  useEffect(() => {
+    const check = () => setIsLight(document.documentElement.classList.contains('light'))
+    check()
+    const observer = new MutationObserver(check)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
+
+  const title = isLight ? '#18213A' : '#F5F0E6'
+  const muted = isLight ? '#6B6457' : '#9CA3AF'
+  const officeGold = isLight ? '#A8770F' : '#D9A21B'
+  const link = isLight ? '#A8770F' : '#D9A21B'
+  const pageBg = isLight ? '#FBF7EE' : 'var(--bg-primary, #050505)'
+  const cardBg = isLight ? '#FFFFFF' : '#16181D'
+  const cardBorder = isLight ? '#EADFC4' : 'rgba(255,255,255,0.07)'
+  const inviteBoxBg = isLight ? '#F3ECD8' : '#1C1F26'
+  const inviteBoxBorder = isLight ? '#EADFC4' : 'rgba(255,255,255,0.1)'
+  const divider = isLight ? '#EADFC4' : 'rgba(255,255,255,0.08)'
+  const iconMuted = isLight ? '#8A8274' : '#666'
 
   const refreshSession = useCallback(async () => {
     const {
@@ -298,13 +319,14 @@ export default function ConvitePage() {
   return (
     <div
       className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-y-auto px-4 py-6"
-      style={{ background: '#050505' }}
+      style={{ background: pageBg }}
     >
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background:
-            'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(212,175,55,0.1) 0%, transparent 65%)',
+          background: isLight
+            ? 'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(168,119,15,0.06) 0%, transparent 65%)'
+            : 'radial-gradient(ellipse 70% 60% at 50% 30%, rgba(212,175,55,0.1) 0%, transparent 65%)',
         }}
       />
 
@@ -313,7 +335,18 @@ export default function ConvitePage() {
         animate={{ opacity: 1, y: 0 }}
         className="relative z-10 w-full max-w-lg my-auto"
       >
-        <GlassCard gold intensity={0.45} style={{ padding: 36, borderRadius: 28 }}>
+        <GlassCard
+          intensity={0.45}
+          style={{
+            padding: 36,
+            borderRadius: 28,
+            background: cardBg,
+            border: `1px solid ${cardBorder}`,
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            boxShadow: isLight ? '0 1px 3px rgba(0,0,0,0.04)' : '0 20px 60px rgba(0,0,0,0.45)',
+          }}
+        >
           <div className="flex flex-col items-center mb-5">
             <div className="flex items-center gap-2.5 mb-2">
               <div
@@ -335,7 +368,7 @@ export default function ConvitePage() {
                 />
               </div>
               <span className="text-2xl font-black">
-                <span className="text-white">Mar</span>
+                <span style={{ color: title }}>Mar</span>
                 <span className="text-gradient-gold">ple</span>
               </span>
             </div>
@@ -343,8 +376,8 @@ export default function ConvitePage() {
 
           {loadingInfo || !sessionReady ? (
             <div className="flex flex-col items-center gap-3 py-10">
-              <Loader2 size={28} className="animate-spin" color="#D4AF37" />
-              <p className="text-sm" style={{ color: '#888' }}>
+              <Loader2 size={28} className="animate-spin" color={officeGold} />
+              <p className="text-sm" style={{ color: muted }}>
                 Verificando convite…
               </p>
             </div>
@@ -353,18 +386,18 @@ export default function ConvitePage() {
               <div
                 className="mb-4 p-4 rounded-xl"
                 style={{
-                  background: 'rgba(239,68,68,0.08)',
+                  background: isLight ? 'rgba(239,68,68,0.06)' : 'rgba(239,68,68,0.08)',
                   border: '1px solid rgba(239,68,68,0.3)',
                 }}
               >
-                <p className="font-bold text-sm mb-1" style={{ color: '#f87171' }}>
+                <p className="font-bold text-sm mb-1" style={{ color: '#DC2626' }}>
                   {motivoMsg(info?.motivo)}
                 </p>
-                <p className="text-xs" style={{ color: '#aaa' }}>
+                <p className="text-xs" style={{ color: muted }}>
                   Peça um novo convite ao escritório.
                 </p>
               </div>
-              <Link href="/login" className="text-sm font-semibold" style={{ color: '#D4AF37' }}>
+              <Link href="/login" className="text-sm font-semibold" style={{ color: link }}>
                 Ir para o login →
               </Link>
             </div>
@@ -373,27 +406,25 @@ export default function ConvitePage() {
               <div
                 className="mb-5 p-4 rounded-xl"
                 style={{
-                  background: 'rgba(212,175,55,0.1)',
-                  border: '1px solid rgba(212,175,55,0.28)',
+                  background: inviteBoxBg,
+                  border: `1px solid ${inviteBoxBorder}`,
                 }}
               >
                 <div className="flex items-start gap-2.5">
-                  <Building2 size={18} color="#D4AF37" className="mt-0.5 shrink-0" />
+                  <Building2 size={18} color={officeGold} className="mt-0.5 shrink-0" />
                   <div>
-                    <p className="text-sm font-bold" style={{ color: '#F5E6B8' }}>
+                    <p className="text-sm font-bold" style={{ color: title }}>
                       Você foi convidado para o escritório{' '}
-                      <span style={{ color: '#D4AF37' }}>
-                        {info.escritorio || '—'}
-                      </span>
+                      <span style={{ color: officeGold }}>{info.escritorio || '—'}</span>
                     </p>
-                    <p className="text-xs mt-1.5 leading-relaxed" style={{ color: '#bbb' }}>
+                    <p className="text-xs mt-1.5 leading-relaxed" style={{ color: muted }}>
                       {info.convidado_por
                         ? `Convidado por ${info.convidado_por}`
                         : 'Convite do escritório'}
                       {' · '}
                       Cargo: {info.cargo || 'Advogado'}
                     </p>
-                    <p className="text-[11px] mt-1" style={{ color: '#999' }}>
+                    <p className="text-[11px] mt-1" style={{ color: muted }}>
                       {info.invite_type === 'link' ? (
                         countdown ? (
                           <>Validade do link: {countdown} restantes</>
@@ -412,9 +443,9 @@ export default function ConvitePage() {
                 <div
                   className="mb-4 p-3 rounded-xl text-xs leading-relaxed"
                   style={{
-                    background: 'rgba(245,158,11,0.1)',
-                    border: '1px solid rgba(245,158,11,0.35)',
-                    color: '#FBBF24',
+                    background: isLight ? 'rgba(168,119,15,0.08)' : 'rgba(245,158,11,0.1)',
+                    border: `1px solid ${isLight ? 'rgba(168,119,15,0.35)' : 'rgba(245,158,11,0.35)'}`,
+                    color: isLight ? '#8A5A0A' : '#FBBF24',
                   }}
                 >
                   Este convite foi enviado para {info.email}. Entre com essa conta ou peça um
@@ -424,9 +455,9 @@ export default function ConvitePage() {
 
               {sessionEmail ? (
                 <div className="space-y-4">
-                  <p className="text-sm text-center" style={{ color: '#ccc' }}>
+                  <p className="text-sm text-center" style={{ color: muted }}>
                     Entrando como{' '}
-                    <span className="font-semibold" style={{ color: '#fff' }}>
+                    <span className="font-semibold" style={{ color: title }}>
                       {sessionEmail}
                     </span>
                   </p>
@@ -435,9 +466,9 @@ export default function ConvitePage() {
                     <div
                       className="p-3 rounded-xl text-xs"
                       style={{
-                        background: 'rgba(255,255,255,0.04)',
-                        border: '1px solid rgba(255,255,255,0.12)',
-                        color: '#ddd',
+                        background: inviteBoxBg,
+                        border: `1px solid ${inviteBoxBorder}`,
+                        color: title,
                       }}
                     >
                       Você já está em{' '}
@@ -458,8 +489,8 @@ export default function ConvitePage() {
                           onClick={() => setConfirmMulti(null)}
                           className="flex-1 py-2.5 rounded-xl text-sm"
                           style={{
-                            border: '1px solid rgba(255,255,255,0.15)',
-                            color: '#aaa',
+                            border: `1px solid ${cardBorder}`,
+                            color: link,
                           }}
                         >
                           Cancelar
@@ -491,30 +522,30 @@ export default function ConvitePage() {
                     disabled={busy}
                     onClick={() => void trocarConta()}
                     className="w-full text-center text-sm py-2"
-                    style={{ color: '#D4AF37' }}
+                    style={{ color: link }}
                   >
                     Não é você? Trocar de conta
                   </button>
                 </div>
               ) : modo === 'login' ? (
                 <div>
-                  <h1 className="text-white text-xl font-bold text-center mb-1">
+                  <h1 className="text-xl font-bold text-center mb-1" style={{ color: title }}>
                     Entrar para aceitar
                   </h1>
-                  <p className="text-center text-sm mb-5" style={{ color: '#777' }}>
+                  <p className="text-center text-sm mb-5" style={{ color: muted }}>
                     Use a conta que receberá o convite
                   </p>
 
                   <form onSubmit={handleLogin} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>
+                      <label className="block text-xs font-medium mb-1.5" style={{ color: muted }}>
                         EMAIL
                       </label>
                       <div className="relative">
                         <Mail
                           size={16}
                           className="absolute left-4 top-1/2 -translate-y-1/2"
-                          style={{ color: '#666' }}
+                          style={{ color: iconMuted }}
                         />
                         <input
                           type="email"
@@ -528,10 +559,10 @@ export default function ConvitePage() {
                     </div>
                     <div>
                       <div className="flex justify-between items-center mb-1.5">
-                        <label className="text-xs font-medium" style={{ color: '#bbb' }}>
+                        <label className="text-xs font-medium" style={{ color: muted }}>
                           SENHA
                         </label>
-                        <Link href="/recuperar" className="text-xs" style={{ color: '#D4AF37' }}>
+                        <Link href="/recuperar" className="text-xs" style={{ color: link }}>
                           Esqueci a senha
                         </Link>
                       </div>
@@ -539,7 +570,7 @@ export default function ConvitePage() {
                         <Lock
                           size={16}
                           className="absolute left-4 top-1/2 -translate-y-1/2"
-                          style={{ color: '#666' }}
+                          style={{ color: iconMuted }}
                         />
                         <input
                           type={showPwd ? 'text' : 'password'}
@@ -553,7 +584,7 @@ export default function ConvitePage() {
                           type="button"
                           onClick={() => setShowPwd(!showPwd)}
                           className="absolute right-4 top-1/2 -translate-y-1/2"
-                          style={{ color: '#666' }}
+                          style={{ color: iconMuted }}
                           aria-label={showPwd ? 'Ocultar senha' : 'Mostrar senha'}
                         >
                           {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -577,20 +608,20 @@ export default function ConvitePage() {
                   </form>
 
                   <div className="flex items-center gap-3 my-4">
-                    <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
-                    <span style={{ color: '#555', fontSize: 12 }}>ou</span>
-                    <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.08)' }} />
+                    <div className="flex-1 h-px" style={{ background: divider }} />
+                    <span style={{ color: muted, fontSize: 12 }}>ou</span>
+                    <div className="flex-1 h-px" style={{ background: divider }} />
                   </div>
 
                   <GoogleSignInButton
                     supabase={supabase}
                     onError={setError}
-                    isLight={false}
+                    isLight={isLight}
                     inviteCode={codigo}
                     next={`/convite/${codigo}`}
                   />
 
-                  <p className="text-center text-sm mt-5" style={{ color: '#777' }}>
+                  <p className="text-center text-sm mt-5" style={{ color: muted }}>
                     Não tem conta?{' '}
                     <button
                       type="button"
@@ -599,7 +630,7 @@ export default function ConvitePage() {
                         setError('')
                       }}
                       className="font-semibold"
-                      style={{ color: '#D4AF37' }}
+                      style={{ color: link }}
                     >
                       Criar conta
                     </button>
@@ -607,10 +638,10 @@ export default function ConvitePage() {
                 </div>
               ) : (
                 <div>
-                  <h1 className="text-white text-xl font-bold text-center mb-1">
+                  <h1 className="text-xl font-bold text-center mb-1" style={{ color: title }}>
                     Criar conta
                   </h1>
-                  <p className="text-center text-sm mb-5" style={{ color: '#777' }}>
+                  <p className="text-center text-sm mb-5" style={{ color: muted }}>
                     Depois você aceita o convite nesta mesma tela
                   </p>
 
@@ -619,7 +650,7 @@ export default function ConvitePage() {
                       <User
                         size={16}
                         className="absolute left-4 top-1/2 -translate-y-1/2"
-                        style={{ color: '#666' }}
+                        style={{ color: iconMuted }}
                       />
                       <input
                         value={form.name}
@@ -634,7 +665,7 @@ export default function ConvitePage() {
                       <Mail
                         size={16}
                         className="absolute left-4 top-1/2 -translate-y-1/2"
-                        style={{ color: '#666' }}
+                        style={{ color: iconMuted }}
                       />
                       <input
                         type="email"
@@ -650,7 +681,7 @@ export default function ConvitePage() {
                       <Phone
                         size={16}
                         className="absolute left-4 top-1/2 -translate-y-1/2"
-                        style={{ color: '#666' }}
+                        style={{ color: iconMuted }}
                       />
                       <input
                         value={form.whatsapp}
@@ -674,7 +705,7 @@ export default function ConvitePage() {
                       <Lock
                         size={16}
                         className="absolute left-4 top-1/2 -translate-y-1/2"
-                        style={{ color: '#666' }}
+                        style={{ color: iconMuted }}
                       />
                       <input
                         type={showPwd ? 'text' : 'password'}
@@ -689,7 +720,7 @@ export default function ConvitePage() {
                         type="button"
                         onClick={() => setShowPwd(!showPwd)}
                         className="absolute right-4 top-1/2 -translate-y-1/2"
-                        style={{ color: '#666' }}
+                        style={{ color: iconMuted }}
                       >
                         {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
                       </button>
@@ -698,7 +729,7 @@ export default function ConvitePage() {
                       <Lock
                         size={16}
                         className="absolute left-4 top-1/2 -translate-y-1/2"
-                        style={{ color: '#666' }}
+                        style={{ color: iconMuted }}
                       />
                       <input
                         type={showPwd ? 'text' : 'password'}
@@ -715,15 +746,15 @@ export default function ConvitePage() {
                         type="checkbox"
                         checked={acceptTerms}
                         onChange={(e) => setAcceptTerms(e.target.checked)}
-                        style={{ accentColor: '#D4AF37' }}
+                        style={{ accentColor: officeGold }}
                       />
-                      <span className="text-xs" style={{ color: '#999' }}>
+                      <span className="text-xs" style={{ color: muted }}>
                         Li e aceito os{' '}
-                        <Link href="/termos" target="_blank" style={{ color: '#D4AF37' }}>
+                        <Link href="/termos" target="_blank" style={{ color: link }}>
                           Termos
                         </Link>{' '}
                         e a{' '}
-                        <Link href="/privacidade" target="_blank" style={{ color: '#D4AF37' }}>
+                        <Link href="/privacidade" target="_blank" style={{ color: link }}>
                           Privacidade
                         </Link>
                         .
@@ -745,7 +776,7 @@ export default function ConvitePage() {
                     </button>
                   </form>
 
-                  <p className="text-center text-sm mt-5" style={{ color: '#777' }}>
+                  <p className="text-center text-sm mt-5" style={{ color: muted }}>
                     Já tem conta?{' '}
                     <button
                       type="button"
@@ -754,7 +785,7 @@ export default function ConvitePage() {
                         setError('')
                       }}
                       className="font-semibold"
-                      style={{ color: '#D4AF37' }}
+                      style={{ color: link }}
                     >
                       Entrar
                     </button>
