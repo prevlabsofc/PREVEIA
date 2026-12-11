@@ -53,9 +53,11 @@ import {
   rpcCriarGrupo,
   rpcSetSilenciada,
   silenciadaAteDeOpcao,
+  urlAssinadaFundo,
   type OpcaoSilencio,
   uploadFotoGrupo,
 } from '@/lib/chat-grupos'
+import { chatResult, erroChatAmigavel, logChatRls } from '@/lib/chat-rls'
 import { ConversaInfoPainel } from '@/components/chat/ConversaInfoPainel'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import {
@@ -92,22 +94,12 @@ type ItemLista =
 const AUTHOR_COLORS = ['#D4AF37', '#5B7C99', '#8B7355', '#6B8E9F', '#A67C52', '#4A6FA5', '#9A7B4F']
 
 function traduzirErro(error: ErroSupabase, fallback: string) {
-  if (!error) return fallback
-  // Detalhe técnico só no console — UI fica amigável
-  if (typeof console !== 'undefined') {
-    console.error('[chat]', fallback, error.code || '', error.message || error)
-  }
-  if (error.code === 'PGRST205' || error.code === '42P01')
-    return 'Não foi possível carregar o chat. Tente novamente em instantes.'
-  if (error.code === '42501') return 'Você não tem permissão para esta ação.'
-  const msg = (error.message || '').toLowerCase()
-  if (msg.includes('permission') || msg.includes('rls') || msg.includes('policy') || msg.includes('sem permissão'))
-    return 'Você não tem permissão para esta ação.'
-  return fallback
+  return erroChatAmigavel(error, fallback)
 }
 
 function erroEnvioMensagem(error: ErroSupabase) {
-  if (typeof console !== 'undefined') {
+  logChatRls(error, 'chat_messages', 'insert')
+  if (typeof console !== 'undefined' && error?.code !== '42501') {
     console.error('[chat] envio bloqueado', error?.code || '', error?.message || error)
   }
   return 'Não foi possível enviar. Tente novamente.'
@@ -264,6 +256,7 @@ export function ChatInternoApp() {
   const [contatoAnchor, setContatoAnchor] = useState<DOMRect | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [menuConversaAberto, setMenuConversaAberto] = useState(false)
+  const [fundoResolvido, setFundoResolvido] = useState<string | null>(null)
   const grupoFotoRef = useRef<HTMLInputElement>(null)
 
   const { isMobile, composerSafePad } = useChatLayoutMobile()
@@ -433,6 +426,7 @@ export function ChatInternoApp() {
         .select('*')
         .eq('office_id', oid)
         .order('updated_at', { ascending: false })
+      chatResult({ data: convs, error }, 'chat_conversations', 'select')
 
       if (error) {
         setErro(traduzirErro(error, 'Não foi possível carregar as conversas.'))
@@ -523,13 +517,18 @@ export function ChatInternoApp() {
   const marcarLida = useCallback(
     async (conversationId: string, userId: string) => {
       const agora = new Date().toISOString()
-      await supabase.from('chat_reads').upsert(
-        {
-          conversation_id: conversationId,
-          user_id: userId,
-          last_read_at: agora,
-        },
-        { onConflict: 'conversation_id,user_id' }
+      // Status ✓/✓✓ via chat_reads do próprio usuário — nunca UPDATE em chat_messages
+      chatResult(
+        await supabase.from('chat_reads').upsert(
+          {
+            conversation_id: conversationId,
+            user_id: userId,
+            last_read_at: agora,
+          },
+          { onConflict: 'conversation_id,user_id' }
+        ),
+        'chat_reads',
+        'upsert'
       )
       setConversas((prev) =>
         prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
@@ -540,10 +539,11 @@ export function ChatInternoApp() {
 
   const carregarLeituras = useCallback(
     async (conversationId: string) => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('chat_reads')
         .select('user_id, last_read_at')
         .eq('conversation_id', conversationId)
+      chatResult({ data, error }, 'chat_reads', 'select')
       const map: Record<string, string> = {}
       for (const row of data || []) {
         map[row.user_id as string] = row.last_read_at as string
@@ -561,6 +561,7 @@ export function ChatInternoApp() {
         .eq('conversation_id', conversationId)
         .order('created_at', { ascending: true })
         .limit(300)
+      chatResult({ data, error }, 'chat_messages', 'select')
       if (error) {
         setErro(traduzirErro(error, 'Não foi possível carregar as mensagens.'))
         return
@@ -611,18 +612,20 @@ export function ChatInternoApp() {
         })
         .select()
         .single()
+      chatResult({ data: criada, error }, 'chat_conversations', 'insert')
 
       if (error || !criada) {
         setErro(traduzirErro(error, 'Não foi possível abrir a conversa pessoal.'))
         return null
       }
 
-      const { error: memErr } = await supabase.from('chat_conversation_members').insert([
-        { conversation_id: criada.id, user_id: userId },
-        { conversation_id: criada.id, user_id: outroId },
+      const memRes = await supabase.from('chat_conversation_members').insert([
+        { conversation_id: criada.id, user_id: userId, role: 'member' },
+        { conversation_id: criada.id, user_id: outroId, role: 'member' },
       ])
-      if (memErr) {
-        setErro(traduzirErro(memErr, 'Não foi possível adicionar participantes.'))
+      chatResult(memRes, 'chat_conversation_members', 'insert')
+      if (memRes.error) {
+        setErro(traduzirErro(memRes.error, 'Não foi possível adicionar participantes.'))
         return null
       }
 
@@ -689,29 +692,35 @@ export function ChatInternoApp() {
             })
             .select()
             .single()
+          chatResult({ data: criada, error: insErr }, 'chat_conversations', 'insert')
           if (insErr || !criada) {
             setErroGrupo(erroChatGrupo(insErr, 'Não foi possível criar o grupo.'))
             return
           }
           const membros = Array.from(new Set([meId, ...grupoMembros]))
-          const { error: memErr } = await supabase.from('chat_conversation_members').insert(
+          const memRes = await supabase.from('chat_conversation_members').insert(
             membros.map((user_id) => ({
               conversation_id: criada.id,
               user_id,
               role: user_id === meId ? 'admin' : 'member',
             }))
           )
-          if (memErr) {
-            setErroGrupo(erroChatGrupo(memErr, 'Grupo criado, mas falhou ao adicionar membros.'))
+          chatResult(memRes, 'chat_conversation_members', 'insert')
+          if (memRes.error) {
+            setErroGrupo(erroChatGrupo(memRes.error, 'Grupo criado, mas falhou ao adicionar membros.'))
             return
           }
-          await supabase.from('chat_messages').insert({
-            conversation_id: criada.id,
-            sender_id: meId,
-            sender_name: meName,
-            content: `${meName} criou o grupo`,
-            message_type: 'system',
-          })
+          chatResult(
+            await supabase.from('chat_messages').insert({
+              conversation_id: criada.id,
+              sender_id: meId,
+              sender_name: meName,
+              content: `${meName} criou o grupo`,
+              message_type: 'system',
+            }),
+            'chat_messages',
+            'insert'
+          )
           await recarregarConversas(meId, officeId, team)
           setActiveId(criada.id as string)
         } else {
@@ -1072,6 +1081,22 @@ export function ChatInternoApp() {
   }, [activeId, meId, carregarMensagens, carregarLeituras, marcarLida, supabase])
 
   useEffect(() => {
+    let cancelado = false
+    const conv = conversas.find((c) => c.id === activeId)
+    const raw = conv?.fundo_url || null
+    if (!raw) {
+      setFundoResolvido(null)
+      return
+    }
+    void urlAssinadaFundo(supabase, raw).then((url) => {
+      if (!cancelado) setFundoResolvido(url)
+    })
+    return () => {
+      cancelado = true
+    }
+  }, [activeId, conversas, supabase])
+
+  useEffect(() => {
     if (!meId || !officeId) return
     const channel = supabase
       .channel(`chat_v2_${officeId}_${meId}`)
@@ -1320,11 +1345,25 @@ export function ChatInternoApp() {
       console.warn('[chat] chat_ensure_participante', e)
     }
 
+    {
+      const convAtiva = conversasRef.current.find((c) => c.id === activeId)
+      if (convAtiva?.fechado) {
+        const souAdmin = convAtiva.members.some((m) => m.user_id === meId && m.role === 'admin')
+        if (!souAdmin) {
+          setEnviando(false)
+          setErro('Este grupo está fechado. Só administradores podem enviar mensagens.')
+          setInput((prev) => prev || texto)
+          return
+        }
+      }
+    }
+
     let { data, error } = await supabase
       .from('chat_messages')
       .insert(payload)
       .select()
       .single()
+    chatResult({ data, error }, 'chat_messages', 'insert')
 
     // Migration ainda não aplicada: tenta sem attachments
     if (error && /attachments|schema cache|column/i.test(error.message || '')) {
@@ -1342,6 +1381,7 @@ export function ChatInternoApp() {
         })
         .select()
         .single()
+      chatResult(retry, 'chat_messages', 'insert')
       data = retry.data
       error = retry.error
     }
@@ -2397,11 +2437,20 @@ export function ChatInternoApp() {
             <div
               ref={scrollRef}
               className="absolute inset-0 overflow-y-auto overscroll-contain px-3 md:px-8 py-3 space-y-1"
-              style={{
-                backgroundImage: chatPattern,
-                backgroundSize: '24px 24px',
-                backgroundColor: surfaceAlt,
-              }}
+              style={
+                fundoResolvido
+                  ? {
+                      backgroundImage: `linear-gradient(${isLight ? 'rgba(248,248,248,0.55)' : 'rgba(0,0,0,0.45)'}, ${isLight ? 'rgba(248,248,248,0.55)' : 'rgba(0,0,0,0.45)'}), url(${fundoResolvido})`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                      backgroundColor: surfaceAlt,
+                    }
+                  : {
+                      backgroundImage: chatPattern,
+                      backgroundSize: '24px 24px',
+                      backgroundColor: surfaceAlt,
+                    }
+              }
             >
               {msgs.length === 0 && (
                 <div className="flex flex-col items-center justify-center h-full text-center">
@@ -2597,6 +2646,15 @@ export function ChatInternoApp() {
                 </button>
               </div>
             )}
+            {active?.fechado &&
+              !active.members.some((m) => m.user_id === meId && m.role === 'admin') && (
+                <div
+                  className="mb-2 px-3 py-2 rounded-xl text-xs text-center"
+                  style={{ color: muted, border: `1px solid ${border}` }}
+                >
+                  Grupo fechado — só administradores podem enviar mensagens.
+                </div>
+              )}
             {anexos.erros.length > 0 && (
               <div className="mb-2 text-[11px]" style={{ color: '#F87171' }}>
                 {anexos.erros.join(' · ')}
@@ -2636,8 +2694,19 @@ export function ChatInternoApp() {
                     void enviar()
                   }
                 }}
-                placeholder="Digite uma mensagem ou solte arquivos"
-                disabled={enviando}
+                placeholder={
+                  active?.fechado &&
+                  !active.members.some((m) => m.user_id === meId && m.role === 'admin')
+                    ? 'Grupo fechado'
+                    : 'Digite uma mensagem ou solte arquivos'
+                }
+                disabled={
+                  enviando ||
+                  Boolean(
+                    active?.fechado &&
+                      !active.members.some((m) => m.user_id === meId && m.role === 'admin')
+                  )
+                }
                 rows={1}
                 className="flex-1 px-3 py-2.5 text-sm rounded-xl outline-none resize-none max-h-[120px]"
                 style={{

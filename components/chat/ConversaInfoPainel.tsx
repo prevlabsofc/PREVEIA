@@ -14,15 +14,16 @@ import {
   Shield,
   ShieldOff,
   Pencil,
+  Lock,
+  Unlock,
+  Image as ImageIcon,
 } from 'lucide-react'
 import { iniciaisNome } from '@/lib/nome-exibicao'
 import {
+  conversaEstaSilenciada,
   iniciais,
   type ConversationWithDetails,
   type ConvMember,
-} from '@/lib/chat'
-import {
-  conversaEstaSilenciada,
 } from '@/lib/chat'
 import {
   erroChatGrupo,
@@ -30,12 +31,14 @@ import {
   rpcApagarConversa,
   rpcAtualizarGrupo,
   rpcExcluirGrupo,
+  rpcFecharGrupo,
   rpcRemoverMembro,
   rpcSetAdmin,
   rpcSetSilenciada,
   silenciadaAteDeOpcao,
   type OpcaoSilencio,
   uploadFotoGrupo,
+  uploadFundoGrupo,
 } from '@/lib/chat-grupos'
 
 type TeamMember = {
@@ -131,6 +134,7 @@ export function ConversaInfoPainel({
   const [editDesc, setEditDesc] = useState(active.description || '')
   const [silencioOpen, setSilencioOpen] = useState(false)
   const fotoRef = useRef<HTMLInputElement>(null)
+  const fundoRef = useRef<HTMLInputElement>(null)
   const silenciada = conversaEstaSilenciada(active)
 
   const souAdmin = useMemo(
@@ -139,6 +143,8 @@ export function ConversaInfoPainel({
   )
   const isGroup = active.type === 'group'
   const isGeneral = active.type === 'general'
+  const grupoGerenciavel = isGroup || isGeneral
+  const adminPodeGerir = souAdmin && (isGroup || isGeneral)
   const membros: ConvMember[] = active.members.length
     ? active.members
     : team.map((t) => ({
@@ -228,6 +234,25 @@ export function ConversaInfoPainel({
                     photoUrl: url,
                   })
                   if (error) throw new Error(erroChatGrupo(error, 'Não foi possível atualizar a foto.'))
+                })
+              }}
+            />
+            <input
+              ref={fundoRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                void run(async () => {
+                  const path = await uploadFundoGrupo(supabase, active.id, file)
+                  const { error } = await rpcAtualizarGrupo(supabase, {
+                    conversationId: active.id,
+                    fundoUrl: path,
+                  })
+                  if (error) throw new Error(erroChatGrupo(error, 'Não foi possível atualizar o fundo.'))
                 })
               }}
             />
@@ -427,6 +452,69 @@ export function ConversaInfoPainel({
             </button>
           )}
 
+          {isGroup && souAdmin && (
+            <button
+              type="button"
+              disabled={busy}
+              className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl text-sm text-left hover:bg-black/5"
+              style={{ color: text }}
+              onClick={() => fundoRef.current?.click()}
+            >
+              <ImageIcon size={16} />
+              {active.fundo_url ? 'Mudar imagem de fundo' : 'Definir imagem de fundo'}
+            </button>
+          )}
+
+          {isGroup && souAdmin && active.fundo_url && (
+            <button
+              type="button"
+              disabled={busy}
+              className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl text-sm text-left hover:bg-black/5"
+              style={{ color: muted }}
+              onClick={() =>
+                void run(async () => {
+                  const { error } = await rpcAtualizarGrupo(supabase, {
+                    conversationId: active.id,
+                    clearFundo: true,
+                  })
+                  if (error) throw new Error(erroChatGrupo(error, 'Não foi possível remover o fundo.'))
+                })
+              }
+            >
+              Remover fundo
+            </button>
+          )}
+
+          {isGroup && souAdmin && (
+            <button
+              type="button"
+              disabled={busy}
+              className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl text-sm text-left hover:bg-black/5"
+              style={{ color: text }}
+              onClick={() => {
+                const fechar = !active.fechado
+                if (
+                  fechar &&
+                  !confirm('Fechar o grupo? Só administradores poderão enviar mensagens.')
+                )
+                  return
+                void run(async () => {
+                  const { error } = await rpcFecharGrupo(supabase, active.id, fechar)
+                  if (error)
+                    throw new Error(
+                      erroChatGrupo(
+                        error,
+                        fechar ? 'Não foi possível fechar o grupo.' : 'Não foi possível reabrir o grupo.'
+                      )
+                    )
+                })
+              }}
+            >
+              {active.fechado ? <Unlock size={16} /> : <Lock size={16} />}
+              {active.fechado ? 'Reabrir grupo' : 'Fechar grupo'}
+            </button>
+          )}
+
           {isGroup && (
             <button
               type="button"
@@ -550,7 +638,7 @@ export function ConversaInfoPainel({
                     <button
                       type="button"
                       onClick={(e) => {
-                        if (isGroup && souAdmin && m.user_id !== meId && !isGeneral) {
+                        if (isGroup && adminPodeGerir && m.user_id !== meId && !isGeneral) {
                           setMembroMenu(menuAberto ? null : m.user_id)
                           return
                         }
@@ -563,13 +651,22 @@ export function ConversaInfoPainel({
                     >
                       <Avatar nome={nome} logo={t?.logo_url || m.logo_url} size={40} cor={t?.roleCor} />
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium truncate" style={{ color: text }}>
-                          {nome}
-                          {m.user_id === meId ? ' (você)' : ''}
+                        <div className="text-sm font-medium truncate flex items-center gap-1.5" style={{ color: text }}>
+                          <span className="truncate">
+                            {nome}
+                            {m.user_id === meId ? ' (você)' : ''}
+                          </span>
+                          {isAdmin && grupoGerenciavel && (
+                            <span
+                              className="flex-shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded"
+                              style={{ background: 'rgba(212,175,55,0.2)', color: '#D4AF37' }}
+                            >
+                              Admin
+                            </span>
+                          )}
                         </div>
-                        <div className="text-[12px] truncate" style={{ color: isAdmin ? '#D4AF37' : muted }}>
-                          {[cargo || null, isAdmin ? 'Admin' : null].filter(Boolean).join(' · ') ||
-                            'Participante'}
+                        <div className="text-[12px] truncate" style={{ color: muted }}>
+                          {cargo || 'Participante'}
                         </div>
                       </div>
                     </button>

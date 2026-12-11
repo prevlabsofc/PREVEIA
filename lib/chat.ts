@@ -62,6 +62,10 @@ export interface ChatConversation {
   name: string | null
   description?: string | null
   photo_url?: string | null
+  /** Papel de parede do grupo (path no bucket chat-fundos ou URL). */
+  fundo_url?: string | null
+  /** Se true, só admins enviam mensagens (demais só leem). */
+  fechado?: boolean | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -99,6 +103,8 @@ export interface ChatMessage {
   created_at: string
   message_type?: ChatMessageType | null
   attachments?: ChatAttachment[] | null
+  editado_em?: string | null
+  apagada_em?: string | null
 }
 
 /** Sentinel de “silenciar sempre” (compatível com JSON / PostgREST). */

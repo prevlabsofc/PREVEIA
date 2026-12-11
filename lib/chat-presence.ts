@@ -4,6 +4,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { chatResult } from '@/lib/chat-rls'
 
 const HEARTBEAT_MS = 15_000
 
@@ -16,13 +17,17 @@ export function iniciarPresencaConversa(
 
   async function beat() {
     if (cancelled) return
-    await db.from('chat_active_views').upsert(
-      {
-        user_id: userId,
-        conversation_id: conversationId,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id,conversation_id' }
+    chatResult(
+      await db.from('chat_active_views').upsert(
+        {
+          user_id: userId,
+          conversation_id: conversationId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,conversation_id' }
+      ),
+      'chat_active_views',
+      'upsert'
     )
   }
 
@@ -32,11 +37,17 @@ export function iniciarPresencaConversa(
   return () => {
     cancelled = true
     clearInterval(timer)
-    void db
-      .from('chat_active_views')
-      .delete()
-      .eq('user_id', userId)
-      .eq('conversation_id', conversationId)
+    void (async () => {
+      chatResult(
+        await db
+          .from('chat_active_views')
+          .delete()
+          .eq('user_id', userId)
+          .eq('conversation_id', conversationId),
+        'chat_active_views',
+        'delete'
+      )
+    })()
   }
 }
 

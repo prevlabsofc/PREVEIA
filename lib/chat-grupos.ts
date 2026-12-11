@@ -2,24 +2,13 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CHAT_SILENCIO_SEMPRE } from '@/lib/chat'
+import { chatResult, erroChatAmigavel, logChatRls, type ErroSupabaseLike } from '@/lib/chat-rls'
 
-type ErroSupabase = { code?: string; message?: string } | null
+export type ErroSupabase = ErroSupabaseLike
 
 /** Mensagens amigáveis — sem termos técnicos (RLS, códigos, etc.). */
 export function erroChatGrupo(error: ErroSupabase, fallback: string) {
-  if (!error) return fallback
-  if (typeof console !== 'undefined') {
-    console.error('[chat]', fallback, error.code || '', error.message || error)
-  }
-  if (error.code === 'PGRST205' || error.code === '42P01')
-    return 'Não foi possível concluir. Tente novamente em instantes.'
-  if (error.code === 'PGRST202' || error.message?.includes('Could not find the function'))
-    return 'Não foi possível concluir. Tente novamente em instantes.'
-  if (error.code === '42501') return 'Você não tem permissão para esta ação.'
-  const msg = (error.message || '').toLowerCase()
-  if (msg.includes('permission') || msg.includes('rls') || msg.includes('policy') || msg.includes('sem permissão'))
-    return 'Você não tem permissão para esta ação.'
-  return fallback
+  return erroChatAmigavel(error, fallback)
 }
 
 export async function uploadFotoGrupo(
@@ -33,9 +22,49 @@ export async function uploadFotoGrupo(
     upsert: true,
     contentType: file.type || 'image/jpeg',
   })
-  if (error) throw new Error(error.message || 'Falha ao enviar a foto do grupo.')
+  if (error) {
+    logChatRls(error, 'storage', 'upload foto grupo')
+    throw new Error(error.message || 'Falha ao enviar a foto do grupo.')
+  }
   const { data } = supabase.storage.from('logos').getPublicUrl(path)
   return data.publicUrl
+}
+
+/** Upload do papel de parede (bucket privado chat-fundos). Path: <conversation_id>/<uuid>.ext */
+export async function uploadFundoGrupo(
+  supabase: SupabaseClient,
+  conversationId: string,
+  file: File
+): Promise<string> {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+  const path = `${conversationId}/${crypto.randomUUID()}.${ext}`
+  const up = await supabase.storage.from('chat-fundos').upload(path, file, {
+    upsert: true,
+    contentType: file.type || 'image/jpeg',
+  })
+  chatResult(up, 'storage', 'upload fundo')
+  if (up.error) throw new Error(up.error.message || 'Falha ao enviar o fundo do grupo.')
+
+  const signed = await supabase.storage.from('chat-fundos').createSignedUrl(path, 60 * 60 * 24 * 365)
+  chatResult(signed, 'storage', 'signedUrl fundo')
+  if (signed.error || !signed.data?.signedUrl) {
+    // Fallback: devolve o path; UI pode assinar depois
+    return `chat-fundos:${path}`
+  }
+  // Guarda path canônico; a UI resolve URL assinada
+  return path
+}
+
+export async function urlAssinadaFundo(
+  supabase: SupabaseClient,
+  fundoPath: string | null | undefined
+): Promise<string | null> {
+  if (!fundoPath) return null
+  if (/^https?:\/\//i.test(fundoPath)) return fundoPath
+  const path = fundoPath.replace(/^chat-fundos:/, '')
+  const signed = await supabase.storage.from('chat-fundos').createSignedUrl(path, 60 * 60 * 12)
+  chatResult(signed, 'storage', 'signedUrl fundo')
+  return signed.data?.signedUrl || null
 }
 
 export async function rpcCriarGrupo(
@@ -48,14 +77,15 @@ export async function rpcCriarGrupo(
     description?: string | null
   }
 ) {
-  const { data, error } = await supabase.rpc('chat_create_group', {
+  const res = await supabase.rpc('chat_create_group', {
     p_office_id: opts.officeId,
     p_name: opts.name,
     p_member_ids: opts.memberIds,
     p_photo_url: opts.photoUrl || null,
     p_description: opts.description || null,
   })
-  return { id: data as string | null, error }
+  chatResult(res, 'rpc', 'chat_create_group')
+  return { id: res.data as string | null, error: res.error }
 }
 
 export async function rpcAdicionarMembros(
@@ -63,10 +93,14 @@ export async function rpcAdicionarMembros(
   conversationId: string,
   memberIds: string[]
 ) {
-  return supabase.rpc('chat_add_group_members', {
-    p_conversation_id: conversationId,
-    p_member_ids: memberIds,
-  })
+  return chatResult(
+    await supabase.rpc('chat_add_group_members', {
+      p_conversation_id: conversationId,
+      p_member_ids: memberIds,
+    }),
+    'rpc',
+    'chat_add_group_members'
+  )
 }
 
 export async function rpcRemoverMembro(
@@ -74,10 +108,14 @@ export async function rpcRemoverMembro(
   conversationId: string,
   userId: string
 ) {
-  return supabase.rpc('chat_remove_group_member', {
-    p_conversation_id: conversationId,
-    p_user_id: userId,
-  })
+  return chatResult(
+    await supabase.rpc('chat_remove_group_member', {
+      p_conversation_id: conversationId,
+      p_user_id: userId,
+    }),
+    'rpc',
+    'chat_remove_group_member'
+  )
 }
 
 export async function rpcSetAdmin(
@@ -86,11 +124,15 @@ export async function rpcSetAdmin(
   userId: string,
   isAdmin: boolean
 ) {
-  return supabase.rpc('chat_set_group_admin', {
-    p_conversation_id: conversationId,
-    p_user_id: userId,
-    p_is_admin: isAdmin,
-  })
+  return chatResult(
+    await supabase.rpc('chat_set_group_admin', {
+      p_conversation_id: conversationId,
+      p_user_id: userId,
+      p_is_admin: isAdmin,
+    }),
+    'rpc',
+    'chat_set_group_admin'
+  )
 }
 
 export async function rpcAtualizarGrupo(
@@ -101,22 +143,66 @@ export async function rpcAtualizarGrupo(
     photoUrl?: string | null
     description?: string | null
     clearPhoto?: boolean
+    fundoUrl?: string | null
+    clearFundo?: boolean
   }
 ) {
-  return supabase.rpc('chat_update_group', {
+  // Tenta RPC estendida (com fundo); se a migration ainda não existir, cai no shape antigo
+  const full = await supabase.rpc('chat_update_group', {
     p_conversation_id: opts.conversationId,
     p_name: opts.name ?? null,
     p_photo_url: opts.photoUrl ?? null,
     p_description: opts.description ?? null,
     p_clear_photo: opts.clearPhoto ?? false,
+    p_fundo_url: opts.fundoUrl ?? null,
+    p_clear_fundo: opts.clearFundo ?? false,
   })
+  if (
+    !full.error ||
+    (!String(full.error.message || '').includes('fundo') &&
+      full.error.code !== 'PGRST202' &&
+      !String(full.error.message || '').includes('Could not find'))
+  ) {
+    return chatResult(full, 'rpc', 'chat_update_group')
+  }
+
+  return chatResult(
+    await supabase.rpc('chat_update_group', {
+      p_conversation_id: opts.conversationId,
+      p_name: opts.name ?? null,
+      p_photo_url: opts.photoUrl ?? null,
+      p_description: opts.description ?? null,
+      p_clear_photo: opts.clearPhoto ?? false,
+    }),
+    'rpc',
+    'chat_update_group'
+  )
+}
+
+export async function rpcFecharGrupo(
+  supabase: SupabaseClient,
+  conversationId: string,
+  fechado: boolean
+) {
+  return chatResult(
+    await supabase.rpc('chat_set_grupo_fechado', {
+      p_conversation_id: conversationId,
+      p_fechado: fechado,
+    }),
+    'rpc',
+    'chat_set_grupo_fechado'
+  )
 }
 
 export async function rpcExcluirGrupo(supabase: SupabaseClient, conversationId: string) {
-  return supabase.rpc('chat_delete_group', { p_conversation_id: conversationId })
+  return chatResult(
+    await supabase.rpc('chat_delete_group', { p_conversation_id: conversationId }),
+    'rpc',
+    'chat_delete_group'
+  )
 }
 
-/** Upsert de preferências locais (só para mim). */
+/** Upsert de preferências locais (só para mim) — caminho canônico de silenciar/apagar. */
 export async function upsertChatPrefs(
   supabase: SupabaseClient,
   opts: {
@@ -144,22 +230,21 @@ export async function upsertChatPrefs(
     row.hidden_at = oculta
   }
 
-  return supabase.from('chat_user_prefs').upsert(row, {
-    onConflict: 'conversation_id,user_id',
-  })
+  return chatResult(
+    await supabase.from('chat_user_prefs').upsert(row, {
+      onConflict: 'conversation_id,user_id',
+    }),
+    'chat_user_prefs',
+    'upsert'
+  )
 }
 
+/** Apagar conversa da própria lista — SOMENTE chat_user_prefs.oculta_em. */
 export async function rpcApagarConversa(
   supabase: SupabaseClient,
   conversationId: string,
-  userId?: string
+  userId: string
 ) {
-  const { error } = await supabase.rpc('chat_hide_conversation', {
-    p_conversation_id: conversationId,
-  })
-  if (!error) return { error: null }
-  if (!userId) return { error }
-  // Fallback: upsert direto (RLS só user_id = auth.uid())
   return upsertChatPrefs(supabase, {
     conversationId,
     userId,
@@ -182,7 +267,7 @@ export async function rpcSetMuted(
   supabase: SupabaseClient,
   conversationId: string,
   muted: boolean,
-  userId?: string
+  userId: string
 ) {
   return rpcSetSilenciada(
     supabase,
@@ -192,29 +277,52 @@ export async function rpcSetMuted(
   )
 }
 
+/** Silenciar — SOMENTE chat_user_prefs.silenciada_ate. */
 export async function rpcSetSilenciada(
   supabase: SupabaseClient,
   conversationId: string,
   silenciadaAte: string | null,
-  userId?: string
+  userId: string
 ) {
-  const { error } = await supabase.rpc('chat_set_silenciada', {
-    p_conversation_id: conversationId,
-    p_silenciada_ate: silenciadaAte,
-  })
-  if (!error) return { error: null }
-
-  // Compat: função boolean antiga
-  const legacy = await supabase.rpc('chat_set_muted', {
-    p_conversation_id: conversationId,
-    p_muted: Boolean(silenciadaAte),
-  })
-  if (!legacy.error) return { error: null }
-
-  if (!userId) return { error: error || legacy.error }
   return upsertChatPrefs(supabase, {
     conversationId,
     userId,
     silenciadaAte,
   })
+}
+
+/** Soft-delete da própria mensagem (ou admin do grupo) via UPDATE apagada_em — nunca mexe em msgs alheias sem ser admin. */
+export async function apagarMensagemParaTodos(
+  supabase: SupabaseClient,
+  messageId: string
+) {
+  return chatResult(
+    await supabase
+      .from('chat_messages')
+      .update({
+        apagada_em: new Date().toISOString(),
+        content: 'Mensagem apagada',
+      })
+      .eq('id', messageId),
+    'chat_messages',
+    'update soft-delete'
+  )
+}
+
+export async function editarMensagemPropria(
+  supabase: SupabaseClient,
+  messageId: string,
+  content: string
+) {
+  return chatResult(
+    await supabase
+      .from('chat_messages')
+      .update({
+        content,
+        editado_em: new Date().toISOString(),
+      })
+      .eq('id', messageId),
+    'chat_messages',
+    'update editar'
+  )
 }
