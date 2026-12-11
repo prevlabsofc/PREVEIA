@@ -11,7 +11,11 @@ import { EspacoIndividual } from '@/components/equipe/EspacoIndividual'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
-import { formatCountdown, OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
+import {
+  formatCountdown,
+  inviteIsExpired,
+  OFFICE_INVITE_LINK_TTL_MINUTES,
+} from '@/lib/office-invites'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -161,8 +165,7 @@ export default function EquipePage() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const inviteExpired =
-    !!inviteExpiresAt && new Date(inviteExpiresAt).getTime() <= inviteNowMs
+  const inviteExpired = inviteIsExpired('pendente', inviteExpiresAt, inviteNowMs)
   const inviteCountdown =
     inviteExpiresAt && !inviteExpired
       ? formatCountdown(new Date(inviteExpiresAt).getTime() - inviteNowMs)
@@ -262,7 +265,7 @@ export default function EquipePage() {
                 ) : (
                   <div className="space-y-3">
                     <div className="text-sm font-mono font-semibold" style={{ color: '#D4AF37' }}>
-                      Expira em {inviteCountdown}
+                      {inviteCountdown ? `Expira em ${inviteCountdown}` : 'Expirado'}
                     </div>
                     <div className="flex items-center gap-2">
                       <div className="flex-1 p-3 rounded-xl text-sm font-mono truncate" style={{ background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(212,175,55,0.2)', color: '#D4AF37' }}>

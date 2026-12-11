@@ -2,9 +2,9 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
 import { Shield, ArrowRight, LayoutDashboard } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { FadeUp } from '@/components/motion/Stagger'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
 import { clearPanelPreference, setPanelPreference } from '@/lib/auth/panel-preference'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
@@ -66,7 +66,7 @@ export default function EscolhaPage() {
       <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 70% 60% at 50% 40%, rgba(212,175,55,0.1) 0%, transparent 65%)' }}/>
 
       <div className="relative z-10 w-full max-w-3xl">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="text-center mb-10">
+        <FadeUp index={0} className="text-center mb-10">
           <div className="flex items-center justify-center gap-2.5 mb-4">
             <div style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -76,10 +76,10 @@ export default function EscolhaPage() {
           </div>
           <h1 className="text-2xl font-bold mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Olá, <span className="text-gradient-gold">{name}</span> 👋</h1>
           <p style={{ color: isLight ? '#5E5E5E' : '#888' }}>Como você quer entrar hoje?</p>
-        </motion.div>
+        </FadeUp>
 
         <div className="grid grid-cols-2 gap-6">
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 }}>
+          <FadeUp index={1}>
             <GlassCard gold intensity={1.5} onClick={entrarNoAdmin} style={{ padding: 36, cursor: 'pointer', height: '100%', background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.03)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.08)' }}>
               <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'linear-gradient(135deg, rgba(168,85,247,0.25), rgba(168,85,247,0.08))', border: '1px solid rgba(168,85,247,0.4)' }}>
                 <Shield size={30} color="#A855F7"/>
@@ -90,9 +90,9 @@ export default function EscolhaPage() {
                 Entrar como Admin <ArrowRight size={16}/>
               </div>
             </GlassCard>
-          </motion.div>
+          </FadeUp>
 
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 }}>
+          <FadeUp index={2}>
             <GlassCard gold intensity={1.5} onClick={entrarNoSistema} style={{ padding: 36, cursor: 'pointer', height: '100%', background: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.03)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.08)' }}>
               <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-5" style={{ background: 'linear-gradient(135deg, rgba(212,175,55,0.25), rgba(212,175,55,0.08))', border: '1px solid rgba(212,175,55,0.4)' }}>
                 <LayoutDashboard size={30} color="#D4AF37"/>
@@ -103,7 +103,7 @@ export default function EscolhaPage() {
                 Entrar no Sistema <ArrowRight size={16}/>
               </div>
             </GlassCard>
-          </motion.div>
+          </FadeUp>
         </div>
       </div>
     </div>

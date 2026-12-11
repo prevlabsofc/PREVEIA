@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { Shield, Zap, Clock, Search, TrendingUp, FileText, Users, ArrowRight, Play, Scale, Target, Moon, Sun } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageTransition } from '@/components/motion/PageTransition'
 
 export default function LandingPage() {
   const [darkMode, setDarkMode] = useState(true)
@@ -26,6 +27,7 @@ export default function LandingPage() {
   }, [darkMode])
 
   return (
+    <PageTransition>
     <div className="min-h-screen overflow-x-hidden relative" style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>
 
       {/* IMAGEM DE FUNDO */}
@@ -180,5 +182,6 @@ export default function LandingPage() {
         <p className="text-xs text-gray-500 mt-3">© 2026 Marple · Todos os direitos reservados</p>
       </footer>
     </div>
+    </PageTransition>
   )
 }

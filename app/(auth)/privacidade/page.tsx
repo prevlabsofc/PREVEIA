@@ -2,35 +2,41 @@
 'use client'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
+import { FadeUp } from '@/components/motion/Stagger'
 
 export default function PrivacidadePage() {
   return (
     <div className="min-h-screen py-12 px-6 w-full" style={{ background: '#050505' }}>
       <div className="w-full max-w-3xl mx-auto rounded-2xl p-6 md:p-8" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-        <Link href="/registro" className="flex items-center gap-2 text-sm mb-8" style={{ color: '#D4AF37' }}>
-          <ArrowLeft size={16}/> Voltar
-        </Link>
-        <h1 className="text-3xl font-black text-white mb-2">Política de Privacidade</h1>
-        <p className="text-gray-400 text-sm mb-8">Última atualização: 10 de dezembro de 2026</p>
+        <FadeUp index={0}>
+          <Link href="/registro" className="flex items-center gap-2 text-sm mb-8" style={{ color: '#D4AF37' }}>
+            <ArrowLeft size={16}/> Voltar
+          </Link>
+          <h1 className="text-3xl font-black text-white mb-2">Política de Privacidade</h1>
+          <p className="text-gray-400 text-sm mb-8">Última atualização: 10 de dezembro de 2026</p>
+        </FadeUp>
 
         <div className="space-y-6 text-gray-300 text-sm leading-relaxed">
 
           {/* 1. Quem Somos */}
-          <section>
-            <h2 className="text-white font-bold text-lg mb-3">1. Quem Somos</h2>
-            <p>
-              O <strong className="text-white">Marple</strong> é uma plataforma de inteligência artificial para auxílio
-              jurídico, desenvolvida e operada pela <strong className="text-white">Prev Labs</strong>. Destinada
-              exclusivamente a advogados regularmente inscritos na OAB, a plataforma permite a geração de peças
-              jurídicas, gestão de clientes e demais funcionalidades descritas nesta Política.
-            </p>
-            <p className="mt-3">
-              <strong className="text-white">Encarregado de Proteção de Dados (DPO):</strong>{' '}
-              <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span>
-            </p>
-          </section>
+          <FadeUp index={1}>
+            <section>
+              <h2 className="text-white font-bold text-lg mb-3">1. Quem Somos</h2>
+              <p>
+                O <strong className="text-white">Marple</strong> é uma plataforma de inteligência artificial para auxílio
+                jurídico, desenvolvida e operada pela <strong className="text-white">Prev Labs</strong>. Destinada
+                exclusivamente a advogados regularmente inscritos na OAB, a plataforma permite a geração de peças
+                jurídicas, gestão de clientes e demais funcionalidades descritas nesta Política.
+              </p>
+              <p className="mt-3">
+                <strong className="text-white">Encarregado de Proteção de Dados (DPO):</strong>{' '}
+                <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span>
+              </p>
+            </section>
+          </FadeUp>
 
           {/* 2. Dados Coletados */}
+          <FadeUp index={2}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">2. Dados Coletados</h2>
             <p>Coletamos apenas os dados necessários para o funcionamento da plataforma:</p>
@@ -53,8 +59,10 @@ export default function PrivacidadePage() {
               </li>
             </ul>
           </section>
+          </FadeUp>
 
           {/* 3. Finalidades e Bases Legais */}
+          <FadeUp index={3}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">3. Finalidades e Bases Legais (LGPD)</h2>
             <p>Tratamos seus dados com as seguintes finalidades e bases legais previstas na Lei 13.709/2018 (LGPD):</p>
@@ -79,6 +87,7 @@ export default function PrivacidadePage() {
               </li>
             </ul>
           </section>
+          </FadeUp>
 
           {/* 4. E-mails Automáticos */}
           <section>

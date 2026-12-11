@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
+import { FadeUp } from '@/components/motion/Stagger'
 import { Check, X, Loader2, Copy, Clock } from 'lucide-react'
 import { QRCodeSVG as QRCode } from 'qrcode.react'
 
@@ -12,29 +13,50 @@ const PLANOS = [
   {
     id: 'starter', nome: 'Autônomo', cor: '#888',
     preco_mes: 94, preco_ano: 772,
-    docs: 100, usuarios: 1,
-    features: ['31 agentes IA', 'Export PDF', 'Email suporte', 'IA Consultora'],
+    docs: 30, usuarios: 1,
+    features: [
+      '30 petições/mês',
+      '300 msgs IA/mês',
+      '100 anexos/mês',
+      '20 contratos IA/mês',
+      '31 agentes IA',
+      'Export PDF',
+    ],
     nao_inclui: ['Export DOCX', 'Importação em massa', 'Suporte prioritário'],
   },
   {
     id: 'plus', nome: 'Pequeno', cor: '#3B82F6', popular: true,
     preco_mes: 210, preco_ano: 1702,
-    docs: 200, usuarios: 3,
-    features: ['31 agentes IA', 'Export PDF + DOCX', 'IA Consultora', 'Chat suporte', 'Importação CSV'],
+    docs: 80, usuarios: 3,
+    features: [
+      '80 petições/mês',
+      '800 msgs IA/mês',
+      '300 anexos/mês',
+      '60 contratos IA/mês',
+      'Export PDF + DOCX',
+      'IA Consultora',
+    ],
     nao_inclui: ['Suporte prioritário'],
   },
   {
     id: 'premium', nome: 'Médio', cor: '#D4AF37',
     preco_mes: 379, preco_ano: 3052,
-    docs: 500, usuarios: 10,
-    features: ['31 agentes IA', 'Export PDF + DOCX', 'IA Consultora', 'Importação em massa', 'Suporte prioritário'],
+    docs: 200, usuarios: 10,
+    features: [
+      '200 petições/mês',
+      '2.000 msgs IA/mês',
+      '800 anexos/mês',
+      '150 contratos IA/mês',
+      'Importação em massa',
+      'Suporte prioritário',
+    ],
     nao_inclui: [],
   },
   {
     id: 'enterprise', nome: 'Enterprise', cor: '#A855F7', sob_consulta: true,
     preco_mes: 0, preco_ano: 0,
-    docs: 99999, usuarios: -1,
-    features: ['Tudo do Médio', 'Uso ilimitado', 'Suporte dedicado', 'Onboarding assistido'],
+    docs: 2000, usuarios: -1,
+    features: ['Tudo do Médio', 'Cotas ampliadas', 'Suporte dedicado', 'Onboarding assistido'],
     nao_inclui: [],
   },
 ]
@@ -204,14 +226,13 @@ export default function AssinaturaPage() {
 
       {/* CARDS DOS PLANOS */}
       <div className="grid grid-cols-4 gap-5 mb-8">
-        {PLANOS.map(plano => {
+        {PLANOS.map((plano, i) => {
           const isAtual = lawyer?.plan === plano.id
           const preco = anual ? plano.preco_ano : plano.preco_mes
 
           return (
-            <motion.div key={plano.id}
-              whileHover={{ scale: 1.02 }}
-              className="p-6 rounded-2xl flex flex-col relative"
+            <FadeUp key={plano.id} index={i}
+              className="p-6 rounded-2xl flex flex-col relative transition-transform hover:scale-[1.02]"
               style={{
                 background: 'rgba(255,255,255,0.025)',
                 border: `2px solid ${isAtual ? plano.cor : 'rgba(255,255,255,0.07)'}`,
@@ -280,7 +301,7 @@ export default function AssinaturaPage() {
                   Cancelar Assinatura
                 </button>
               )}
-            </motion.div>
+            </FadeUp>
           )
         })}
       </div>

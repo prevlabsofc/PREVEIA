@@ -25,6 +25,7 @@ import {
   vincularAoEscritorio,
 } from '@/lib/criar-escritorio'
 import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
+import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
 
 type ConviteStatus = 'nenhum' | 'verificando' | 'valido' | 'invalido'
 type ConviteMotivo = 'invalido' | 'usado' | 'revogado' | 'expirado' | null
@@ -120,6 +121,12 @@ export default function RegistroPage() {
     }
     if (!accept) {
       setError('Você precisa aceitar os termos.')
+      return
+    }
+    if (ehEmailDescartavel(form.email.trim())) {
+      setError(
+        'E-mails temporários/descartáveis não são permitidos no teste grátis. Use um e-mail permanente.',
+      )
       return
     }
     setLoading(true)
@@ -230,6 +237,18 @@ export default function RegistroPage() {
           whatsapp: form.whatsapp,
         })
       }
+
+      void fetch('/api/trial/registrar-ip', { method: 'POST' }).then(async (r) => {
+        if (r.status === 403) {
+          const j = await r.json().catch(() => ({}))
+          if (j.codigo === 'trial_ip_limite') {
+            setError(
+              j.message ||
+                'Limite de contas de teste neste IP atingido neste mês (máx. 2).',
+            )
+          }
+        }
+      })
 
       fetch('/api/enviar-email', {
         method: 'POST',

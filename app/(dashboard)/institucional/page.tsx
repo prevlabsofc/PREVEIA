@@ -33,6 +33,8 @@ import {
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { TabTransition } from '@/components/motion/TabTransition'
+import { FadeUp } from '@/components/motion/Stagger'
 import { can, type CanContext, type OfficeRoleRow } from '@/lib/permissions/can'
 import {
   carregarPermissoesUsuario,
@@ -580,29 +582,33 @@ export default function InstitucionalPage() {
       className="flex flex-col min-h-[calc(100dvh-7.5rem)]"
     >
 
-      <InstitucionalStepsNav
-        steps={visibleSteps}
-        activeId={tab}
-        etapas={etapas}
-        feitas={feitas}
-        total={total}
-        isLight={isLight}
-        nextHintId={nextHintId}
-        onSelect={goTab}
-      />
+      <FadeUp index={0}>
+        <InstitucionalStepsNav
+          steps={visibleSteps}
+          activeId={tab}
+          etapas={etapas}
+          feitas={feitas}
+          total={total}
+          isLight={isLight}
+          nextHintId={nextHintId}
+          onSelect={goTab}
+        />
+      </FadeUp>
 
-      <div
-        className="mb-4 rounded-xl px-4 py-3 text-sm"
-        style={{
-          background: isLight ? 'rgba(212,175,55,0.07)' : 'rgba(212,175,55,0.06)',
-          border: '1px solid rgba(212,175,55,0.2)',
-          color: muted,
-        }}
-      >
-        {hint}
-      </div>
+      <FadeUp index={1}>
+        <div
+          className="mb-4 rounded-xl px-4 py-3 text-sm"
+          style={{
+            background: isLight ? 'rgba(212,175,55,0.07)' : 'rgba(212,175,55,0.06)',
+            border: '1px solid rgba(212,175,55,0.2)',
+            color: muted,
+          }}
+        >
+          {hint}
+        </div>
+      </FadeUp>
 
-      <div className="grid grid-cols-1 gap-6 flex-1 pb-2">
+      <TabTransition tabKey={tab} className="grid grid-cols-1 gap-6 flex-1 pb-2">
         {tab === 'escritorio' && canEditOffice && (
           <EscritorioForm
             form={form}
@@ -666,7 +672,7 @@ export default function InstitucionalPage() {
             onReload={() => void load()}
           />
         )}
-      </div>
+      </TabTransition>
 
       <InstitucionalStepFooter
         tab={tab}

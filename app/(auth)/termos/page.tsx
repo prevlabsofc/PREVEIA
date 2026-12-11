@@ -2,30 +2,38 @@
 'use client'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
+import { FadeUp } from '@/components/motion/Stagger'
 
 export default function TermosPage() {
   return (
     <div className="min-h-screen py-12 px-6 w-full" style={{ background: '#050505' }}>
       <div className="w-full max-w-3xl mx-auto rounded-2xl p-6 md:p-8" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
-        <Link href="/registro" className="flex items-center gap-2 text-sm mb-8" style={{ color: '#D4AF37' }}>
-          <ArrowLeft size={16}/> Voltar
-        </Link>
-        <h1 className="text-3xl font-black text-white mb-2">Termos de Uso</h1>
-        <p className="text-gray-400 text-sm mb-8">Última atualização: 10 de dezembro de 2026</p>
+        <FadeUp index={0}>
+          <Link href="/registro" className="flex items-center gap-2 text-sm mb-8" style={{ color: '#D4AF37' }}>
+            <ArrowLeft size={16}/> Voltar
+          </Link>
+          <h1 className="text-3xl font-black text-white mb-2">Termos de Uso</h1>
+          <p className="text-gray-400 text-sm mb-8">Última atualização: 10 de dezembro de 2026</p>
+        </FadeUp>
 
         <div className="space-y-6 text-gray-300 text-sm leading-relaxed">
 
+          <FadeUp index={1}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">1. Aceitação dos Termos</h2>
             <p>Ao criar uma conta no Marple, você concorda com estes Termos de Uso. O Marple é uma plataforma de inteligência artificial para auxílio jurídico, desenvolvida pela Prev Labs e destinada exclusivamente a advogados regularmente inscritos na OAB.</p>
           </section>
+          </FadeUp>
 
+          <FadeUp index={2}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">2. Natureza do Serviço</h2>
             <p>O Marple é uma ferramenta de <strong className="text-white">auxílio e aceleração</strong> para profissionais do direito. As petições, pareceres e análises geradas pela plataforma são <strong className="text-white">sugestões baseadas em IA</strong> e devem ser sempre revisadas, validadas e assinadas pelo advogado responsável antes de qualquer uso profissional.</p>
             <p className="mt-3">O Marple não substitui o julgamento profissional do advogado e não se responsabiliza pelo uso indevido das peças geradas sem a devida revisão humana.</p>
           </section>
+          </FadeUp>
 
+          <FadeUp index={3}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">3. Uso Permitido</h2>
             <ul className="list-disc pl-5 space-y-2">
@@ -35,7 +43,9 @@ export default function TermosPage() {
               <li>Gestão de clientes e processos do escritório</li>
             </ul>
           </section>
+          </FadeUp>
 
+          <FadeUp index={4}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">4. Uso Proibido</h2>
             <ul className="list-disc pl-5 space-y-2">
@@ -45,16 +55,21 @@ export default function TermosPage() {
               <li>Uso para fins ilegais ou antiéticos</li>
             </ul>
           </section>
+          </FadeUp>
 
+          <FadeUp index={5}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">5. Planos e Pagamentos</h2>
             <p>O Marple oferece planos pagos mensais e anuais. O cancelamento pode ser feito a qualquer momento, sem multa. Não há reembolso proporcional para períodos já pagos, exceto nos casos previstos no Código de Defesa do Consumidor.</p>
           </section>
+          </FadeUp>
 
+          <FadeUp index={6}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">6. Limitação de Responsabilidade</h2>
             <p>O Marple não se responsabiliza por decisões judiciais desfavoráveis decorrentes do uso das peças geradas pela plataforma sem a devida revisão profissional.</p>
           </section>
+          </FadeUp>
 
           {/* REVISÃO JURÍDICA: Fernando — seção de dados dos clientes do advogado */}
           <section>

@@ -2,6 +2,7 @@ import { Resend } from 'resend'
 import { createClient } from '@supabase/supabase-js'
 import { telefoneParaWaMe } from '@/lib/aprovacao-cliente-shared'
 import { inscritoCasaComTags } from '@/lib/newsletter-tags'
+import { logResendError, resendFromEmail } from '@/lib/resend-from'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 const supabaseAdmin = createClient(
@@ -131,7 +132,7 @@ export async function POST(req: Request) {
           .replace(/\n/g, '<br/>')
 
         const { data: sent, error: sendErr } = await resend.emails.send({
-          from: process.env.RESEND_FROM_EMAIL || 'newsletter@marple.com.br',
+          from: resendFromEmail('newsletter@marple.com.br'),
           to: sub.email,
           subject: assunto,
           tags: [
@@ -164,7 +165,10 @@ export async function POST(req: Request) {
           `,
         })
 
-        if (sendErr) continue
+        if (sendErr) {
+          logResendError('enviar-newsletter', sendErr)
+          continue
+        }
 
         const resendId = sent?.id || null
         await supabaseAdmin.from('newsletter_envios_destinatarios').insert({

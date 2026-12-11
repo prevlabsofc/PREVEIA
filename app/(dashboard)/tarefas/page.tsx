@@ -3,7 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { useSearchParams } from 'next/navigation'
-import { motion } from 'framer-motion'
+import { TabTransition } from '@/components/motion/TabTransition'
+import { FadeUp } from '@/components/motion/Stagger'
 import {
   Briefcase,
   Calendar,
@@ -753,7 +754,7 @@ function TarefasPageInner() {
 
   return (
     <div className="p-6 w-full max-w-none" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
+      <FadeUp index={0} className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-black mb-1" style={{ color: text }}>
@@ -783,7 +784,7 @@ function TarefasPageInner() {
             <Plus size={16} /> Nova tarefa
           </button>
         </div>
-      </motion.div>
+      </FadeUp>
 
       {dicaEscritorio && (
         <p className="text-xs mb-4 px-1" style={{ color: muted }}>
@@ -943,6 +944,7 @@ function TarefasPageInner() {
         </div>
       </GlassCard>
 
+      <TabTransition tabKey={`${visao}-${modo}`}>
       {modo === 'quadro' ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {TASK_STATUS.map((st) => {
@@ -1039,6 +1041,7 @@ function TarefasPageInner() {
           )}
         </div>
       )}
+      </TabTransition>
 
       {/* Modal nova tarefa */}
       {showForm && (

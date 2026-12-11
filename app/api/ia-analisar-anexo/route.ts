@@ -4,6 +4,16 @@ import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { prepararArquivoParaIa } from '@/lib/anexos/preparar-para-ia'
 import { MODELO_RAPIDO } from '@/lib/ia/models'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import {
+  ipDaRequisicao,
+  validarAnexosMensagem,
+} from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -66,10 +76,17 @@ export async function POST(req: Request) {
     const contexto = await sessaoComAcesso(req)
     if (!contexto) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 15, 60000)) {
       return Response.json({ error: 'Muitas requisições. Tente novamente em 1 minuto.' }, { status: 429 })
     }
+
+    const { data: lawyerPlan } = await contexto.sessao.supabase
+      .from('lawyers')
+      .select('plan')
+      .eq('id', contexto.sessao.user.id)
+      .maybeSingle()
+    const plan = String(lawyerPlan?.plan || 'trial')
 
     const ct = req.headers.get('content-type') || ''
     let texto = ''
@@ -83,6 +100,16 @@ export async function POST(req: Request) {
       nomeArquivo = String(fd.get('nomeArquivo') || (f instanceof File ? f.name : 'anexo')).slice(0, 200)
       if (f instanceof File) {
         file = f
+        const tamanhoOk = validarAnexosMensagem({
+          plan,
+          arquivos: [{ size: f.size, name: f.name }],
+        })
+        if (!tamanhoOk.ok) {
+          return Response.json(
+            { error: tamanhoOk.codigo, message: tamanhoOk.message },
+            { status: 413 },
+          )
+        }
         prep = await prepararArquivoParaIa(f)
         texto = prep.texto
       } else {
@@ -93,6 +120,14 @@ export async function POST(req: Request) {
       texto = String(body.texto || '').trim()
       nomeArquivo = String(body.nomeArquivo || 'anexo').slice(0, 200)
     }
+
+    const cota = await checarEConsumirCota({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
+      tipo: 'anexo',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const precisaVisao = prep?.precisaVisao === true
 
@@ -153,13 +188,13 @@ export async function POST(req: Request) {
 
       result = await anthropic.messages.create({
         model: MODELO_RAPIDO,
-        max_tokens: 2500,
+        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
         messages: [{ role: 'user', content }],
       })
     } else {
       result = await anthropic.messages.create({
         model: MODELO_RAPIDO,
-        max_tokens: 2500,
+        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
         system: PROMPT,
         messages: [
           {

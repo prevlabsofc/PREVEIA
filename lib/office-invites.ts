@@ -1,12 +1,19 @@
 /** TTL de convite por link (minutos). E-mail não usa este TTL. */
 export const OFFICE_INVITE_LINK_TTL_MINUTES = 10
 
+const LINK_TTL_MS = OFFICE_INVITE_LINK_TTL_MINUTES * 60_000
+
 export function expiresAtForLinkInvite(from: Date = new Date()): string {
-  return new Date(from.getTime() + OFFICE_INVITE_LINK_TTL_MINUTES * 60_000).toISOString()
+  return new Date(from.getTime() + LINK_TTL_MS).toISOString()
 }
 
-export function formatCountdown(ms: number): string {
-  const totalSec = Math.max(0, Math.ceil(ms / 1000))
+/**
+ * Contagem mm:ss só quando faltar menos de 10 minutos.
+ * Caso contrário retorna null (UI deve mostrar "Expirado").
+ */
+export function formatCountdown(ms: number): string | null {
+  if (!Number.isFinite(ms) || ms <= 0 || ms > LINK_TTL_MS) return null
+  const totalSec = Math.ceil(ms / 1000)
   const m = Math.floor(totalSec / 60)
   const s = totalSec % 60
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
@@ -19,7 +26,10 @@ export function inviteIsExpired(
 ): boolean {
   if (status === 'expirado') return true
   if (!expiresAt) return false
-  return new Date(expiresAt).getTime() < nowMs
+  const left = new Date(expiresAt).getTime() - nowMs
+  // Links com TTL residual absurdo (ex.: 7 dias de antes da regra) → expirados
+  if (left > LINK_TTL_MS) return true
+  return left < 0
 }
 
 export function generateInviteCode(length = 8): string {

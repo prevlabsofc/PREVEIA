@@ -1593,7 +1593,31 @@ export default function IAPage() {
         }),
       })
 
-      if (!res.ok || !res.body) throw new Error('Erro na resposta')
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({} as Record<string, unknown>))
+        if (
+          err.codigo === 'cota_esgotada' ||
+          err.codigo === 'trial_expirado' ||
+          err.error === 'trial_expired'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('marple:limite-cota', {
+              detail: {
+                codigo: err.codigo || err.error,
+                tipo: err.tipo || 'mensagem',
+                message: err.message || 'Limite de mensagens atingido.',
+                usado: err.usado,
+                limite: err.limite,
+                label: err.label,
+                podeComprarPacote: true,
+              },
+            }),
+          )
+          throw new Error(String(err.message || 'Limite de uso atingido'))
+        }
+        throw new Error(String(err.message || err.error || 'Erro na resposta'))
+      }
+      if (!res.body) throw new Error('Erro na resposta')
 
       const contentType = res.headers.get('content-type') || ''
       const reader = res.body.getReader()

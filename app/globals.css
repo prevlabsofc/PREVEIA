@@ -16,6 +16,7 @@
   --scrollbar-thumb: rgba(212,175,55,0.55);
   --scrollbar-thumb-hover: rgba(212,175,55,0.9);
   --scroll-fade: #0B0B0B;
+  --gold: #D4AF37;
   /* Form tokens globais — selects/options em qualquer tela */
   --form-input-bg: #121212;
   --form-text: #FFFFFF;
@@ -30,12 +31,75 @@ html.light {
   --text-secondary: #4F4F4F;
   --text-muted: #9E9E9E;
   --border-color: #EDEDED;
+  --gold: #D4AF37;
   --gold-primary: #F4C430;
   --gold-light: #F7D34A;
   --gold-soft: #FFF4D6;
   --gold-ultra-soft: #FFF9EC;
   --form-input-bg: #FFFFFF;
   --form-text: #18213A;
+}
+
+/*
+ * Menu topo + lateral: sem outline/ring preto no clique ou ativo.
+ * Teclado (:focus-visible): anel dourado sutil.
+ * Ativo: só fundo dourado claro + texto dourado (sem borda).
+ */
+.marple-nav-item,
+.marple-sidebar-item,
+.marple-top-nav a,
+.marple-top-nav button {
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+.marple-nav-item,
+.marple-sidebar-item {
+  border: none !important;
+}
+.marple-nav-item:focus,
+.marple-nav-item:focus-visible,
+.marple-nav-item:active,
+.marple-sidebar-item:focus,
+.marple-sidebar-item:focus-visible,
+.marple-sidebar-item:active,
+.marple-top-nav a:focus,
+.marple-top-nav a:active,
+.marple-top-nav button:focus,
+.marple-top-nav button:active {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+.marple-nav-item:focus-visible,
+.marple-sidebar-item:focus-visible,
+.marple-top-nav a:focus-visible,
+.marple-top-nav button:focus-visible {
+  outline: 2px solid var(--gold) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+.marple-nav-item--active,
+.marple-sidebar-item--active {
+  border: none !important;
+  box-shadow: none !important;
+}
+.marple-office-selector {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+.marple-office-selector:focus,
+.marple-office-selector:active {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.marple-office-selector:focus-visible {
+  outline: 2px solid var(--gold) !important;
+  outline-offset: 2px !important;
+}
+.marple-top-nav {
+  flex-wrap: nowrap !important;
+  white-space: nowrap;
 }
 
 /* SELECTS — dropdown nativo legível em tema claro e escuro */

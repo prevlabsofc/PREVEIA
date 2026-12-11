@@ -13,6 +13,16 @@ import {
 import { prepararPdfBufferParaIa } from '@/lib/anexos/preparar-para-ia'
 import { MODELO_RAPIDO } from '@/lib/ia/models'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import {
+  ipDaRequisicao,
+  validarPdfPaginasETamanho,
+} from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA, limitesDoPlano } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -115,7 +125,7 @@ async function chamarClaudeTexto(
 ): Promise<ExtracaoDocumentoPdf> {
   const response = await anthropic.messages.create({
     model: MODELO_RAPIDO,
-    max_tokens: 4096,
+    max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
     messages: [
       {
         role: 'user',
@@ -144,7 +154,7 @@ async function chamarClaudeVisao(
 ): Promise<ExtracaoDocumentoPdf> {
   const response = await anthropic.messages.create({
     model: MODELO_RAPIDO,
-    max_tokens: 4096,
+    max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
     messages: [
       {
         role: 'user',
@@ -181,7 +191,7 @@ async function chamarClaudeVisao(
  */
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 8, 60000)) {
       return Response.json(
         { error: 'Muitas requisições. Aguarde um minuto e tente novamente.' },
@@ -265,25 +275,49 @@ export async function POST(req: Request) {
     if (bytes.length === 0) {
       return Response.json({ error: 'O arquivo PDF está vazio.' }, { status: 400 })
     }
+
+    const { data: lawyerRow } = await sessao.supabase
+      .from('lawyers')
+      .select('plan')
+      .eq('id', userId)
+      .maybeSingle()
+    const plan = String(lawyerRow?.plan || 'trial')
+    const maxBytesPlano = limitesDoPlano(plan).anexoMaxBytes
+    const paginas = await contarPaginas(bytes)
+    const pdfOk = validarPdfPaginasETamanho({
+      plan,
+      sizeBytes: bytes.length,
+      pages: paginas,
+    })
+    if (!pdfOk.ok) {
+      return Response.json(
+        {
+          error: pdfOk.message,
+          codigo: pdfOk.codigo,
+          paginas,
+          max_paginas: EXTRACAO_PDF_MAX_PAGINAS,
+          max_bytes: maxBytesPlano,
+        },
+        { status: 413 },
+      )
+    }
     if (bytes.length > EXTRACAO_PDF_MAX_BYTES) {
       return Response.json({
-        error: `PDF muito grande (${(bytes.length / (1024 * 1024)).toFixed(1)} MB). Limite: ${EXTRACAO_PDF_MAX_BYTES / (1024 * 1024)} MB (Claude ~32 MB no request com base64). Divida o arquivo ou reduza a qualidade.`,
+        error: `PDF muito grande (${(bytes.length / (1024 * 1024)).toFixed(1)} MB). Limite: ${EXTRACAO_PDF_MAX_BYTES / (1024 * 1024)} MB. Divida o arquivo.`,
         limites: {
           max_bytes: EXTRACAO_PDF_MAX_BYTES,
           max_paginas: EXTRACAO_PDF_MAX_PAGINAS,
-          nota: 'Upload via Storage evita o limite de body da Vercel (~4,5 MB no Hobby). Timeout serverless: até 300s (Pro) / 60s (Hobby). Claude: até ~100 páginas por request.',
         },
       }, { status: 413 })
     }
 
-    const paginas = await contarPaginas(bytes)
-    if (paginas != null && paginas > EXTRACAO_PDF_MAX_PAGINAS) {
-      return Response.json({
-        error: `PDF com ${paginas} páginas. O Claude processa no máximo ${EXTRACAO_PDF_MAX_PAGINAS} páginas por request. Divida o documento (ex.: dispositivo + fundamentação relevante) e tente novamente.`,
-        paginas,
-        max_paginas: EXTRACAO_PDF_MAX_PAGINAS,
-      }, { status: 413 })
-    }
+    const cota = await checarEConsumirCota({
+      userId,
+      officeId: acesso.officeId,
+      tipo: 'anexo',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const preparado = await prepararPdfBufferParaIa(
       bytes,

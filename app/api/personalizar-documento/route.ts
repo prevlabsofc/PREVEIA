@@ -8,6 +8,13 @@ import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { MODELO_PRINCIPAL } from '@/lib/ia/models'
 import { blocoCacheavel, headersCacheEstendido } from '@/lib/ia/cache'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,13 +33,21 @@ export async function POST(req: Request) {
       return Response.json({ error: 'unauthorized' }, { status: 401 })
     }
 
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 15, 60000)) {
       return Response.json(
         { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
         { status: 429 },
       )
     }
+
+    const cota = await checarEConsumirCota({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
+      tipo: 'contrato_ia',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const body = await req.json()
     const tipo = String(body.tipo || '').trim().toLowerCase()
@@ -75,7 +90,7 @@ ${instrucoes.slice(0, 8000)}`
     const result = await anthropic.messages.create(
       {
         model: MODELO_PRINCIPAL,
-        max_tokens: 12000,
+        max_tokens: LIMITES_CHAMADA.maxTokensContratoIa,
         system: [blocoCacheavel(SYSTEM)],
         messages: [{ role: 'user', content: userContent }],
       },

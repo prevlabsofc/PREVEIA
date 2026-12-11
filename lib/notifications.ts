@@ -20,6 +20,7 @@ export type NotifTipo =
   | 'prazo_tarefa'
   | 'invite_accepted'
   | 'office_joined'
+  | 'office_invite'
   | 'role_changed'
   | 'petition_generated'
   | 'client_created'

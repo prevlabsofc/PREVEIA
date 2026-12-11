@@ -2,8 +2,8 @@
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { motion } from 'framer-motion'
 import type { LucideIcon } from 'lucide-react'
+import { FadeUp } from '@/components/motion/Stagger'
 import { useCountUp } from '@/lib/hooks/useCountUp'
 
 export interface StatCardProps {
@@ -46,10 +46,8 @@ export function StatCard({
     : '0 4px 18px rgba(0, 0, 0, 0.35)'
 
   const inner = (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.06, duration: 0.35 }}
+    <FadeUp
+      index={index}
       className="group h-full rounded-[20px] p-5 transition-all duration-200 hover:-translate-y-0.5"
       style={{
         background: bg,
@@ -92,7 +90,7 @@ export function StatCard({
           {detail}
         </div>
       )}
-    </motion.div>
+    </FadeUp>
   )
 
   if (href) {

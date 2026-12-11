@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { createServerComponentClient } from '@/lib/supabase/server'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
+import { logResendError, resendFromEmail } from '@/lib/resend-from'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
@@ -113,15 +114,29 @@ export async function POST(req: Request) {
         </html>
       `
 
-    await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL || 'noreply@marple.com.br',
+    const { error: sendErr } = await resend.emails.send({
+      from: resendFromEmail(),
       to,
       subject: subject || 'Bem-vindo ao Marple! 🎉',
       html: html || welcomeHtml,
     })
 
+    if (sendErr) {
+      const motivo = logResendError('enviar-email', sendErr)
+      return Response.json({
+        ok: false,
+        aviso: `E-mail não foi enviado: ${motivo}`,
+        error: motivo,
+      }, { status: 200 })
+    }
+
     return Response.json({ ok: true })
-  } catch (e: any) {
-    return Response.json({ error: e.message }, { status: 500 })
+  } catch (e: unknown) {
+    const motivo = logResendError('enviar-email', e)
+    return Response.json({
+      ok: false,
+      aviso: `E-mail não foi enviado: ${motivo}`,
+      error: motivo,
+    }, { status: 200 })
   }
 }

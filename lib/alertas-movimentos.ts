@@ -222,20 +222,25 @@ export async function enviarEmailAlertaCliente(opts: {
   }
 
   const { Resend } = await import('resend')
+  const { logResendError, resendFromEmail } = await import('@/lib/resend-from')
   const resend = new Resend(apiKey)
   const { subject, html, text } = montarEmailAlertaCliente(opts)
 
   try {
-    await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL || 'noreply@marple.com.br',
+    const { error } = await resend.emails.send({
+      from: resendFromEmail(),
       to: opts.to,
       subject,
       html,
       text,
     })
+    if (error) {
+      logResendError('alertas-movimentos', error)
+      return false
+    }
     return true
   } catch (e) {
-    console.warn('[alertas-movimentos] falha Resend', e instanceof Error ? e.message : e)
+    logResendError('alertas-movimentos', e)
     return false
   }
 }

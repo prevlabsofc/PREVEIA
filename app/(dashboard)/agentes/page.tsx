@@ -862,8 +862,28 @@ function AgentesPageContent() {
 
       if (!response.ok) {
         const err = await response.json().catch(() => ({}))
-        if (err.error === 'trial_expired') {
-          setResult('⚠️ Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.')
+        if (
+          err.error === 'trial_expired' ||
+          err.codigo === 'trial_expirado' ||
+          err.codigo === 'cota_esgotada'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('marple:limite-cota', {
+              detail: {
+                codigo: err.codigo || err.error,
+                tipo: err.tipo || 'peticao',
+                message:
+                  err.message ||
+                  'Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.',
+                usado: err.usado,
+                limite: err.limite,
+                label: err.label,
+              },
+            }),
+          )
+          setResult(
+            '⚠️ Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
+          )
           setStreaming(false)
           setProgressStage(null)
           return
@@ -917,9 +937,23 @@ function AgentesPageContent() {
             setResult(acumulado)
           } else if (msg.type === 'error') {
             const errMsg = msg.message || 'A geração foi interrompida. Tente novamente.'
-            if (errMsg === 'trial_expired') {
+            if (
+              errMsg === 'trial_expired' ||
+              errMsg === 'trial_expirado' ||
+              errMsg === 'cota_esgotada'
+            ) {
+              window.dispatchEvent(
+                new CustomEvent('marple:limite-cota', {
+                  detail: {
+                    codigo: errMsg === 'trial_expired' ? 'trial_expirado' : errMsg,
+                    tipo: 'peticao',
+                    message:
+                      'Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.',
+                  },
+                }),
+              )
               setResult(
-                '⚠️ Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.',
+                '⚠️ Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
               )
             } else if (errMsg === 'cargo_sem_permissao') {
               setResult('⚠️ Seu cargo não permite gerar petições com estes dados.')

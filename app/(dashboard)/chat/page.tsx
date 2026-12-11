@@ -3,6 +3,7 @@
 import { Suspense } from 'react'
 import { ChatInternoApp } from '@/components/chat/ChatInternoApp'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { FadeUp } from '@/components/motion/Stagger'
 
 function ChatFallback() {
   return (
@@ -19,8 +20,10 @@ function ChatFallback() {
 
 export default function ChatPage() {
   return (
-    <Suspense fallback={<ChatFallback />}>
-      <ChatInternoApp />
-    </Suspense>
+    <FadeUp index={0} className="h-full">
+      <Suspense fallback={<ChatFallback />}>
+        <ChatInternoApp />
+      </Suspense>
+    </FadeUp>
   )
 }

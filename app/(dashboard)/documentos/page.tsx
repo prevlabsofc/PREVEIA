@@ -1,8 +1,9 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
 import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
+import { FadeUp } from '@/components/motion/Stagger'
+import { TabTransition } from '@/components/motion/TabTransition'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
@@ -427,42 +428,44 @@ export default function DocumentosPage() {
             <FileSearch size={16} color="#D4AF37" /> PDFs com extração ({docsExtracao.length})
           </h2>
           <div className="space-y-2 mb-4">
-            {docsExtracao.slice(0, 12).map((d) => {
+            {docsExtracao.slice(0, 12).map((d, i) => {
               const extr = normalizarExtracao(d.extracao_json)
               return (
-                <GlassCard key={`ex-${d.id}`} intensity={0.35} style={{ padding: 14 }}>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                        {d.title || 'PDF jurídico'}
+                <FadeUp key={`ex-${d.id}`} index={i}>
+                  <GlassCard intensity={0.35} style={{ padding: 14 }}>
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                          {d.title || 'PDF jurídico'}
+                        </div>
+                        <div className="text-xs mt-0.5" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                          {extr?.numero_processo ? `Proc. ${extr.numero_processo} · ` : ''}
+                          {d.client_name ? `${d.client_name} · ` : ''}
+                          {new Date(d.created_at).toLocaleDateString('pt-BR')}
+                          {!extr ? ' · aguardando extração' : ''}
+                        </div>
                       </div>
-                      <div className="text-xs mt-0.5" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-                        {extr?.numero_processo ? `Proc. ${extr.numero_processo} · ` : ''}
-                        {d.client_name ? `${d.client_name} · ` : ''}
-                        {new Date(d.created_at).toLocaleDateString('pt-BR')}
-                        {!extr ? ' · aguardando extração' : ''}
-                      </div>
+                      {extr && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExtracaoSelecionada({
+                              documentId: d.id,
+                              extracao: extr,
+                              title: d.title,
+                              clientId: d.client_id,
+                              clientName: d.client_name,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)]"
+                          style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
+                        >
+                          Ver extração
+                        </button>
+                      )}
                     </div>
-                    {extr && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExtracaoSelecionada({
-                            documentId: d.id,
-                            extracao: extr,
-                            title: d.title,
-                            clientId: d.client_id,
-                            clientName: d.client_name,
-                          })
-                        }
-                        className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)]"
-                        style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                      >
-                        Ver extração
-                      </button>
-                    )}
-                  </div>
-                </GlassCard>
+                  </GlassCard>
+                </FadeUp>
               )
             })}
           </div>
@@ -526,6 +529,7 @@ export default function DocumentosPage() {
         </p>
       )}
 
+      <TabTransition tabKey={mostrarArquivados ? 'arquivados' : 'ativos'}>
       {isEmptyLibrary ? (
         <GlassCard intensity={0.3} style={{ padding: 48 }}>
           <div className="text-center">
@@ -627,6 +631,7 @@ export default function DocumentosPage() {
           }}
         />
       )}
+      </TabTransition>
 
       {selected && (
         <div

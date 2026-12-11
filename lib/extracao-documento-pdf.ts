@@ -2,8 +2,8 @@
 
 export const EXTRACAO_PDF_AGENT_TYPE = 'extracao-pdf'
 
-/** Limite seguro do PDF bruto (~24 MB) — base64 infla ~33% e o Claude limita o request a 32 MB. */
-export const EXTRACAO_PDF_MAX_BYTES = 24 * 1024 * 1024
+/** Limite de produto: 20 MB (planos pagos); trial usa 10 MB via checagem de plano. */
+export const EXTRACAO_PDF_MAX_BYTES = 20 * 1024 * 1024
 
 /**
  * Limite de páginas por request no Claude (contexto < 1M tokens).

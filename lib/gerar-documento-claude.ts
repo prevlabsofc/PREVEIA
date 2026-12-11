@@ -18,8 +18,8 @@ import {
 
 export { MODELO_PRINCIPAL, MODELO_RAPIDO }
 
-/** Teto alinhado ao tamanho real de uma petição completa (~8–12k tokens de saída). */
-export const MAX_TOKENS_PETICAO = 16000
+/** Teto anti-abuso por chamada (~petição completa sem extended thinking). */
+export const MAX_TOKENS_PETICAO = 8000
 
 export type SystemPromptInput =
   | string

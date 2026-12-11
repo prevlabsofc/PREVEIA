@@ -12,6 +12,16 @@ import {
   type DadosCasoFixos,
 } from '@/lib/ia/chat-context'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import {
+  checarRateMensagensUsuario,
+  ipDaRequisicao,
+} from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -68,12 +78,35 @@ export async function POST(req: Request) {
       return Response.json({ error: 'unauthorized' }, { status: 401 })
     }
 
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 30, 60000)) {
       return Response.json(
         { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
         { status: 429 },
       )
+    }
+
+    const userId = contexto.sessao.user.id
+    const officeId = contexto.acesso.officeId
+
+    if (!checarRateMensagensUsuario(userId)) {
+      return Response.json(
+        {
+          error: 'rate_mensagens',
+          message: `Limite de ${LIMITES_CHAMADA.maxMensagensPorHora} mensagens por hora atingido. Aguarde e tente de novo.`,
+        },
+        { status: 429 },
+      )
+    }
+
+    const cota = await checarEConsumirCota({
+      userId,
+      officeId,
+      tipo: 'mensagem',
+      ip,
+    })
+    if (!cota.ok) {
+      return respostaCotaEsgotada(cota as CotaErro)
     }
 
     const body = await req.json()
@@ -95,9 +128,6 @@ export async function POST(req: Request) {
     if (!chatInput.length) {
       return Response.json({ error: 'Mensagem vazia' }, { status: 400 })
     }
-
-    const userId = contexto.sessao.user.id
-    const officeId = contexto.acesso.officeId
 
     const { messages: compacted } = await compactarHistoricoChat({
       messages: chatInput,
@@ -161,7 +191,7 @@ export async function POST(req: Request) {
             const response = await anthropic.messages.create(
               {
                 model: MODELO_RAPIDO,
-                max_tokens: 2500,
+                max_tokens: LIMITES_CHAMADA.maxTokensMensagemChat,
                 system: systemBlocks,
                 messages: working,
                 tools: IA_TOOLS,

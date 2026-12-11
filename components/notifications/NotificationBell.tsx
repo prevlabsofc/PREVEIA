@@ -63,7 +63,12 @@ function iconeTipo(n: NotificationRow) {
   const cat = (n.categoria as string) || categoriaDeTipo(n.type)
   if (cat === 'mensagens') return MessageSquare
   if (cat === 'tarefas') return CheckSquare
-  if (n.type === 'invite_accepted' || n.type === 'office_joined' || n.type === 'role_changed') {
+  if (
+    n.type === 'invite_accepted' ||
+    n.type === 'office_joined' ||
+    n.type === 'office_invite' ||
+    n.type === 'role_changed'
+  ) {
     return Users
   }
   if (n.document_id || n.type === 'petition_generated' || n.type === 'success') return FileText

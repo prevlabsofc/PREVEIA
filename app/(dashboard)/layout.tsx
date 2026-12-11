@@ -17,7 +17,6 @@ import {
   Moon,
   Sun,
   LogOut,
-  Zap,
   Sparkles,
   Settings,
   Scale,
@@ -58,9 +57,11 @@ import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
 import { OfficeSelector } from '@/components/office/OfficeSelector'
+import { TopNavLinks } from '@/components/layout/TopNavLinks'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
 import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
+import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import {
   dispatchNovaConversaIa,
   hasBlockingOverlay,
@@ -479,9 +480,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
     )
 
-  const docsUsed = lawyer?.docs_trial_used || 0
-  const docsLimit = lawyer?.docs_limit || 5
-  const isUrgent = docsUsed >= docsLimit
   const initials =
     lawyer?.name
       ?.split(' ')
@@ -686,16 +684,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
                       title={sidebarCollapsed ? item.label : undefined}
-                      className={`relative flex items-center rounded-xl text-sm font-medium transition-all duration-200 ${
+                      className={`marple-sidebar-item relative flex items-center rounded-xl text-sm font-medium transition-all duration-200 ${
+                        active ? 'marple-sidebar-item--active' : ''
+                      } ${
                         sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5'
                       }`}
                       style={{
                         background: active
                           ? (isLight ? '#FFF4D6' : 'linear-gradient(to right, rgba(212,175,55,0.12), transparent)')
                           : 'transparent',
-                        color: active ? (isLight ? '#1F1F1F' : '#D4AF37') : (isLight ? '#4F4F4F' : '#666'),
-                        border: active && isLight ? '1px solid #F0D890' : 'none',
-                        boxShadow: 'none',
+                        color: active ? (isLight ? '#B8860B' : '#D4AF37') : (isLight ? '#4F4F4F' : '#666'),
                       }}
                     >
                       <Icon size={17} className="flex-shrink-0" />
@@ -714,56 +712,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           ))}
         </nav>
 
-        {/* Consumo */}
-        {!sidebarCollapsed && (
-          <div
-            className="mx-3 mb-3 p-3 rounded-2xl"
-            style={{
-              background: isLight ? (isUrgent ? '#FEE2E2' : '#FFF4D6') : (isUrgent ? 'rgba(239,68,68,0.08)' : 'rgba(212,175,55,0.06)'),
-              border: '1px solid rgba(212,175,55,0.15)',
-            }}
-          >
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>
-                CONSUMO
-              </span>
-              <span className="text-[8px]" style={{ color: '#666' }}>
-                Atualizado agora
-              </span>
-            </div>
-            <div className="text-right text-[10px] mb-1" style={{ color: '#999' }}>
-              {docsUsed} / {docsLimit}
-            </div>
-            <div
-              className="w-full h-1.5 rounded-full mb-3"
-              style={{ background: 'rgba(255,255,255,0.06)' }}
-            >
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${Math.min((docsUsed / docsLimit) * 100, 100)}%`,
-                  background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
-                }}
-              />
-            </div>
-            <Link
-              href="/assinatura"
-              className="btn-gold flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-bold"
-            >
-              <Zap size={12} /> FAZER UPGRADE
-            </Link>
-          </div>
-        )}
-        {sidebarCollapsed && (
-          <Link
-            href="/assinatura"
-            title="Fazer upgrade"
-            className="mx-auto mb-3 w-9 h-9 rounded-xl flex items-center justify-center"
-            style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
-          >
-            <Zap size={15} />
-          </Link>
-        )}
+        {/* Consumo (cotas unificadas) */}
+        <ConsumoSidebar collapsed={sidebarCollapsed} isLight={isLight} />
 
         {/* Usuário */}
         <div
@@ -805,18 +755,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       {/* MAIN */}
       <div className={`flex-1 flex flex-col ${mainMarginLg} transition-[margin] duration-300`} style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-        {/* TOP NAV */}
-        <header className="sticky top-0 z-30 flex items-center gap-4 px-6 h-20 mx-3 mt-3">
+        {/* TOP NAV — altura fixa ~64px, uma linha, overflow → Mais */}
+        <header className="sticky top-0 z-30 flex items-center gap-3 px-4 md:px-6 h-16 mx-3 mt-3 flex-shrink-0">
           <div
-            className="flex items-center gap-4 flex-1 px-5 h-14 rounded-2xl"
+            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-3 md:px-5 h-14 rounded-2xl overflow-hidden"
             style={{
               background: isLight ? '#FFFFFF' : 'rgba(20,18,12,0.7)',
               backdropFilter: isLight ? 'none' : 'blur(20px)',
               border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.1)',
             }}
           >
-            <button className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl mr-2" onClick={() => setMenuOpen(true)}
-              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: isLight ? '#1E1E1E' : '#fff' }}>
+            <button
+              type="button"
+              className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Abrir menu"
+              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: isLight ? '#1E1E1E' : '#fff' }}
+            >
               <Menu size={18}/>
             </button>
             <div
@@ -842,37 +797,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 }}
               />
             </div>
-            <div className="w-px h-6 hidden lg:block" style={{ background: 'rgba(255,255,255,0.1)' }} />
-            <nav className="hidden lg:flex items-center gap-1 flex-wrap">
-              {topNav.map((item) => {
-                const active = pathname === item.href
-                const afterPeticao = item.href === '/agentes'
-                return (
-                  <span key={item.label} className="contents">
-                    <Link
-                      href={item.href}
-                      data-tour={'tour' in item ? item.tour : undefined}
-                      className="px-4 py-2 rounded-full text-sm font-medium transition-all duration-200"
-                      style={{
-                        background: active
-                          ? 'linear-gradient(135deg, rgba(212,175,55,0.25), rgba(212,175,55,0.1))'
-                          : 'transparent',
-                        color: active ? '#D4AF37' : '#999',
-                        border: active
-                          ? '1px solid rgba(212,175,55,0.4)'
-                          : '1px solid transparent',
-                        boxShadow: active ? '0 0 20px rgba(212,175,55,0.15)' : 'none',
-                      }}
-                    >
-                      {item.label}
-                    </Link>
-                    {afterPeticao ? <OfficeSelector isLight={isLight} /> : null}
-                  </span>
-                )
-              })}
-            </nav>
-            <div className="lg:hidden">
-              <OfficeSelector isLight={isLight} />
+            <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
+            <TopNavLinks items={topNav} pathname={pathname} isLight={isLight} />
+            <div className="md:hidden flex-shrink-0">
+              <OfficeSelector isLight={isLight} compactBelow="xl" />
             </div>
             <div className="flex items-center gap-2 ml-auto relative">
               {showSearch && (
@@ -1036,7 +964,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       <div className="flex justify-between">
                         <span style={{ color: isLight ? '#6B7280' : '#666' }}>Documentos</span>
                         <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                          {docsUsed}/{docsLimit}
+                          {lawyer?.docs_trial_used ?? 0}/{lawyer?.docs_limit ?? 5}
                         </span>
                       </div>
                     </div>

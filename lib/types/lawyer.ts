@@ -1,3 +1,5 @@
+import { docsLimitDoPlano, normalizarPlano } from "@/lib/planos/limites";
+
 export type LawyerPlan =
   | "trial"
   | "starter"
@@ -45,22 +47,14 @@ export type Lawyer = {
   [key: string]: unknown;
 };
 
-const PLAN_DOC_LIMIT: Record<string, number> = {
-  trial: 5,
-  starter: 30,
-  plus: 100,
-  premium: 300,
-  enterprise: 1000,
-};
-
 export function getDocsUsage(lawyer: Lawyer): { used: number; limit: number } {
-  const plan = (lawyer.plan ?? "trial").toString().toLowerCase();
+  const plan = normalizarPlano(lawyer.plan);
   if (plan === "trial") {
-    return { used: lawyer.docs_trial_used ?? 0, limit: 5 };
+    return { used: lawyer.docs_trial_used ?? 0, limit: docsLimitDoPlano("trial") };
   }
   return {
-    used: lawyer.docs_used ?? 0,
-    limit: PLAN_DOC_LIMIT[plan] ?? 30,
+    used: lawyer.docs_used ?? lawyer.docs_trial_used ?? 0,
+    limit: docsLimitDoPlano(plan),
   };
 }
 

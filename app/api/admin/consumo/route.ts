@@ -1,0 +1,136 @@
+/**
+ * GET /api/admin/consumo — uso no mês x limite por advogado/escritório.
+ * Super admin only.
+ */
+
+import { createClient } from '@supabase/supabase-js'
+import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
+import {
+  LIMITES_POR_PLANO,
+  limitesDoPlano,
+  normalizarPlano,
+  periodoAtualYm,
+} from '@/lib/planos/limites'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function GET(req: Request) {
+  const gate = await requireSuperAdminRequest(req)
+  if (!gate.ok) return gate.response
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
+  const admin = createClient(url, key, { auth: { persistSession: false } })
+  const periodo = periodoAtualYm()
+  const officeId = new URL(req.url).searchParams.get('office_id')
+
+  let lawyersQuery = admin
+    .from('lawyers')
+    .select(
+      'id, name, email, plan, office_id, docs_trial_used, docs_used, docs_limit, trial_expires_at, status',
+    )
+    .order('created_at', { ascending: false })
+    .limit(500)
+
+  if (officeId) {
+    lawyersQuery = lawyersQuery.eq('office_id', officeId)
+  }
+
+  const { data: lawyers, error } = await lawyersQuery
+  if (error) {
+    return Response.json({ error: error.message }, { status: 500 })
+  }
+
+  const ids = (lawyers || []).map((l) => l.id)
+  const { data: usos } = await admin
+    .from('cota_uso')
+    .select('user_id, peticoes, mensagens, anexos, contratos_ia')
+    .eq('periodo', periodo)
+    .in('user_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])
+
+  const usoMap = new Map(
+    (usos || []).map((u) => [u.user_id as string, u]),
+  )
+
+  const { data: pacotes } = await admin
+    .from('cota_pacotes')
+    .select('user_id, tipo, quantidade, quantidade_restante, pacote_id, preco_centavos, created_at')
+    .in('user_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])
+    .order('created_at', { ascending: false })
+
+  const pacotesPorUser = new Map<string, typeof pacotes>()
+  for (const p of pacotes || []) {
+    const list = pacotesPorUser.get(p.user_id as string) || []
+    list.push(p)
+    pacotesPorUser.set(p.user_id as string, list)
+  }
+
+  const rows = (lawyers || []).map((l) => {
+    const plan = normalizarPlano(l.plan)
+    const limites = limitesDoPlano(plan)
+    const uso = usoMap.get(l.id)
+    const peticoesUsado =
+      plan === 'trial'
+        ? Number(l.docs_trial_used) || 0
+        : Number(uso?.peticoes) || Number(l.docs_used) || 0
+    const mensagens = Number(uso?.mensagens) || 0
+    const anexos = Number(uso?.anexos) || 0
+    const contratosIa = Number(uso?.contratos_ia) || 0
+
+    const pctPet =
+      limites.peticoes > 0
+        ? Math.round((peticoesUsado / limites.peticoes) * 100)
+        : 0
+    const pctMsg =
+      limites.mensagens > 0
+        ? Math.round((mensagens / limites.mensagens) * 100)
+        : 0
+    const perto = pctPet >= 80 || pctMsg >= 80
+
+    return {
+      userId: l.id,
+      name: l.name,
+      email: l.email,
+      plan,
+      planNome: LIMITES_POR_PLANO[plan].nome,
+      officeId: l.office_id,
+      status: l.status,
+      trialExpiresAt: l.trial_expires_at,
+      peticoes: { usado: peticoesUsado, limite: limites.peticoes, pct: pctPet },
+      mensagens: { usado: mensagens, limite: limites.mensagens, pct: pctMsg },
+      anexos: { usado: anexos, limite: limites.anexos },
+      contratosIa: { usado: contratosIa, limite: limites.contratosIa },
+      pertoDoLimite: perto,
+      pacotes: pacotesPorUser.get(l.id) || [],
+    }
+  })
+
+  const pertoDoLimite = rows.filter((r) => r.pertoDoLimite)
+  const offices = new Map<
+    string,
+    { officeId: string; membros: number; perto: number; peticoes: number }
+  >()
+  for (const r of rows) {
+    if (!r.officeId) continue
+    const cur = offices.get(r.officeId) || {
+      officeId: r.officeId,
+      membros: 0,
+      perto: 0,
+      peticoes: 0,
+    }
+    cur.membros += 1
+    if (r.pertoDoLimite) cur.perto += 1
+    cur.peticoes += r.peticoes.usado
+    offices.set(r.officeId, cur)
+  }
+
+  return Response.json({
+    periodo,
+    total: rows.length,
+    pertoDoLimite: pertoDoLimite.length,
+    porEscritorio: Array.from(offices.values()),
+    usuarios: rows,
+    alertas: pertoDoLimite.slice(0, 50),
+  })
+}

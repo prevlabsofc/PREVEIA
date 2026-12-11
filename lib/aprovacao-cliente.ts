@@ -185,14 +185,21 @@ export async function enviarEmailAceite(opts: {
 </html>`;
 
   try {
-    await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL || "noreply@marple.com.br",
+    const { logResendError, resendFromEmail } = await import("@/lib/resend-from");
+    const { error } = await resend.emails.send({
+      from: resendFromEmail(),
       to: opts.to,
       subject: `Revisão dos dados do seu caso — ${escritorio}`,
       html,
     });
+    if (error) {
+      logResendError("aprovacao-cliente", error);
+      return false;
+    }
     return true;
-  } catch {
+  } catch (e) {
+    const { logResendError } = await import("@/lib/resend-from");
+    logResendError("aprovacao-cliente", e);
     return false;
   }
 }

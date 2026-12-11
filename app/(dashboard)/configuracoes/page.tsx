@@ -3,10 +3,11 @@ import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
 import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { TabTransition } from '@/components/motion/TabTransition'
+import { FadeUp } from '@/components/motion/Stagger'
 import { pedirTutorialNovamente } from '@/lib/tutorial'
 import { ModulosEscritorio } from '@/components/configuracoes/ModulosEscritorio'
 import { MeusDadosTab } from '@/components/configuracoes/MeusDadosTab'
@@ -330,20 +331,23 @@ export default function ConfiguracoesPage() {
       }
     >
 
-      <div className="flex gap-2 mb-6 flex-wrap">
-        {tabs.map(t => {
-          const Icon = t.icon
-          const active = tab === t.id
-          return (
-            <button key={t.id} onClick={() => setTab(t.id)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
-              style={{ background: active ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.05))' : 'rgba(255,255,255,0.02)', color: active ? '#D4AF37' : '#888', border: active ? '1px solid rgba(212,175,55,0.3)' : '1px solid rgba(255,255,255,0.05)' }}>
-              <Icon size={15}/> {t.label}
-            </button>
-          )
-        })}
-      </div>
+      <FadeUp index={0}>
+        <div className="flex gap-2 mb-6 flex-wrap">
+          {tabs.map(t => {
+            const Icon = t.icon
+            const active = tab === t.id
+            return (
+              <button key={t.id} onClick={() => setTab(t.id)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
+                style={{ background: active ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.05))' : 'rgba(255,255,255,0.02)', color: active ? '#D4AF37' : '#888', border: active ? '1px solid rgba(212,175,55,0.3)' : '1px solid rgba(255,255,255,0.05)' }}>
+                <Icon size={15}/> {t.label}
+              </button>
+            )
+          })}
+        </div>
+      </FadeUp>
 
       <GlassCard intensity={0.3} style={{ padding: 28 }}>
+        <TabTransition tabKey={tab}>
         {tab === 'pessoal' && me && (
           <MeusDadosTab
             me={me}
@@ -793,6 +797,7 @@ export default function ConfiguracoesPage() {
             </div>
           </div>
         )}
+        </TabTransition>
       </GlassCard>
     </PageContainer>
   )

@@ -48,6 +48,10 @@ import {
   gerarPeticaoHibridaSmRural,
   varsHibridaDeForm,
 } from '@/lib/peticoes/hibrida/gerar'
+import {
+  checarEConsumirCota,
+  corpoCotaEsgotada,
+} from '@/lib/planos/cota'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -528,13 +532,43 @@ export async function POST(request: Request) {
             return
           }
 
-          const inTrial =
-            trialExpiresAt == null || new Date(trialExpiresAt) > new Date()
-          const hasQuota = docsTrialUsed < 5
-          const isPaid = plan !== 'trial' || isSuperAdmin
-          if (!((inTrial && hasQuota) || isPaid)) {
-            emit({ type: 'error', message: 'trial_expired' })
-            return
+          // Cota unificada (formulário, chat→form, ficha, tarefas, etc.)
+          // Contrato/procuração por MODELO (sem IA) NÃO consome.
+          const formCota =
+            normalizedFormData && typeof normalizedFormData === 'object'
+              ? (normalizedFormData as Record<string, unknown>)
+              : {}
+          const modeloFixoSemIa =
+            (ehContratoDocumento(agentType) ||
+              ehProcuracaoDocumento(agentType)) &&
+            !temInstrucoesPersonalizacaoIa(formCota)
+
+          if (!modeloFixoSemIa && user?.id) {
+            const tipoCota =
+              temInstrucoesPersonalizacaoIa(formCota) &&
+              (ehContratoDocumento(agentType) ||
+                ehProcuracaoDocumento(agentType))
+                ? 'contrato_ia'
+                : 'peticao'
+
+            const cota = await checarEConsumirCota({
+              userId: user.id,
+              officeId,
+              tipo: tipoCota,
+              ip,
+              bypass: isSuperAdmin,
+            })
+            if (!cota.ok) {
+              const payload = corpoCotaEsgotada(cota)
+              emit({
+                type: 'error',
+                message:
+                  payload.codigo === 'trial_expirado'
+                    ? 'trial_expired'
+                    : payload.codigo || cota.codigo,
+              })
+              return
+            }
           }
 
           const manualClientName = String(

@@ -30,6 +30,7 @@ import {
   ArrowLeft,
   Moon,
   Sun,
+  BarChart3,
 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -118,6 +119,14 @@ export default function AdminPanel() {
   const [emailLembretes, setEmailLembretes] = useState<any[]>([])
   const [docsAtivacao, setDocsAtivacao] = useState<{ lawyer_id: string; created_at: string }[]>([])
   const [dryRunBusy, setDryRunBusy] = useState(false)
+  const [consumoAdmin, setConsumoAdmin] = useState<{
+    periodo: string
+    total: number
+    pertoDoLimite: number
+    alertas: any[]
+    usuarios: any[]
+    porEscritorio: any[]
+  } | null>(null)
   const [dryRunResult, setDryRunResult] = useState<any>(null)
   const [darkMode, setDarkMode] = useState(true)
   const [isLight, setIsLight] = useState(false)
@@ -362,6 +371,7 @@ export default function AdminPanel() {
       items: [
         { id: 'financeiro', label: 'Financeiro', icon: DollarSign },
         { id: 'assinaturas', label: 'Assinaturas', icon: CreditCard },
+        { id: 'consumo', label: 'Consumo cotas', icon: BarChart3 },
       ],
     },
     {
@@ -1716,6 +1726,101 @@ export default function AdminPanel() {
                 )
               })}
             </div>
+          </motion.div>
+        )}
+
+        {tab === 'consumo' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-white">Consumo de cotas</h2>
+                <p className="text-xs text-gray-500">
+                  Período {consumoAdmin?.periodo || '—'} · fonte /api/admin/consumo
+                </p>
+              </div>
+              <button
+                type="button"
+                className="text-xs px-3 py-2 rounded-xl font-semibold"
+                style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
+                onClick={async () => {
+                  const res = await fetch('/api/admin/consumo')
+                  if (res.ok) setConsumoAdmin(await res.json())
+                }}
+              >
+                Atualizar
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <GlassCard intensity={0.8} style={{ padding: 20 }}>
+                <div className="text-2xl font-black text-white">{consumoAdmin?.total ?? '—'}</div>
+                <div className="text-xs text-gray-500">Usuários</div>
+              </GlassCard>
+              <GlassCard intensity={0.8} style={{ padding: 20 }}>
+                <div className="text-2xl font-black" style={{ color: '#F59E0B' }}>
+                  {consumoAdmin?.pertoDoLimite ?? '—'}
+                </div>
+                <div className="text-xs text-gray-500">Perto do limite (≥80%)</div>
+              </GlassCard>
+              <GlassCard intensity={0.8} style={{ padding: 20 }}>
+                <div className="text-2xl font-black" style={{ color: '#3B82F6' }}>
+                  {consumoAdmin?.porEscritorio?.length ?? '—'}
+                </div>
+                <div className="text-xs text-gray-500">Escritórios com uso</div>
+              </GlassCard>
+            </div>
+
+            <GlassCard intensity={0.8} style={{ padding: 20 }}>
+              <h3 className="text-sm font-bold text-white mb-3">Alertas (≥80%)</h3>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {(consumoAdmin?.alertas || []).length === 0 && (
+                  <p className="text-xs text-gray-500">Nenhum alerta. Clique em Atualizar.</p>
+                )}
+                {(consumoAdmin?.alertas || []).map((u: any) => (
+                  <div
+                    key={u.userId}
+                    className="flex items-center justify-between text-xs py-2 border-b border-white/5"
+                  >
+                    <div>
+                      <div className="text-white font-semibold">{u.name || u.email}</div>
+                      <div className="text-gray-500">
+                        {u.planNome} · petições {u.peticoes?.usado}/{u.peticoes?.limite} (
+                        {u.peticoes?.pct}%) · msgs {u.mensagens?.usado}/{u.mensagens?.limite}
+                      </div>
+                    </div>
+                    <span className="text-[10px] px-2 py-1 rounded-full" style={{ background: 'rgba(245,158,11,0.15)', color: '#F59E0B' }}>
+                      perto
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+
+            <GlassCard intensity={0.8} style={{ padding: 20 }}>
+              <h3 className="text-sm font-bold text-white mb-3">Pacotes comprados (amostra)</h3>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {(consumoAdmin?.usuarios || [])
+                  .filter((u: any) => (u.pacotes || []).length > 0)
+                  .slice(0, 40)
+                  .map((u: any) => (
+                    <div key={u.userId} className="text-xs py-2 border-b border-white/5">
+                      <div className="text-white font-semibold">{u.name || u.email}</div>
+                      <div className="text-gray-500">
+                        {(u.pacotes || [])
+                          .map(
+                            (p: any) =>
+                              `${p.pacote_id} (${p.quantidade_restante}/${p.quantidade} rest.)`,
+                          )
+                          .join(' · ')}
+                      </div>
+                    </div>
+                  ))}
+                {(consumoAdmin?.usuarios || []).every(
+                  (u: any) => !(u.pacotes || []).length,
+                ) && (
+                  <p className="text-xs text-gray-500">Nenhum pacote avulso registrado.</p>
+                )}
+              </div>
+            </GlassCard>
           </motion.div>
         )}
 

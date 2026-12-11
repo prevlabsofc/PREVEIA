@@ -6,6 +6,9 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { motion, AnimatePresence } from 'framer-motion'
+import { TabTransition } from '@/components/motion/TabTransition'
+import { FadeUp } from '@/components/motion/Stagger'
+import { MOTION_STAGGER_MAX } from '@/lib/motion'
 import { Users, Plus, Search, Upload, Download, Eye, FileText, Archive, X, CheckCircle2, AlertCircle, Loader2, MapPin } from 'lucide-react'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import * as XLSX from 'xlsx'
@@ -741,6 +744,7 @@ export default function ClientesPage() {
         )}
 
       {/* GRID DE CARDS */}
+      <TabTransition tabKey={viewMode}>
       {loading ? (
         <div className="flex items-center justify-center h-64">
           <Loader2 size={32} color="#D4AF37" className="animate-spin" />
@@ -781,12 +785,12 @@ export default function ClientesPage() {
           {filtered.map((client, i) => {
             const zona = zonaColors[client.zone as keyof typeof zonaColors] || zonaColors.rural
             return (
-              <motion.div key={client.id}
-                initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.05 }}
+              <FadeUp
+                key={client.id}
+                index={i}
                 className="p-5 rounded-2xl group transition-all hover:border-yellow-500/30"
-                style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)' }}>
-
+                style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)' }}
+              >
                 <div className="flex items-start justify-between mb-4">
                   <Link href={`/clientes/${client.id}`} className="flex items-center gap-3 min-w-0">
                     <div className="relative flex-shrink-0">
@@ -863,17 +867,17 @@ export default function ClientesPage() {
                     Ver ficha →
                   </Link>
                 </div>
-              </motion.div>
+              </FadeUp>
             )
           })}
 
           {/* Card de adicionar */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: filtered.length * 0.05 }}
+          <FadeUp
+            index={Math.min(filtered.length, MOTION_STAGGER_MAX - 1)}
             onClick={() => setShowModal(true)}
             className="p-5 rounded-2xl cursor-pointer transition-all hover:border-yellow-500/30 flex flex-col items-center justify-center gap-3"
-            style={{ border: '1px dashed rgba(212,175,55,0.2)', background: 'rgba(212,175,55,0.02)', minHeight: 200 }}>
+            style={{ border: '1px dashed rgba(212,175,55,0.2)', background: 'rgba(212,175,55,0.02)', minHeight: 200 }}
+          >
             <div className="w-14 h-14 rounded-full flex items-center justify-center"
               style={{ background: 'rgba(212,175,55,0.1)', border: '1px solid rgba(212,175,55,0.2)' }}>
               <Plus size={24} color="#D4AF37" />
@@ -882,9 +886,10 @@ export default function ClientesPage() {
               <div className="text-sm font-bold" style={{ color: '#D4AF37' }}>Adicionar novo cliente</div>
               <div className="text-xs mt-1" style={{ color: '#555' }}>Cadastre um novo segurado</div>
             </div>
-          </motion.div>
+          </FadeUp>
         </div>
       )}
+      </TabTransition>
 
       {/* Contador */}
       <div className="mt-6 text-xs" style={{ color: '#555' }}>

@@ -36,6 +36,8 @@ import {
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { TabTransition } from '@/components/motion/TabTransition'
+import { FadeUp } from '@/components/motion/Stagger'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -504,34 +506,36 @@ export default function ContratosPage() {
       }
       subtitle="Gerados por modelo (sem IA). Personalize com IA só quando quiser."
     >
-      <div className="flex gap-2 mb-4">
-        {([
-          { id: 'contrato' as const, label: 'Contrato de honorários' },
-          { id: 'procuracao' as const, label: 'Procuração' },
-        ]).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => {
-              setAba(t.id)
-              setContrato('')
-            }}
-            className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
-            style={
-              aba === t.id
-                ? { background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }
-                : {
-                    background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
-                    color: isLight ? '#333' : '#ccc',
-                  }
-            }
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <FadeUp index={0}>
+        <div className="flex gap-2 mb-4">
+          {([
+            { id: 'contrato' as const, label: 'Contrato de honorários' },
+            { id: 'procuracao' as const, label: 'Procuração' },
+          ]).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setAba(t.id)
+                setContrato('')
+              }}
+              className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+              style={
+                aba === t.id
+                  ? { background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }
+                  : {
+                      background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+                      color: isLight ? '#333' : '#ccc',
+                    }
+              }
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </FadeUp>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+      <TabTransition tabKey={aba} className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
         {/* FORMULÁRIO ~40% */}
         <div className="lg:col-span-2">
           <GlassCard intensity={0.4} style={{ padding: 24 }}>
@@ -847,7 +851,7 @@ export default function ContratosPage() {
             )}
           </GlassCard>
         </div>
-      </div>
+      </TabTransition>
       <FeedbackToast feedback={feedback} />
     </PageContainer>
   )

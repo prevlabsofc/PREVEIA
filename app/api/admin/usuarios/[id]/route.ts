@@ -1,15 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
+import { docsLimitDoPlano } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const DOCS_LIMITS: Record<string, number> = {
-  trial: 5,
-  starter: 100,
-  plus: 200,
-  premium: 500,
-  enterprise: 999999,
+  trial: docsLimitDoPlano('trial'),
+  starter: docsLimitDoPlano('starter'),
+  plus: docsLimitDoPlano('plus'),
+  premium: docsLimitDoPlano('premium'),
+  enterprise: docsLimitDoPlano('enterprise'),
 }
 
 /**

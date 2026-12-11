@@ -1,12 +1,12 @@
 'use client'
 import { useState, useEffect, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
 import {
   Search, ExternalLink, BookmarkPlus, Trash2, Scale, Bell, RefreshCw, Loader2, BellOff,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { FadeUp } from '@/components/motion/Stagger'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { ScrollFade } from '@/components/ScrollFade'
 import { ConsultaProcessoDatajud } from '@/components/ConsultaProcessoDatajud'
@@ -392,6 +392,7 @@ Forneça:
 
       <div className="grid grid-cols-5 gap-6">
         <div className="col-span-2 space-y-4">
+          <FadeUp index={0}>
           <GlassCard intensity={0.4} style={{ padding: 24 }}>
             <h3 className="font-bold mb-4" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Buscar Processo</h3>
             <div className="space-y-3">
@@ -466,13 +467,17 @@ Forneça:
               </div>
             </div>
           </GlassCard>
+          </FadeUp>
 
+          <FadeUp index={1}>
           <GlassCard intensity={0.3} style={{ padding: 20 }}>
             <ConsultaProcessoDatajud isLight={isLight} numeroInicial={numero} />
           </GlassCard>
+          </FadeUp>
         </div>
 
         <div className="col-span-3">
+          <FadeUp index={2}>
           <GlassCard intensity={0.3} style={{ padding: 24, minHeight: 400 }}>
             <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
               <h3 className="font-bold flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
@@ -625,10 +630,12 @@ Forneça:
               </div>
             )}
           </GlassCard>
+          </FadeUp>
         </div>
       </div>
 
       <div className="mt-6">
+        <FadeUp index={3}>
         <GlassCard gold intensity={0.5} style={{ padding: 28 }}>
           <h3 className="font-bold mb-4 flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
             🧠 Análise de Processo via IA
@@ -669,16 +676,18 @@ Forneça:
             </ScrollFade>
           )}
         </GlassCard>
+        </FadeUp>
       </div>
 
       <div className="mt-6">
+        <FadeUp index={4}>
         <GlassCard intensity={0.2} style={{ padding: 20 }}>
           <h3 className="text-sm font-bold mb-3" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Acesso rápido</h3>
           <p className="text-[10px] text-gray-500 mb-3 -mt-1.5">Atalhos para os portais oficiais dos tribunais</p>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-            {TRIBUNAIS_PRINCIPAIS.map(t => (
+            {TRIBUNAIS_PRINCIPAIS.map((t, i) => (
+              <FadeUp key={t.sigla} index={Math.min(i, 11)}>
               <a
-                key={t.sigla}
                 href={t.url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -700,9 +709,11 @@ Forneça:
                 </span>
                 <ExternalLink size={10} style={{ color: '#666' }} />
               </a>
+              </FadeUp>
             ))}
           </div>
         </GlassCard>
+        </FadeUp>
       </div>
     </PageContainer>
   )

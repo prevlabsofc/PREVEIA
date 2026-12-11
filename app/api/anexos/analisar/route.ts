@@ -8,6 +8,16 @@ import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { MODELO_RAPIDO } from '@/lib/ia/models'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import {
+  ipDaRequisicao,
+  validarAnexosMensagem,
+} from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -24,7 +34,7 @@ export async function POST(req: Request) {
     const contexto = await sessaoComAcesso(req)
     if (!contexto) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 20, 60_000)) {
       return Response.json({ error: 'Muitas requisições.' }, { status: 429 })
     }
@@ -40,6 +50,31 @@ export async function POST(req: Request) {
     if (!(file instanceof File)) {
       return Response.json({ error: 'Arquivo obrigatório.' }, { status: 400 })
     }
+
+    const { data: lawyerPlan } = await contexto.sessao.supabase
+      .from('lawyers')
+      .select('plan')
+      .eq('id', contexto.sessao.user.id)
+      .maybeSingle()
+    const plan = String(lawyerPlan?.plan || 'trial')
+    const tamanhoOk = validarAnexosMensagem({
+      plan,
+      arquivos: [{ size: file.size, name: file.name }],
+    })
+    if (!tamanhoOk.ok) {
+      return Response.json(
+        { error: tamanhoOk.codigo, message: tamanhoOk.message },
+        { status: 413 },
+      )
+    }
+
+    const cota = await checarEConsumirCota({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
+      tipo: 'anexo',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const extraido = await extrairConteudoArquivo(file)
     let clientesDetectados: ReturnType<typeof validarLinhasImport> | null = null
@@ -83,7 +118,7 @@ export async function POST(req: Request) {
             : 'image/jpeg'
       const msg = await anthropic.messages.create({
         model: MODELO_RAPIDO,
-        max_tokens: 1500,
+        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
         messages: [
           {
             role: 'user',
@@ -122,7 +157,7 @@ export async function POST(req: Request) {
       const buf = Buffer.from(await file.arrayBuffer())
       const msg = await anthropic.messages.create({
         model: MODELO_RAPIDO,
-        max_tokens: 1500,
+        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
         messages: [
           {
             role: 'user',
@@ -160,7 +195,7 @@ export async function POST(req: Request) {
     } else if (paraIa.texto && pergunta) {
       const msg = await anthropic.messages.create({
         model: MODELO_RAPIDO,
-        max_tokens: 1500,
+        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
         messages: [
           {
             role: 'user',

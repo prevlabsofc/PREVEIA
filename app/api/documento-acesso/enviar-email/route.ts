@@ -84,16 +84,22 @@ export async function POST(req: Request) {
 </html>`
 
   try {
+    const { logResendError, resendFromEmail } = await import('@/lib/resend-from')
     const resend = new Resend(apiKey)
-    await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL || 'noreply@marple.com.br',
+    const { error } = await resend.emails.send({
+      from: resendFromEmail(),
       to,
       subject: `Acesso ao documento — ${title}`,
       html,
     })
+    if (error) {
+      const motivo = logResendError('documento-acesso/enviar-email', error)
+      return Response.json({ ok: false, aviso: `E-mail não foi enviado: ${motivo}`, error: motivo })
+    }
     return Response.json({ ok: true })
   } catch (e) {
-    console.error('[documento-acesso/enviar-email]', e)
-    return Response.json({ error: 'falha_email' }, { status: 500 })
+    const { logResendError } = await import('@/lib/resend-from')
+    const motivo = logResendError('documento-acesso/enviar-email', e)
+    return Response.json({ ok: false, aviso: `E-mail não foi enviado: ${motivo}`, error: motivo })
   }
 }

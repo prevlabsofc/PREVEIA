@@ -1,0 +1,94 @@
+'use client'
+
+import Link from 'next/link'
+import { MapPin } from 'lucide-react'
+import { FadeUp } from '@/components/motion/Stagger'
+import { MOTION_STAGGER_MAX } from '@/lib/motion'
+import { pathPerfilAdvogado } from '@/lib/slug-advogado'
+
+type Adv = {
+  id: string
+  name: string
+  oab_number: string
+  oab_uf: string
+  specialty?: string | null
+  office_name?: string | null
+  city?: string | null
+  state?: string | null
+  logo_url?: string | null
+}
+
+export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {advogados.map((adv, i) => (
+        <FadeUp key={adv.id} index={Math.min(i, MOTION_STAGGER_MAX - 1)}>
+          <Link
+            href={pathPerfilAdvogado(adv.name, adv.oab_number)}
+            className="block p-5 rounded-2xl transition-all hover:scale-[1.02]"
+            style={{
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              backdropFilter: 'blur(10px)',
+            }}
+          >
+            <div className="flex items-start gap-3 mb-3">
+              <div
+                className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden"
+                style={{
+                  background: adv.logo_url
+                    ? '#fff'
+                    : 'linear-gradient(135deg, #D4AF37, #B8941F)',
+                }}
+              >
+                {adv.logo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={adv.logo_url}
+                    alt={adv.name}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  <span className="text-black font-black text-sm">
+                    {adv.name
+                      ?.split(' ')
+                      .map((w: string) => w[0])
+                      .slice(0, 2)
+                      .join('')}
+                  </span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">{adv.name}</h3>
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded-full"
+                  style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
+                >
+                  OAB/{adv.oab_uf} {adv.oab_number}
+                </span>
+              </div>
+            </div>
+            {adv.specialty && (
+              <p className="text-xs text-gray-400 mb-1">📚 {adv.specialty}</p>
+            )}
+            {adv.office_name && (
+              <p className="text-xs text-gray-500 mb-1">🏛 {adv.office_name}</p>
+            )}
+            {(adv.city || adv.state) && (
+              <div className="flex items-center gap-1 text-[10px] text-gray-600">
+                <MapPin size={10} /> {[adv.city, adv.state].filter(Boolean).join(' — ')}
+              </div>
+            )}
+            <div
+              className="mt-3 pt-3 flex items-center justify-between"
+              style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}
+            >
+              <span className="text-[10px] text-gray-600">Ver perfil completo</span>
+              <span style={{ color: '#D4AF37' }}>→</span>
+            </div>
+          </Link>
+        </FadeUp>
+      ))}
+    </div>
+  )
+}

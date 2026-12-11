@@ -13,6 +13,12 @@ import {
 } from '@/lib/modelos-pessoais/repositorio'
 import { montarMapaVariaveis } from '@/lib/modelos/substituir'
 import { revisarDadosPeticao } from '@/lib/ia/revisao-pre-geracao'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,7 +32,7 @@ export async function POST(
     const contexto = await sessaoComAcesso(req)
     if (!contexto) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(`mp-gerar:${ip}`, 30, 60000)) {
       return Response.json({ error: 'Muitas requisições.' }, { status: 429 })
     }
@@ -34,6 +40,15 @@ export async function POST(
     const { id } = await ctx.params
     const { sessao, acesso } = contexto
     const { supabase, user } = sessao
+
+    // Mesma cota de petição (mesmo sem chamada à IA)
+    const cota = await checarEConsumirCota({
+      userId: user.id,
+      officeId: acesso.officeId,
+      tipo: 'peticao',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const body = (await req.json()) as {
       clientId?: string

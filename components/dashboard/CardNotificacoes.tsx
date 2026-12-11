@@ -31,6 +31,7 @@ function iconeTipo(n: NotificationRow) {
   if (
     n.type === 'invite_accepted' ||
     n.type === 'office_joined' ||
+    n.type === 'office_invite' ||
     n.type === 'role_changed'
   ) {
     return Users

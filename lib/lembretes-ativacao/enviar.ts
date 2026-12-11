@@ -1,9 +1,8 @@
 import { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { logResendError, resendFromEmail } from '@/lib/resend-from'
 import { htmlLembreteAtivacao, primeiroNomeDe } from './template'
 import type { LembreteCandidato } from './tipos'
-
-const FROM = 'Marple <contato@marple.com.br>'
 
 export async function enviarLembrete(
   db: SupabaseClient,
@@ -24,7 +23,7 @@ export async function enviarLembrete(
 
   const resend = new Resend(apiKey)
   const { data, error } = await resend.emails.send({
-    from: process.env.RESEND_FROM_LEMBRETES || FROM,
+    from: resendFromEmail(process.env.RESEND_FROM_LEMBRETES || 'Marple <contato@marple.com.br>'),
     to: cand.email,
     subject: cand.subject,
     html,
@@ -35,7 +34,7 @@ export async function enviarLembrete(
     ],
   })
 
-  if (error) return { ok: false, erro: error.message || 'falha Resend' }
+  if (error) return { ok: false, erro: logResendError('lembretes-ativacao', error) }
 
   const resendId = data?.id || null
   const { error: insErr } = await db.from('email_lembretes').insert({

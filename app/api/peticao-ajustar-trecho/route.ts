@@ -3,12 +3,20 @@ import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { MODELO_PRINCIPAL } from '@/lib/ia/models'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
  * Regenera SÓ o trecho selecionado (parágrafo/seção), com contexto mínimo.
+ * Consome MENSAGEM (não petição).
  */
 export async function POST(req: Request) {
   try {
@@ -17,13 +25,21 @@ export async function POST(req: Request) {
       return Response.json({ error: 'unauthorized' }, { status: 401 })
     }
 
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 40, 60000)) {
       return Response.json(
         { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
         { status: 429 },
       )
     }
+
+    const cota = await checarEConsumirCota({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
+      tipo: 'mensagem',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const body = await req.json()
     const trecho = String(body.trecho || '').trim()
@@ -41,7 +57,7 @@ export async function POST(req: Request) {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
     const res = await anthropic.messages.create({
       model: MODELO_PRINCIPAL,
-      max_tokens: 1200,
+      max_tokens: LIMITES_CHAMADA.maxTokensTrecho,
       messages: [
         {
           role: 'user',

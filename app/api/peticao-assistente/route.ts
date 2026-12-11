@@ -1,6 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
+import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { MODELO_RAPIDO } from '@/lib/ia/models'
+import {
+  checarEConsumirCota,
+  respostaCotaEsgotada,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -31,13 +39,26 @@ Regras:
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get('x-forwarded-for') || 'unknown'
+    const contexto = await sessaoComAcesso(req)
+    if (!contexto) {
+      return Response.json({ error: 'unauthorized' }, { status: 401 })
+    }
+
+    const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 20, 60000)) {
       return Response.json(
         { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
         { status: 429 },
       )
     }
+
+    const cota = await checarEConsumirCota({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
+      tipo: 'mensagem',
+      ip,
+    })
+    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
     const body = await req.json()
     const mensagem = String(body.mensagem || '').trim()
@@ -77,7 +98,7 @@ ${mensagem}`
 
     const result = await anthropic.messages.create({
       model: MODELO_RAPIDO,
-      max_tokens: 4000,
+      max_tokens: LIMITES_CHAMADA.maxTokensTrecho,
       system: SYSTEM,
       messages,
     })

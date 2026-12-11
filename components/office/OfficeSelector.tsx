@@ -6,7 +6,14 @@ import { Building2, Check, ChevronDown } from 'lucide-react'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { ALL_OFFICES_ID, pageSupportsAllOffices } from '@/lib/office-scope'
 
-export function OfficeSelector({ isLight }: { isLight: boolean }) {
+export function OfficeSelector({
+  isLight,
+  /** Em telas menores que o breakpoint, mostra só o ícone. */
+  compactBelow,
+}: {
+  isLight: boolean
+  compactBelow?: 'md' | 'lg' | 'xl'
+}) {
   const pathname = usePathname()
   const {
     loading,
@@ -49,22 +56,36 @@ export function OfficeSelector({ isLight }: { isLight: boolean }) {
   const showAll =
     pageSupportsAllOffices(pathname) && (accessible.length >= 2 || isMatrizGestor)
 
+  const labelHideCls =
+    compactBelow === 'xl'
+      ? 'hidden xl:inline'
+      : compactBelow === 'lg'
+        ? 'hidden lg:inline'
+        : compactBelow === 'md'
+          ? 'hidden md:inline'
+          : ''
+
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative flex-shrink-0">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium max-w-[200px]"
+        className="marple-office-selector flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium max-w-[200px] whitespace-nowrap"
         style={{
           background: isLight ? '#F5F5F5' : 'rgba(255,255,255,0.04)',
           border: isLight ? '1px solid #E8E8E8' : '1px solid rgba(212,175,55,0.2)',
           color: title,
         }}
-        aria-label="Trocar escritório"
+        aria-label={`Trocar escritório: ${label}`}
+        title={label}
       >
         <Building2 size={14} color="#D4AF37" className="flex-shrink-0" />
-        <span className="truncate">{label}</span>
-        <ChevronDown size={14} style={{ color: muted }} className="flex-shrink-0" />
+        <span className={`truncate ${labelHideCls}`}>{label}</span>
+        <ChevronDown
+          size={14}
+          style={{ color: muted }}
+          className={`flex-shrink-0 ${labelHideCls}`}
+        />
       </button>
 
       {open && (
