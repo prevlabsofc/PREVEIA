@@ -1,8 +1,9 @@
 'use client'
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Users, Copy, Plus, Check, Crown, Link2, FileText, UserCheck, TrendingUp, ShieldCheck, ChevronRight, RefreshCw } from 'lucide-react'
+import { Users, Copy, Plus, Check, Crown, Link2, FileText, UserCheck, TrendingUp, ShieldCheck, ChevronRight, RefreshCw, X, Zap } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { MetricaDetalheModal, type MetricaTipo } from '@/components/equipe/MetricaDetalheModal'
@@ -132,6 +133,13 @@ export default function EquipePage() {
     void load()
   }, [officeIds.join(',')])
 
+  const [limiteUsuariosMsg, setLimiteUsuariosMsg] = useState<{
+    message: string
+    upgradeNome?: string
+    usados?: number
+    limite?: number
+  } | null>(null)
+
   async function gerarConvite() {
     if (!me?.office_id) return
     setGenerating(true)
@@ -142,7 +150,21 @@ export default function EquipePage() {
         body: JSON.stringify({ officeId: me.office_id, tipo: 'link' }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Falha ao gerar convite')
+      if (!res.ok) {
+        if (
+          data.codigo === 'limite_usuarios_plano' ||
+          data.error === 'limite_usuarios_plano'
+        ) {
+          setLimiteUsuariosMsg({
+            message: data.message || 'Limite de usuários do plano atingido.',
+            upgradeNome: data.upgradeNome || 'Médio',
+            usados: data.usados,
+            limite: data.limite,
+          })
+          return
+        }
+        throw new Error(data.message || data.error || 'Falha ao gerar convite')
+      }
       setInviteCode(data.code || '')
       setInviteExpiresAt(data.expires_at || null)
       setInviteNowMs(Date.now())
@@ -438,6 +460,56 @@ export default function EquipePage() {
         membros={membrosDetalhe}
         onClose={() => setMetricaAberta(null)}
       />
+
+      {limiteUsuariosMsg && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)' }}
+          onClick={() => setLimiteUsuariosMsg(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl p-5"
+            style={{
+              background: isLight ? '#fff' : '#141414',
+              border: '1px solid rgba(212,175,55,0.35)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <h2 className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                Limite de usuários do plano
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLimiteUsuariosMsg(null)}
+                className="p-1 rounded-lg"
+                style={{ color: '#888' }}
+                aria-label="Fechar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-sm mb-2" style={{ color: isLight ? '#5E5E5E' : '#CCC' }}>
+              {limiteUsuariosMsg.message}
+            </p>
+            {typeof limiteUsuariosMsg.usados === 'number' &&
+              typeof limiteUsuariosMsg.limite === 'number' && (
+                <p className="text-xs mb-4" style={{ color: '#888' }}>
+                  Assentos: {limiteUsuariosMsg.usados}/{limiteUsuariosMsg.limite}
+                </p>
+              )}
+            <Link
+              href="/assinatura"
+              className="btn-gold flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold"
+              onClick={() => setLimiteUsuariosMsg(null)}
+            >
+              <Zap size={13} /> Upgrade para {limiteUsuariosMsg.upgradeNome || 'Médio'}
+            </Link>
+          </div>
+        </div>
+      )}
     </PageContainer>
   )
 }

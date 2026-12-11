@@ -284,7 +284,9 @@ export function PeticaoFormStepView({
       <div className="peticao-form w-full">
         <FormSection title="Resumo — conferir antes de gerar">
           {done ? (
-            <span className="text-xs" style={{ color: '#888' }}>Petição enviada para geração</span>
+            <span className="text-xs" style={{ color: '#888' }}>
+              {data.enviada ? 'Petição enviada para geração' : 'Conferido'}
+            </span>
           ) : (
             <div className="space-y-2">
               <p className="text-[11px]" style={{ color: '#888' }}>

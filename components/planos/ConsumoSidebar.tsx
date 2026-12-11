@@ -17,16 +17,21 @@ type Props = {
 
 export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const [consumo, setConsumo] = useState<ConsumoApi | null>(null)
+  const [consumoIndisponivel, setConsumoIndisponivel] = useState(false)
   const modal = useLimiteCotaModal()
 
   const carregar = useCallback(async () => {
     try {
       const res = await fetch('/api/consumo')
-      if (!res.ok) return
+      if (!res.ok) {
+        setConsumoIndisponivel(true)
+        return
+      }
       const data = (await res.json()) as ConsumoApi
       setConsumo(data)
+      setConsumoIndisponivel(false)
     } catch {
-      /* ignore */
+      setConsumoIndisponivel(true)
     }
   }, [])
 
@@ -64,8 +69,14 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
       modal.abrirDeErro({
         codigo: 'cota_esgotada',
         tipo: consumo.aviso100[0]!,
-        message: `Você atingiu 100% do limite de ${consumo.aviso100[0]}.`,
+        message:
+          consumo.escopoCota === 'office'
+            ? `O escritório atingiu 100% do limite de ${consumo.aviso100[0]}.`
+            : `Você atingiu 100% do limite de ${consumo.aviso100[0]}.`,
         podeComprarPacote: consumo.podeComprarPacote,
+        escopoCota: consumo.escopoCota,
+        usado: consumo.peticoes?.usado,
+        limite: consumo.peticoes?.limite,
       })
     } else if (
       consumo.aviso80.length &&
@@ -149,10 +160,17 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
         </div>
 
         <div className="text-[10px] mb-1 leading-relaxed" style={{ color: '#999' }}>
-          Petições {pet?.usado ?? '—'} de {pet?.limite ?? '—'}
-          {' · '}
-          Mensagens {msg?.usado ?? '—'} de {msg?.limite ?? '—'}
-          {trialLine ? ` · ${trialLine}` : ''}
+          {consumoIndisponivel && !consumo ? (
+            'Consumo indisponível'
+          ) : (
+            <>
+              {consumo?.escopoCota === 'office' ? 'Escritório' : 'Você'}:{' '}
+              {pet?.usado ?? '—'}/{pet?.limite ?? '—'} petições
+              {' · '}
+              {msg?.usado ?? '—'}/{msg?.limite ?? '—'} mensagens
+              {trialLine ? ` · ${trialLine}` : ''}
+            </>
+          )}
         </div>
 
         <div

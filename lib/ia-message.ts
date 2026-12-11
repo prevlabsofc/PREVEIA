@@ -110,6 +110,11 @@ export type IaToolCard =
         mensagem?: string
       }
     }
+  | {
+      kind: 'erro_cota'
+      prompt: string
+      status?: 'active' | 'done'
+    }
 
 export type IaMessage = {
   role: 'user' | 'assistant'

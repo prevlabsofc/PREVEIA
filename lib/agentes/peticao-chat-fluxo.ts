@@ -50,6 +50,8 @@ export type PeticaoFormStepData = {
   /** Dados extraídos de texto livre para conferência. */
   prefillFromText?: Record<string, string>
   error?: string
+  /** true só após /api/gerar-documento responder sucesso. */
+  enviada?: boolean
 }
 
 export type ChecklistItem = {

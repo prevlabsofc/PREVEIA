@@ -4,7 +4,11 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, X, Zap } from 'lucide-react'
-import { TIPO_COTA_LABEL, type TipoCota } from '@/lib/planos/limites'
+import {
+  TIPO_COTA_LABEL,
+  type EscopoCota,
+  type TipoCota,
+} from '@/lib/planos/limites'
 
 export type LimiteModalPayload = {
   codigo: string
@@ -14,6 +18,7 @@ export type LimiteModalPayload = {
   limite?: number
   label?: string
   podeComprarPacote?: boolean
+  escopoCota?: EscopoCota
 }
 
 type Props = {
@@ -103,7 +108,9 @@ export function LimiteCotaModal({
             {typeof payload.usado === 'number' &&
               typeof payload.limite === 'number' && (
                 <p className="text-xs mb-4" style={{ color: '#888' }}>
-                  Uso: {payload.usado} de {payload.limite}
+                  {payload.escopoCota === 'office' ? 'Escritório' : 'Você'}:{' '}
+                  {payload.usado}/{payload.limite}{' '}
+                  {(payload.label || label).toLowerCase()}
                 </p>
               )}
 
@@ -212,6 +219,7 @@ export function useLimiteCotaModal() {
       limite: err.limite,
       label: err.label,
       podeComprarPacote: err.podeComprarPacote,
+      escopoCota: err.escopoCota,
     })
     setOpen(true)
     return true

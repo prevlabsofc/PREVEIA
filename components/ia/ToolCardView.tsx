@@ -21,6 +21,7 @@ export type ToolCardHandlers = {
   onUsarModeloPessoal?: (opts: { modeloId?: string | null; abrirUpload?: boolean }) => void
   onAbrirImportClientes?: (card: Extract<IaToolCard, { kind: 'importar_clientes' }>) => void
   onCancelarImportClientes?: () => void
+  onTentarNovamenteCota?: () => void
 }
 
 export function ToolCardView({
@@ -538,6 +539,30 @@ export function ToolCardView({
           >
             Ver clientes importados →
           </Link>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'erro_cota') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Cota indisponível" done={done}>
+        <p className="text-xs mb-3" style={{ color: isLight ? '#991B1B' : '#FCA5A5' }}>
+          {card.prompt ||
+            'Não consegui verificar sua cota agora. Tente de novo em instantes.'}
+        </p>
+        {!done && (
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+            style={{
+              background: 'var(--form-btn-primary-bg, #D9A21B)',
+              color: 'var(--form-btn-primary-text, #18213A)',
+            }}
+            onClick={() => handlers.onTentarNovamenteCota?.()}
+          >
+            Tentar novamente
+          </button>
         )}
       </PeticaoChatCard>
     )

@@ -43,14 +43,37 @@ export async function GET(req: Request) {
   }
 
   const ids = (lawyers || []).map((l) => l.id)
-  const { data: usos } = await admin
+  const officeIds = Array.from(
+    new Set(
+      (lawyers || [])
+        .map((l) => l.office_id as string | null)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  )
+
+  const { data: usosUser } = await admin
     .from('cota_uso')
-    .select('user_id, peticoes, mensagens, anexos, contratos_ia')
+    .select('user_id, office_id, escopo, peticoes, mensagens, anexos, contratos_ia')
     .eq('periodo', periodo)
+    .eq('escopo', 'user')
     .in('user_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000'])
 
+  const { data: usosOffice } = officeIds.length
+    ? await admin
+        .from('cota_uso')
+        .select(
+          'user_id, office_id, escopo, peticoes, mensagens, anexos, contratos_ia',
+        )
+        .eq('periodo', periodo)
+        .eq('escopo', 'office')
+        .in('office_id', officeIds)
+    : { data: [] as Array<Record<string, unknown>> }
+
   const usoMap = new Map(
-    (usos || []).map((u) => [u.user_id as string, u]),
+    (usosUser || []).map((u) => [u.user_id as string, u]),
+  )
+  const usoOfficeMap = new Map(
+    (usosOffice || []).map((u) => [u.office_id as string, u]),
   )
 
   const { data: pacotes } = await admin
@@ -69,7 +92,10 @@ export async function GET(req: Request) {
   const rows = (lawyers || []).map((l) => {
     const plan = normalizarPlano(l.plan)
     const limites = limitesDoPlano(plan)
-    const uso = usoMap.get(l.id)
+    const escopo = limites.escopoCota
+    const usoUser = usoMap.get(l.id)
+    const usoOffice = l.office_id ? usoOfficeMap.get(l.office_id) : undefined
+    const uso = escopo === 'office' ? usoOffice || usoUser : usoUser
     const peticoesUsado =
       plan === 'trial'
         ? Number(l.docs_trial_used) || 0
@@ -94,6 +120,7 @@ export async function GET(req: Request) {
       email: l.email,
       plan,
       planNome: LIMITES_POR_PLANO[plan].nome,
+      escopoCota: escopo,
       officeId: l.office_id,
       status: l.status,
       trialExpiresAt: l.trial_expires_at,
@@ -109,7 +136,13 @@ export async function GET(req: Request) {
   const pertoDoLimite = rows.filter((r) => r.pertoDoLimite)
   const offices = new Map<
     string,
-    { officeId: string; membros: number; perto: number; peticoes: number }
+    {
+      officeId: string
+      membros: number
+      perto: number
+      peticoes: number
+      escopoCota: string
+    }
   >()
   for (const r of rows) {
     if (!r.officeId) continue
@@ -118,10 +151,17 @@ export async function GET(req: Request) {
       membros: 0,
       perto: 0,
       peticoes: 0,
+      escopoCota: r.escopoCota,
     }
     cur.membros += 1
     if (r.pertoDoLimite) cur.perto += 1
-    cur.peticoes += r.peticoes.usado
+    // Cota office: não soma N vezes o mesmo contador compartilhado
+    if (r.escopoCota === 'office') {
+      cur.peticoes = r.peticoes.usado
+      cur.escopoCota = 'office'
+    } else {
+      cur.peticoes += r.peticoes.usado
+    }
     offices.set(r.officeId, cur)
   }
 

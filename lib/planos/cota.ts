@@ -1,6 +1,10 @@
 /**
  * Função única de servidor: checa e consome cota ANTES de qualquer chamada à IA
  * (ou geração de petição por modelo pessoal).
+ *
+ * Escopo por plano (lib/planos/limites.ts → escopoCota):
+ * - office (Médio/Enterprise): cota compartilhada pela assinatura (office_id raiz)
+ * - user (demais): cota individual
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -12,6 +16,7 @@ import {
   limitesDoPlano,
   normalizarPlano,
   periodoAtualYm,
+  type EscopoCota,
   type TipoCota,
 } from '@/lib/planos/limites'
 import {
@@ -30,6 +35,7 @@ export type CotaCodigoErro =
   | 'trial_ip_limite'
   | 'usuario_suspenso'
   | 'config_ausente'
+  | 'cota_indisponivel'
 
 export type CotaConsumoResumo = {
   peticoes: { usado: number; limite: number; pacoteExtra: number }
@@ -38,6 +44,8 @@ export type CotaConsumoResumo = {
   contratos_ia: { usado: number; limite: number; pacoteExtra: number }
   plan: string
   planNome: string
+  escopoCota: EscopoCota
+  officeIdCota: string | null
   trialExpiresAt: string | null
   trialDiasRestantes: number | null
   trialExpirado: boolean
@@ -106,31 +114,212 @@ type UsoRow = {
   contratos_ia: number
 }
 
+type ContextoCota = {
+  plan: string
+  planId: ReturnType<typeof normalizarPlano>
+  escopo: EscopoCota
+  officeIdCota: string | null
+  officeIdAtual: string | null
+}
+
 async function carregarLawyer(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<LawyerRow | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('lawyers')
     .select(
       'id, plan, status, email, office_id, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin',
     )
     .eq('id', userId)
     .maybeSingle()
+  if (error) {
+    console.error('[cota] lawyers select:', error.message, error.code)
+    return null
+  }
   return (data as LawyerRow) || null
+}
+
+/** Como carregarLawyer, mas propaga erro do Supabase (para /api/consumo). */
+async function carregarLawyerOuErro(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<LawyerRow> {
+  const { data, error } = await supabase
+    .from('lawyers')
+    .select(
+      'id, plan, status, email, office_id, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin',
+    )
+    .eq('id', userId)
+    .maybeSingle()
+  if (error) {
+    throw Object.assign(new Error(error.message), {
+      code: error.code,
+      codigo: 'cota_indisponivel',
+    })
+  }
+  if (!data) {
+    throw Object.assign(new Error('Perfil do advogado não encontrado.'), {
+      code: 'PGRST116',
+      codigo: 'consumo_indisponivel',
+    })
+  }
+  return data as LawyerRow
+}
+
+/** Resolve office_id da assinatura (matriz): filial → parent_office_id. */
+export async function resolverOfficeAssinatura(
+  supabase: SupabaseClient,
+  officeId: string | null | undefined,
+): Promise<string | null> {
+  if (!officeId) return null
+  const { data } = await supabase
+    .from('offices')
+    .select('id, parent_office_id')
+    .eq('id', officeId)
+    .maybeSingle()
+  if (!data) return officeId
+  return (data.parent_office_id as string) || (data.id as string)
+}
+
+/**
+ * Plano efetivo + escopo: se o escritório da assinatura tem plano com
+ * escopoCota=office (ex.: Médio), todos os membros compartilham essa cota.
+ */
+async function resolverContextoCota(
+  supabase: SupabaseClient,
+  lawyer: LawyerRow,
+  officeIdOpt?: string | null,
+): Promise<ContextoCota> {
+  const officeIdAtual = officeIdOpt ?? lawyer.office_id
+  const officeIdRaiz = await resolverOfficeAssinatura(supabase, officeIdAtual)
+
+  let planAssinatura = String(lawyer.plan || 'trial')
+
+  if (officeIdRaiz) {
+    const { data: office } = await supabase
+      .from('offices')
+      .select('owner_id')
+      .eq('id', officeIdRaiz)
+      .maybeSingle()
+
+    const ownerId = (office?.owner_id as string) || null
+    if (ownerId) {
+      const { data: owner } = await supabase
+        .from('lawyers')
+        .select('plan')
+        .eq('id', ownerId)
+        .maybeSingle()
+      if (owner?.plan && limitesDoPlano(owner.plan).escopoCota === 'office') {
+        planAssinatura = String(owner.plan)
+      }
+    }
+
+    if (limitesDoPlano(lawyer.plan).escopoCota === 'office') {
+      planAssinatura = String(lawyer.plan || planAssinatura)
+    }
+  }
+
+  let planId = normalizarPlano(planAssinatura)
+  let limites = LIMITES_POR_PLANO[planId]
+  let escopo: EscopoCota = limites.escopoCota
+
+  if (escopo === 'office' && !officeIdRaiz) {
+    escopo = 'user'
+    planAssinatura = String(lawyer.plan || 'trial')
+    planId = normalizarPlano(planAssinatura)
+    limites = LIMITES_POR_PLANO[planId]
+  }
+
+  return {
+    plan: planAssinatura,
+    planId,
+    escopo,
+    officeIdCota: escopo === 'office' ? officeIdRaiz : officeIdAtual,
+    officeIdAtual,
+  }
 }
 
 async function garantirUsoMensal(
   supabase: SupabaseClient,
-  userId: string,
-  officeId: string | null,
+  ctx: ContextoCota,
   periodo: string,
+  userId: string,
 ): Promise<UsoRow> {
+  const zero: UsoRow = {
+    peticoes: 0,
+    mensagens: 0,
+    anexos: 0,
+    contratos_ia: 0,
+  }
+
+  if (ctx.escopo === 'office') {
+    if (!ctx.officeIdCota) return zero
+
+    const { data: existing } = await supabase
+      .from('cota_uso')
+      .select('peticoes, mensagens, anexos, contratos_ia')
+      .eq('periodo', periodo)
+      .eq('escopo', 'office')
+      .eq('office_id', ctx.officeIdCota)
+      .maybeSingle()
+
+    if (existing) {
+      return {
+        peticoes: Number(existing.peticoes) || 0,
+        mensagens: Number(existing.mensagens) || 0,
+        anexos: Number(existing.anexos) || 0,
+        contratos_ia: Number(existing.contratos_ia) || 0,
+      }
+    }
+
+    const { data: inserted, error } = await supabase
+      .from('cota_uso')
+      .insert({
+        user_id: null,
+        office_id: ctx.officeIdCota,
+        periodo,
+        escopo: 'office',
+        peticoes: 0,
+        mensagens: 0,
+        anexos: 0,
+        contratos_ia: 0,
+      })
+      .select('peticoes, mensagens, anexos, contratos_ia')
+      .maybeSingle()
+
+    if (error) {
+      const { data: again } = await supabase
+        .from('cota_uso')
+        .select('peticoes, mensagens, anexos, contratos_ia')
+        .eq('periodo', periodo)
+        .eq('escopo', 'office')
+        .eq('office_id', ctx.officeIdCota)
+        .maybeSingle()
+      if (again) {
+        return {
+          peticoes: Number(again.peticoes) || 0,
+          mensagens: Number(again.mensagens) || 0,
+          anexos: Number(again.anexos) || 0,
+          contratos_ia: Number(again.contratos_ia) || 0,
+        }
+      }
+    }
+
+    return {
+      peticoes: Number(inserted?.peticoes) || 0,
+      mensagens: Number(inserted?.mensagens) || 0,
+      anexos: Number(inserted?.anexos) || 0,
+      contratos_ia: Number(inserted?.contratos_ia) || 0,
+    }
+  }
+
   const { data: existing } = await supabase
     .from('cota_uso')
     .select('peticoes, mensagens, anexos, contratos_ia')
-    .eq('user_id', userId)
     .eq('periodo', periodo)
+    .eq('escopo', 'user')
+    .eq('user_id', userId)
     .maybeSingle()
 
   if (existing) {
@@ -146,8 +335,9 @@ async function garantirUsoMensal(
     .from('cota_uso')
     .insert({
       user_id: userId,
-      office_id: officeId,
+      office_id: ctx.officeIdAtual,
       periodo,
+      escopo: 'user',
       peticoes: 0,
       mensagens: 0,
       anexos: 0,
@@ -157,12 +347,12 @@ async function garantirUsoMensal(
     .maybeSingle()
 
   if (error) {
-    // Race: outra request inseriu
     const { data: again } = await supabase
       .from('cota_uso')
       .select('peticoes, mensagens, anexos, contratos_ia')
-      .eq('user_id', userId)
       .eq('periodo', periodo)
+      .eq('escopo', 'user')
+      .eq('user_id', userId)
       .maybeSingle()
     if (again) {
       return {
@@ -184,16 +374,26 @@ async function garantirUsoMensal(
 
 async function pacotesRestantes(
   supabase: SupabaseClient,
-  userId: string,
-  tipo: TipoCota,
+  opts: {
+    userId: string
+    escopo: EscopoCota
+    officeIdCota: string | null
+    tipo: TipoCota
+  },
 ): Promise<number> {
-  const { data } = await supabase
+  let q = supabase
     .from('cota_pacotes')
     .select('quantidade_restante')
-    .eq('user_id', userId)
-    .eq('tipo', tipo)
+    .eq('tipo', opts.tipo)
     .gt('quantidade_restante', 0)
 
+  if (opts.escopo === 'office' && opts.officeIdCota) {
+    q = q.eq('escopo', 'office').eq('office_id', opts.officeIdCota)
+  } else {
+    q = q.eq('user_id', opts.userId)
+  }
+
+  const { data } = await q
   return (data || []).reduce(
     (acc, row) => acc + (Number(row.quantidade_restante) || 0),
     0,
@@ -202,19 +402,30 @@ async function pacotesRestantes(
 
 async function consumirPacote(
   supabase: SupabaseClient,
-  userId: string,
-  tipo: TipoCota,
-  qtd = 1,
+  opts: {
+    userId: string
+    escopo: EscopoCota
+    officeIdCota: string | null
+    tipo: TipoCota
+    qtd?: number
+  },
 ): Promise<boolean> {
-  const { data: rows } = await supabase
+  const qtd = opts.qtd ?? 1
+  let q = supabase
     .from('cota_pacotes')
     .select('id, quantidade_restante')
-    .eq('user_id', userId)
-    .eq('tipo', tipo)
+    .eq('tipo', opts.tipo)
     .gt('quantidade_restante', 0)
     .order('created_at', { ascending: true })
     .limit(1)
 
+  if (opts.escopo === 'office' && opts.officeIdCota) {
+    q = q.eq('escopo', 'office').eq('office_id', opts.officeIdCota)
+  } else {
+    q = q.eq('user_id', opts.userId)
+  }
+
+  const { data: rows } = await q
   const row = rows?.[0]
   if (!row) return false
 
@@ -230,6 +441,8 @@ async function consumirPacote(
 
 function montarResumo(opts: {
   plan: string
+  escopo: EscopoCota
+  officeIdCota: string | null
   trialExpiresAt: string | null
   uso: UsoRow
   peticoesUsadoEfetivo: number
@@ -242,29 +455,24 @@ function montarResumo(opts: {
     opts.trialExpiresAt != null &&
     new Date(opts.trialExpiresAt).getTime() <= Date.now()
 
-  const peticoesLimite = limites.peticoes + opts.pacotes.peticao
-  const mensagensLimite = limites.mensagens + opts.pacotes.mensagem
-  const anexosLimite = limites.anexos + opts.pacotes.anexo
-  const contratosLimite = limites.contratosIa + opts.pacotes.contrato_ia
-
   const peticoes = {
     usado: opts.peticoesUsadoEfetivo,
-    limite: peticoesLimite,
+    limite: limites.peticoes + opts.pacotes.peticao,
     pacoteExtra: opts.pacotes.peticao,
   }
   const mensagens = {
     usado: opts.uso.mensagens,
-    limite: mensagensLimite,
+    limite: limites.mensagens + opts.pacotes.mensagem,
     pacoteExtra: opts.pacotes.mensagem,
   }
   const anexos = {
     usado: opts.uso.anexos,
-    limite: anexosLimite,
+    limite: limites.anexos + opts.pacotes.anexo,
     pacoteExtra: opts.pacotes.anexo,
   }
   const contratos_ia = {
     usado: opts.uso.contratos_ia,
-    limite: contratosLimite,
+    limite: limites.contratosIa + opts.pacotes.contrato_ia,
     pacoteExtra: opts.pacotes.contrato_ia,
   }
 
@@ -289,6 +497,8 @@ function montarResumo(opts: {
     contratos_ia,
     plan: planId,
     planNome: LIMITES_POR_PLANO[planId].nome,
+    escopoCota: opts.escopo,
+    officeIdCota: opts.officeIdCota,
     trialExpiresAt: opts.trialExpiresAt,
     trialDiasRestantes: diasRestantes(opts.trialExpiresAt),
     trialExpirado,
@@ -299,39 +509,64 @@ function montarResumo(opts: {
   }
 }
 
+async function carregarPacotes(
+  supabase: SupabaseClient,
+  userId: string,
+  ctx: ContextoCota,
+): Promise<Record<TipoCota, number>> {
+  const tipos: TipoCota[] = ['peticao', 'mensagem', 'anexo', 'contrato_ia']
+  const out = {} as Record<TipoCota, number>
+  for (const tipo of tipos) {
+    out[tipo] = await pacotesRestantes(supabase, {
+      userId,
+      escopo: ctx.escopo,
+      officeIdCota: ctx.officeIdCota,
+      tipo,
+    })
+  }
+  return out
+}
+
 export async function obterConsumoCota(opts: {
   userId: string
   officeId?: string | null
+  /** Se true, propaga erro real do Supabase em vez de retornar null. */
+  throwOnError?: boolean
 }): Promise<CotaConsumoResumo | null> {
   const supabase = adminClient()
-  if (!supabase) return null
+  if (!supabase) {
+    console.error(
+      '[cota] config ausente: NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY',
+    )
+    if (opts.throwOnError) {
+      throw Object.assign(new Error('Configuração do servidor incompleta (Supabase).'), {
+        code: 'config_ausente',
+        codigo: 'config_ausente',
+      })
+    }
+    return null
+  }
 
-  const lawyer = await carregarLawyer(supabase, opts.userId)
+  const lawyer = opts.throwOnError
+    ? await carregarLawyerOuErro(supabase, opts.userId)
+    : await carregarLawyer(supabase, opts.userId)
   if (!lawyer) return null
 
-  const plan = String(lawyer.plan || 'trial')
-  const limites = limitesDoPlano(plan)
+  const ctx = await resolverContextoCota(supabase, lawyer, opts.officeId)
   const periodo = periodoAtualYm()
-  const uso = await garantirUsoMensal(
-    supabase,
-    opts.userId,
-    opts.officeId ?? lawyer.office_id,
-    periodo,
-  )
+  const uso = await garantirUsoMensal(supabase, ctx, periodo, opts.userId)
+  const limites = limitesDoPlano(ctx.plan)
 
-  const peticoesUsado = limites.peticoesLifetimeTime
+  const peticoesUsado = limites.peticoesLifeTime
     ? Number(lawyer.docs_trial_used) || 0
     : uso.peticoes
 
-  const pacotes: Record<TipoCota, number> = {
-    peticao: await pacotesRestantes(supabase, opts.userId, 'peticao'),
-    mensagem: await pacotesRestantes(supabase, opts.userId, 'mensagem'),
-    anexo: await pacotesRestantes(supabase, opts.userId, 'anexo'),
-    contrato_ia: await pacotesRestantes(supabase, opts.userId, 'contrato_ia'),
-  }
+  const pacotes = await carregarPacotes(supabase, opts.userId, ctx)
 
   return montarResumo({
-    plan,
+    plan: ctx.plan,
+    escopo: ctx.escopo,
+    officeIdCota: ctx.officeIdCota,
     trialExpiresAt: lawyer.trial_expires_at,
     uso,
     peticoesUsadoEfetivo: peticoesUsado,
@@ -343,13 +578,9 @@ export type ChecarCotaOpts = {
   userId: string
   officeId?: string | null
   tipo: TipoCota
-  /** Quantidade a consumir (ex.: 2 versões). Default 1. */
   quantidade?: number
-  /** IP da request (anti-abuso trial). */
   ip?: string | null
-  /** Pular consumo (só checar). */
   apenasChecar?: boolean
-  /** Super admin bypass. */
   bypass?: boolean
 }
 
@@ -406,12 +637,12 @@ export async function checarEConsumirCota(
     }
   }
 
-  const plan = String(lawyer.plan || 'trial')
-  const planId = normalizarPlano(plan)
+  const ctx = await resolverContextoCota(supabase, lawyer, opts.officeId)
+  const plan = ctx.plan
+  const planId = ctx.planId
   const limites = limitesDoPlano(plan)
-  const officeId = opts.officeId ?? lawyer.office_id
+  const officeId = ctx.officeIdAtual
 
-  // Trial expirado: dados permanecem; só IA/cotas bloqueadas.
   const trialExpirado =
     planId === 'trial' &&
     lawyer.trial_expires_at != null &&
@@ -432,7 +663,6 @@ export async function checarEConsumirCota(
     }
   }
 
-  // Anti-abuso trial: e-mail confirmado + descartável + IP (na 1ª petição)
   if (planId === 'trial' && tipo === 'peticao') {
     const peticoesJa = Number(lawyer.docs_trial_used) || 0
     if (peticoesJa === 0) {
@@ -476,16 +706,10 @@ export async function checarEConsumirCota(
   }
 
   const periodo = periodoAtualYm()
-  const uso = await garantirUsoMensal(supabase, opts.userId, officeId, periodo)
+  const uso = await garantirUsoMensal(supabase, ctx, periodo, opts.userId)
+  const pacotes = await carregarPacotes(supabase, opts.userId, ctx)
 
-  const pacotes: Record<TipoCota, number> = {
-    peticao: await pacotesRestantes(supabase, opts.userId, 'peticao'),
-    mensagem: await pacotesRestantes(supabase, opts.userId, 'mensagem'),
-    anexo: await pacotesRestantes(supabase, opts.userId, 'anexo'),
-    contrato_ia: await pacotesRestantes(supabase, opts.userId, 'contrato_ia'),
-  }
-
-  const peticoesUsadoBase = limites.peticoesLifetimeTime
+  const peticoesUsadoBase = limites.peticoesLifeTime
     ? Number(lawyer.docs_trial_used) || 0
     : uso.peticoes
 
@@ -506,10 +730,14 @@ export async function checarEConsumirCota(
   const limiteTotal = limiteBase[tipo] + pacotes[tipo]
   const usado = usadoAtual[tipo]
   const restantePlano = Math.max(0, limiteBase[tipo] - usado)
+  const quem =
+    ctx.escopo === 'office' ? 'O escritório atingiu' : 'Você atingiu'
 
   if (usado + qtd > limiteTotal) {
     const consumo = montarResumo({
       plan,
+      escopo: ctx.escopo,
+      officeIdCota: ctx.officeIdCota,
       trialExpiresAt: lawyer.trial_expires_at,
       uso,
       peticoesUsadoEfetivo: peticoesUsadoBase,
@@ -521,7 +749,7 @@ export async function checarEConsumirCota(
       tipo,
       usado,
       limite: limiteTotal,
-      message: `Você atingiu o limite de ${TIPO_COTA_LABEL[tipo].toLowerCase()} (${usado} de ${limiteTotal}).`,
+      message: `${quem} o limite de ${TIPO_COTA_LABEL[tipo].toLowerCase()} (${usado} de ${limiteTotal}).`,
       consumo,
     }
   }
@@ -529,6 +757,8 @@ export async function checarEConsumirCota(
   if (opts.apenasChecar) {
     const consumo = montarResumo({
       plan,
+      escopo: ctx.escopo,
+      officeIdCota: ctx.officeIdCota,
       trialExpiresAt: lawyer.trial_expires_at,
       uso,
       peticoesUsadoEfetivo: peticoesUsadoBase,
@@ -544,13 +774,12 @@ export async function checarEConsumirCota(
     }
   }
 
-  // Consumir: primeiro cota do plano, depois pacotes
   let ainda = qtd
   const doPlano = Math.min(ainda, restantePlano)
   ainda -= doPlano
 
   if (doPlano > 0) {
-    if (tipo === 'peticao' && limites.peticoesLifetimeTime) {
+    if (tipo === 'peticao' && limites.peticoesLifeTime) {
       const novo = peticoesUsadoBase + doPlano
       const { error } = await supabase
         .from('lawyers')
@@ -561,7 +790,6 @@ export async function checarEConsumirCota(
         .eq('id', opts.userId)
         .eq('docs_trial_used', peticoesUsadoBase)
       if (error) {
-        // Re-checar race
         const again = await carregarLawyer(supabase, opts.userId)
         const u2 = Number(again?.docs_trial_used) || 0
         if (u2 + qtd > limiteTotal) {
@@ -581,30 +809,85 @@ export async function checarEConsumirCota(
       }
     } else {
       const col = TIPO_COTA_COLUNA[tipo]
-      const valorAtual = uso[col]
-      const { error } = await supabase
-        .from('cota_uso')
-        .update({ [col]: valorAtual + doPlano, office_id: officeId })
-        .eq('user_id', opts.userId)
-        .eq('periodo', periodo)
-        .eq(col, valorAtual)
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        'consumir_cota',
+        {
+          p_escopo: ctx.escopo,
+          p_user_id: ctx.escopo === 'user' ? opts.userId : null,
+          p_office_id:
+            ctx.escopo === 'office' ? ctx.officeIdCota : ctx.officeIdAtual,
+          p_periodo: periodo,
+          p_coluna: col,
+          p_quantidade: doPlano,
+          p_limite: limiteBase[tipo],
+        },
+      )
 
-      if (error) {
-        // Fallback sem optimistic lock
-        await supabase
-          .from('cota_uso')
-          .update({ [col]: valorAtual + doPlano, office_id: officeId })
-          .eq('user_id', opts.userId)
-          .eq('periodo', periodo)
+      const rpc = (rpcData || {}) as {
+        ok?: boolean
+        codigo?: string
+        usado?: number
       }
 
-      // Espelha petições pagas em lawyers.docs_used / docs_limit (UI legada)
+      if (rpcErr || rpc.ok === false) {
+        const valorAtual = uso[col]
+        let upd = supabase
+          .from('cota_uso')
+          .update({
+            [col]: valorAtual + doPlano,
+            office_id:
+              ctx.escopo === 'office' ? ctx.officeIdCota : ctx.officeIdAtual,
+          })
+          .eq('periodo', periodo)
+          .eq(col, valorAtual)
+
+        if (ctx.escopo === 'office') {
+          upd = upd
+            .eq('escopo', 'office')
+            .eq('office_id', ctx.officeIdCota!)
+            .is('user_id', null)
+        } else {
+          upd = upd.eq('user_id', opts.userId)
+        }
+
+        const { data: updated, error: updErr } = await upd
+          .select('id')
+          .maybeSingle()
+
+        if (!updated && rpc?.codigo === 'cota_esgotada') {
+          return {
+            ok: false,
+            codigo: 'cota_esgotada',
+            tipo,
+            usado: rpc.usado ?? usado,
+            limite: limiteTotal,
+            message: `${quem} o limite de ${TIPO_COTA_LABEL[tipo].toLowerCase()}.`,
+          }
+        }
+
+        if (!updated && (rpcErr || updErr)) {
+          const err = rpcErr || updErr
+          console.error(
+            '[cota] consumir_cota/fallback:',
+            err?.message,
+            err?.code,
+          )
+          return {
+            ok: false,
+            codigo: 'cota_indisponivel',
+            tipo,
+            message:
+              'Não consegui verificar sua cota agora. Tente de novo em instantes.',
+          }
+        }
+      }
+
       if (tipo === 'peticao') {
         await supabase
           .from('lawyers')
           .update({
-            docs_used: valorAtual + doPlano,
-            docs_trial_used: valorAtual + doPlano,
+            docs_used: (uso.peticoes || 0) + doPlano,
+            docs_trial_used: (uso.peticoes || 0) + doPlano,
             docs_limit: docsLimitDoPlano(plan),
           })
           .eq('id', opts.userId)
@@ -613,26 +896,31 @@ export async function checarEConsumirCota(
   }
 
   while (ainda > 0) {
-    const ok = await consumirPacote(supabase, opts.userId, tipo, 1)
-    if (!ok) {
+    const okPkg = await consumirPacote(supabase, {
+      userId: opts.userId,
+      escopo: ctx.escopo,
+      officeIdCota: ctx.officeIdCota,
+      tipo,
+      qtd: 1,
+    })
+    if (!okPkg) {
       return {
         ok: false,
         codigo: 'cota_esgotada',
         tipo,
-        message: `Você atingiu o limite de ${TIPO_COTA_LABEL[tipo].toLowerCase()}.`,
+        message: `${quem} o limite de ${TIPO_COTA_LABEL[tipo].toLowerCase()}.`,
       }
     }
     ainda -= 1
   }
 
-  // Log de evento
   await supabase.from('cota_eventos').insert({
     user_id: opts.userId,
-    office_id: officeId,
+    office_id: ctx.officeIdCota || officeId,
     tipo,
     quantidade: qtd,
     periodo,
-    meta: { plan: planId },
+    meta: { plan: planId, escopo: ctx.escopo },
   })
 
   const consumo = await obterConsumoCota({
@@ -660,9 +948,9 @@ export type CotaErroBody = {
   limite?: number
   consumo?: CotaConsumoResumo
   label: string
+  escopoCota?: EscopoCota
 }
 
-/** Corpo JSON para emitir em streams NDJSON. */
 export function corpoCotaEsgotada(resultado: CotaErro): CotaErroBody {
   return {
     error: resultado.codigo,
@@ -673,10 +961,10 @@ export function corpoCotaEsgotada(resultado: CotaErro): CotaErroBody {
     limite: resultado.limite,
     consumo: resultado.consumo,
     label: TIPO_COTA_LABEL[resultado.tipo],
+    escopoCota: resultado.consumo?.escopoCota,
   }
 }
 
-/** Resposta HTTP padronizada quando a cota falha. */
 export function respostaCotaEsgotada(resultado: CotaErro): Response {
   const body = corpoCotaEsgotada(resultado)
   const status =
@@ -687,11 +975,19 @@ export function respostaCotaEsgotada(resultado: CotaErro): Response {
           resultado.codigo === 'email_descartavel' ||
           resultado.codigo === 'trial_ip_limite'
         ? 403
-        : 400
+        : resultado.codigo === 'cota_indisponivel' ||
+            resultado.codigo === 'config_ausente'
+          ? 503
+          : 400
   return Response.json(body, { status })
 }
 
-/** Credita pacote avulso após pagamento. */
+export {
+  ehErroTecnicoCota,
+  ehErroLimiteCota,
+} from '@/lib/planos/cota-erros'
+
+/** Credita pacote avulso após pagamento (Médio → escritório; demais → comprador). */
 export async function creditarPacote(opts: {
   userId: string
   tipo: TipoCota
@@ -699,12 +995,24 @@ export async function creditarPacote(opts: {
   pacoteId: string
   precoCentavos: number
   paymentRef?: string | null
+  officeId?: string | null
 }): Promise<{ ok: boolean; error?: string }> {
   const supabase = adminClient()
   if (!supabase) return { ok: false, error: 'config' }
 
+  const lawyer = await carregarLawyer(supabase, opts.userId)
+  if (!lawyer) return { ok: false, error: 'lawyer' }
+
+  const ctx = await resolverContextoCota(
+    supabase,
+    lawyer,
+    opts.officeId ?? lawyer.office_id,
+  )
+
   const { error } = await supabase.from('cota_pacotes').insert({
     user_id: opts.userId,
+    office_id: ctx.escopo === 'office' ? ctx.officeIdCota : null,
+    escopo: ctx.escopo,
     tipo: opts.tipo,
     pacote_id: opts.pacoteId,
     quantidade: opts.quantidade,

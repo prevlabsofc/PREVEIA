@@ -72,7 +72,16 @@ type StreamEvent =
       title?: string | null
       documentId?: string | null
     }
-  | { type: 'error'; message: string }
+  | {
+      type: 'error'
+      message: string
+      codigo?: string
+      tipo?: string
+      usado?: number
+      limite?: number
+      label?: string
+      escopoCota?: string
+    }
 
 function nowMs() {
   return typeof performance !== 'undefined' && performance.now
@@ -560,12 +569,19 @@ export async function POST(request: Request) {
             })
             if (!cota.ok) {
               const payload = corpoCotaEsgotada(cota)
+              const codigo =
+                payload.codigo === 'trial_expirado'
+                  ? 'trial_expired'
+                  : payload.codigo || cota.codigo
               emit({
                 type: 'error',
-                message:
-                  payload.codigo === 'trial_expirado'
-                    ? 'trial_expired'
-                    : payload.codigo || cota.codigo,
+                message: codigo,
+                codigo,
+                tipo: payload.tipo,
+                usado: payload.usado,
+                limite: payload.limite,
+                label: payload.label,
+                escopoCota: payload.escopoCota,
               })
               return
             }

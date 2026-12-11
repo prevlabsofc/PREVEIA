@@ -62,6 +62,8 @@ import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaA
 import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
 import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
+import { ehErroLimiteCota, ehErroTecnicoCota } from '@/lib/planos/cota-erros'
+import { emitirLimiteCota, refreshConsumo } from '@/components/planos/ConsumoSidebar'
 import { mapearToolResultParaCard } from '@/lib/ia/mapear-tool-card'
 import {
   deveAtualizarTituloAutomatico,
@@ -159,6 +161,14 @@ export default function IAPage() {
   /** Evita race: saves antigos não sobrescrevem mensagens mais novas no estado local. */
   const saveGenRef = useRef<Record<string, number>>({})
   const activeIdRef = useRef<string | null>(null)
+  /** Evita double-click em Editar gerando mensagens duplicadas. */
+  const editLockRef = useRef(false)
+  /** Evita reentrada em Gerar enquanto a cota/API ainda responde. */
+  const gerarLockRef = useRef(false)
+  const gerarOptsPendentesRef = useRef<{
+    ignorarAlertas?: boolean
+    ciencia?: boolean
+  } | null>(null)
 
   const [petForm, setPetForm] = useState<Record<string, string>>({})
   const [petProvas, setPetProvas] = useState<string[]>([])
@@ -1078,25 +1088,164 @@ export default function IAPage() {
   async function abrirEtapaParaEdicao(step: PeticaoChatStepId, fieldKey?: string) {
     const convId = activeIdRef.current || activeId
     if (!convId || !agentMeta?.key) return
-    setVoltarAoResumo(true)
-    setAvisosResumo([])
-    await pushFormStep(convId, {
-      kind: 'peticao_flow',
-      step,
-      status: 'active',
-      agentKey: agentMeta.key,
-      agentNome: agentMeta.nome,
-      grupoId: agentMeta.grupoId,
-      grupoLabel: agentMeta.grupoLabel,
-    }, `Editar: ${labelDaSecao(step, agentMeta.key)}`)
-    if (fieldKey) {
-      window.setTimeout(() => {
-        const el = document.querySelector(`[data-field="${fieldKey}"]`)
-        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        const input = el?.querySelector('input, select, textarea') as HTMLElement | null
-        input?.focus?.()
-      }, 120)
+    if (editLockRef.current || petStreaming || loading) return
+    // Já está na etapa ativa: não duplica "Editar: …" nem o formulário.
+    if (fluxoAtivo?.step === step && fluxoAtivo.status === 'active') {
+      if (fieldKey) {
+        window.setTimeout(() => {
+          const el = document.querySelector(`[data-field="${fieldKey}"]`)
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          const input = el?.querySelector('input, select, textarea') as HTMLElement | null
+          input?.focus?.()
+        }, 120)
+      }
+      return
     }
+    editLockRef.current = true
+    try {
+      setVoltarAoResumo(true)
+      setAvisosResumo([])
+      await pushFormStep(convId, {
+        kind: 'peticao_flow',
+        step,
+        status: 'active',
+        agentKey: agentMeta.key,
+        agentNome: agentMeta.nome,
+        grupoId: agentMeta.grupoId,
+        grupoLabel: agentMeta.grupoLabel,
+      }, `Editar: ${labelDaSecao(step, agentMeta.key)}`)
+      if (fieldKey) {
+        window.setTimeout(() => {
+          const el = document.querySelector(`[data-field="${fieldKey}"]`)
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          const input = el?.querySelector('input, select, textarea') as HTMLElement | null
+          input?.focus?.()
+        }, 120)
+      }
+    } finally {
+      editLockRef.current = false
+    }
+  }
+
+  /** Remove resultado/gerando falhos e reabre o RESUMO com botão Gerar. */
+  function reativarResumoAposErro(convId: string) {
+    let next: IaMessage[] = []
+    setConversas(prev => {
+      return prev.map(c => {
+        if (c.id !== convId) return c
+        const msgs = [...c.messages]
+        while (msgs.length) {
+          const last = msgs[msgs.length - 1]
+          if (
+            isFormStepMessage(last) &&
+            (last.formStep.step === 'resultado' || last.formStep.step === 'gerando')
+          ) {
+            msgs.pop()
+            continue
+          }
+          break
+        }
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          const m = msgs[i]
+          if (isFormStepMessage(m) && m.formStep.step === 'resumo') {
+            msgs[i] = {
+              ...m,
+              formStep: {
+                ...m.formStep,
+                status: 'active',
+                enviada: false,
+                error: undefined,
+              },
+            }
+            // Garante que só o resumo reativado fique active
+            for (let j = 0; j < msgs.length; j++) {
+              if (j === i) continue
+              const mj = msgs[j]
+              if (isFormStepMessage(mj) && mj.formStep.status === 'active') {
+                msgs[j] = {
+                  ...mj,
+                  formStep: { ...mj.formStep, status: 'done' },
+                }
+              }
+            }
+            break
+          }
+        }
+        next = msgs
+        return { ...c, messages: msgs }
+      })
+    })
+    if (next.length) void salvarConversa(convId, next)
+  }
+
+  async function mostrarErroCotaTecnico(convId: string) {
+    let next: IaMessage[] = []
+    setConversas(prev => {
+      return prev.map(c => {
+        if (c.id !== convId) return c
+        const msgs = [...c.messages]
+        while (msgs.length) {
+          const last = msgs[msgs.length - 1]
+          if (
+            isFormStepMessage(last) &&
+            (last.formStep.step === 'resultado' || last.formStep.step === 'gerando')
+          ) {
+            msgs.pop()
+            continue
+          }
+          break
+        }
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          const m = msgs[i]
+          if (isFormStepMessage(m) && m.formStep.step === 'resumo') {
+            msgs[i] = {
+              ...m,
+              formStep: {
+                ...m.formStep,
+                status: 'active',
+                enviada: false,
+                error: undefined,
+              },
+            }
+            for (let j = 0; j < msgs.length; j++) {
+              if (j === i) continue
+              const mj = msgs[j]
+              if (isFormStepMessage(mj) && mj.formStep.status === 'active') {
+                msgs[j] = {
+                  ...mj,
+                  formStep: { ...mj.formStep, status: 'done' },
+                }
+              }
+            }
+            break
+          }
+        }
+        const semErroAtivo = msgs.filter(
+          m =>
+            !(
+              isToolCardMessage(m) &&
+              m.toolCard.kind === 'erro_cota' &&
+              m.toolCard.status === 'active'
+            ),
+        )
+        next = [
+          ...semErroAtivo,
+          {
+            role: 'assistant',
+            type: 'tool_card',
+            content: 'Erro ao verificar cota',
+            toolCard: {
+              kind: 'erro_cota',
+              prompt:
+                'Não consegui verificar sua cota agora. Tente de novo em instantes.',
+              status: 'active',
+            },
+          },
+        ]
+        return { ...c, messages: next }
+      })
+    })
+    if (next.length) await salvarConversa(convId, next)
   }
 
   async function gerarPeticaoNoChat(opts?: {
@@ -1107,6 +1256,7 @@ export default function IAPage() {
   }) {
     const convId = activeId
     if (!convId || !agentMeta?.key) return
+    if (gerarLockRef.current || petStreaming) return
     if (!validarSecaoAtual('resumo')) return
 
     const nomeManual = (petForm.nome || '').trim()
@@ -1147,19 +1297,61 @@ export default function IAPage() {
       return
     }
 
-    await pushFormStep(convId, {
-      kind: 'peticao_flow',
-      step: 'resultado',
-      status: 'active',
-      agentKey: agentMeta.key,
-      agentNome: agentMeta.nome,
-      resultText: '',
-    }, 'Gerar petição')
+    gerarLockRef.current = true
+    gerarOptsPendentesRef.current = {
+      ignorarAlertas: opts?.ignorarAlertas,
+      ciencia: opts?.ciencia,
+    }
 
     setPetStreaming(true)
     setLoading(true)
     const controller = new AbortController()
     abortRef.current = controller
+    let resultadoIniciado = false
+
+    const iniciarResultado = async () => {
+      if (resultadoIniciado) return
+      resultadoIniciado = true
+      await pushFormStep(convId, {
+        kind: 'peticao_flow',
+        step: 'resultado',
+        status: 'active',
+        agentKey: agentMeta.key,
+        agentNome: agentMeta.nome,
+        resultText: '',
+      }, 'Gerar petição')
+    }
+
+    const tratarErroGeracao = async (
+      codigoOuMsg: string,
+      detail?: Record<string, unknown>,
+    ) => {
+      const codigo = String(
+        detail?.codigo || detail?.error || codigoOuMsg || '',
+      )
+      if (ehErroLimiteCota(codigo)) {
+        emitirLimiteCota({
+          codigo: codigo === 'trial_expired' ? 'trial_expirado' : codigo,
+          tipo: detail?.tipo || 'peticao',
+          message:
+            (detail?.message as string) ||
+            'Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
+          usado: detail?.usado,
+          limite: detail?.limite,
+          label: detail?.label,
+          podeComprarPacote: detail?.podeComprarPacote ?? true,
+          escopoCota: detail?.escopoCota,
+        })
+        reativarResumoAposErro(convId)
+        return
+      }
+      if (ehErroTecnicoCota(codigo)) {
+        await mostrarErroCotaTecnico(convId)
+        return
+      }
+      reativarResumoAposErro(convId)
+      alert(codigoOuMsg || 'Erro ao gerar petição')
+    }
 
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -1191,8 +1383,12 @@ export default function IAPage() {
       })
 
       if (!res.ok || !res.body) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.error || 'Erro ao gerar petição')
+        const err = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        await tratarErroGeracao(
+          String(err.message || err.erro || err.error || 'Erro ao gerar petição'),
+          err,
+        )
+        return
       }
 
       const reader = res.body.getReader()
@@ -1211,24 +1407,46 @@ export default function IAPage() {
         for (const line of lines) {
           const trimmed = line.trim()
           if (!trimmed) continue
-          let msg: { type?: string; text?: string; documentId?: string | null; message?: string }
+          let msg: {
+            type?: string
+            text?: string
+            documentId?: string | null
+            message?: string
+            codigo?: string
+          }
           try {
             msg = JSON.parse(trimmed)
           } catch {
+            await iniciarResultado()
             acc += trimmed
             continue
           }
           if (msg.type === 'token' && typeof msg.text === 'string') {
+            await iniciarResultado()
             acc += msg.text
           } else if (msg.type === 'done' && msg.documentId) {
             documentId = msg.documentId
           } else if (msg.type === 'error') {
-            throw new Error(msg.message || 'Erro na geração')
+            const codigo = msg.codigo || msg.message || 'Erro na geração'
+            await tratarErroGeracao(String(codigo), {
+              codigo,
+              message: msg.message,
+              tipo: (msg as { tipo?: string }).tipo,
+              usado: (msg as { usado?: number }).usado,
+              limite: (msg as { limite?: number }).limite,
+              label: (msg as { label?: string }).label,
+              escopoCota: (msg as { escopoCota?: string }).escopoCota,
+            })
+            return
+          } else if (msg.type === 'progress') {
+            await iniciarResultado()
           }
         }
 
         const idMatch = acc.match(/\[DOCUMENT_ID\]\s*([a-f0-9-]+)/i)
         if (idMatch) documentId = idMatch[1]
+
+        if (!resultadoIniciado) continue
 
         setStreamPreviewText(acc)
         setConversas(prev => prev.map(c => {
@@ -1249,32 +1467,45 @@ export default function IAPage() {
         }))
       }
 
+      if (!resultadoIniciado) {
+        // Stream encerrou sem tokens nem erro explícito
+        await tratarErroGeracao('Erro ao gerar petição')
+        return
+      }
+
       if (acc.includes('[ERRO_GERACAO]') || controller.signal.aborted) {
         const msg = controller.signal.aborted
           ? 'Geração cancelada.'
           : acc.match(/\[ERRO_GERACAO\]\s*(.+)/)?.[1]?.trim() || 'Erro na geração'
-        setConversas(prev => {
-          return prev.map(c => {
-            if (c.id !== convId) return c
-            const msgs = [...c.messages]
-            const last = msgs[msgs.length - 1]
-            if (isFormStepMessage(last)) {
-              msgs[msgs.length - 1] = {
-                ...last,
-                formStep: {
-                  ...last.formStep,
-                  status: 'done',
-                  error: msg,
-                  resultText: acc,
-                },
+        if (controller.signal.aborted) {
+          setConversas(prev => {
+            return prev.map(c => {
+              if (c.id !== convId) return c
+              const msgs = [...c.messages]
+              const last = msgs[msgs.length - 1]
+              if (isFormStepMessage(last)) {
+                msgs[msgs.length - 1] = {
+                  ...last,
+                  formStep: {
+                    ...last.formStep,
+                    status: 'done',
+                    error: msg,
+                    resultText: acc,
+                  },
+                }
               }
-            }
-            void salvarConversa(convId, msgs)
-            return { ...c, messages: msgs }
+              void salvarConversa(convId, msgs)
+              return { ...c, messages: msgs }
+            })
           })
-        })
+        } else {
+          reativarResumoAposErro(convId)
+          alert(msg)
+        }
         return
       }
+
+      refreshConsumo()
 
       setConversas(prev => {
         return prev.map(c => {
@@ -1292,6 +1523,17 @@ export default function IAPage() {
                 resultText: acc,
                 documentId,
               },
+            }
+          }
+          // RESUMO só fica "enviada" após sucesso de /api/gerar-documento
+          for (let i = msgs.length - 1; i >= 0; i--) {
+            const m = msgs[i]
+            if (isFormStepMessage(m) && m.formStep.step === 'resumo') {
+              msgs[i] = {
+                ...m,
+                formStep: { ...m.formStep, status: 'done', enviada: true },
+              }
+              break
             }
           }
           void salvarConversa(convId, msgs, {
@@ -1313,27 +1555,37 @@ export default function IAPage() {
       }
     } catch (e: unknown) {
       if ((e as { name?: string })?.name === 'AbortError') {
-        setConversas(prev => prev.map(c => {
-          if (c.id !== convId) return c
-          const msgs = [...c.messages]
-          const last = msgs[msgs.length - 1]
-          if (isFormStepMessage(last)) {
-            msgs[msgs.length - 1] = {
-              ...last,
-              formStep: { ...last.formStep, status: 'done', error: 'Geração cancelada (ESC).' },
+        if (resultadoIniciado) {
+          setConversas(prev => prev.map(c => {
+            if (c.id !== convId) return c
+            const msgs = [...c.messages]
+            const last = msgs[msgs.length - 1]
+            if (isFormStepMessage(last)) {
+              msgs[msgs.length - 1] = {
+                ...last,
+                formStep: { ...last.formStep, status: 'done', error: 'Geração cancelada (ESC).' },
+              }
             }
-          }
-          void salvarConversa(convId, msgs)
-          return { ...c, messages: msgs }
-        }))
+            void salvarConversa(convId, msgs)
+            return { ...c, messages: msgs }
+          }))
+        } else {
+          reativarResumoAposErro(convId)
+        }
       } else {
         const msg = e instanceof Error ? e.message : 'Erro ao gerar'
-        alert(msg)
+        if (ehErroLimiteCota(msg) || ehErroTecnicoCota(msg)) {
+          await tratarErroGeracao(msg)
+        } else {
+          reativarResumoAposErro(convId)
+          alert(msg)
+        }
       }
     } finally {
       setPetStreaming(false)
       setLoading(false)
       abortRef.current = null
+      gerarLockRef.current = false
     }
   }
 
@@ -1852,6 +2104,19 @@ export default function IAPage() {
     },
     onGerarMesmoAssim: () => {
       setCienciaModalOpen(true)
+    },
+    onTentarNovamenteCota: () => {
+      const convId = activeIdRef.current || activeId
+      if (!convId) return
+      patchToolCard(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'erro_cota' &&
+          m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'done' } as typeof card),
+      )
+      const pend = gerarOptsPendentesRef.current || { ignorarAlertas: true }
+      void gerarPeticaoNoChat({ ...pend, _gated: true })
     },
     onConfirmarCiencia: () => {
       setCienciaModalOpen(false)

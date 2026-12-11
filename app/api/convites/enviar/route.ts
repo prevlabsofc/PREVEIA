@@ -5,6 +5,7 @@ import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office
 import { expiresAtForLinkInvite, generateInviteCode } from '@/lib/office-invites'
 import { criarNotificacoes } from '@/lib/notifications'
 import { logResendError, resendFromEmail } from '@/lib/resend-from'
+import { checarLimiteUsuariosConvite } from '@/lib/planos/limite-usuarios-escritorio'
 
 export const runtime = 'nodejs'
 
@@ -36,6 +37,27 @@ export async function POST(req: Request) {
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
     )
+
+    const limiteAssentos = await checarLimiteUsuariosConvite(admin, officeId, {
+      excluirInviteId: revogarId,
+    })
+    if (!limiteAssentos.ok) {
+      return Response.json(
+        {
+          error: limiteAssentos.codigo,
+          codigo: limiteAssentos.codigo,
+          message: limiteAssentos.message,
+          usados: limiteAssentos.usados,
+          limite: limiteAssentos.limite,
+          plan: limiteAssentos.plan,
+          planNome: limiteAssentos.planNome,
+          upgradePara: limiteAssentos.upgradePara,
+          upgradeNome: limiteAssentos.upgradeNome,
+          upgradeUrl: '/assinatura',
+        },
+        { status: 403 },
+      )
+    }
 
     if (revogarId) {
       const { error: revErr } = await admin

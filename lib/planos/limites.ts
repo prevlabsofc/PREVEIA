@@ -10,6 +10,9 @@ export type PlanoLimiteId =
   | 'premium'
   | 'enterprise'
 
+/** Quem consome a cota mensal: usuário individual ou escritório (assinatura). */
+export type EscopoCota = 'office' | 'user'
+
 export type LimitesPlano = {
   /** Petições. No trial é total (não mensal); nos pagos é por mês. */
   peticoes: number
@@ -22,11 +25,22 @@ export type LimitesPlano = {
   /** Contratos/procurações personalizados COM IA por mês. */
   contratosIa: number
   /** Trial: petições são lifetime; true = contagem total. */
-  peticoesLifetimeTime: boolean
+  peticoesLifeTime: boolean
   /** Dias de trial (só trial). */
   trialDias: number | null
   /** Nome comercial. */
   nome: string
+  /**
+   * Escopo da cota mensal.
+   * - `office`: todos os membros (e sub-escritórios da mesma assinatura) compartilham.
+   * - `user`: cota individual por advogado.
+   */
+  escopoCota: EscopoCota
+  /**
+   * Máximo de usuários ativos no escritório (null = sem teto neste plano).
+   * Ex.: Pequeno = 3; ao convidar o 4º, sugerir upgrade para o Médio.
+   */
+  maxUsuariosAtivos: number | null
 }
 
 const MB = 1024 * 1024
@@ -40,8 +54,10 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     anexos: 10,
     anexoMaxBytes: 10 * MB,
     contratosIa: 3,
-    peticoesLifetimeTime: true,
+    peticoesLifeTime: true,
     trialDias: 7,
+    escopoCota: 'user',
+    maxUsuariosAtivos: null,
   },
   starter: {
     nome: 'Autônomo',
@@ -50,8 +66,10 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     anexos: 100,
     anexoMaxBytes: 20 * MB,
     contratosIa: 20,
-    peticoesLifetimeTime: false,
+    peticoesLifeTime: false,
     trialDias: null,
+    escopoCota: 'user',
+    maxUsuariosAtivos: null,
   },
   plus: {
     nome: 'Pequeno',
@@ -60,8 +78,10 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     anexos: 300,
     anexoMaxBytes: 20 * MB,
     contratosIa: 60,
-    peticoesLifetimeTime: false,
+    peticoesLifeTime: false,
     trialDias: null,
+    escopoCota: 'user',
+    maxUsuariosAtivos: 3,
   },
   premium: {
     nome: 'Médio',
@@ -70,8 +90,10 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     anexos: 800,
     anexoMaxBytes: 20 * MB,
     contratosIa: 150,
-    peticoesLifetimeTime: false,
+    peticoesLifeTime: false,
     trialDias: null,
+    escopoCota: 'office',
+    maxUsuariosAtivos: null,
   },
   enterprise: {
     nome: 'Enterprise',
@@ -80,8 +102,10 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     anexos: 5000,
     anexoMaxBytes: 20 * MB,
     contratosIa: 1000,
-    peticoesLifetimeTime: false,
+    peticoesLifeTime: false,
     trialDias: null,
+    escopoCota: 'office',
+    maxUsuariosAtivos: null,
   },
 }
 
@@ -177,4 +201,13 @@ export function periodoAtualYm(d = new Date()): string {
   const y = d.getUTCFullYear()
   const m = String(d.getUTCMonth() + 1).padStart(2, '0')
   return `${y}-${m}`
+}
+
+/** Bucket horário UTC para rate limit (YYYY-MM-DDTHH). */
+export function horaAtualUtcBucket(d = new Date()): string {
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  const h = String(d.getUTCHours()).padStart(2, '0')
+  return `${y}-${m}-${day}T${h}`
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import Link from 'next/link'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   Check,
@@ -15,6 +16,7 @@ import {
   Trash2,
   Users,
   X,
+  Zap,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { RoleTag } from '@/components/institucional/RoleTag'
@@ -25,6 +27,13 @@ import {
   inviteIsExpired,
   OFFICE_INVITE_LINK_TTL_MINUTES,
 } from '@/lib/office-invites'
+
+type LimiteUsuariosAviso = {
+  message: string
+  usados?: number
+  limite?: number
+  upgradeNome?: string
+}
 
 function toastEquipe(msg: string, tipo: 'ok' | 'aviso' = 'ok') {
   const existing = document.getElementById('marple-toast-equipe')
@@ -127,7 +136,26 @@ export function EquipeTab({
   onOpenMember,
 }: Props) {
   const podeConvidar = can(canCtx, 'invite_members')
+  const [limiteUsuarios, setLimiteUsuarios] = useState<LimiteUsuariosAviso | null>(
+    null,
+  )
   const title = isLight ? '#1E1E1E' : '#fff'
+
+  function tratarErroConvite(data: Record<string, unknown>, fallback: string) {
+    if (
+      data.codigo === 'limite_usuarios_plano' ||
+      data.error === 'limite_usuarios_plano'
+    ) {
+      setLimiteUsuarios({
+        message: String(data.message || fallback),
+        usados: typeof data.usados === 'number' ? data.usados : undefined,
+        limite: typeof data.limite === 'number' ? data.limite : undefined,
+        upgradeNome: String(data.upgradeNome || 'Médio'),
+      })
+      return
+    }
+    toastEquipe(String(data.message || data.error || fallback), 'aviso')
+  }
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const inputCls = 'w-full px-4 rounded-xl text-sm outline-none'
   const inputStyle: CSSProperties = {
@@ -266,7 +294,10 @@ export function EquipeTab({
         }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Falha ao enviar')
+      if (!res.ok) {
+        tratarErroConvite(data, 'Falha ao enviar')
+        return
+      }
       setEmailInvite('')
       onReload()
       if (data.aviso) toastEquipe(String(data.aviso), 'aviso')
@@ -294,7 +325,10 @@ export function EquipeTab({
         }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Falha ao gerar link')
+      if (!res.ok) {
+        tratarErroConvite(data, 'Falha ao gerar link')
+        return
+      }
       onReload()
       if (data.link) {
         await navigator.clipboard.writeText(data.link)
@@ -344,7 +378,10 @@ export function EquipeTab({
         }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Falha ao reenviar')
+      if (!res.ok) {
+        tratarErroConvite(data, 'Falha ao reenviar')
+        return
+      }
       onReload()
       if (data.aviso) toastEquipe(String(data.aviso), 'aviso')
       else toastEquipe('Convite reenviado.')
@@ -767,6 +804,56 @@ export function EquipeTab({
             </div>
           </GlassCard>
         </>
+      )}
+
+      {limiteUsuarios && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)' }}
+          onClick={() => setLimiteUsuarios(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl p-5"
+            style={{
+              background: isLight ? '#fff' : '#141414',
+              border: '1px solid rgba(212,175,55,0.35)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <h2 className="text-sm font-bold" style={{ color: title }}>
+                Limite de usuários do plano
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLimiteUsuarios(null)}
+                className="p-1 rounded-lg"
+                style={{ color: muted }}
+                aria-label="Fechar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-sm mb-2" style={{ color: muted }}>
+              {limiteUsuarios.message}
+            </p>
+            {typeof limiteUsuarios.usados === 'number' &&
+              typeof limiteUsuarios.limite === 'number' && (
+                <p className="text-xs mb-4" style={{ color: muted }}>
+                  Assentos: {limiteUsuarios.usados}/{limiteUsuarios.limite}
+                </p>
+              )}
+            <Link
+              href="/assinatura"
+              className="btn-gold flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold"
+              onClick={() => setLimiteUsuarios(null)}
+            >
+              <Zap size={13} /> Upgrade para {limiteUsuarios.upgradeNome || 'Médio'}
+            </Link>
+          </div>
+        </div>
       )}
     </div>
   )

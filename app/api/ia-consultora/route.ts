@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     const userId = contexto.sessao.user.id
     const officeId = contexto.acesso.officeId
 
-    if (!checarRateMensagensUsuario(userId)) {
+    if (!(await checarRateMensagensUsuario(userId))) {
       return Response.json(
         {
           error: 'rate_mensagens',

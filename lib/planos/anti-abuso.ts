@@ -3,8 +3,12 @@
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { rateLimit } from '@/lib/rateLimit'
-import { LIMITES_CHAMADA, limitesDoPlano, normalizarPlano } from '@/lib/planos/limites'
+import {
+  LIMITES_CHAMADA,
+  horaAtualUtcBucket,
+  limitesDoPlano,
+  normalizarPlano,
+} from '@/lib/planos/limites'
 
 /** Domínios descartáveis conhecidos (lista enxuta + extensível). */
 const EMAILS_DESCARTAVEIS = new Set(
@@ -165,13 +169,70 @@ export async function registrarOuChecarTrialIp(opts: {
   return { ok: true, usados: usados + 1, limite }
 }
 
-/** 30 mensagens/hora por usuário (além do rate limit por IP). */
-export function checarRateMensagensUsuario(userId: string): boolean {
-  return rateLimit(
-    `msg-hora:${userId}`,
-    LIMITES_CHAMADA.maxMensagensPorHora,
-    60 * 60 * 1000,
-  )
+/**
+ * 30 mensagens/hora por usuário (contador atômico no banco).
+ * Fallback em memória só se o RPC/tabela ainda não existir.
+ */
+export async function checarRateMensagensUsuario(
+  userId: string,
+): Promise<boolean> {
+  const limite = LIMITES_CHAMADA.maxMensagensPorHora
+  const supabase = adminClient()
+  if (!supabase) return true
+
+  const hora = horaAtualUtcBucket()
+  const { data, error } = await supabase.rpc('consumir_rate_mensagens_hora', {
+    p_user_id: userId,
+    p_hora: hora,
+    p_limite: limite,
+  })
+
+  if (!error && data && typeof data === 'object') {
+    return Boolean((data as { ok?: boolean }).ok)
+  }
+
+  // Fallback pré-migration: contagem direta na tabela
+  const { data: row } = await supabase
+    .from('cota_rate_hora')
+    .select('contagem')
+    .eq('user_id', userId)
+    .eq('hora', hora)
+    .maybeSingle()
+
+  const atual = Number(row?.contagem) || 0
+  if (atual >= limite) return false
+
+  if (!row) {
+    const { error: insErr } = await supabase.from('cota_rate_hora').insert({
+      user_id: userId,
+      hora,
+      contagem: 1,
+    })
+    if (insErr) {
+      // Race: tenta update
+      const { data: upd } = await supabase
+        .from('cota_rate_hora')
+        .update({ contagem: atual + 1 })
+        .eq('user_id', userId)
+        .eq('hora', hora)
+        .lt('contagem', limite)
+        .select('contagem')
+        .maybeSingle()
+      return Boolean(upd)
+    }
+    return true
+  }
+
+  const { data: upd } = await supabase
+    .from('cota_rate_hora')
+    .update({ contagem: atual + 1 })
+    .eq('user_id', userId)
+    .eq('hora', hora)
+    .eq('contagem', atual)
+    .select('contagem')
+    .maybeSingle()
+
+  return Boolean(upd)
 }
 
 export function validarAnexosMensagem(opts: {
