@@ -46,6 +46,7 @@ import {
   validarClienteParaPeticao,
 } from '@/lib/cliente-peticao'
 import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, formatarMunicipioUfAutor } from '@/lib/formatar-endereco'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import {
   buscarSubsecao,
   formatarSubsecaoUf,
@@ -94,6 +95,7 @@ export default function AgentesPage() {
 
 function AgentesPageContent() {
   const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [openGroups, setOpenGroups] = useState<number[]>([1])
   const [search, setSearch] = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todos')
@@ -763,12 +765,14 @@ function AgentesPageContent() {
       }
       if (!confirmarPrescricaoSeNecessario()) return
     }
-    // SM rural: configurar timeline antes de gerar o documento final
-    if (selectedAgent.key === 'salario-maternidade-rural') {
-      setShowTimelineConfig(true)
-      return
-    }
-    void handleGenerate(null)
+    void runWithPeticaoGate(() => {
+      // SM rural: configurar timeline antes de gerar o documento final
+      if (selectedAgent.key === 'salario-maternidade-rural') {
+        setShowTimelineConfig(true)
+        return
+      }
+      void handleGenerate(null)
+    })
   }
 
   async function handleGenerate(timeline: TimelineData | null) {
@@ -1084,30 +1088,32 @@ function AgentesPageContent() {
 
   async function gerarComCustom() {
     if (!selectedCustom) return
-    setLoadingCustom(true)
-    setCustomResult('')
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const res = await fetch('/api/gerar-agente-custom', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ agentId: selectedCustom.id, formData: customFormData }),
-      })
-      if (!res.ok || !res.body) throw new Error()
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let acc = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        acc += decoder.decode(value)
-        setCustomResult(acc)
+    await runWithPeticaoGate(async () => {
+      setLoadingCustom(true)
+      setCustomResult('')
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        const res = await fetch('/api/gerar-agente-custom', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+          body: JSON.stringify({ agentId: selectedCustom.id, formData: customFormData }),
+        })
+        if (!res.ok || !res.body) throw new Error()
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder()
+        let acc = ''
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          acc += decoder.decode(value)
+          setCustomResult(acc)
+        }
+      } catch {
+        setCustomResult('Erro ao gerar petição.')
+      } finally {
+        setLoadingCustom(false)
       }
-    } catch {
-      setCustomResult('Erro ao gerar petição.')
-    } finally {
-      setLoadingCustom(false)
-    }
+    })
   }
 
   const gruposFiltrados = gruposDoFiltro(categoriaFiltro)
@@ -1215,6 +1221,16 @@ function AgentesPageContent() {
           </div>
         </div>
       )}
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs" style={{ color: isLight ? '#6B7280' : '#888' }}>
+          Prefere clonar a formatação do seu próprio Word? Use{' '}
+          <a href="/modelos#meus-modelos" className="font-bold" style={{ color: '#D4AF37' }}>
+            Meus modelos
+          </a>
+          .
+        </p>
+      </div>
 
       {/* BUSCA + FILTRO DE CATEGORIA */}
       <div className="flex flex-col gap-3 mb-8 sm:flex-row sm:items-center sm:gap-4">

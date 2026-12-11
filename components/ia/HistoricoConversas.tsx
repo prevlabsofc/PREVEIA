@@ -2,11 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Loader2, MessageSquare, MoreHorizontal, Folder, FolderPlus, ChevronDown, ChevronRight,
-  Briefcase, ListFilter, Trash2, Pencil, X, Check,
+  Loader2, MessageSquare, MoreHorizontal, Folder, FolderPlus, FileText, Search,
+  ListFilter, Pencil, X, Check, Pin, MessageCircle,
 } from 'lucide-react'
 import { ConversaContextMenu, type ClienteRef } from './ConversaContextMenu'
 import { ScrollFade } from '@/components/ScrollFade'
+import {
+  ORDEM_GRUPO_DATA,
+  LABEL_GRUPO_DATA,
+  chaveGrupoData,
+  textoBuscaMensagens,
+  type ConversationType,
+  type GrupoDataKey,
+} from '@/lib/ia/titulo-conversa'
+import type { IaMessage } from '@/lib/ia-message'
 
 export interface ConversaItem {
   id: string
@@ -14,11 +23,23 @@ export interface ConversaItem {
   updated_at: string
   pasta?: string | null
   client_id?: string | null
+  messages?: IaMessage[]
+  title_locked?: boolean | null
+  pinned?: boolean | null
+  pinned_at?: string | null
+  conversation_type?: ConversationType | null
+  document_generated?: boolean | null
 }
 
 export interface PatchConversa {
   pasta?: string | null
   client_id?: string | null
+  title?: string
+  title_locked?: boolean
+  pinned?: boolean
+  pinned_at?: string | null
+  conversation_type?: ConversationType | null
+  document_generated?: boolean
 }
 
 interface Props {
@@ -38,20 +59,31 @@ const STORAGE_KEY = 'marple:ia:pastas'
 const OURO = '#D4AF37'
 const LARGURA_MENU = 244
 
+function IconeTipo({ type, ativa }: { type?: ConversationType | null; ativa: boolean }) {
+  const cor = ativa ? OURO : '#666'
+  if (type === 'peticao') return <FileText size={13} color={cor} className="flex-shrink-0" aria-hidden />
+  if (type === 'busca') return <Search size={13} color={cor} className="flex-shrink-0" aria-hidden />
+  if (type === 'duvida') return <MessageCircle size={13} color={cor} className="flex-shrink-0" aria-hidden />
+  return <MessageSquare size={13} color={cor} className="flex-shrink-0" aria-hidden />
+}
+
 export function HistoricoConversas({
   conversas, clientes, activeId, loading, isLight,
   onSelecionar, onExcluir, onAtualizar, onRenomearPasta,
 }: Props) {
   const [pastasCustom, setPastasCustom] = useState<string[]>([])
   const [storageCarregado, setStorageCarregado] = useState(false)
-  const [filtro, setFiltro] = useState<string | null>(null)
+  const [filtroPasta, setFiltroPasta] = useState<string | null>(null)
   const [filtroAberto, setFiltroAberto] = useState(false)
-  const [recolhidas, setRecolhidas] = useState<string[]>([])
   const [criandoPasta, setCriandoPasta] = useState(false)
   const [nomeNovaPasta, setNomeNovaPasta] = useState('')
-  const [renomeando, setRenomeando] = useState<string | null>(null)
-  const [nomeEditado, setNomeEditado] = useState('')
+  const [busca, setBusca] = useState('')
+  const [renomeandoId, setRenomeandoId] = useState<string | null>(null)
+  const [tituloEditado, setTituloEditado] = useState('')
+  const [renomeandoPasta, setRenomeandoPasta] = useState<string | null>(null)
+  const [nomePastaEditado, setNomePastaEditado] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
+  const renameInputRef = useRef<HTMLInputElement>(null)
 
   const timerPressao = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pressaoLonga = useRef(false)
@@ -74,6 +106,15 @@ export function HistoricoConversas({
 
   useEffect(() => () => { if (timerPressao.current) clearTimeout(timerPressao.current) }, [])
 
+  useEffect(() => {
+    if (renomeandoId) {
+      requestAnimationFrame(() => {
+        renameInputRef.current?.focus()
+        renameInputRef.current?.select()
+      })
+    }
+  }, [renomeandoId])
+
   const pastas = useMemo(() => {
     const set = new Set<string>()
     conversas.forEach(c => { const p = c.pasta?.trim(); if (p) set.add(p) })
@@ -84,25 +125,50 @@ export function HistoricoConversas({
   const clientePorId = useMemo(() => new Map(clientes.map(c => [c.id, c])), [clientes])
 
   const filtradas = useMemo(() => {
-    if (filtro === null) return conversas
-    if (filtro === SEM_PASTA) return conversas.filter(c => !c.pasta?.trim())
-    return conversas.filter(c => c.pasta?.trim() === filtro)
-  }, [conversas, filtro])
+    let list = conversas
+    if (filtroPasta === SEM_PASTA) list = list.filter(c => !c.pasta?.trim())
+    else if (filtroPasta) list = list.filter(c => c.pasta?.trim() === filtroPasta)
 
-  const grupos = useMemo(() => {
-    const porPasta = new Map<string, ConversaItem[]>()
-    pastas.forEach(p => porPasta.set(p, []))
-    const semPasta: ConversaItem[] = []
-    conversas.forEach(c => {
-      const p = c.pasta?.trim()
-      if (p) porPasta.get(p)?.push(c)
-      else semPasta.push(c)
-    })
-    return [
-      ...pastas.map(p => ({ chave: p, nome: p, itens: porPasta.get(p) || [], ehPasta: true })),
-      { chave: SEM_PASTA, nome: 'Sem pasta', itens: semPasta, ehPasta: false },
-    ].filter(g => g.ehPasta || g.itens.length > 0)
-  }, [conversas, pastas])
+    const termo = busca.trim().toLowerCase()
+    if (termo) {
+      list = list.filter(c => {
+        if ((c.title || '').toLowerCase().includes(termo)) return true
+        return textoBuscaMensagens(c.messages).includes(termo)
+      })
+    }
+    return list
+  }, [conversas, filtroPasta, busca])
+
+  const fixadas = useMemo(
+    () =>
+      filtradas
+        .filter(c => c.pinned)
+        .sort((a, b) => {
+          const pa = a.pinned_at ? new Date(a.pinned_at).getTime() : 0
+          const pb = b.pinned_at ? new Date(b.pinned_at).getTime() : 0
+          return pb - pa || new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        }),
+    [filtradas],
+  )
+
+  const gruposData = useMemo(() => {
+    const naoFixadas = filtradas.filter(c => !c.pinned)
+    const buckets: Record<GrupoDataKey, ConversaItem[]> = {
+      hoje: [],
+      ontem: [],
+      '7dias': [],
+      antigas: [],
+    }
+    for (const c of naoFixadas) {
+      buckets[chaveGrupoData(c.updated_at)].push(c)
+    }
+    for (const k of ORDEM_GRUPO_DATA) {
+      buckets[k].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+    }
+    return ORDEM_GRUPO_DATA
+      .map(chave => ({ chave, nome: LABEL_GRUPO_DATA[chave], itens: buckets[chave] }))
+      .filter(g => g.itens.length > 0)
+  }, [filtradas])
 
   const conversaDoMenu = menu ? conversas.find(c => c.id === menu.id) : undefined
 
@@ -146,7 +212,38 @@ export function HistoricoConversas({
       pressaoLonga.current = false
       return
     }
+    if (renomeandoId) return
     onSelecionar(id)
+  }
+
+  function iniciarRename(id: string, tituloAtual: string) {
+    setRenomeandoId(id)
+    setTituloEditado(tituloAtual)
+    setMenu(null)
+  }
+
+  function salvarRename() {
+    const id = renomeandoId
+    if (!id) return
+    const novo = tituloEditado.trim()
+    if (novo) {
+      onAtualizar(id, { title: novo, title_locked: true })
+    }
+    setRenomeandoId(null)
+    setTituloEditado('')
+  }
+
+  function cancelarRename() {
+    setRenomeandoId(null)
+    setTituloEditado('')
+  }
+
+  function togglePin(id: string, pinnedAtual?: boolean | null) {
+    const next = !pinnedAtual
+    onAtualizar(id, {
+      pinned: next,
+      pinned_at: next ? new Date().toISOString() : null,
+    })
   }
 
   function criarPasta() {
@@ -163,60 +260,105 @@ export function HistoricoConversas({
     setPastasCustom(prev => (prev.includes(limpo) ? prev : [...prev, limpo]))
   }
 
-  function aplicarRenome() {
-    const antiga = renomeando
-    const nova = nomeEditado.trim()
+  function aplicarRenomePasta() {
+    const antiga = renomeandoPasta
+    const nova = nomePastaEditado.trim()
     if (antiga && nova && nova !== antiga) {
       onRenomearPasta(antiga, nova)
       setPastasCustom(prev => {
         const restantes = prev.filter(p => p !== antiga)
         return restantes.includes(nova) ? restantes : [...restantes, nova]
       })
-      if (filtro === antiga) setFiltro(nova)
-      setRecolhidas(prev => prev.map(p => (p === antiga ? nova : p)))
+      if (filtroPasta === antiga) setFiltroPasta(nova)
     }
-    setRenomeando(null)
-    setNomeEditado('')
-  }
-
-  function removerPastaVazia(nome: string) {
-    setPastasCustom(prev => prev.filter(p => p !== nome))
-    if (filtro === nome) setFiltro(null)
+    setRenomeandoPasta(null)
+    setNomePastaEditado('')
   }
 
   const corTitulo = isLight ? '#1E1E1E' : '#fff'
   const corSuave = isLight ? '#888' : '#666'
-  const rotuloFiltro = filtro === null ? 'Todas' : filtro === SEM_PASTA ? 'Sem pasta' : filtro
+  const rotuloFiltro = filtroPasta === null ? 'Todas' : filtroPasta === SEM_PASTA ? 'Sem pasta' : filtroPasta
 
-  function linhaConversa(c: ConversaItem, dentroDeGrupo: boolean) {
+  function linhaConversa(c: ConversaItem) {
     const ativa = activeId === c.id
     const cliente = c.client_id ? clientePorId.get(c.client_id) : undefined
+    const editando = renomeandoId === c.id
     return (
       <div
         key={c.id}
         onClick={() => selecionar(c.id)}
+        onDoubleClick={e => {
+          e.stopPropagation()
+          iniciarRename(c.id, c.title)
+        }}
         onContextMenu={e => abrirMenuContexto(e, c.id)}
         onTouchStart={e => iniciarPressao(e, c.id)}
         onTouchEnd={cancelarPressao}
         onTouchMove={cancelarPressao}
         onTouchCancel={cancelarPressao}
-        className={`flex items-center gap-2 p-2.5 rounded-lg cursor-pointer transition-all duration-200 group hover:bg-[rgba(212,175,55,0.05)] hover:border-[rgba(212,175,55,0.25)] ${dentroDeGrupo ? 'ml-2' : ''}`}
+        className="flex items-start gap-2 p-2.5 rounded-lg cursor-pointer transition-all duration-200 group hover:bg-[rgba(212,175,55,0.05)] hover:border-[rgba(212,175,55,0.25)]"
         style={{
           background: ativa ? 'rgba(212,175,55,0.12)' : 'transparent',
           border: ativa ? '1px solid rgba(212,175,55,0.25)' : '1px solid transparent',
           WebkitTouchCallout: 'none',
         }}
       >
-        <MessageSquare size={13} color={ativa ? OURO : '#666'} className="flex-shrink-0"/>
+        <div className="pt-0.5 flex-shrink-0 relative">
+          <IconeTipo type={c.conversation_type} ativa={ativa} />
+          {c.pinned && (
+            <Pin size={8} color={OURO} className="absolute -top-1 -right-1" fill={OURO} aria-hidden />
+          )}
+        </div>
         <div className="flex-1 min-w-0">
-          <div className="text-xs truncate" style={{ color: ativa ? corTitulo : '#999' }}>{c.title}</div>
-          <div className="flex items-center gap-1.5 min-w-0">
+          {editando ? (
+            <input
+              ref={renameInputRef}
+              value={tituloEditado}
+              onChange={e => setTituloEditado(e.target.value)}
+              onClick={e => e.stopPropagation()}
+              onBlur={salvarRename}
+              onKeyDown={e => {
+                if (e.key === 'Enter') { e.preventDefault(); salvarRename() }
+                if (e.key === 'Escape') { e.preventDefault(); cancelarRename() }
+              }}
+              className="w-full bg-transparent text-xs outline-none rounded px-0.5"
+              style={{ color: corTitulo, borderBottom: `1px solid ${OURO}` }}
+              spellCheck={true}
+              aria-label="Renomear conversa"
+            />
+          ) : (
+            <div
+              className="text-xs line-clamp-2 break-words"
+              style={{ color: ativa ? corTitulo : '#999' }}
+              title={c.title}
+            >
+              {c.title}
+            </div>
+          )}
+          <div className="flex items-center gap-1.5 min-w-0 mt-0.5 flex-wrap">
             <span className="text-[9px] text-gray-600 flex-shrink-0">
               {new Date(c.updated_at).toLocaleDateString('pt-BR')}
             </span>
+            {c.document_generated && c.conversation_type === 'peticao' && (
+              <span
+                className="text-[8px] font-bold tracking-wide px-1 py-px rounded flex-shrink-0"
+                style={{
+                  color: OURO,
+                  background: 'rgba(212,175,55,0.12)',
+                  border: '1px solid rgba(212,175,55,0.28)',
+                }}
+              >
+                Gerada
+              </span>
+            )}
+            {c.pasta?.trim() && (
+              <span className="flex items-center gap-0.5 min-w-0" style={{ color: corSuave }} title={c.pasta}>
+                <Folder size={8} className="flex-shrink-0"/>
+                <span className="text-[9px] truncate">{c.pasta}</span>
+              </span>
+            )}
             {cliente && (
               <span className="flex items-center gap-0.5 min-w-0" style={{ color: OURO }} title={`Caso: ${cliente.name}`}>
-                <Briefcase size={8} className="flex-shrink-0"/>
                 <span className="text-[9px] truncate">{cliente.name}</span>
               </span>
             )}
@@ -224,22 +366,21 @@ export function HistoricoConversas({
         </div>
         <button
           type="button"
-          aria-label="Excluir conversa"
-          onClick={e => { e.stopPropagation(); onExcluir(c.id) }}
-          className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-          style={{ color: '#EF4444' }}
-        >
-          <Trash2 size={13}/>
-        </button>
-        <button
-          type="button"
           aria-label="Mais opções"
           onClick={e => abrirMenuBotao(e, c.id)}
-          className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex-shrink-0"
+          className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex-shrink-0 mt-0.5"
           style={{ color: menu?.id === c.id ? OURO : '#888' }}
         >
           <MoreHorizontal size={14}/>
         </button>
+      </div>
+    )
+  }
+
+  function cabecalhoGrupo(nome: string) {
+    return (
+      <div className="px-1 pt-2 pb-1 text-[10px] font-bold tracking-widest" style={{ color: '#555' }}>
+        {nome.toUpperCase()}
       </div>
     )
   }
@@ -265,11 +406,35 @@ export function HistoricoConversas({
             title={`Filtro: ${rotuloFiltro}`}
             onClick={() => { setFiltroAberto(v => !v); setCriandoPasta(false) }}
             className="p-1 rounded-md transition-colors hover:bg-[rgba(212,175,55,0.1)]"
-            style={{ color: filtro !== null || filtroAberto ? OURO : '#777' }}
+            style={{ color: filtroPasta !== null || filtroAberto ? OURO : '#777' }}
           >
             <ListFilter size={13}/>
           </button>
         </div>
+      </div>
+
+      <div
+        className="flex items-center gap-1.5 mb-2 px-2 py-1.5 rounded-lg flex-shrink-0"
+        style={{
+          background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
+          border: '1px solid rgba(212,175,55,0.15)',
+        }}
+      >
+        <Search size={12} color={corSuave} className="flex-shrink-0"/>
+        <input
+          value={busca}
+          onChange={e => setBusca(e.target.value)}
+          placeholder="Buscar no histórico…"
+          className="flex-1 min-w-0 bg-transparent text-[11px] outline-none"
+          style={{ color: isLight ? '#1E1E1E' : '#ddd' }}
+          spellCheck={true}
+          aria-label="Buscar no histórico"
+        />
+        {busca && (
+          <button type="button" aria-label="Limpar busca" onClick={() => setBusca('')} style={{ color: corSuave }}>
+            <X size={11}/>
+          </button>
+        )}
       </div>
 
       {criandoPasta && (
@@ -308,22 +473,64 @@ export function HistoricoConversas({
             <button
               key={op.valor ?? 'todas'}
               type="button"
-              onClick={() => { setFiltro(op.valor); setFiltroAberto(false) }}
+              onClick={() => { setFiltroPasta(op.valor); setFiltroAberto(false) }}
               className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] text-left transition-colors hover:bg-[rgba(212,175,55,0.08)]"
-              style={{ color: filtro === op.valor ? OURO : (isLight ? '#666' : '#999') }}
+              style={{ color: filtroPasta === op.valor ? OURO : (isLight ? '#666' : '#999') }}
             >
               <span className="flex-1 min-w-0 truncate">{op.rotulo}</span>
-              {filtro === op.valor && <Check size={11} className="flex-shrink-0"/>}
+              {op.valor && op.valor !== SEM_PASTA && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Renomear pasta"
+                  onClick={e => {
+                    e.stopPropagation()
+                    setRenomeandoPasta(op.valor)
+                    setNomePastaEditado(op.rotulo)
+                    setFiltroAberto(false)
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.stopPropagation()
+                      setRenomeandoPasta(op.valor)
+                      setNomePastaEditado(op.rotulo)
+                      setFiltroAberto(false)
+                    }
+                  }}
+                  className="p-0.5"
+                  style={{ color: '#888' }}
+                >
+                  <Pencil size={10}/>
+                </span>
+              )}
+              {filtroPasta === op.valor && <Check size={11} className="flex-shrink-0"/>}
             </button>
           ))}
         </ScrollFade>
       )}
 
-      {/*
-        Wrapper em coluna flex + overflow hidden; a lista usa flex-1/min-h-0
-        (não h-full solto) para o overflow-y:auto cobrir a altura inteira até o
-        rodapé — evita zona morta sob o degradê/chevron do ScrollFade.
-      */}
+      {renomeandoPasta && (
+        <div
+          className="flex items-center gap-1.5 mb-2 px-2 py-1.5 rounded-lg flex-shrink-0"
+          style={{ background: 'rgba(212,175,55,0.06)', border: '1px solid rgba(212,175,55,0.2)' }}
+        >
+          <Folder size={12} color={OURO} className="flex-shrink-0"/>
+          <input
+            autoFocus
+            value={nomePastaEditado}
+            onChange={e => setNomePastaEditado(e.target.value)}
+            onBlur={aplicarRenomePasta}
+            onKeyDown={e => {
+              if (e.key === 'Enter') aplicarRenomePasta()
+              if (e.key === 'Escape') { setRenomeandoPasta(null); setNomePastaEditado('') }
+            }}
+            className="flex-1 min-w-0 bg-transparent text-[11px] outline-none"
+            style={{ color: OURO }}
+            spellCheck={true}
+          />
+        </div>
+      )}
+
       <ScrollFade
         className="flex-1 min-h-0 pr-0.5 scroll-area-sm"
         wrapperClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
@@ -333,91 +540,24 @@ export function HistoricoConversas({
         <div className="flex justify-center py-4"><Loader2 size={16} className="animate-spin" color={OURO}/></div>
       ) : conversas.length === 0 ? (
         <div className="text-center py-8 text-xs text-gray-600">Nenhuma conversa ainda</div>
-      ) : filtro !== null ? (
-        filtradas.length === 0 ? (
-          <div className="text-center py-8 text-xs text-gray-600">Nenhuma conversa nesta pasta</div>
-        ) : (
-          <div className="space-y-1">{filtradas.map(c => linhaConversa(c, false))}</div>
-        )
-      ) : pastas.length === 0 ? (
-        <div className="space-y-1">{conversas.map(c => linhaConversa(c, false))}</div>
+      ) : filtradas.length === 0 ? (
+        <div className="text-center py-8 text-xs text-gray-600">
+          {busca.trim() ? 'Nenhum resultado na busca' : 'Nenhuma conversa nesta pasta'}
+        </div>
       ) : (
-        <div className="space-y-2">
-          {grupos.map(grupo => {
-            const recolhido = recolhidas.includes(grupo.chave)
-            const editando = renomeando === grupo.chave
-            return (
-              <div key={grupo.chave}>
-                <div className="flex items-center gap-1 px-1 py-1 rounded-md group/pasta transition-colors hover:bg-[rgba(212,175,55,0.05)]">
-                  <button
-                    type="button"
-                    onClick={() => setRecolhidas(prev => (recolhido ? prev.filter(p => p !== grupo.chave) : [...prev, grupo.chave]))}
-                    className="flex items-center gap-1 flex-1 min-w-0 text-left"
-                    aria-expanded={!recolhido}
-                  >
-                    {recolhido ? <ChevronRight size={11} color={corSuave} className="flex-shrink-0"/> : <ChevronDown size={11} color={corSuave} className="flex-shrink-0"/>}
-                    {grupo.ehPasta && <Folder size={11} color={OURO} className="flex-shrink-0"/>}
-                    {editando ? (
-                      <input
-                        autoFocus
-                        value={nomeEditado}
-                        onChange={e => setNomeEditado(e.target.value)}
-                        onClick={e => e.stopPropagation()}
-                        onBlur={aplicarRenome}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') aplicarRenome()
-                          if (e.key === 'Escape') { setRenomeando(null); setNomeEditado('') }
-                        }}
-                        className="flex-1 min-w-0 bg-transparent text-[10px] font-bold tracking-wide outline-none"
-                        style={{ color: OURO }} spellCheck={true} />
-                    ) : (
-                      <span
-                        className="flex-1 min-w-0 truncate text-[10px] font-bold tracking-wide"
-                        style={{ color: grupo.ehPasta ? OURO : corSuave }}
-                        title={grupo.nome}
-                      >
-                        {grupo.nome.toUpperCase()}
-                      </span>
-                    )}
-                    <span className="text-[9px] flex-shrink-0" style={{ color: '#555' }}>{grupo.itens.length}</span>
-                  </button>
-
-                  {grupo.ehPasta && !editando && (
-                    <>
-                      <button
-                        type="button"
-                        aria-label="Renomear pasta"
-                        onClick={() => { setRenomeando(grupo.chave); setNomeEditado(grupo.nome) }}
-                        className="opacity-0 group-hover/pasta:opacity-100 transition-opacity flex-shrink-0"
-                        style={{ color: '#888' }}
-                      >
-                        <Pencil size={10}/>
-                      </button>
-                      {grupo.itens.length === 0 && (
-                        <button
-                          type="button"
-                          aria-label="Remover pasta vazia"
-                          onClick={() => removerPastaVazia(grupo.nome)}
-                          className="opacity-0 group-hover/pasta:opacity-100 transition-opacity flex-shrink-0"
-                          style={{ color: '#EF4444' }}
-                        >
-                          <X size={10}/>
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {!recolhido && (
-                  grupo.itens.length === 0 ? (
-                    <div className="ml-2 px-2 py-2 text-[10px]" style={{ color: '#555' }}>Pasta vazia</div>
-                  ) : (
-                    <div className="space-y-1 mt-0.5">{grupo.itens.map(c => linhaConversa(c, true))}</div>
-                  )
-                )}
-              </div>
-            )
-          })}
+        <div className="space-y-1 pb-2">
+          {fixadas.length > 0 && (
+            <div>
+              {cabecalhoGrupo('Fixadas')}
+              <div className="space-y-1">{fixadas.map(linhaConversa)}</div>
+            </div>
+          )}
+          {gruposData.map(grupo => (
+            <div key={grupo.chave}>
+              {cabecalhoGrupo(grupo.nome)}
+              <div className="space-y-1">{grupo.itens.map(linhaConversa)}</div>
+            </div>
+          ))}
         </div>
       )}
       </ScrollFade>
@@ -428,9 +568,12 @@ export function HistoricoConversas({
           y={menu.y}
           pastaAtual={conversaDoMenu.pasta}
           clientIdAtual={conversaDoMenu.client_id}
+          pinned={Boolean(conversaDoMenu.pinned)}
           pastas={pastas}
           clientes={clientes}
           isLight={isLight}
+          onRenomear={() => iniciarRename(menu.id, conversaDoMenu.title)}
+          onTogglePin={() => togglePin(menu.id, conversaDoMenu.pinned)}
           onMoverPasta={pasta => onAtualizar(menu.id, { pasta })}
           onCriarPasta={registrarPasta}
           onAnexarCaso={client_id => onAtualizar(menu.id, { client_id })}

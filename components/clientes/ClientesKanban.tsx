@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { FileText, GripVertical, Loader2, MapPin, Users } from 'lucide-react'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import {
   CAMPOS_CLIENTE,
   type Cliente,
@@ -38,6 +40,9 @@ export default function ClientesKanban({
   busca,
   onNovoCliente,
 }: Props) {
+  const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
+
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [colunaAlvo, setColunaAlvo] = useState<ClientStage | null>(null)
   const [movendo, setMovendo] = useState<Record<string, boolean>>({})
@@ -340,14 +345,20 @@ export default function ClientesKanban({
                             Detalhes →
                           </Link>
                         </div>
-                        <Link
-                          href={`/agentes?clienteId=${encodeURIComponent(cliente.id)}&clienteNome=${encodeURIComponent(cliente.name || '')}&clienteCPF=${encodeURIComponent(String(cliente.cpf || ''))}`}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const href = `/agentes?clienteId=${encodeURIComponent(cliente.id)}&clienteNome=${encodeURIComponent(cliente.name || '')}&clienteCPF=${encodeURIComponent(String(cliente.cpf || ''))}`
+                            void runWithPeticaoGate(() => {
+                              router.push(href)
+                            })
+                          }}
                           className="w-full h-7 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-opacity hover:opacity-90"
                           style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37', border: '1px solid rgba(212,175,55,0.3)' }}
                         >
                           <FileText size={11} aria-hidden />
                           Gerar petição
-                        </Link>
+                        </button>
                       </div>
                     </article>
                   )

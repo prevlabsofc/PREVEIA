@@ -463,7 +463,10 @@ export default function InstitucionalPage() {
 
   const progressoCtx = useMemo(
     () => ({
-      form,
+      form: {
+        ...form,
+        atuo_sem_sociedade: (meLawyer as { atuo_sem_sociedade?: boolean } | null)?.atuo_sem_sociedade === true,
+      },
       lawyer: { ...meLawyer, ...advForm },
       memberCount: members.length,
       inviteCount: invites.length,

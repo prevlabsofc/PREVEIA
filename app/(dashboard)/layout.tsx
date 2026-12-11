@@ -35,8 +35,11 @@ import {
   CheckSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
 } from 'lucide-react'
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
+import { podeAcessarFinanceiro } from '@/lib/permissions/financeiro'
+import { carregarPermissoesUsuario, type CanContext } from '@/lib/permissions/office-roles'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { SupportChat } from '@/components/SupportChat'
 import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
@@ -56,6 +59,7 @@ import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
 import { OfficeSelector } from '@/components/office/OfficeSelector'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
+import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import {
   dispatchNovaConversaIa,
@@ -128,6 +132,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [tourOpen, setTourOpen] = useState(false)
   const [tourChecked, setTourChecked] = useState(false)
   const [showAtalhos, setShowAtalhos] = useState(false)
+  const [canContext, setCanContext] = useState<CanContext>(null)
 
   const layoutModalOpen =
     showSearch ||
@@ -230,6 +235,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     return () => subscription.unsubscribe()
   }, [])
+
+  useEffect(() => {
+    async function loadPerms() {
+      if (!lawyer?.id) {
+        setCanContext(null)
+        return
+      }
+      try {
+        const perms = await carregarPermissoesUsuario(supabase, lawyer.id)
+        setCanContext(perms.context)
+      } catch {
+        setCanContext(null)
+      }
+    }
+    void loadPerms()
+  }, [lawyer?.id, lawyer?.office_id])
 
   useEffect(() => {
     async function loadModulos() {
@@ -472,7 +493,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // NÃO usar office_role owner nem cargo CEO/Dono do escritório.
   const isAdmin = getIsSuperAdmin(lawyer)
   const verControladoria = podeAcessarControladoria(
-    lawyer as { cargo?: string; role?: string; office_role?: string } | null
+    lawyer
+      ? {
+          cargo: (lawyer as { cargo?: string }).cargo,
+          role: (lawyer as { role?: string }).role,
+          office_role: (lawyer as { office_role?: string }).office_role,
+          canContext,
+        }
+      : null
+  )
+  const verFinanceiro = podeAcessarFinanceiro(
+    lawyer
+      ? {
+          role: (lawyer as { role?: string }).role,
+          office_role: (lawyer as { office_role?: string }).office_role,
+          canContext,
+        }
+      : null
   )
 
   const sidebarSections = [
@@ -498,6 +535,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
           ...(verControladoria
             ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
+            : []),
+          ...(verFinanceiro
+            ? [{ href: '/financeiro', icon: Wallet, label: 'Financeiro' }]
             : []),
         ],
         modulosAtivos
@@ -547,6 +587,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <OfficeProvider>
+    <PeticaoGateProvider>
     <MembroPerfilProvider>
     <div className="flex min-h-screen" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
       {/* SIDEBAR */}
@@ -1119,6 +1160,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <GuidedTour open={tourOpen} isLight={isLight} onFinish={concluirTutorial} />
     </div>
     </MembroPerfilProvider>
+    </PeticaoGateProvider>
     </OfficeProvider>
   )
 }

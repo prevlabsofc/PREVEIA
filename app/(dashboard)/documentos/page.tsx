@@ -4,7 +4,9 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
@@ -57,6 +59,8 @@ function docTypeLabel(d: Doc) {
 }
 
 export default function DocumentosPage() {
+  const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [docs, setDocs] = useState<Doc[]>([])
   const [clients, setClients] = useState<Client[]>([])
   const [processos, setProcessos] = useState<ProcessoParaPasta[]>([])
@@ -299,9 +303,17 @@ export default function DocumentosPage() {
       title={<>Meus <span className="text-gradient-gold">Documentos</span></>}
       subtitle="Organizados por cliente (CPF) e protocolo de processo"
       actions={
-        <Link href="/agentes" className="btn-gold flex items-center gap-2 px-5 py-3 rounded-xl text-sm">
+        <button
+          type="button"
+          onClick={() => {
+            void runWithPeticaoGate(() => {
+              router.push('/agentes')
+            })
+          }}
+          className="btn-gold flex items-center gap-2 px-5 py-3 rounded-xl text-sm"
+        >
           <Plus size={16}/> Novo Documento
-        </Link>
+        </button>
       }
     >
 
@@ -435,7 +447,18 @@ export default function DocumentosPage() {
           <div className="text-center">
             <FileText size={40} color="#333" className="mx-auto mb-3"/>
             <p className="mb-2" style={{ color: isLight ? '#5E5E5E' : undefined }}>Nenhum documento ainda</p>
-            <Link href="/agentes" className="text-sm" style={{ color: '#D4AF37' }}>Gerar primeira peticao</Link>
+            <button
+              type="button"
+              className="text-sm"
+              style={{ color: '#D4AF37' }}
+              onClick={() => {
+                void runWithPeticaoGate(() => {
+                  router.push('/agentes')
+                })
+              }}
+            >
+              Gerar primeira peticao
+            </button>
           </div>
         </GlassCard>
       ) : isEmptySearch ? (

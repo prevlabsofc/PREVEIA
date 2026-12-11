@@ -242,7 +242,7 @@ export default function RegistroPage() {
         }),
       }).catch(() => {})
 
-      router.push('/dashboard')
+      router.push('/ia')
     }
   }
 

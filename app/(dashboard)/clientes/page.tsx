@@ -2,7 +2,9 @@
 
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Users, Plus, Search, Upload, Download, Eye, FileText, Archive, X, CheckCircle2, AlertCircle, Loader2, MapPin } from 'lucide-react'
 import { useEscapeKey } from '@/lib/use-escape-key'
@@ -67,6 +69,8 @@ const zonaColors = {
 }
 
 export default function ClientesPage() {
+  const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [clients, setClients] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -748,14 +752,20 @@ export default function ClientesPage() {
 
                 {/* Ações */}
                 <div className="flex flex-col gap-2">
-                  <Link
-                    href={`/agentes?clienteId=${encodeURIComponent(client.id)}&clienteNome=${encodeURIComponent(client.name || '')}&clienteCPF=${encodeURIComponent(client.cpf || '')}`}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const href = `/agentes?clienteId=${encodeURIComponent(client.id)}&clienteNome=${encodeURIComponent(client.name || '')}&clienteCPF=${encodeURIComponent(client.cpf || '')}`
+                      void runWithPeticaoGate(() => {
+                        router.push(href)
+                      })
+                    }}
                     className="w-full py-2 rounded-xl text-xs font-bold transition-all hover:opacity-90 text-center flex items-center justify-center gap-1.5"
                     style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
                   >
                     <FileText size={13} aria-hidden />
                     Gerar petição
-                  </Link>
+                  </button>
                   <Link
                     href={`/clientes/${client.id}`}
                     className="w-full py-2 rounded-xl text-xs font-bold transition-all hover:opacity-80 text-center block"

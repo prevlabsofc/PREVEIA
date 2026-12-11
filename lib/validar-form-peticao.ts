@@ -46,7 +46,7 @@ export function validarNb(valor: string): string | null {
   return null
 }
 
-function parseDataLocal(valor: string): Date | null {
+export function parseDataLocal(valor: string): Date | null {
   const v = valor.trim()
   if (!v) return null
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)

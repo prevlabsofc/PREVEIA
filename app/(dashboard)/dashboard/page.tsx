@@ -17,6 +17,7 @@ import {
   BookOpen as BookOpenIcon,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { GlassCard } from '@/components/GlassCard'
 import { SupportChat } from '@/components/SupportChat'
 import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
@@ -27,6 +28,7 @@ import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { CardPlanoAtual } from '@/components/dashboard/CardPlanoAtual'
 import { CardNotificacoes } from '@/components/dashboard/CardNotificacoes'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -56,6 +58,8 @@ interface Membro {
 }
 
 export default function Dashboard() {
+  const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
   const { officeIds, isAllMode, accessible, loadMemberIdsOfScope } = useOfficeScope()
   const [lawyer, setLawyer] = useState<Lawyer | null>(null)
   const [teamDocs, setTeamDocs] = useState<(Doc & { office_id?: string | null })[]>([])
@@ -90,7 +94,24 @@ export default function Dashboard() {
       if (!user) return
       const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
       setLawyer(l as Lawyer)
-      setProgressoCadastro(calcularProgressoCadastro(l as Record<string, unknown>))
+
+      let office: Record<string, unknown> | null = null
+      const officeId = (l as Lawyer | null)?.office_id
+      if (officeId) {
+        const { data: of } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
+        office = (of as Record<string, unknown>) || null
+      }
+      const { data: oabs } = await supabase
+        .from('lawyer_oabs')
+        .select('numero, uf, is_principal, tipo')
+        .eq('lawyer_id', user.id)
+      setProgressoCadastro(
+        calcularProgressoCadastro({
+          lawyer: l as Record<string, unknown>,
+          office,
+          oabs: oabs || [],
+        }),
+      )
 
       const memberIds = await loadMemberIdsOfScope()
       const time = await carregarMembrosEscritorio(supabase, user.id, officeIds)
@@ -282,8 +303,13 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <Link
-                href="/agentes"
+              <button
+                type="button"
+                onClick={() => {
+                  void runWithPeticaoGate(() => {
+                    router.push('/agentes')
+                  })
+                }}
                 className="mt-5 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3.5 rounded-xl font-bold transition-all hover:brightness-105"
                 style={{
                   background: 'var(--form-btn-primary-bg, #D9A21B)',
@@ -292,7 +318,7 @@ export default function Dashboard() {
                 }}
               >
                 Gerar petição <ArrowRight size={16} />
-              </Link>
+              </button>
 
               <div
                 className="mt-5 pt-4 border-t flex flex-col sm:flex-row sm:flex-wrap gap-2"
@@ -305,9 +331,14 @@ export default function Dashboard() {
                   ATALHOS
                 </span>
                 {beneficiosRapidos.map(({ key, label }) => (
-                  <Link
+                  <button
                     key={key}
-                    href={`/agentes?agent=${key}`}
+                    type="button"
+                    onClick={() => {
+                      void runWithPeticaoGate(() => {
+                        router.push(`/agentes?agent=${key}`)
+                      })
+                    }}
                     className="text-[11px] font-semibold px-3 py-1.5 rounded-lg transition-colors hover:brightness-105 text-center sm:text-left"
                     style={{
                       color: isLight ? '#7A5A10' : '#E8C96A',
@@ -316,7 +347,7 @@ export default function Dashboard() {
                     }}
                   >
                     {label}
-                  </Link>
+                  </button>
                 ))}
               </div>
             </GlassCard>
@@ -332,29 +363,53 @@ export default function Dashboard() {
               Ações Rápidas
             </h3>
             <div className="space-y-2 flex-1 flex flex-col justify-start">
-              {acoesRapidas.map(({ href, icon: Icon, label }) => (
-                <Link
-                  key={label}
-                  href={href}
-                  className="group flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 w-full min-h-[44px]"
-                  style={{ border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.05)' }}
-                >
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110"
-                    style={{ background: 'rgba(212,175,55,0.12)' }}
-                  >
-                    <Icon size={15} color="#D4AF37" />
-                  </div>
-                  <span className="text-xs font-medium flex-1 text-left min-w-0" style={{ color: heroText }}>
-                    {label}
-                  </span>
-                  <ArrowRight
-                    size={13}
-                    color={isLight ? '#999' : '#555'}
-                    className="flex-shrink-0 group-hover:translate-x-1 transition-transform"
-                  />
-                </Link>
-              ))}
+              {acoesRapidas.map(({ href, icon: Icon, label }) => {
+                const className =
+                  'group flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 w-full min-h-[44px]'
+                const style = {
+                  border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.05)',
+                } as const
+                const inner = (
+                  <>
+                    <div
+                      className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110"
+                      style={{ background: 'rgba(212,175,55,0.12)' }}
+                    >
+                      <Icon size={15} color="#D4AF37" />
+                    </div>
+                    <span className="text-xs font-medium flex-1 text-left min-w-0" style={{ color: heroText }}>
+                      {label}
+                    </span>
+                    <ArrowRight
+                      size={13}
+                      color={isLight ? '#999' : '#555'}
+                      className="flex-shrink-0 group-hover:translate-x-1 transition-transform"
+                    />
+                  </>
+                )
+                if (href === '/agentes') {
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      className={className}
+                      style={style}
+                      onClick={() => {
+                        void runWithPeticaoGate(() => {
+                          router.push(href)
+                        })
+                      }}
+                    >
+                      {inner}
+                    </button>
+                  )
+                }
+                return (
+                  <Link key={label} href={href} className={className} style={style}>
+                    {inner}
+                  </Link>
+                )
+              })}
 
               <button
                 type="button"

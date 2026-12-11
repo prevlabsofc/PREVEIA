@@ -2,7 +2,9 @@
 
 import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { AlertCircle, Check, ExternalLink, FileText, Loader2, Lock, Users } from 'lucide-react'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import {
   CAMPOS_CLIENTE,
   type CampoCliente,
@@ -40,6 +42,8 @@ export default function ClientesTabela({
   busca,
   onNovoCliente,
 }: Props) {
+  const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [edicao, setEdicao] = useState<Edicao | null>(null)
   const [salvando, setSalvando] = useState<Record<string, boolean>>({})
   const [salvos, setSalvos] = useState<Record<string, boolean>>({})
@@ -386,15 +390,21 @@ export default function ClientesTabela({
                 })}
                 <td className="px-3 py-1.5" style={{ borderBottom: `1px solid ${corBorda}` }}>
                   <div className="flex items-center justify-end gap-1.5">
-                    <Link
-                      href={`/agentes?clienteId=${encodeURIComponent(cliente.id)}&clienteNome=${encodeURIComponent(cliente.name || '')}&clienteCPF=${encodeURIComponent(String(cliente.cpf || ''))}`}
+                    <button
+                      type="button"
                       title={`Gerar petição para ${cliente.name}`}
+                      onClick={() => {
+                        const href = `/agentes?clienteId=${encodeURIComponent(cliente.id)}&clienteNome=${encodeURIComponent(cliente.name || '')}&clienteCPF=${encodeURIComponent(String(cliente.cpf || ''))}`
+                        void runWithPeticaoGate(() => {
+                          router.push(href)
+                        })
+                      }}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition-opacity hover:opacity-90"
                       style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37', border: '1px solid rgba(212,175,55,0.3)' }}
                     >
                       <FileText size={11} aria-hidden />
                       Gerar petição
-                    </Link>
+                    </button>
                     <Link
                       href={`/clientes/${cliente.id}`}
                       title={`Abrir ficha de ${cliente.name}`}

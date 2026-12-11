@@ -1,7 +1,17 @@
 /**
- * Progresso do perfil do advogado para o banner "Complete seu cadastro".
- * Selfie é opcional e não entra no percentual.
+ * Progresso do perfil do advogado para o banner "Complete seu cadastro" (Marple).
+ * Considera apenas os 5 obrigatórios da petição.
+ * CPF, cidade/estado pessoal, RG, selfie e honorários NÃO entram.
  */
+
+import {
+  avaliarCamposPeticao,
+  montarFormPrerequisitos,
+  prerequisitosCompletos,
+  type PeticaoPrerequisitosForm,
+} from '@/lib/peticao-prerequisitos'
+import type { LawyerOab } from '@/lib/lawyer-oabs'
+import type { Office } from '@/lib/escritorio'
 
 export type CampoCadastroPendente = {
   id: string
@@ -16,110 +26,72 @@ export type ProgressoCadastro = {
 }
 
 type LawyerLike = Record<string, unknown> | null | undefined
+type OfficeLike = Partial<Office> | null | undefined
 
-function str(v: unknown): string {
-  return String(v ?? '').trim()
+export type DadosProgressoCadastro = {
+  lawyer?: LawyerLike
+  office?: OfficeLike
+  oabs?: Array<{ numero?: string | null; uf?: string | null; is_principal?: boolean; tipo?: string }> | null
 }
 
-function temCpf(lawyer: LawyerLike): boolean {
-  const n = str(lawyer?.cpf).replace(/\D/g, '')
-  return n.length === 11
+const HREF_POR_CAMPO: Record<string, string> = {
+  nome_advogado: '/configuracoes?tab=pessoal&campo=name',
+  oab: '/configuracoes?tab=profissional',
+  endereco: '/institucional?tab=escritorio',
+  email_intimacao: '/institucional?tab=escritorio',
+  nome_escritorio: '/institucional?tab=escritorio',
 }
 
-function temWhatsapp(lawyer: LawyerLike): boolean {
-  const n = str(lawyer?.whatsapp || lawyer?.phone).replace(/\D/g, '')
-  return n.length >= 10
+function isLegacyLawyerOnly(
+  input: DadosProgressoCadastro | LawyerLike,
+): input is LawyerLike {
+  if (!input || typeof input !== 'object') return true
+  return !('lawyer' in input || 'office' in input || 'oabs' in input)
 }
 
-function temCidadeUf(lawyer: LawyerLike): boolean {
-  return Boolean(str(lawyer?.cidade) && str(lawyer?.estado || lawyer?.oab_uf))
-}
-
-function temEndereco(lawyer: LawyerLike): boolean {
-  // "Mesmo do escritório": exige ao menos cidade/UF do perfil (local do escritório)
-  if (lawyer?.endereco_mesmo_escritorio === true) {
-    return Boolean(str(lawyer?.cidade) && str(lawyer?.estado || lawyer?.oab_uf))
+function formFromInput(input: DadosProgressoCadastro | LawyerLike): PeticaoPrerequisitosForm {
+  if (isLegacyLawyerOnly(input)) {
+    const lawyer = (input || {}) as Record<string, unknown>
+    return montarFormPrerequisitos({
+      lawyer,
+      office: null,
+      oabs: [],
+    })
   }
-  // Flag explicitamente false ou ainda não definida com dados pessoais
-  const cep = str(lawyer?.endereco_cep || lawyer?.cep).replace(/\D/g, '')
-  const rua = str(lawyer?.endereco_logradouro || lawyer?.endereco)
-  const cidade = str(lawyer?.endereco_cidade || lawyer?.cidade)
-  const uf = str(lawyer?.endereco_uf || lawyer?.estado)
-  return cep.length === 8 && Boolean(rua && cidade && uf)
+  const dados = input as DadosProgressoCadastro
+  const lawyer = (dados.lawyer || {}) as Record<string, unknown>
+  const oabs = (dados.oabs || []) as LawyerOab[]
+  return montarFormPrerequisitos({
+    lawyer,
+    office: dados.office || null,
+    oabs,
+  })
 }
 
-function temAssinatura(lawyer: LawyerLike): boolean {
-  return Boolean(str(lawyer?.signature_url))
-}
+/** Campos obrigatórios Marple (5) para banner / completude. */
+export function calcularProgressoCadastro(
+  input: DadosProgressoCadastro | LawyerLike,
+): ProgressoCadastro {
+  const form = formFromInput(input)
+  const campos = avaliarCamposPeticao(form)
+  const obrigatorios = campos.filter((c) => c.obrigatorio && !c.dispensado)
+  const pendentes: CampoCadastroPendente[] = obrigatorios
+    .filter((c) => !c.preenchido)
+    .map((c) => ({
+      id: c.id,
+      label: c.label,
+      href: HREF_POR_CAMPO[c.id] || '/institucional',
+    }))
 
-/** Campos obrigatórios do perfil completo (sem selfie). */
-export function calcularProgressoCadastro(lawyer: LawyerLike): ProgressoCadastro {
-  const checks: Array<{ ok: boolean; pendente: CampoCadastroPendente }> = [
-    {
-      ok: Boolean(str(lawyer?.name)),
-      pendente: {
-        id: 'name',
-        label: 'Nome',
-        href: '/configuracoes?tab=pessoal&campo=name',
-      },
-    },
-    {
-      ok: Boolean(str(lawyer?.email)),
-      pendente: {
-        id: 'email',
-        label: 'Email',
-        href: '/configuracoes?tab=pessoal&campo=email',
-      },
-    },
-    {
-      ok: temWhatsapp(lawyer),
-      pendente: {
-        id: 'whatsapp',
-        label: 'WhatsApp',
-        href: '/configuracoes?tab=pessoal&campo=whatsapp',
-      },
-    },
-    {
-      ok: temCidadeUf(lawyer),
-      pendente: {
-        id: 'cidade',
-        label: 'Cidade e Estado',
-        href: '/configuracoes?tab=pessoal&campo=cidade',
-      },
-    },
-    {
-      ok: temCpf(lawyer),
-      pendente: {
-        id: 'cpf',
-        label: 'CPF',
-        href: '/configuracoes?tab=pessoal&campo=cpf',
-      },
-    },
-    {
-      ok: temEndereco(lawyer),
-      pendente: {
-        id: 'endereco',
-        label: 'Endereço',
-        href: '/configuracoes?tab=pessoal&campo=endereco',
-      },
-    },
-    {
-      ok: temAssinatura(lawyer),
-      pendente: {
-        id: 'assinatura',
-        label: 'Assinatura',
-        href: '/configuracoes?tab=pessoal&campo=assinatura',
-      },
-    },
-  ]
-
-  const pendentes = checks.filter((c) => !c.ok).map((c) => c.pendente)
-  const feitos = checks.length - pendentes.length
-  const percent = Math.round((feitos / checks.length) * 100)
+  const feitos = obrigatorios.length - pendentes.length
+  const percent =
+    obrigatorios.length === 0
+      ? 100
+      : Math.round((feitos / obrigatorios.length) * 100)
 
   return {
     percent,
     pendentes,
-    completo: pendentes.length === 0,
+    completo: prerequisitosCompletos(campos),
   }
 }

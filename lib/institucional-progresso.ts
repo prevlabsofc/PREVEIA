@@ -1,13 +1,10 @@
 /**
  * Progresso das etapas da página Institucional.
- * Advogado reutiliza `calcularProgressoCadastro` (mesmo cálculo do banner).
+ * Banner global usa os 5 obrigatórios Marple em `calcularProgressoCadastro`.
+ * Aqui cada etapa tem seu próprio recorte.
  */
 
-import {
-  calcularProgressoCadastro,
-  type CampoCadastroPendente,
-  type ProgressoCadastro,
-} from '@/lib/cadastro-progresso'
+import type { CampoCadastroPendente, ProgressoCadastro } from '@/lib/cadastro-progresso'
 
 export type InstitucionalTabId = 'escritorio' | 'advogado' | 'equipe' | 'cargos'
 
@@ -18,6 +15,8 @@ export type EscritorioProgressoInput = {
   cidade?: string | null
   uf?: string | null
   email_intimacao?: string | null
+  /** Quando true, nome do escritório é dispensado. */
+  atuo_sem_sociedade?: boolean | null
 }
 
 export type EtapaProgresso = {
@@ -34,9 +33,10 @@ function str(v: unknown): string {
 /** Campos essenciais do escritório (timbre / petições). */
 export function calcularProgressoEscritorio(form: EscritorioProgressoInput): ProgressoCadastro {
   const cep = str(form.cep).replace(/\D/g, '')
+  const semSociedade = form.atuo_sem_sociedade === true
   const checks: Array<{ ok: boolean; pendente: CampoCadastroPendente }> = [
     {
-      ok: Boolean(str(form.nome)),
+      ok: semSociedade || Boolean(str(form.nome)),
       pendente: { id: 'nome', label: 'Nome do escritório', href: '/institucional?tab=escritorio' },
     },
     {
@@ -53,6 +53,40 @@ export function calcularProgressoEscritorio(form: EscritorioProgressoInput): Pro
     },
   ]
 
+  const pendentes = checks.filter((c) => !c.ok).map((c) => c.pendente)
+  const feitos = checks.length - pendentes.length
+  return {
+    percent: Math.round((feitos / checks.length) * 100),
+    pendentes,
+    completo: pendentes.length === 0,
+  }
+}
+
+/** Recorte da etapa Advogado: nome + OAB (campos de Meus dados / Profissional). */
+export function calcularProgressoAdvogadoEtapa(
+  lawyer: Record<string, unknown> | null | undefined,
+): ProgressoCadastro {
+  const nome = str(lawyer?.name)
+  const oabNum = str(lawyer?.oab_number)
+  const oabUf = str(lawyer?.oab_uf)
+  const checks: Array<{ ok: boolean; pendente: CampoCadastroPendente }> = [
+    {
+      ok: Boolean(nome),
+      pendente: {
+        id: 'nome_advogado',
+        label: 'Nome completo',
+        href: '/institucional?tab=advogado',
+      },
+    },
+    {
+      ok: Boolean(oabNum && oabUf),
+      pendente: {
+        id: 'oab',
+        label: 'OAB + UF',
+        href: '/institucional?tab=advogado',
+      },
+    },
+  ]
   const pendentes = checks.filter((c) => !c.ok).map((c) => c.pendente)
   const feitos = checks.length - pendentes.length
   return {
@@ -105,7 +139,7 @@ export function progressoEtapa(
       p = calcularProgressoEscritorio(ctx.form)
       break
     case 'advogado':
-      p = calcularProgressoCadastro(ctx.lawyer)
+      p = calcularProgressoAdvogadoEtapa(ctx.lawyer)
       break
     case 'equipe':
       p = calcularProgressoEquipe({

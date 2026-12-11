@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Folder, FolderPlus, Briefcase, Trash2, ChevronRight, ChevronLeft, Check, Search, Ban,
+  Pencil, Pin, PinOff,
 } from 'lucide-react'
 import { ScrollFade } from '@/components/ScrollFade'
 
@@ -14,9 +15,12 @@ interface Props {
   y: number
   pastaAtual?: string | null
   clientIdAtual?: string | null
+  pinned?: boolean
   pastas: string[]
   clientes: ClienteRef[]
   isLight: boolean
+  onRenomear: () => void
+  onTogglePin: () => void
   onMoverPasta: (pasta: string | null) => void
   onCriarPasta: (nome: string) => void
   onAnexarCaso: (clientId: string | null) => void
@@ -28,8 +32,8 @@ const LARGURA = 244
 const OURO = '#D4AF37'
 
 export function ConversaContextMenu({
-  x, y, pastaAtual, clientIdAtual, pastas, clientes, isLight,
-  onMoverPasta, onCriarPasta, onAnexarCaso, onExcluir, onClose,
+  x, y, pastaAtual, clientIdAtual, pinned, pastas, clientes, isLight,
+  onRenomear, onTogglePin, onMoverPasta, onCriarPasta, onAnexarCaso, onExcluir, onClose,
 }: Props) {
   const [view, setView] = useState<'root' | 'pasta' | 'caso'>('root')
   const [novaPasta, setNovaPasta] = useState('')
@@ -114,6 +118,30 @@ export function ConversaContextMenu({
     >
       {view === 'root' && (
         <>
+          <button
+            type="button"
+            role="menuitem"
+            className={itemBase}
+            onClick={() => { onRenomear(); onClose() }}
+          >
+            <Pencil size={13} color={OURO} className="flex-shrink-0"/>
+            <span className="flex-1">Renomear</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            className={itemBase}
+            onClick={() => { onTogglePin(); onClose() }}
+          >
+            {pinned ? (
+              <PinOff size={13} color={OURO} className="flex-shrink-0"/>
+            ) : (
+              <Pin size={13} color={OURO} className="flex-shrink-0"/>
+            )}
+            <span className="flex-1">{pinned ? 'Desafixar' : 'Fixar no topo'}</span>
+          </button>
+
           <button type="button" role="menuitem" className={itemBase} onClick={() => setView('pasta')}>
             <Folder size={13} color={OURO} className="flex-shrink-0"/>
             <span className="flex-1 min-w-0">
@@ -154,7 +182,7 @@ export function ConversaContextMenu({
               onClick={() => setConfirmandoExclusao(true)}
             >
               <Trash2 size={13} className="flex-shrink-0"/>
-              <span>Excluir conversa</span>
+              <span>Excluir</span>
             </button>
           )}
         </>

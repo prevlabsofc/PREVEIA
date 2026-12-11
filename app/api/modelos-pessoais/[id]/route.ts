@@ -1,0 +1,131 @@
+/**
+ * GET / DELETE / PATCH de um modelo pessoal.
+ */
+
+import { sessaoComAcesso } from '@/lib/permissions/sessao'
+import {
+  listarVersoesModelo,
+  normalizeModeloPessoal,
+  obterModeloPessoal,
+} from '@/lib/modelos-pessoais/repositorio'
+import { BUCKET_MODELOS_PESSOAIS, type VisibilidadeModeloPessoal } from '@/lib/modelos-pessoais/tipos'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function GET(
+  req: Request,
+  ctx: { params: Promise<{ id: string }> },
+) {
+  const contexto = await sessaoComAcesso(req)
+  if (!contexto) return Response.json({ error: 'unauthorized' }, { status: 401 })
+  const { id } = await ctx.params
+  const { data, error } = await obterModeloPessoal(contexto.sessao.supabase, id)
+  if (error) return Response.json({ error }, { status: 500 })
+  if (!data) return Response.json({ error: 'Não encontrado' }, { status: 404 })
+
+  const url = new URL(req.url)
+  if (url.searchParams.get('versoes') === '1') {
+    const versoes = await listarVersoesModelo(contexto.sessao.supabase, id)
+    return Response.json({ modelo: data, versoes: versoes.data })
+  }
+  return Response.json({ modelo: data })
+}
+
+export async function PATCH(
+  req: Request,
+  ctx: { params: Promise<{ id: string }> },
+) {
+  const contexto = await sessaoComAcesso(req)
+  if (!contexto) return Response.json({ error: 'unauthorized' }, { status: 401 })
+  const { id } = await ctx.params
+  const { sessao, acesso } = contexto
+  const { supabase, user } = sessao
+
+  const { data: atual, error: errGet } = await supabase
+    .from('modelos_pessoais')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle()
+  if (errGet || !atual) {
+    return Response.json({ error: errGet?.message || 'Não encontrado' }, { status: 404 })
+  }
+
+  const autor = String(atual.autor_id || atual.lawyer_id)
+  const isDono = acesso.officeRole === 'owner' || acesso.officeRole === 'dono'
+  if (autor !== user.id && !isDono) {
+    return Response.json({ error: 'Só o autor (ou o dono) pode editar.' }, { status: 403 })
+  }
+
+  const body = (await req.json()) as {
+    nome?: string
+    visibilidade?: VisibilidadeModeloPessoal
+    status?: 'rascunho' | 'aprovado' | 'arquivado'
+    variaveis?: unknown
+  }
+
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
+  if (body.nome?.trim()) {
+    patch.nome = body.nome.trim()
+    patch.titulo = body.nome.trim()
+  }
+  if (body.visibilidade === 'privado' || body.visibilidade === 'escritorio') {
+    if (body.visibilidade === 'escritorio' && !acesso.officeId) {
+      return Response.json({ error: 'Sem escritório para liberar o modelo.' }, { status: 400 })
+    }
+    patch.visibilidade = body.visibilidade
+    patch.compartilhado = body.visibilidade === 'escritorio'
+    patch.office_id = acesso.officeId
+  }
+  if (body.status) patch.status = body.status
+  if (body.variaveis) patch.variaveis = body.variaveis
+
+  const { data, error } = await supabase
+    .from('modelos_pessoais')
+    .update(patch)
+    .eq('id', id)
+    .select('*')
+    .single()
+  if (error) return Response.json({ error: error.message }, { status: 500 })
+  return Response.json({
+    modelo: normalizeModeloPessoal(data as Record<string, unknown>, acesso.nome),
+  })
+}
+
+export async function DELETE(
+  req: Request,
+  ctx: { params: Promise<{ id: string }> },
+) {
+  const contexto = await sessaoComAcesso(req)
+  if (!contexto) return Response.json({ error: 'unauthorized' }, { status: 401 })
+  const { id } = await ctx.params
+  const { sessao, acesso } = contexto
+  const { supabase, user } = sessao
+
+  const { data: atual, error: errGet } = await supabase
+    .from('modelos_pessoais')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle()
+  if (errGet || !atual) {
+    return Response.json({ error: errGet?.message || 'Não encontrado' }, { status: 404 })
+  }
+
+  const autor = String(atual.autor_id || atual.lawyer_id)
+  const isDono = acesso.officeRole === 'owner' || acesso.officeRole === 'dono'
+  if (autor !== user.id && !isDono) {
+    return Response.json({ error: 'Só o autor (ou o dono) pode excluir.' }, { status: 403 })
+  }
+
+  // Melhor esforço: remove arquivos do storage
+  const paths = [atual.arquivo_original_path, atual.arquivo_template_path].filter(
+    Boolean,
+  ) as string[]
+  if (paths.length) {
+    await supabase.storage.from(BUCKET_MODELOS_PESSOAIS).remove(paths)
+  }
+
+  const { error } = await supabase.from('modelos_pessoais').delete().eq('id', id)
+  if (error) return Response.json({ error: error.message }, { status: 500 })
+  return Response.json({ ok: true })
+}

@@ -19,8 +19,8 @@
  *      (ficam só no painel Supabase / secrets do projeto)
  *
  * 3. Authentication → URL Configuration → Redirect URLs
- *    - Inclua: http://localhost:3000/dashboard
- *    - Inclua a URL de produção: https://seudominio.com/dashboard
+ *    - Inclua: http://localhost:3000/ia
+ *    - Inclua a URL de produção: https://seudominio.com/ia
  *    - Inclua /configuracoes se for usar vincular conta
  * ─────────────────────────────────────────────────────────────────────────
  */
@@ -56,20 +56,20 @@ export function mensagemErroGoogleOAuth(error: { message?: string; code?: string
 }
 
 /**
- * Inicia OAuth Google e redireciona para /dashboard após o consentimento.
+ * Inicia OAuth Google e redireciona para /ia após o consentimento.
  * Nunca usa /admin nem /escolha como redirect OAuth — usuários normais e
- * contas novas vão ao dashboard/onboarding; só super admin acessa /escolha
+ * contas novas vão à IA Geral; só super admin acessa /escolha
  * (via login senha / postLoginPath) ou /admin (após escolha explícita).
  * O fluxo pós-login (perfil em `lawyers`) é tratado no layout do dashboard.
- * Cadastro incompleto: banner no dashboard → Configurações / Meus dados.
+ * Cadastro incompleto: banner no dashboard → pré-requisitos da petição.
  */
 export async function signInWithGoogle(supabase: SupabaseClient) {
   // Credenciais: Auth → Providers → Google no painel Supabase (não no .env do Next).
   return supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      // Sempre /dashboard — nunca /admin.
-      redirectTo: window.location.origin + '/dashboard',
+      // Sempre /ia — nunca /admin.
+      redirectTo: window.location.origin + '/ia',
     },
   })
 }

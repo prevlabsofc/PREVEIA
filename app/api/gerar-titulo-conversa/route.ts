@@ -1,23 +1,33 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
+import {
+  ehTituloProvisorio,
+  inferirTituloDaConversa,
+  limitarTitulo,
+  tituloBusca,
+  tituloDuvidaHeuristico,
+  tituloPeticao,
+  encurtarTituloAgente,
+  type ConversationType,
+} from '@/lib/ia/titulo-conversa'
+import type { IaMessage } from '@/lib/ia-message'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
 export const runtime = 'nodejs'
 
-const SYSTEM = `Você nomeia conversas de um assistente jurídico brasileiro.
+const SYSTEM = `Você nomeia conversas de um assistente jurídico previdenciário brasileiro (PrevEIA/Marple).
 
-Gere um título com NO MÁXIMO 6 palavras que resuma o tema central da conversa.
+Gere um título curto que resuma o tema central da dúvida.
 
 Regras:
 - Português brasileiro, sem aspas, sem ponto final.
+- Máximo 8 palavras (ex.: "Carência do BPC/LOAS").
 - Não escreva prefixos como "Título:" nem explicações.
-- Prefira o termo jurídico específico (ex.: "Carência do BPC/LOAS", "Prova de atividade rural").
+- NUNCA use "Nova conversa", "Gerar petição" ou "Petição gerada".
 - Responda apenas com o título.`
 
-const MAX_PALAVRAS = 6
-
-function normalizarTitulo(bruto: string): string {
+function normalizarTituloDuvida(bruto: string): string {
   const limpo = bruto
     .trim()
     .split('\n')[0]
@@ -26,10 +36,8 @@ function normalizarTitulo(bruto: string): string {
     .replace(/[.:;,]+$/, '')
     .trim()
 
-  if (!limpo) return ''
-
-  const palavras = limpo.split(/\s+/).slice(0, MAX_PALAVRAS).join(' ')
-  return palavras.length > 60 ? `${palavras.slice(0, 57).trimEnd()}...` : palavras
+  if (!limpo || ehTituloProvisorio(limpo)) return ''
+  return limitarTitulo(limpo.split(/\s+/).slice(0, 8).join(' '), 56)
 }
 
 export async function POST(req: Request) {
@@ -39,27 +47,76 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Muitas requisições. Tente novamente em 1 minuto.' }, { status: 429 })
     }
 
-    const { pergunta, resposta } = await req.json()
-    if (typeof pergunta !== 'string' || !pergunta.trim()) {
+    const body = await req.json()
+    const pergunta = typeof body.pergunta === 'string' ? body.pergunta : ''
+    const resposta = typeof body.resposta === 'string' ? body.resposta : ''
+    const typeHint = body.type as ConversationType | undefined
+    const agentKey = typeof body.agentKey === 'string' ? body.agentKey : undefined
+    const agentNome = typeof body.agentNome === 'string' ? body.agentNome : undefined
+    const clienteNome = typeof body.clienteNome === 'string' ? body.clienteNome : undefined
+    const messages = Array.isArray(body.messages) ? (body.messages as IaMessage[]) : undefined
+
+    // Petição / busca: formato determinístico do produto.
+    if (typeHint === 'peticao') {
+      return Response.json({
+        titulo: tituloPeticao(encurtarTituloAgente(agentKey, agentNome), clienteNome),
+        type: 'peticao' as ConversationType,
+      })
+    }
+    if (typeHint === 'busca') {
+      return Response.json({
+        titulo: tituloBusca(clienteNome || 'cliente'),
+        type: 'busca' as ConversationType,
+      })
+    }
+
+    if (messages?.length) {
+      const inf = inferirTituloDaConversa(messages, { agentKey, agentNome, clienteNome })
+      if (inf.type === 'peticao' || inf.type === 'busca') {
+        return Response.json({ titulo: inf.title, type: inf.type })
+      }
+      // dúvida → tenta Haiku abaixo; fallback = inf.title
+      if (!pergunta.trim()) {
+        const user = messages.find((m) => m.role === 'user' && m.content?.trim())
+        if (user?.content) {
+          // usa pergunta extraída
+          body._perguntaExtraida = user.content
+        }
+      }
+    }
+
+    const perguntaFinal = pergunta.trim() || String(body._perguntaExtraida || '')
+    if (!perguntaFinal) {
       return Response.json({ error: 'Pergunta obrigatória.' }, { status: 400 })
     }
 
-    const completion = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 40,
-      system: SYSTEM,
-      messages: [{
-        role: 'user',
-        content: `Pergunta do advogado:\n${pergunta.slice(0, 1500)}\n\nResposta da IA:\n${(typeof resposta === 'string' ? resposta : '').slice(0, 1500)}\n\nGere o título.`,
-      }],
-    })
+    try {
+      const completion = await anthropic.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 40,
+        system: SYSTEM,
+        messages: [{
+          role: 'user',
+          content:
+            `Pergunta do advogado:\n${perguntaFinal.slice(0, 1500)}\n\n` +
+            `Resposta da IA:\n${resposta.slice(0, 1500)}\n\nGere o título.`,
+        }],
+      })
 
-    const bruto = completion.content[0]?.type === 'text' ? completion.content[0].text : ''
-    const titulo = normalizarTitulo(bruto)
-    if (!titulo) return Response.json({ error: 'Não foi possível gerar o título.' }, { status: 502 })
+      const bruto = completion.content[0]?.type === 'text' ? completion.content[0].text : ''
+      const titulo = normalizarTituloDuvida(bruto)
+      if (titulo) return Response.json({ titulo, type: 'duvida' as ConversationType })
+    } catch {
+      /* fallback local */
+    }
 
-    return Response.json({ titulo })
-  } catch (e: any) {
-    return Response.json({ error: e.message }, { status: 500 })
+    const titulo = tituloDuvidaHeuristico(perguntaFinal)
+    if (!titulo) {
+      return Response.json({ error: 'Não foi possível gerar o título.' }, { status: 502 })
+    }
+    return Response.json({ titulo, type: 'duvida' as ConversationType })
+  } catch (e: unknown) {
+    const message = e instanceof Error ? e.message : 'Erro'
+    return Response.json({ error: message }, { status: 500 })
   }
 }

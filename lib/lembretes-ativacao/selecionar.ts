@@ -251,4 +251,4 @@ export function selecionarLembretesDoDia(opts: {
 }
 
 export const LAWYER_SELECT_LEMBRETES =
-  'id, email, name, created_at, plan, trial_expires_at, receber_lembretes, role, is_super_admin, whatsapp, phone, cidade, estado, oab_uf, cpf, signature_url, endereco_mesmo_escritorio, endereco_cep, endereco_logradouro, endereco, endereco_cidade, endereco_uf, cep'
+  'id, email, name, created_at, plan, trial_expires_at, receber_lembretes, role, is_super_admin, whatsapp, phone, cidade, estado, oab_number, oab_uf, cpf, signature_url, endereco_mesmo_escritorio, atuo_sem_sociedade, endereco_cep, endereco_logradouro, endereco, endereco_cidade, endereco_uf, cep, office_id, office_name'

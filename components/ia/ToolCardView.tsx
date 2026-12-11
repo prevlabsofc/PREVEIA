@@ -1,0 +1,547 @@
+'use client'
+
+import { Download, Eye, FileText, User } from 'lucide-react'
+import Link from 'next/link'
+import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
+import type { IaToolCard } from '@/lib/ia-message'
+import type { AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
+
+export type ToolCardHandlers = {
+  onEscolherCliente: (id: string, nome: string) => void
+  onConfirmarCliente: (id: string, nome: string, sim: boolean) => void
+  onEscolherDocumento: (id: string, formato?: 'abrir' | 'pdf' | 'docx') => void
+  onConfirmarCriarPeticao: () => void
+  onConfirmarEdicao: (confirmar: boolean) => void
+  onCorrigirAlerta: (alerta: AlertaRevisao) => void
+  onCorrigirEGerar: () => void
+  onGerarMesmoAssim: () => void
+  onConfirmarCiencia: () => void
+  onAcaoAnexo: (acao: 'corrigir' | 'atualizar' | 'adaptar' | 'gerar_nova') => void
+  onCancelarAnexo: () => void
+  onUsarModeloPessoal?: (opts: { modeloId?: string | null; abrirUpload?: boolean }) => void
+}
+
+export function ToolCardView({
+  card,
+  isLight,
+  handlers,
+}: {
+  card: IaToolCard
+  isLight: boolean
+  handlers: ToolCardHandlers
+}) {
+  const done =
+    card.status === 'done' ||
+    card.status === 'cancelled' ||
+    card.status === 'assumido' ||
+    card.status === 'corrigido' ||
+    card.status === 'confirmed'
+
+  if (card.kind === 'escolher_cliente' || card.kind === 'confirmar_cliente') {
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title={card.kind === 'confirmar_cliente' ? 'Confirmar cliente' : 'Qual cliente?'}
+        done={done}
+      >
+        <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
+          {card.prompt}
+        </p>
+        {!done && (
+          <div className="space-y-2">
+            {card.clientes.map((c) => (
+              <div
+                key={c.id}
+                className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-xl"
+                style={{
+                  background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
+                  border: '1px solid rgba(212,175,55,0.2)',
+                }}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <User size={14} color="#D4AF37" />
+                    <span className="text-sm font-semibold truncate">{c.name}</span>
+                  </div>
+                  <p className="text-[11px] mt-1" style={{ color: '#888' }}>
+                    CPF {c.cpfMascarado}
+                    {c.cidade ? ` · ${c.cidade}${c.uf ? `/${c.uf}` : ''}` : ''}
+                    {` · ${c.peticoesCount} petição(ões)`}
+                  </p>
+                </div>
+                {card.kind === 'confirmar_cliente' ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                      style={{ background: 'rgba(34,197,94,0.15)', color: '#22C55E' }}
+                      onClick={() => handlers.onConfirmarCliente(c.id, c.name, true)}
+                    >
+                      Sim, é ela
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                      style={{ background: 'rgba(255,255,255,0.06)', color: '#aaa' }}
+                      onClick={() => handlers.onConfirmarCliente(c.id, c.name, false)}
+                    >
+                      Não, outra
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                    style={{
+                      background: 'var(--form-btn-primary-bg, #D9A21B)',
+                      color: 'var(--form-btn-primary-text, #18213A)',
+                    }}
+                    onClick={() => handlers.onEscolherCliente(c.id, c.name)}
+                  >
+                    Esta
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {done && card.escolhidoId && (
+          <span>
+            Selecionado: {card.clientes.find((x) => x.id === card.escolhidoId)?.name || card.escolhidoId}
+          </span>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'listar_documentos') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Petições encontradas" done={done}>
+        <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
+          {card.prompt}
+        </p>
+        <div className="space-y-2">
+          {card.documentos.map((d, idx) => (
+            <div
+              key={d.id}
+              className="p-3 rounded-xl"
+              style={{
+                background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
+                border: '1px solid rgba(212,175,55,0.18)',
+              }}
+            >
+              <div className="flex items-start gap-2">
+                <FileText size={14} color="#D4AF37" className="mt-0.5 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold">
+                    {idx + 1}. {d.title}
+                  </p>
+                  <p className="text-[11px]" style={{ color: '#888' }}>
+                    {d.tipoLabel}
+                    {' · '}
+                    {d.createdAt ? new Date(d.createdAt).toLocaleDateString('pt-BR') : '—'}
+                    {d.autorNome ? ` · ${d.autorNome}` : ''}
+                  </p>
+                </div>
+              </div>
+              {!done && (
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
+                    style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
+                    onClick={() => handlers.onEscolherDocumento(d.id, 'abrir')}
+                  >
+                    <Eye size={11} /> Abrir
+                  </button>
+                  <Link
+                    href={`/documentos?id=${d.id}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
+                    style={{ background: 'rgba(255,255,255,0.06)', color: '#aaa' }}
+                  >
+                    <Download size={11} /> PDF/DOCX
+                  </Link>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'documento_aberto') {
+    const d = card.documento
+    return (
+      <PeticaoChatCard isLight={isLight} title="Documento" done={false}>
+        <p className="text-sm font-semibold">{d.title}</p>
+        <p className="text-[11px] mb-2" style={{ color: '#888' }}>
+          {d.agentType || 'Documento'}
+          {d.clientName ? ` · ${d.clientName}` : ''}
+          {d.createdAt ? ` · ${new Date(d.createdAt).toLocaleDateString('pt-BR')}` : ''}
+        </p>
+        {d.trecho && (
+          <pre
+            className="text-[11px] whitespace-pre-wrap max-h-48 overflow-y-auto p-2 rounded-lg"
+            style={{
+              background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.25)',
+              color: isLight ? '#333' : '#ccc',
+            }}
+          >
+            {d.trecho}
+          </pre>
+        )}
+        <div className="flex gap-2 mt-2">
+          <Link
+            href={`/documentos?id=${d.id}`}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
+            style={{
+              background: 'var(--form-btn-primary-bg, #D9A21B)',
+              color: 'var(--form-btn-primary-text, #18213A)',
+            }}
+          >
+            Abrir no editor
+          </Link>
+        </div>
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'listar_modelos') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Modelos" done={done}>
+        <p className="text-xs mb-2" style={{ color: '#888' }}>
+          {card.prompt}
+        </p>
+        <ul className="space-y-1.5">
+          {card.modelos.map((m) => (
+            <li key={m.id} className="text-xs flex items-center justify-between gap-2">
+              <span>{m.nome}</span>
+              <span style={{ color: '#888' }}>
+                {m.tipo} · {m.origem}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <Link href="/modelos" className="inline-block mt-2 text-[11px] font-bold" style={{ color: '#D4AF37' }}>
+          Abrir modelos →
+        </Link>
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'criar_peticao') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Iniciar petição" done={done}>
+        <p className="text-xs mb-2">{card.prompt}</p>
+        <p className="text-sm font-semibold" style={{ color: '#D4AF37' }}>
+          {card.agente.agentNome}
+        </p>
+        {Object.keys(card.dados || {}).length > 0 && (
+          <ul className="mt-2 text-[11px] space-y-0.5" style={{ color: '#888' }}>
+            {Object.entries(card.dados).slice(0, 12).map(([k, v]) => (
+              <li key={k}>
+                <strong>{k}</strong>: {v}
+              </li>
+            ))}
+          </ul>
+        )}
+        {!done && (
+          <button
+            type="button"
+            className="mt-3 px-4 py-2 rounded-xl text-xs font-bold"
+            style={{
+              background: 'var(--form-btn-primary-bg, #D9A21B)',
+              color: 'var(--form-btn-primary-text, #18213A)',
+            }}
+            onClick={() => handlers.onConfirmarCriarPeticao()}
+          >
+            Abrir formulário com estes dados
+          </button>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'editar_documento') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Editar documento" done={done}>
+        <p className="text-xs mb-2">{card.prompt}</p>
+        <p className="text-sm">{card.instrucoes}</p>
+        {!done && (
+          <div className="flex gap-2 mt-3">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{
+                background: 'var(--form-btn-primary-bg, #D9A21B)',
+                color: 'var(--form-btn-primary-text, #18213A)',
+              }}
+              onClick={() => handlers.onConfirmarEdicao(true)}
+            >
+              Confirmar e gerar nova versão
+            </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{ color: '#888' }}
+              onClick={() => handlers.onConfirmarEdicao(false)}
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'revisao') {
+    const precisaCiencia = card.status === 'active' && card.alertas.length > 0
+    return (
+      <PeticaoChatCard isLight={isLight} title="Revisão antes de gerar" done={done}>
+        <p className="text-xs mb-2">{card.prompt}</p>
+        <ul className="space-y-2">
+          {card.alertas.map((a) => (
+            <li
+              key={a.id}
+              className="p-2.5 rounded-xl text-xs"
+              style={{
+                background:
+                  a.severidade === 'erro' ? 'rgba(239,68,68,0.08)' : 'rgba(234,179,8,0.08)',
+                border: `1px solid ${
+                  a.severidade === 'erro' ? 'rgba(239,68,68,0.35)' : 'rgba(234,179,8,0.35)'
+                }`,
+              }}
+            >
+              <div className="font-bold mb-0.5">{a.label}</div>
+              <div style={{ color: isLight ? '#444' : '#ccc' }}>{a.mensagem}</div>
+              <div className="mt-1" style={{ color: '#888' }}>
+                Sugestão: {a.sugestao}
+              </div>
+              {card.status === 'active' && (
+                <button
+                  type="button"
+                  className="mt-2 text-[10px] font-bold"
+                  style={{ color: '#D4AF37' }}
+                  onClick={() => handlers.onCorrigirAlerta(a)}
+                >
+                  Corrigir
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {precisaCiencia && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{
+                background: 'var(--form-btn-primary-bg, #D9A21B)',
+                color: 'var(--form-btn-primary-text, #18213A)',
+              }}
+              onClick={() => handlers.onCorrigirEGerar()}
+            >
+              Corrigir e gerar
+            </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }}
+              onClick={() => handlers.onGerarMesmoAssim()}
+            >
+              Gerar mesmo assim
+            </button>
+          </div>
+        )}
+        {card.status === 'active' && card.ciencia === undefined && false}
+        {/* Confirmação de ciência é pedida via prompt no handler onGerarMesmoAssim */}
+        {card.ciencia && (
+          <p className="text-[10px] mt-2" style={{ color: '#888' }}>
+            Ciência registrada em {new Date(card.ciencia.confirmedAt).toLocaleString('pt-BR')}
+            {card.ciencia.userName ? ` por ${card.ciencia.userName}` : ''}.
+          </p>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'analise_anexo') {
+    const a = card.analise
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title="Análise do anexo"
+        done={card.status === 'confirmed' || card.status === 'cancelled'}
+      >
+        <p className="text-xs mb-2">{card.prompt}</p>
+        <dl className="text-[11px] space-y-1">
+          {a.tipoPeca && (
+            <div>
+              <strong>Tipo:</strong> {a.tipoPeca}
+            </div>
+          )}
+          {a.beneficio && (
+            <div>
+              <strong>Benefício:</strong> {a.beneficio}
+            </div>
+          )}
+          {a.juizo && (
+            <div>
+              <strong>Juízo:</strong> {a.juizo}
+            </div>
+          )}
+          {a.partes && a.partes.length > 0 && (
+            <div>
+              <strong>Partes:</strong> {a.partes.join('; ')}
+            </div>
+          )}
+          {a.dadosEncontrados && Object.keys(a.dadosEncontrados).length > 0 && (
+            <div>
+              <strong>Dados:</strong>{' '}
+              {Object.entries(a.dadosEncontrados)
+                .map(([k, v]) => `${k}=${v}`)
+                .join(' · ')}
+            </div>
+          )}
+          {a.faltandoOuErrado && a.faltandoOuErrado.length > 0 && (
+            <div>
+              <strong>Atenção:</strong>
+              <ul className="list-disc ml-4 mt-1">
+                {a.faltandoOuErrado.map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {a.resumo && <p className="mt-2" style={{ color: '#888' }}>{a.resumo}</p>}
+        </dl>
+        {card.status === 'pending' && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            {(
+              [
+                ['corrigir', 'Corrigir'],
+                ['atualizar', 'Atualizar dados'],
+                ['adaptar', 'Adaptar p/ outro cliente'],
+                ['gerar_nova', 'Gerar nova a partir dela'],
+              ] as const
+            ).map(([acao, label]) => (
+              <button
+                key={acao}
+                type="button"
+                className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold"
+                style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
+                onClick={() => handlers.onAcaoAnexo(acao)}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="px-2.5 py-1.5 rounded-lg text-[10px]"
+              style={{ color: '#888' }}
+              onClick={() => handlers.onCancelarAnexo()}
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'usar_modelo_pessoal') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Meu modelo" done={done}>
+        <p className="text-xs mb-2" style={{ color: '#888' }}>
+          {card.prompt}
+        </p>
+        {card.modeloNome && (
+          <p className="text-sm font-semibold" style={{ color: '#D4AF37' }}>
+            {card.modeloNome}
+            {card.autorNome ? ` · Modelo de ${card.autorNome}` : ''}
+          </p>
+        )}
+        {!done && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+              style={{
+                background: 'var(--form-btn-primary-bg, #D9A21B)',
+                color: 'var(--form-btn-primary-text, #18213A)',
+              }}
+              onClick={() =>
+                handlers.onUsarModeloPessoal?.({
+                  modeloId: card.modeloId,
+                  abrirUpload: card.abrirUpload,
+                })
+              }
+            >
+              {card.abrirUpload ? 'Enviar meu modelo' : 'Preencher variáveis'}
+            </button>
+            <Link href="/modelos" className="px-3 py-1.5 rounded-lg text-[11px] font-bold" style={{ color: '#D4AF37' }}>
+              Abrir Meus modelos →
+            </Link>
+          </div>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  return null
+}
+
+/** Modal simples de ciência para "Gerar mesmo assim". */
+export function ModalCienciaAlertas({
+  open,
+  isLight,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean
+  isLight: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  if (!open) return null
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.55)' }}
+      onClick={onCancel}
+    >
+      <div
+        className="max-w-md w-full rounded-2xl p-5"
+        style={{
+          background: isLight ? '#fff' : '#16140f',
+          border: '1px solid rgba(212,175,55,0.35)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-sm font-bold mb-2" style={{ color: '#D4AF37' }}>
+          Confirmar geração com alertas
+        </h3>
+        <p className="text-xs mb-4" style={{ color: isLight ? '#333' : '#ccc' }}>
+          Estou ciente dos alertas e assumo a responsabilidade pelo conteúdo.
+        </p>
+        <div className="flex gap-2 justify-end">
+          <button type="button" className="px-3 py-1.5 text-xs" style={{ color: '#888' }} onClick={onCancel}>
+            Voltar
+          </button>
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold"
+            style={{
+              background: 'var(--form-btn-primary-bg, #D9A21B)',
+              color: 'var(--form-btn-primary-text, #18213A)',
+            }}
+            onClick={onConfirm}
+          >
+            Confirmar e gerar
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

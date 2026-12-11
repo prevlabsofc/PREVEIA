@@ -53,6 +53,56 @@ export function extrairDadosPeticaoDeTexto(texto: string): Record<string, string
     )
   }
 
+  // Ex.: "filho nasceu em março/2026" ou "mar/2026"
+  if (!out.data_nascimento_crianca) {
+    const meses: Record<string, string> = {
+      janeiro: '01',
+      fevereiro: '02',
+      marco: '03',
+      março: '03',
+      abril: '04',
+      maio: '05',
+      junho: '06',
+      julho: '07',
+      agosto: '08',
+      setembro: '09',
+      outubro: '10',
+      novembro: '11',
+      dezembro: '12',
+      jan: '01',
+      fev: '02',
+      mar: '03',
+      abr: '04',
+      mai: '05',
+      jun: '06',
+      jul: '07',
+      ago: '08',
+      set: '09',
+      out: '10',
+      nov: '11',
+      dez: '12',
+    }
+    const mMes = raw.match(
+      /(?:filho|filha|crian[cç]a)[^\d.]{0,40}?nasc(?:eu|imento)?\s*(?:em|:)?\s*([A-Za-zçÇãÃéÉ]+)[\/\-\s]+(\d{4})/i,
+    )
+    if (mMes) {
+      const key = mMes[1]
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+      const mm = meses[key] || meses[mMes[1].toLowerCase()]
+      if (mm) out.data_nascimento_crianca = `${mMes[2]}-${mm}-01`
+    }
+  }
+
+  // Ex.: "nasceu em 1995" (só ano da mãe)
+  if (!out.data_nascimento) {
+    const soAno = raw.match(/nasc(?:eu|imento)?\s*(?:em|:)?\s*(\d{4})\b/i)
+    if (soAno && Number(soAno[1]) > 1920 && Number(soAno[1]) < 2015) {
+      out.data_nascimento = `${soAno[1]}-01-01`
+    }
+  }
+
   const nomeCrianca = raw.match(
     /(?:filho|filha|crian[cç]a)\s*(?:chamad[oa]|nome|:)?\s*([A-ZÁÉÍÓÚÂÊÔÃÕÀÜ][\p{L}'\-]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÀÜ][\p{L}'\-]+){0,4})/u,
   )
@@ -83,6 +133,25 @@ export function extrairDadosPeticaoDeTexto(texto: string): Record<string, string
     /(?:munic[ií]pio|cidade)\s*[:\-]?\s*([A-ZÁÉÍÓÚÂÊÔÃÕÀÜ][\p{L}\s'\-]+?)(?:\/|,|\s+UF|\s+[A-Z]{2}\b|$)/iu,
   )
   if (municipio?.[1]) out.autor_municipio = municipio[1].trim()
+
+  // Ex.: "mora no povoado X em Lago da Pedra" / "em Lago da Pedra/MA"
+  if (!out.autor_municipio) {
+    const moraEm = raw.match(
+      /(?:mora|reside|moradora?)\s+(?:no\s+povoado\s+[\p{L}\s'\-]+?\s+)?em\s+([A-ZÁÉÍÓÚÂÊÔÃÕÀÜ][\p{L}\s'\-]+?)(?:\/([A-Z]{2}))?(?:,|\.|$)/iu,
+    )
+    if (moraEm?.[1]) {
+      out.autor_municipio = moraEm[1].trim()
+      if (moraEm[2]) out.autor_uf = moraEm[2].toUpperCase()
+    }
+  }
+
+  const povoado = raw.match(
+    /(?:povoado|s[ií]tio|fazenda|comunidade)\s+(?:de\s+|do\s+|da\s+)?([A-ZÁÉÍÓÚÂÊÔÃÕÀÜ][\p{L}\s'\-]+?)(?:\s+em|\s*,|\s*\/|$)/iu,
+  )
+  if (povoado?.[1]) {
+    out.autor_bairro = povoado[1].trim()
+    out.autor_logradouro = out.autor_logradouro || `Povoado ${povoado[1].trim()}`
+  }
 
   const uf = raw.match(/\b(?:UF|estado)\s*[:\-]?\s*([A-Z]{2})\b/i) || raw.match(/\/([A-Z]{2})\b/)
   if (uf?.[1]) out.autor_uf = uf[1].toUpperCase()

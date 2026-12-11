@@ -1,0 +1,128 @@
+/**
+ * Converte resultado de ferramenta da API em IaToolCard para a UI.
+ */
+
+import type { IaToolCard } from '@/lib/ia-message'
+import type { ClienteToolCard, DocumentoToolCard } from '@/lib/ia/tools'
+import type { AgenteDetectado } from '@/lib/ia/detectar-agente'
+
+export function mapearToolResultParaCard(
+  name: string,
+  result: unknown,
+): IaToolCard | null {
+  if (!result || typeof result !== 'object') return null
+  const r = result as Record<string, unknown>
+  const ui = String(r.ui || '')
+
+  if (ui === 'escolher_cliente' || ui === 'confirmar_cliente' || r.precisaEscolherCliente) {
+    const clientes = (Array.isArray(r.clientes) ? r.clientes : []) as ClienteToolCard[]
+    if (!clientes.length) return null
+    return {
+      kind: clientes.length > 1 || ui === 'escolher_cliente' ? 'escolher_cliente' : 'confirmar_cliente',
+      prompt: String(r.prompt || 'Qual cliente?'),
+      clientes,
+      status: 'active',
+    }
+  }
+
+  if (ui === 'listar_documentos') {
+    const documentos = (Array.isArray(r.documentos) ? r.documentos : []) as DocumentoToolCard[]
+    const clienteNome =
+      (typeof r.clienteNome === 'string' && r.clienteNome) ||
+      (typeof r.cliente_nome === 'string' && r.cliente_nome) ||
+      documentos.find((d) => d.clientName)?.clientName ||
+      null
+    return {
+      kind: 'listar_documentos',
+      prompt: String(r.prompt || 'Documentos encontrados'),
+      documentos,
+      clienteNome,
+      status: 'active',
+    }
+  }
+
+  if (ui === 'documento_aberto' && r.documento && typeof r.documento === 'object') {
+    const d = r.documento as Record<string, unknown>
+    return {
+      kind: 'documento_aberto',
+      documento: {
+        id: String(d.id),
+        title: String(d.title || 'Documento'),
+        agentType: d.agentType ? String(d.agentType) : null,
+        clientName: d.clientName ? String(d.clientName) : null,
+        createdAt: d.createdAt ? String(d.createdAt) : undefined,
+        fileUrl: d.fileUrl ? String(d.fileUrl) : null,
+        trecho: d.trecho ? String(d.trecho) : undefined,
+        temContent: Boolean(d.temContent),
+      },
+      status: 'active',
+    }
+  }
+
+  if (ui === 'listar_modelos') {
+    return {
+      kind: 'listar_modelos',
+      prompt: String(r.prompt || 'Modelos'),
+      modelos: (Array.isArray(r.modelos) ? r.modelos : []) as Array<{
+        id: string
+        nome: string
+        tipo: string
+        origem: string
+      }>,
+      status: 'active',
+    }
+  }
+
+  if (ui === 'criar_peticao') {
+    return {
+      kind: 'criar_peticao',
+      prompt: String(r.prompt || 'Iniciar petição'),
+      agente: (r.agente || {
+        agentKey: '',
+        agentNome: '',
+        grupoId: 0,
+        grupoLabel: '',
+        confianca: 'baixa',
+      }) as AgenteDetectado,
+      dados: (r.dados && typeof r.dados === 'object' ? r.dados : {}) as Record<string, string>,
+      clienteId: r.cliente_id ? String(r.cliente_id) : null,
+      status: 'active',
+    }
+  }
+
+  if (ui === 'editar_documento') {
+    return {
+      kind: 'editar_documento',
+      prompt: String(r.prompt || 'Editar documento'),
+      documentoId: r.documento_id ? String(r.documento_id) : null,
+      instrucoes: String(r.instrucoes || ''),
+      documento: (r.documento as Record<string, unknown>) || null,
+      status: 'pending',
+    }
+  }
+
+  if (ui === 'usar_modelo_pessoal') {
+    const modelo = r.modelo && typeof r.modelo === 'object' ? (r.modelo as Record<string, unknown>) : null
+    return {
+      kind: 'usar_modelo_pessoal',
+      prompt: String(r.prompt || 'Usar meu modelo'),
+      modeloId: r.modelo_id ? String(r.modelo_id) : modelo?.id ? String(modelo.id) : null,
+      modeloNome: modelo?.nome ? String(modelo.nome) : null,
+      autorNome: modelo?.autorNome ? String(modelo.autorNome) : null,
+      abrirUpload: Boolean(r.abrir_upload),
+      status: 'active',
+    }
+  }
+
+  // Fallback: buscar_clientes sem ui mas com 1 resultado
+  if (name === 'buscar_clientes' && Array.isArray(r.clientes) && r.clientes.length === 1) {
+    return {
+      kind: 'confirmar_cliente',
+      prompt: String(r.prompt || 'Confirmar cliente?'),
+      clientes: r.clientes as ClienteToolCard[],
+      status: 'active',
+    }
+  }
+
+  return null
+}

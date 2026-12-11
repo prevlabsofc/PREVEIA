@@ -101,7 +101,7 @@ export default function OnboardingPage() {
 
       await supabase.from('lawyers').update({ onboarding_done: true }).eq('id', user.id)
 
-      router.replace('/dashboard')
+      router.replace('/ia')
     }
 
     void run()

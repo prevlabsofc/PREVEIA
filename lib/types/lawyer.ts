@@ -22,6 +22,8 @@ export type Lawyer = {
   trfs_atuacao: string[] | null;
   selfie_url: string | null;
   endereco_mesmo_escritorio: boolean | null;
+  /** Marple: dispensa nome do escritório na petição/completude. */
+  atuo_sem_sociedade?: boolean | null;
   endereco_cep: string | null;
   endereco_logradouro: string | null;
   endereco_numero: string | null;

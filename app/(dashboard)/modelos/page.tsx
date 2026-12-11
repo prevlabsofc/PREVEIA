@@ -29,6 +29,7 @@ import {
   type ModeloListagem,
   type TipoModeloDocumento,
 } from '@/lib/modelos'
+import { MeusModelosSection } from '@/components/modelos/MeusModelosSection'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -44,6 +45,7 @@ const ICONE_TIPO: Record<TipoModeloDocumento, typeof FileText> = {
 export default function ModelosPage() {
   const [isLight, setIsLight] = useState(false)
   const [lawyerId, setLawyerId] = useState('')
+  const [autorNome, setAutorNome] = useState<string | null>(null)
   const [itens, setItens] = useState<ModeloListagem[]>([])
   const [loading, setLoading] = useState(true)
   const [filtro, setFiltro] = useState<TipoModeloDocumento | 'todos'>('todos')
@@ -74,6 +76,8 @@ export default function ModelosPage() {
       } = await supabase.auth.getUser()
       if (!user) return
       setLawyerId(user.id)
+      const { data: lawyer } = await supabase.from('lawyers').select('name').eq('id', user.id).maybeSingle()
+      setAutorNome(lawyer?.name || null)
       await carregar(user.id)
     }
     init()
@@ -129,17 +133,23 @@ export default function ModelosPage() {
           <span className="text-gradient-gold">de documento</span>
         </span>
       }
-      subtitle="Padrões do sistema protegidos + cópias editáveis do escritório com variáveis {{dinamicas}}."
+      subtitle="Meus modelos (clonagem DOCX) + padrões do sistema e cópias do escritório com {{variáveis}}."
       actions={
         <Link
           href="/modelos/novo"
           className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
         >
-          <Plus size={16} /> Novo modelo
+          <Plus size={16} /> Novo modelo texto
         </Link>
       }
     >
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+
+        <MeusModelosSection isLight={isLight} lawyerId={lawyerId} autorNome={autorNome} />
+
+        <h2 className="text-lg font-bold mb-3 mt-2" style={{ color: corTexto }}>
+          Modelos de documento (texto)
+        </h2>
 
         <div className="flex flex-wrap gap-2 mb-5">
           <button

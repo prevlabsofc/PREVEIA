@@ -94,9 +94,9 @@ export async function requireSuperAdmin(
 }
 
 /**
- * Após login: super admin escolhe painel em /escolha; demais vão ao sistema.
+ * Após login: super admin escolhe painel em /escolha; demais vão à IA Geral.
  * Nunca retorna `/admin` — admin só após escolha explícita do super admin.
  */
-export function postLoginPath(lawyer: SuperAdminFields): '/escolha' | '/dashboard' {
-  return isSuperAdmin(lawyer) ? '/escolha' : '/dashboard'
+export function postLoginPath(lawyer: SuperAdminFields): '/escolha' | '/ia' {
+  return isSuperAdmin(lawyer) ? '/escolha' : '/ia'
 }

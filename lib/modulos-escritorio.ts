@@ -12,6 +12,7 @@ export type ModuloId =
   | 'equipe'
   | 'tarefas'
   | 'chat'
+  | 'financeiro'
   | 'agentes'
   | 'ferramentas'
   | 'processos'
@@ -67,6 +68,7 @@ export const MODULOS_CATALOGO: DefinicaoModulo[] = [
   { id: 'equipe', href: '/equipe', label: 'Minha Equipe', locked: false, secao: 'GESTÃO' },
   { id: 'tarefas', href: '/tarefas', label: 'Tarefas', locked: false, secao: 'GESTÃO' },
   { id: 'chat', href: '/chat', label: 'Chat Interno', locked: false, secao: 'GESTÃO' },
+  { id: 'financeiro', href: '/financeiro', label: 'Financeiro', locked: false, secao: 'GESTÃO' },
   { id: 'agentes', href: '/agentes', label: 'Petição', locked: false, secao: 'SISTEMA' },
   {
     id: 'analise-previdenciaria',

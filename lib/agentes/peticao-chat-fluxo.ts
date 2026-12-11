@@ -151,7 +151,7 @@ export function secaoDoCampo(
   return secoes[0]?.id || 'resumo'
 }
 
-/** Detecta pedido explícito de gerar petição no chat. */
+/** Detecta pedido de gerar/montar petição (explícito ou por tipo de benefício + dados). */
 export function detectaIntencaoPeticao(texto: string): boolean {
   const t = String(texto || '')
     .normalize('NFD')
@@ -160,14 +160,29 @@ export function detectaIntencaoPeticao(texto: string): boolean {
     .trim()
   if (!t) return false
   if (t === 'gerar peticao' || t === 'gerar petição') return true
-  return (
+  if (
     /\bgerar\s+(uma\s+)?peti[cç]?[aã]?o\b/.test(t) ||
     /\bquero\s+(uma\s+)?peti/.test(t) ||
     /\bfazer\s+(uma\s+)?peti/.test(t) ||
     /\bmontar\s+(uma\s+)?peti/.test(t) ||
     /\bpeticao\s+inicial\b/.test(t) ||
     /\bpedir\s+peti/.test(t)
-  )
+  ) {
+    return true
+  }
+  // Texto livre com benefício + (CPF ou nome de cliente)
+  const temBeneficio =
+    /salario[\s-]*maternidade/.test(t) ||
+    /\bsm\s+rural\b/.test(t) ||
+    /aposentadoria\s+rural/.test(t) ||
+    /\bbpc\b|\bloas\b/.test(t) ||
+    /auxilio[\s-]*doenca/.test(t)
+  const temDados =
+    /\bcpf\b/.test(t) ||
+    /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(t) ||
+    /(?:pra|para|cliente|autora)\s+[a-zà-ü]{2,}/.test(t) ||
+    /nasc(?:eu|imento)/.test(t)
+  return temBeneficio && temDados
 }
 
 export const CHIP_GERAR_PETICAO = 'Gerar petição'

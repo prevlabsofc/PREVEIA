@@ -2,7 +2,10 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye } from 'lucide-react'
+import { Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye, Paperclip, Wand2 } from 'lucide-react'
+import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
+import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
+import type { ModeloPessoal } from '@/lib/modelos-pessoais/client'
 import { GlassCard } from '@/components/GlassCard'
 import { BackButton } from '@/components/BackButton'
 import { PageContainer } from '@/components/layout/PageContainer'
@@ -12,10 +15,13 @@ import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { PeticaoChecklist } from '@/components/ia/peticao/PeticaoChecklist'
 import { PeticaoFormStepView, type PeticaoFormStepHandlers } from '@/components/ia/peticao/PeticaoFormStepView'
 import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
+import { ToolCardView, ModalCienciaAlertas, type ToolCardHandlers } from '@/components/ia/ToolCardView'
 import {
   type IaMessage,
   isFormStepMessage,
+  isToolCardMessage,
   messagesParaConsultora,
+  memoriaDaConversa,
 } from '@/lib/ia-message'
 import {
   CHIP_GERAR_PETICAO,
@@ -53,6 +59,19 @@ import {
 import { normalizarEstiloPeticao, type EstiloPeticao } from '@/lib/peticao-export'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaAlt } from '@/lib/dashboard-keyboard'
+import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
+import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
+import { mapearToolResultParaCard } from '@/lib/ia/mapear-tool-card'
+import {
+  deveAtualizarTituloAutomatico,
+  ehTituloProvisorio,
+  encurtarTituloAgente,
+  inferirTituloDaConversa,
+  tituloPeticao,
+  type ConversationType,
+} from '@/lib/ia/titulo-conversa'
+import { cpfMascarado, mesmoCpf } from '@/lib/clientes-cpf'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -63,6 +82,11 @@ interface Conversa {
   updated_at: string
   pasta?: string | null
   client_id?: string | null
+  title_locked?: boolean | null
+  pinned?: boolean | null
+  pinned_at?: string | null
+  conversation_type?: ConversationType | null
+  document_generated?: boolean | null
 }
 interface Cliente {
   id: string
@@ -102,6 +126,7 @@ function collectDoneSteps(msgs: IaMessage[]): Set<string> {
 }
 
 export default function IAPage() {
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [conversas, setConversas] = useState<Conversa[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -145,6 +170,13 @@ export default function IAPage() {
   >([])
   const [advPeticao, setAdvPeticao] = useState<DadosAdvogadoPeticao | null>(null)
   const [streamPreviewText, setStreamPreviewText] = useState('')
+  const [cienciaModalOpen, setCienciaModalOpen] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const modeloPessoalInputRef = useRef<HTMLInputElement>(null)
+  const [wizardModeloOpen, setWizardModeloOpen] = useState(false)
+  const [wizardArquivoInicial, setWizardArquivoInicial] = useState<File | null>(null)
+  const [gerarModeloPessoal, setGerarModeloPessoal] = useState<ModeloPessoal | null>(null)
+  const [autorNomeIa, setAutorNomeIa] = useState<string | null>(null)
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
@@ -224,7 +256,18 @@ export default function IAPage() {
           .eq('lawyer_id', user.id)
           .order('is_principal', { ascending: false }),
       ])
-      setConversas((data as Conversa[]) || [])
+      const lista = ((data as Conversa[]) || []).slice().sort((a, b) => {
+        const ap = a.pinned ? 1 : 0
+        const bp = b.pinned ? 1 : 0
+        if (ap !== bp) return bp - ap
+        if (ap && bp) {
+          const pa = a.pinned_at ? new Date(a.pinned_at).getTime() : 0
+          const pb = b.pinned_at ? new Date(b.pinned_at).getTime() : 0
+          if (pa !== pb) return pb - pa
+        }
+        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+      })
+      setConversas(lista)
       setClientes((cli as Cliente[]) || [])
       const oabs = (oabsRaw || []) as LawyerOab[]
       setLawyerOabs(oabs)
@@ -238,6 +281,7 @@ export default function IAPage() {
           logo_url?: string | null
           office_id?: string | null
         }
+        setAutorNomeIa(lw.name || null)
         setPetCor(lw.cor_peticao || '#1d4ed8')
         setPetEstilo(normalizarEstiloPeticao(lw.estilo_peticao))
         setLawyerOabLegado({ oab_number: lw.oab_number, oab_uf: lw.oab_uf })
@@ -361,7 +405,18 @@ export default function IAPage() {
   }
 
   async function atualizarConversa(id: string, patch: PatchConversa) {
-    setConversas(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c))
+    setConversas(prev => {
+      const next = prev.map(c => (c.id === id ? { ...c, ...patch } : c))
+      if ('pinned' in patch) {
+        return next.slice().sort((a, b) => {
+          const ap = a.pinned ? 1 : 0
+          const bp = b.pinned ? 1 : 0
+          if (ap !== bp) return bp - ap
+          return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        })
+      }
+      return next
+    })
     await supabase.from('ia_conversations').update(patch).eq('id', id)
   }
 
@@ -371,41 +426,191 @@ export default function IAPage() {
     await supabase.from('ia_conversations').update({ pasta: nova }).eq('lawyer_id', userId).eq('pasta', antiga)
   }
 
-  async function gerarTitulo(convId: string, pergunta: string, resposta: string) {
+  /** Aplica título automático se a conversa não estiver travada pelo usuário. */
+  async function aplicarTituloAuto(
+    convId: string,
+    patch: { title: string; conversation_type?: ConversationType; document_generated?: boolean },
+  ) {
+    let aplicarTitulo = false
+    let aplicarMeta = false
+    setConversas(prev => {
+      const cur = prev.find(c => c.id === convId)
+      if (!cur) return prev
+
+      const podeTitulo =
+        !cur.title_locked &&
+        deveAtualizarTituloAutomatico({
+          titleLocked: cur.title_locked,
+          tituloAtual: cur.title,
+          tituloNovo: patch.title,
+          typeAtual: cur.conversation_type,
+          typeNovo: patch.conversation_type || cur.conversation_type || 'duvida',
+        })
+      const precisaGerada = Boolean(patch.document_generated && !cur.document_generated)
+      const precisaTipo =
+        Boolean(patch.conversation_type) &&
+        !cur.title_locked &&
+        cur.conversation_type !== patch.conversation_type
+
+      if (!podeTitulo && !precisaGerada && !precisaTipo) return prev
+
+      aplicarTitulo = podeTitulo
+      aplicarMeta = precisaGerada || precisaTipo || podeTitulo
+
+      return prev.map(c =>
+        c.id === convId
+          ? {
+              ...c,
+              ...(podeTitulo ? { title: patch.title } : {}),
+              ...(podeTitulo || precisaTipo
+                ? { conversation_type: patch.conversation_type || c.conversation_type }
+                : {}),
+              ...(precisaGerada ? { document_generated: true } : {}),
+            }
+          : c,
+      )
+    })
+    if (!aplicarTitulo && !aplicarMeta) return
+    const updates: Record<string, unknown> = {}
+    if (aplicarTitulo) {
+      updates.title = patch.title
+      if (patch.conversation_type) updates.conversation_type = patch.conversation_type
+    }
+    if (patch.document_generated) updates.document_generated = true
+    if (Object.keys(updates).length) {
+      await supabase.from('ia_conversations').update(updates).eq('id', convId)
+    }
+  }
+
+  async function gerarTitulo(
+    convId: string,
+    pergunta: string,
+    resposta: string,
+    opts?: {
+      type?: ConversationType
+      agentKey?: string
+      agentNome?: string
+      clienteNome?: string
+      messages?: IaMessage[]
+    },
+  ) {
     try {
+      const cur = conversas.find(c => c.id === convId)
+      if (cur?.title_locked) return
+
+      // Preferência determinística local (petição/busca) antes da API
+      if (opts?.messages?.length || opts?.type === 'peticao' || opts?.type === 'busca') {
+        const inf = inferirTituloDaConversa(opts.messages || [], {
+          agentKey: opts.agentKey,
+          agentNome: opts.agentNome,
+          clienteNome: opts.clienteNome,
+        })
+        if (opts.type === 'peticao' || inf.type === 'peticao') {
+          await aplicarTituloAuto(convId, {
+            title: (opts.agentKey || opts.clienteNome)
+              ? tituloPeticao(
+                  encurtarTituloAgente(opts.agentKey, opts.agentNome),
+                  opts.clienteNome,
+                )
+              : inf.title,
+            conversation_type: 'peticao',
+            document_generated: inf.documentGenerated || undefined,
+          })
+          return
+        }
+        if (opts.type === 'busca' || inf.type === 'busca') {
+          await aplicarTituloAuto(convId, { title: inf.title, conversation_type: 'busca' })
+          return
+        }
+      }
+
       const res = await fetch('/api/gerar-titulo-conversa', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pergunta, resposta }),
+        body: JSON.stringify({
+          pergunta,
+          resposta,
+          type: opts?.type,
+          agentKey: opts?.agentKey,
+          agentNome: opts?.agentNome,
+          clienteNome: opts?.clienteNome,
+          messages: opts?.messages,
+        }),
       })
       if (!res.ok) return
-      const { titulo } = await res.json()
-      if (!titulo) return
-      setConversas(prev => prev.map(c => c.id === convId ? { ...c, title: titulo } : c))
-      await supabase.from('ia_conversations').update({ title: titulo }).eq('id', convId)
+      const data = await res.json()
+      const titulo = data.titulo as string | undefined
+      const type = (data.type as ConversationType | undefined) || opts?.type || 'duvida'
+      if (!titulo || ehTituloProvisorio(titulo)) return
+      await aplicarTituloAuto(convId, { title: titulo, conversation_type: type })
     } catch { /* ignore */ }
   }
 
-  async function salvarConversa(id: string, msgs: IaMessage[], titulo?: string) {
+  /** Atualiza título quando o assunto da petição fica claro (agente/cliente). */
+  async function refrescarTituloPeticao(convId: string, msgs?: IaMessage[]) {
+    const cur = conversas.find(c => c.id === convId)
+    if (cur?.title_locked) return
+    const messages = msgs || cur?.messages || []
+    const clienteNome =
+      petForm.nome?.trim() ||
+      clientes.find(c => c.id === petClientId)?.name ||
+      null
+    const inf = inferirTituloDaConversa(messages, {
+      agentKey: agentMeta?.key,
+      agentNome: agentMeta?.nome,
+      clienteNome,
+      documentGenerated: cur?.document_generated || false,
+    })
+    if (inf.type !== 'peticao' && !agentMeta?.key) return
+    await aplicarTituloAuto(convId, {
+      title: tituloPeticao(
+        encurtarTituloAgente(agentMeta?.key || null, agentMeta?.nome || null),
+        clienteNome,
+      ),
+      conversation_type: 'peticao',
+      document_generated: inf.documentGenerated || undefined,
+    })
+  }
+
+  async function salvarConversa(
+    id: string,
+    msgs: IaMessage[],
+    meta?: string | { title?: string; conversation_type?: ConversationType; document_generated?: boolean },
+  ) {
     const gen = (saveGenRef.current[id] || 0) + 1
     saveGenRef.current[id] = gen
     const updatedAt = new Date().toISOString()
+    const titulo = typeof meta === 'string' ? meta : meta?.title
+    const conversation_type = typeof meta === 'object' ? meta?.conversation_type : undefined
+    const document_generated = typeof meta === 'object' ? meta?.document_generated : undefined
     // Optimistic: aplica mensagens imediatamente; NÃO reaplica após o await
     // (evita race que apagava o avanço categoria→agente e voltava à tela inicial).
     setConversas(prev =>
-      prev.map(c =>
-        c.id === id
-          ? ({
-              ...c,
-              messages: msgs,
-              updated_at: updatedAt,
-              ...(titulo ? { title: titulo } : {}),
-            } as Conversa)
-          : c,
-      ),
+      prev.map(c => {
+        if (c.id !== id) return c
+        const locked = c.title_locked
+        const nextTitle =
+          titulo && !locked && (ehTituloProvisorio(c.title) || !c.title)
+            ? titulo
+            : c.title
+        return {
+          ...c,
+          messages: msgs,
+          updated_at: updatedAt,
+          ...(nextTitle !== c.title ? { title: nextTitle } : {}),
+          ...(conversation_type && !locked ? { conversation_type } : {}),
+          ...(document_generated ? { document_generated: true } : {}),
+        } as Conversa
+      }),
     )
     const updates: Record<string, unknown> = { messages: msgs, updated_at: updatedAt }
-    if (titulo) updates.title = titulo
+    // Só persiste título se não estiver locked (checado no estado atual via query extra barata no client)
+    const cur = conversas.find(c => c.id === id)
+    if (titulo && !cur?.title_locked && (ehTituloProvisorio(cur?.title) || !cur?.title)) {
+      updates.title = titulo
+    }
+    if (conversation_type && !cur?.title_locked) updates.conversation_type = conversation_type
+    if (document_generated) updates.document_generated = true
     await supabase.from('ia_conversations').update(updates).eq('id', id)
     if (saveGenRef.current[id] !== gen) return
   }
@@ -440,8 +645,12 @@ export default function IAPage() {
     }
   }
 
-  async function appendMessages(convId: string, next: IaMessage[], titulo?: string) {
-    await salvarConversa(convId, next, titulo)
+  async function appendMessages(
+    convId: string,
+    next: IaMessage[],
+    meta?: string | { title?: string; conversation_type?: ConversationType; document_generated?: boolean },
+  ) {
+    await salvarConversa(convId, next, meta)
   }
 
   async function pushFormStep(convId: string, step: PeticaoFormStepData, userText?: string) {
@@ -476,37 +685,185 @@ export default function IAPage() {
     const gen = (saveGenRef.current[convId] || 0) + 1
     saveGenRef.current[convId] = gen
     const updatedAt = new Date().toISOString()
-    const titulo = userText && eraVazia ? userText.slice(0, 40) : undefined
-    const updates: Record<string, unknown> = { messages: next, updated_at: updatedAt }
-    if (titulo) updates.title = titulo
+    const updates: Record<string, unknown> = {
+      messages: next,
+      updated_at: updatedAt,
+      conversation_type: 'peticao',
+    }
     await supabase.from('ia_conversations').update(updates).eq('id', convId)
     if (saveGenRef.current[convId] !== gen) return
+    // Título automático quando o assunto fica claro (agente/cliente no step)
+    if (step.agentKey || step.formData?.nome || eraVazia) {
+      void refrescarTituloPeticao(convId, next)
+    }
   }
 
-  async function iniciarFluxoPeticao(textoUsuario?: string) {
+  async function iniciarFluxoPeticao(textoUsuario?: string, opts?: {
+    agentKey?: string
+    agentNome?: string
+    grupoId?: number
+    grupoLabel?: string
+    clienteId?: string | null
+    skipConfirmCliente?: boolean
+  }) {
     const convId = await ensureConvId()
     if (!convId) return
     resetPeticaoLocal()
     const prefill = textoUsuario ? extrairDadosPeticaoDeTexto(textoUsuario) : {}
     if (Object.keys(prefill).length) setPetForm(prefill)
 
+    const detectado = opts?.agentKey
+      ? {
+          agentKey: opts.agentKey,
+          agentNome: opts.agentNome || opts.agentKey,
+          grupoId: opts.grupoId || 0,
+          grupoLabel: opts.grupoLabel || '',
+          confianca: 'alta' as const,
+        }
+      : textoUsuario
+        ? detectarAgenteDeTexto(textoUsuario)
+        : null
+
     const base = conversas.find(c => c.id === convId)?.messages || messages
     const next: IaMessage[] = [...base]
     if (textoUsuario) next.push({ role: 'user', content: textoUsuario })
-    next.push({
-      role: 'assistant',
-      type: 'form_step',
-      content: 'Escolha a categoria da petição',
-      formStep: {
-        kind: 'peticao_flow',
-        step: 'categoria',
-        status: 'active',
-        formData: prefill,
-        prefillFromText: Object.keys(prefill).length ? prefill : undefined,
-      },
+
+    // Cliente já cadastrado? Perguntar antes de usar.
+    if (!opts?.skipConfirmCliente && (prefill.nome || prefill.cpf)) {
+      const candidatos = clientes.filter((c) => {
+        if (prefill.cpf && c.cpf && mesmoCpf(prefill.cpf, c.cpf)) return true
+        if (prefill.nome && c.name) {
+          const a = prefill.nome.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+          const b = c.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+          return b.includes(a) || a.includes(b)
+        }
+        return false
+      })
+      if (candidatos.length >= 1) {
+        next.push({
+          role: 'assistant',
+          type: 'tool_card',
+          content: 'Confirmar cliente cadastrado',
+          toolCard: {
+            kind: candidatos.length > 1 ? 'escolher_cliente' : 'confirmar_cliente',
+            prompt:
+              candidatos.length > 1
+                ? 'Encontrei mais de um cliente parecido. Qual delas?'
+                : `É ${candidatos[0].name} já cadastrada (CPF ${cpfMascarado(candidatos[0].cpf)})?`,
+            clientes: candidatos.map((c) => ({
+              id: c.id,
+              name: c.name,
+              cpfMascarado: cpfMascarado(c.cpf),
+              cidade: (c.city as string) || null,
+              uf: (c.state as string) || null,
+              peticoesCount: 0,
+            })),
+            status: 'active',
+          },
+          memoria: {
+            // Guarda prefill/agente para retomar após confirmação
+            clienteNome: prefill.nome || null,
+          },
+        })
+        // Guarda intenção em mensagem auxiliar no content do user já enviado;
+        // após confirmação, tool handlers retomam com detectarAgente + prefill.
+        ;(window as unknown as { __preveiaPeticaoPendente?: unknown }).__preveiaPeticaoPendente = {
+          convId,
+          prefill,
+          detectado,
+          textoUsuario,
+        }
+        await appendMessages(convId, next, { conversation_type: 'peticao' })
+        void gerarTitulo(convId, textoUsuario || 'Petição', '', {
+          type: 'peticao',
+          agentKey: detectado?.agentKey,
+          agentNome: detectado?.agentNome,
+          clienteNome: prefill.nome || undefined,
+          messages: next,
+        })
+        return
+      }
+    }
+
+    if (detectado && detectado.confianca !== 'baixa') {
+      setAgentMeta({
+        key: detectado.agentKey,
+        nome: detectado.agentNome,
+        grupoId: detectado.grupoId,
+        grupoLabel: detectado.grupoLabel,
+      })
+      if (opts?.clienteId) {
+        setPetClientId(opts.clienteId)
+        selecionarCliente(opts.clienteId)
+      }
+      const primeira = secoesDoAgente(detectado.agentKey)[0]?.id || 'cliente'
+      next.push({
+        role: 'assistant',
+        type: 'form_step',
+        content: labelDaSecao(primeira, detectado.agentKey),
+        formStep: {
+          kind: 'peticao_flow',
+          step: primeira,
+          status: 'active',
+          agentKey: detectado.agentKey,
+          agentNome: detectado.agentNome,
+          grupoId: detectado.grupoId,
+          grupoLabel: detectado.grupoLabel,
+          formData: prefill,
+          prefillFromText: Object.keys(prefill).length ? prefill : undefined,
+          selectedClientId: opts?.clienteId || undefined,
+        },
+      })
+    } else {
+      next.push({
+        role: 'assistant',
+        type: 'form_step',
+        content: 'Escolha a categoria da petição',
+        formStep: {
+          kind: 'peticao_flow',
+          step: 'categoria',
+          status: 'active',
+          formData: prefill,
+          prefillFromText: Object.keys(prefill).length ? prefill : undefined,
+        },
+      })
+    }
+    await appendMessages(convId, next, { conversation_type: 'peticao' })
+    void gerarTitulo(convId, textoUsuario || 'Petição', '', {
+      type: 'peticao',
+      agentKey: detectado?.agentKey,
+      agentNome: detectado?.agentNome,
+      clienteNome:
+        prefill.nome ||
+        (opts?.clienteId ? clientes.find(c => c.id === opts.clienteId)?.name : undefined),
+      messages: next,
     })
-    const titulo = base.length === 0 ? (textoUsuario || 'Gerar petição').slice(0, 40) : undefined
-    await appendMessages(convId, next, titulo)
+  }
+
+  async function retomarPeticaoAposCliente(clienteId: string | null) {
+    const pend = (window as unknown as {
+      __preveiaPeticaoPendente?: {
+        convId: string
+        prefill: Record<string, string>
+        detectado: ReturnType<typeof detectarAgenteDeTexto>
+        textoUsuario?: string
+      }
+    }).__preveiaPeticaoPendente
+    ;(window as unknown as { __preveiaPeticaoPendente?: unknown }).__preveiaPeticaoPendente = undefined
+    if (!pend) return
+    if (Object.keys(pend.prefill || {}).length) setPetForm(pend.prefill)
+    await iniciarFluxoPeticao(undefined, {
+      agentKey: pend.detectado?.agentKey,
+      agentNome: pend.detectado?.agentNome,
+      grupoId: pend.detectado?.grupoId,
+      grupoLabel: pend.detectado?.grupoLabel,
+      clienteId,
+      skipConfirmCliente: true,
+    })
+    // Reaplica prefill (iniciarFluxoPeticao com texto undefined não extrai)
+    if (Object.keys(pend.prefill || {}).length) {
+      setPetForm((prev) => mesclarPrefill(prev, pend.prefill, true))
+    }
   }
 
   function atualizarEndereco(patch: Record<string, string>) {
@@ -589,6 +946,14 @@ export default function IAPage() {
     }))
     if (mapped.contextoExtra) {
       setPetContexto(prev => prev || mapped.contextoExtra)
+    }
+    const convId = activeIdRef.current || activeId
+    if (convId && agentMeta?.key) {
+      void aplicarTituloAuto(convId, {
+        title: tituloPeticao(encurtarTituloAgente(agentMeta.key, agentMeta.nome), cli.name),
+        conversation_type: 'peticao',
+      })
+      void atualizarConversa(convId, { client_id: clienteId })
     }
   }
 
@@ -717,7 +1082,12 @@ export default function IAPage() {
     }
   }
 
-  async function gerarPeticaoNoChat() {
+  async function gerarPeticaoNoChat(opts?: {
+    ignorarAlertas?: boolean
+    ciencia?: boolean
+    /** Interno: já passou pelo gate Marple. */
+    _gated?: boolean
+  }) {
     const convId = activeId
     if (!convId || !agentMeta?.key) return
     if (!validarSecaoAtual('resumo')) return
@@ -725,6 +1095,38 @@ export default function IAPage() {
     const nomeManual = (petForm.nome || '').trim()
     if (!petClientId && !nomeManual) {
       rolarEDestacarErro({ nome: 'Informe o nome completo' }, 'Preencha: Nome completo')
+      return
+    }
+
+    if (!opts?.ignorarAlertas && !opts?.ciencia) {
+      const alertas = revisarDadosPeticao(petForm, agentMeta.key)
+      if (alertas.length) {
+        const base = conversas.find(c => c.id === convId)?.messages || messages
+        const next: IaMessage[] = [
+          ...base,
+          {
+            role: 'assistant',
+            type: 'tool_card',
+            content: 'Revisão antes de gerar',
+            toolCard: {
+              kind: 'revisao',
+              prompt: 'Encontrei pontos para conferir antes de gerar a petição:',
+              alertas,
+              agentKey: agentMeta.key,
+              formSnapshot: { ...petForm },
+              status: 'active',
+            },
+          },
+        ]
+        await appendMessages(convId, next)
+        return
+      }
+    }
+
+    if (!opts?._gated) {
+      await runWithPeticaoGate(() =>
+        gerarPeticaoNoChat({ ...opts, ignorarAlertas: true, _gated: true }),
+      )
       return
     }
 
@@ -875,10 +1277,23 @@ export default function IAPage() {
               },
             }
           }
-          void salvarConversa(convId, msgs, 'Petição gerada')
-          return { ...c, messages: msgs }
+          void salvarConversa(convId, msgs, {
+            conversation_type: 'peticao',
+            document_generated: Boolean(documentId),
+          })
+          return { ...c, messages: msgs, document_generated: Boolean(documentId) || c.document_generated }
         })
       })
+      if (documentId) {
+        void aplicarTituloAuto(convId, {
+          title: tituloPeticao(
+            encurtarTituloAgente(agentMeta?.key, agentMeta?.nome),
+            petForm.nome?.trim() || clientes.find(c => c.id === petClientId)?.name,
+          ),
+          conversation_type: 'peticao',
+          document_generated: true,
+        })
+      }
     } catch (e: unknown) {
       if ((e as { name?: string })?.name === 'AbortError') {
         setConversas(prev => prev.map(c => {
@@ -940,6 +1355,13 @@ export default function IAPage() {
         grupoId: grupo.id,
         grupoLabel: grupo.label,
       }, `Agente: ${agente.nome}`)
+      void aplicarTituloAuto(convId, {
+        title: tituloPeticao(
+          encurtarTituloAgente(agente.key, agente.nome),
+          petForm.nome?.trim() || clientes.find(c => c.id === petClientId)?.name,
+        ),
+        conversation_type: 'peticao',
+      })
     },
     onContinuarSecao: async () => {
       const convId = activeIdRef.current || activeId
@@ -1016,20 +1438,7 @@ export default function IAPage() {
         const convId = activeId || (await ensureConvId())
         if (!convId) return
         const withUser: IaMessage[] = [...messages, { role: 'user', content: msg }]
-        const patchedMsgs: IaMessage[] = withUser.map(m => {
-          if (isFormStepMessage(m) && m.formStep.status === 'active') {
-            return {
-              ...m,
-              formStep: {
-                ...m.formStep,
-                formData: mesclarPrefill(petForm, extracted, true),
-                prefillFromText: extracted,
-              },
-            }
-          }
-          return m
-        })
-        // form_step ativo pode estar antes da nova msg do user
+        const patchedMsgs: IaMessage[] = [...withUser]
         for (let i = patchedMsgs.length - 2; i >= 0; i--) {
           const m = patchedMsgs[i]
           if (isFormStepMessage(m) && m.formStep.status === 'active') {
@@ -1063,61 +1472,388 @@ export default function IAPage() {
 
     const userMsg: IaMessage = { role: 'user', content: msg }
     const currentMsgs = [...messages, userMsg]
+    const memoria = memoriaDaConversa(currentMsgs)
 
     setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: currentMsgs } : c))
     setInput('')
     setLoading(true)
 
     const primeiraTroca = messages.length === 0
-    const titulo = primeiraTroca ? msg.slice(0, 40) : undefined
     const controller = new AbortController()
     abortRef.current = controller
 
     try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) throw new Error('Sessão expirada')
+
       const res = await fetch('/api/ia-consultora', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         signal: controller.signal,
-        body: JSON.stringify({ messages: messagesParaConsultora(currentMsgs) }),
+        body: JSON.stringify({
+          messages: messagesParaConsultora(currentMsgs),
+          memoria,
+        }),
       })
 
       if (!res.ok || !res.body) throw new Error('Erro na resposta')
 
-      const assistantMsg: IaMessage = { role: 'assistant', content: '' }
-      const withAssistant = [...currentMsgs, assistantMsg]
-      setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: withAssistant } : c))
-
+      const contentType = res.headers.get('content-type') || ''
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let acc = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        acc += decoder.decode(value)
-        setConversas(prev => prev.map(c => {
-          if (c.id !== convId) return c
-          const msgs = [...c.messages]
-          msgs[msgs.length - 1] = { role: 'assistant', content: acc }
-          return { ...c, messages: msgs }
-        }))
+      const cardMsgs: IaMessage[] = []
+
+      // NDJSON (tool calling) ou texto puro (fallback legado)
+      if (contentType.includes('ndjson') || contentType.includes('json')) {
+        let buffer = ''
+        const withAssistant: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '' }]
+        setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: withAssistant } : c))
+
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (!trimmed) continue
+            let evt: { type?: string; text?: string; name?: string; result?: unknown; message?: string }
+            try {
+              evt = JSON.parse(trimmed)
+            } catch {
+              acc += trimmed
+              continue
+            }
+            if (evt.type === 'token' && typeof evt.text === 'string') {
+              acc += evt.text
+              setConversas(prev => prev.map(c => {
+                if (c.id !== convId) return c
+                const msgs = [...c.messages]
+                // Atualiza última bolha de texto assistant (não tool_card)
+                for (let i = msgs.length - 1; i >= 0; i--) {
+                  if (msgs[i].role === 'assistant' && msgs[i].type !== 'tool_card' && msgs[i].type !== 'form_step') {
+                    msgs[i] = { role: 'assistant', content: acc, memoria }
+                    break
+                  }
+                }
+                return { ...c, messages: msgs }
+              }))
+            } else if (evt.type === 'tool_result' && evt.result) {
+              const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
+              if (card) {
+                const cardMsg: IaMessage = {
+                  role: 'assistant',
+                  type: 'tool_card',
+                  content: 'prompt' in card ? String(card.prompt || evt.name) : String(evt.name),
+                  toolCard: card,
+                  memoria,
+                }
+                cardMsgs.push(cardMsg)
+                setConversas(prev => prev.map(c => {
+                  if (c.id !== convId) return c
+                  return { ...c, messages: [...c.messages, cardMsg] }
+                }))
+              }
+            } else if (evt.type === 'error') {
+              throw new Error(evt.message || 'Erro na IA')
+            }
+          }
+        }
+      } else {
+        const withAssistant: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '' }]
+        setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: withAssistant } : c))
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          acc += decoder.decode(value)
+          setConversas(prev => prev.map(c => {
+            if (c.id !== convId) return c
+            const msgs = [...c.messages]
+            msgs[msgs.length - 1] = { role: 'assistant', content: acc, memoria }
+            return { ...c, messages: msgs }
+          }))
+        }
       }
 
-      const finalMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: acc }]
-      await salvarConversa(convId, finalMsgs, titulo)
-      if (primeiraTroca && acc.trim()) void gerarTitulo(convId, msg, acc)
+      const finalMsgs: IaMessage[] = [
+        ...currentMsgs,
+        ...(acc.trim()
+          ? [{ role: 'assistant' as const, content: acc, memoria }]
+          : []),
+        ...cardMsgs,
+      ]
+      // Evita duplicar cards já inseridos no stream — reconstrói a partir do estado atual se cards existirem
+      let liveMsgs: IaMessage[] = finalMsgs
+      setConversas(prev => {
+        const cur = prev.find(c => c.id === convId)
+        liveMsgs = cur?.messages || finalMsgs
+        void salvarConversa(convId, liveMsgs)
+        return prev
+      })
+      // Título após 1ª troca ou quando o assunto (busca/petição) fica claro via tools
+      if (primeiraTroca || cardMsgs.length > 0) {
+        void gerarTitulo(convId, msg, acc, { messages: liveMsgs })
+      }
     } catch (e: unknown) {
       if ((e as { name?: string })?.name === 'AbortError') {
         const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '_Geração cancelada (ESC)._' }]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
-        await salvarConversa(convId, errMsgs, titulo)
+        await salvarConversa(convId, errMsgs)
+        if (primeiraTroca) void gerarTitulo(convId, msg, '', { messages: errMsgs })
       } else {
         const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: 'Desculpe, ocorreu um erro. Tente novamente.' }]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
-        await salvarConversa(convId, errMsgs, titulo)
+        await salvarConversa(convId, errMsgs)
       }
     } finally {
       setLoading(false)
       abortRef.current = null
+    }
+  }
+
+  function patchToolCard(pred: (m: IaMessage, idx: number) => boolean, patch: (card: NonNullable<IaMessage['toolCard']>) => NonNullable<IaMessage['toolCard']>) {
+    const convId = activeIdRef.current || activeId
+    if (!convId) return
+    setConversas(prev => {
+      const next = prev.map(c => {
+        if (c.id !== convId) return c
+        const msgs = c.messages.map((m, idx) => {
+          if (!pred(m, idx) || !isToolCardMessage(m)) return m
+          return { ...m, toolCard: patch(m.toolCard) }
+        })
+        void salvarConversa(convId, msgs)
+        return { ...c, messages: msgs }
+      })
+      return next
+    })
+  }
+
+  const toolHandlers: ToolCardHandlers = {
+    onEscolherCliente: (id, nome) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && (m.toolCard.kind === 'escolher_cliente' || m.toolCard.kind === 'confirmar_cliente') && m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'done', escolhidoId: id } as typeof card),
+      )
+      const pend = (window as unknown as { __preveiaPeticaoPendente?: unknown }).__preveiaPeticaoPendente
+      if (pend) {
+        void retomarPeticaoAposCliente(id)
+      } else {
+        void enviar(`Selecionei a cliente ${nome} (id ${id}). Continue com ela.`)
+      }
+    },
+    onConfirmarCliente: (id, nome, sim) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'confirmar_cliente' && m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'done', escolhidoId: sim ? id : undefined } as typeof card),
+      )
+      const pend = (window as unknown as { __preveiaPeticaoPendente?: unknown }).__preveiaPeticaoPendente
+      if (pend) {
+        void retomarPeticaoAposCliente(sim ? id : null)
+      } else if (sim) {
+        void enviar(`Sim, é ${nome} já cadastrada (id ${id}). Continue com ela.`)
+      } else {
+        void enviar(`Não é ${nome}. Busque ou cadastre outra.`)
+      }
+    },
+    onEscolherDocumento: (id, formato) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'listar_documentos' && m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'done', escolhidoId: id } as typeof card),
+      )
+      const pedido =
+        formato === 'docx'
+          ? `Abra o documento ${id} e prepare em DOCX.`
+          : formato === 'pdf'
+            ? `Abra o documento ${id} e prepare o PDF.`
+            : `Abra o documento ${id}.`
+      void enviar(pedido)
+    },
+    onConfirmarCriarPeticao: () => {
+      const conv = conversas.find(c => c.id === activeId)
+      const msgs = conv?.messages || []
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i]
+        if (isToolCardMessage(m) && m.toolCard.kind === 'criar_peticao' && m.toolCard.status === 'active') {
+          const card = m.toolCard
+          patchToolCard((x, idx) => idx === i, (c) => ({ ...c, status: 'done' } as typeof c))
+          if (Object.keys(card.dados || {}).length) setPetForm(prev => mesclarPrefill(prev, card.dados, true))
+          void iniciarFluxoPeticao(undefined, {
+            agentKey: card.agente.agentKey,
+            agentNome: card.agente.agentNome,
+            grupoId: card.agente.grupoId,
+            grupoLabel: card.agente.grupoLabel,
+            clienteId: card.clienteId,
+            skipConfirmCliente: true,
+          })
+          return
+        }
+      }
+    },
+    onConfirmarEdicao: (confirmar) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'editar_documento' && (m.toolCard.status === 'pending' || m.toolCard.status === 'active'),
+        (card) => ({ ...card, status: confirmar ? 'done' : 'cancelled' } as typeof card),
+      )
+      void enviar(
+        confirmar
+          ? 'Confirmado: gere a nova versão mantendo a original salva.'
+          : 'Cancelei a edição do documento.',
+      )
+    },
+    onCorrigirAlerta: (alerta: AlertaRevisao) => {
+      void abrirEtapaParaEdicao(alerta.step, alerta.campo)
+    },
+    onCorrigirEGerar: () => {
+      const alertas = revisarDadosPeticao(petForm, agentMeta?.key)
+      const primeiro = alertas[0]
+      if (primeiro) {
+        void abrirEtapaParaEdicao(primeiro.step, primeiro.campo)
+        return
+      }
+      void gerarPeticaoNoChat({ ignorarAlertas: true })
+    },
+    onGerarMesmoAssim: () => {
+      setCienciaModalOpen(true)
+    },
+    onConfirmarCiencia: () => {
+      setCienciaModalOpen(false)
+      const convId = activeId
+      if (convId) {
+        patchToolCard(
+          (m) => isToolCardMessage(m) && m.toolCard.kind === 'revisao' && m.toolCard.status === 'active',
+          (card) => {
+            if (card.kind !== 'revisao') return card
+            return {
+              ...card,
+              status: 'assumido',
+              ciencia: {
+                userId: userId || '',
+                userName: advPeticao?.name || null,
+                confirmedAt: new Date().toISOString(),
+                alertasIds: card.alertas.map((a) => a.id),
+              },
+            }
+          },
+        )
+      }
+      void gerarPeticaoNoChat({ ciencia: true, ignorarAlertas: true })
+    },
+    onAcaoAnexo: (acao) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'analise_anexo' && m.toolCard.status === 'pending',
+        (card) => {
+          if (card.kind !== 'analise_anexo') return card
+          return { ...card, status: 'confirmed', acaoPendente: acao }
+        },
+      )
+      const labels = {
+        corrigir: 'Corrigir a petição anexada conforme a análise.',
+        atualizar: 'Atualizar os dados da petição anexada.',
+        adaptar: 'Adaptar a petição anexada para outro cliente.',
+        gerar_nova: 'Gerar uma nova petição a partir da anexada.',
+      } as const
+      void enviar(labels[acao])
+    },
+    onCancelarAnexo: () => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'analise_anexo' && m.toolCard.status === 'pending',
+        (card) => ({ ...card, status: 'cancelled' } as typeof card),
+      )
+    },
+    onUsarModeloPessoal: (opts) => {
+      patchToolCard(
+        (m) => isToolCardMessage(m) && m.toolCard.kind === 'usar_modelo_pessoal' && m.toolCard.status === 'active',
+        (card) => ({ ...card, status: 'done' } as typeof card),
+      )
+      if (opts.abrirUpload || !opts.modeloId) {
+        setWizardArquivoInicial(null)
+        setWizardModeloOpen(true)
+        return
+      }
+      void (async () => {
+        try {
+          const { data: { session } } = await supabase.auth.getSession()
+          const token = session?.access_token
+          if (!token) return
+          const res = await fetch(`/api/modelos-pessoais/${opts.modeloId}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          const json = await res.json()
+          if (res.ok && json.modelo) setGerarModeloPessoal(json.modelo)
+          else {
+            setWizardArquivoInicial(null)
+            setWizardModeloOpen(true)
+          }
+        } catch {
+          setWizardModeloOpen(true)
+        }
+      })()
+    },
+  }
+
+  async function onAnexoSelecionado(files: FileList | null) {
+    const file = files?.[0]
+    if (!file || loading) return
+    const convId = await ensureConvId()
+    if (!convId) return
+
+    setLoading(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) throw new Error('Sessão expirada')
+
+      const userMsg: IaMessage = {
+        role: 'user',
+        content: `Anexei o arquivo “${file.name}” para análise.`,
+      }
+      const base = [...(conversas.find(c => c.id === convId)?.messages || messages), userMsg]
+      setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: base } : c))
+
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('nomeArquivo', file.name)
+
+      const res = await fetch('/api/ia-analisar-anexo', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      })
+      const analise = await res.json()
+      if (!res.ok) throw new Error(analise.error || 'Falha na análise')
+
+      const cardMsg: IaMessage = {
+        role: 'assistant',
+        type: 'tool_card',
+        content: 'Análise do anexo',
+        toolCard: {
+          kind: 'analise_anexo',
+          prompt: 'Identifiquei a peça abaixo. O que deseja fazer? (só gero versão nova após sua confirmação; a original permanece.)',
+          analise: {
+            tipoPeca: analise.tipoPeca,
+            beneficio: analise.beneficio,
+            partes: analise.partes,
+            juizo: analise.juizo,
+            dadosEncontrados: analise.dadosEncontrados,
+            faltandoOuErrado: analise.faltandoOuErrado,
+            resumo: analise.resumo,
+            nomeArquivo: file.name,
+          },
+          status: 'pending',
+        },
+      }
+      await appendMessages(convId, [...base, cardMsg])
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Erro ao analisar anexo')
+    } finally {
+      setLoading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
 
@@ -1259,6 +1995,14 @@ export default function IAPage() {
                         liveClientId={petClientId}
                         oabs={lawyerOabs}
                       />
+                    ) : isToolCardMessage(msg) ? (
+                      <div className="w-full max-w-[920px]">
+                        <ToolCardView
+                          card={msg.toolCard}
+                          isLight={isLight}
+                          handlers={toolHandlers}
+                        />
+                      </div>
                     ) : (
                       <div
                         className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${msg.role === 'user' ? 'whitespace-pre-wrap' : ''}`}
@@ -1365,6 +2109,57 @@ export default function IAPage() {
               }
             >
               <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg,application/pdf,image/*"
+                className="hidden"
+                onChange={(e) => void onAnexoSelecionado(e.target.files)}
+              />
+              <input
+                ref={modeloPessoalInputRef}
+                type="file"
+                accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null
+                  if (!f) return
+                  setWizardArquivoInicial(f)
+                  setWizardModeloOpen(true)
+                  if (modeloPessoalInputRef.current) modeloPessoalInputRef.current.value = ''
+                }}
+              />
+              <button
+                type="button"
+                title="Anexar petição (PDF/DOCX/imagem)"
+                disabled={loading || petStreaming}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
+                style={{
+                  background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(212,175,55,0.25)',
+                  color: '#D4AF37',
+                }}
+              >
+                <Paperclip size={18} />
+              </button>
+              <button
+                type="button"
+                title="Usar meu modelo (clonagem DOCX)"
+                disabled={loading || petStreaming}
+                onClick={() => {
+                  setWizardArquivoInicial(null)
+                  setWizardModeloOpen(true)
+                }}
+                className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
+                style={{
+                  background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(212,175,55,0.25)',
+                  color: '#D4AF37',
+                }}
+              >
+                <Wand2 size={18} />
+              </button>
+              <input
                 ref={inputRef}
                 value={input}
                 onChange={e => setInput(e.target.value)}
@@ -1374,7 +2169,7 @@ export default function IAPage() {
                 placeholder={
                   fluxoAtivo
                     ? 'Envie dados em texto livre (ex.: cliente Maria, CPF…) ou continue nas caixinhas'
-                    : 'Digite sua pergunta ou “Gerar petição”…'
+                    : 'Digite, anexe uma peça ou peça “busque as petições da Ana”…'
                 }
                 className="input-glass flex-1 px-4 text-sm"
                 style={{
@@ -1455,6 +2250,36 @@ export default function IAPage() {
             />
           </div>
         </aside>
+      )}
+
+      <ModalCienciaAlertas
+        open={cienciaModalOpen}
+        isLight={isLight}
+        onCancel={() => setCienciaModalOpen(false)}
+        onConfirm={() => toolHandlers.onConfirmarCiencia()}
+      />
+
+      <ModeloPessoalWizard
+        open={wizardModeloOpen}
+        onClose={() => {
+          setWizardModeloOpen(false)
+          setWizardArquivoInicial(null)
+        }}
+        isLight={isLight}
+        autorNome={autorNomeIa}
+        arquivoInicial={wizardArquivoInicial}
+        onSalvo={() => {
+          void enviar('Salvei um modelo pessoal clonado. Pode listar meus modelos.')
+        }}
+      />
+
+      {gerarModeloPessoal && (
+        <GerarDocumentoModeloPessoal
+          open={Boolean(gerarModeloPessoal)}
+          onClose={() => setGerarModeloPessoal(null)}
+          modelo={gerarModeloPessoal}
+          isLight={isLight}
+        />
       )}
 
       {previewDrawerOpen && showPeticaoSide && (

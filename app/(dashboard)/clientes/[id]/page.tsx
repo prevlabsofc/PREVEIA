@@ -38,6 +38,7 @@ import {
   ehProcuracaoDocumento,
   rotuloTipoDocumentoEscritorio,
 } from '@/lib/contrato-honorarios'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
@@ -66,6 +67,7 @@ function metaDocs(rows: any[]): DocChecklist[] {
 export default function ClienteDetalhesPage() {
   const { id } = useParams()
   const router = useRouter()
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [client, setClient] = useState<any>(null)
   const [docs, setDocs] = useState<any[]>([])
   const [processos, setProcessos] = useState<ProcessoParaPasta[]>([])
@@ -250,7 +252,9 @@ export default function ClienteDetalhesPage() {
       clienteNome: client?.name || '',
       clienteCPF: client?.cpf || '',
     })
-    router.push(`/agentes?${params.toString()}`)
+    void runWithPeticaoGate(() => {
+      router.push(`/agentes?${params.toString()}`)
+    })
   }
 
   async function adicionarPeticaoManual() {

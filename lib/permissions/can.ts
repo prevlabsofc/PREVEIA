@@ -16,7 +16,7 @@ export const PERMISSOES = {
   generate_contracts: 'Gerar contratos e procurações',
   view_all_clients: 'Ver todos os clientes do escritório',
   access_controladoria: 'Acessar Controladoria',
-  access_financeiro: 'Acessar financeiro/assinatura',
+  access_financeiro: 'Acessar financeiro',
 } as const
 
 export type PermissaoKey = keyof typeof PERMISSOES
