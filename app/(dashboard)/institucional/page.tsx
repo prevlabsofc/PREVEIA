@@ -11,10 +11,10 @@ import {
   type EscritorioFormState,
 } from '@/components/institucional/EscritorioForm'
 import {
-  EquipeTab,
   type EquipeMember,
   type InviteRow,
 } from '@/components/institucional/EquipeTab'
+import { EquipeResumoTab } from '@/components/institucional/EquipeResumoTab'
 import {
   MembroPerfilPanel,
   type MembroPerfil,
@@ -81,7 +81,7 @@ const STEP_HINTS: Record<TabId, string> = {
   advogado:
     'Estes dados aparecem na assinatura das petições. Depois, convide sua equipe.',
   equipe:
-    'Convide colegas para colaborar. Depois, defina cargos e permissões.',
+    'Veja o resumo da equipe e abra Minha Equipe para convidar e gerenciar membros.',
   cargos:
     'Defina o que cada cargo pode fazer. Ao concluir, seu escritório está pronto.',
 }
@@ -89,7 +89,7 @@ const STEP_HINTS: Record<TabId, string> = {
 const STEP_HINTS_MEMBER: Partial<Record<TabId, string>> = {
   advogado:
     'Estes dados aparecem na assinatura das petições. Depois, veja ou convide a equipe.',
-  equipe: 'Acompanhe a equipe do escritório e convide novos membros, se tiver permissão.',
+  equipe: 'Resumo da equipe do escritório. Use Abrir Minha Equipe para gerenciar.',
 }
 
 function officeToForm(o: Office): EscritorioFormState {
@@ -658,23 +658,8 @@ export default function InstitucionalPage() {
           />
         )}
 
-        {tab === 'equipe' && officeId && meId && (
-          <EquipeTab
-            supabase={supabase}
-            officeId={officeId}
-            meId={meId}
-            members={members}
-            roles={roles}
-            invites={invites}
-            teamName={teamName}
-            isDono={isDono}
-            canCtx={canCtx}
-            isLight={isLight}
-            onReload={() => void load()}
-            onTeamNameSaved={setTeamName}
-            onMemberRoleChanged={() => void load()}
-            onOpenMember={(id) => setPerfilAberto(id)}
-          />
+        {tab === 'equipe' && (
+          <EquipeResumoTab members={members} invites={invites} isLight={isLight} />
         )}
 
         {tab === 'cargos' && isDono && officeId && (

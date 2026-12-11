@@ -330,6 +330,15 @@ html.light .marple-dashboard-header {
 .marple-dashboard-main {
   padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
 }
+@media (max-width: 767px) {
+  .marple-dashboard-main {
+    /* Espaço para a barra flutuante + safe-area do iPhone */
+    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  .marple-page-pad {
+    padding-bottom: 0.5rem !important;
+  }
+}
 @media (min-width: 1024px) {
   .marple-dashboard-main {
     padding-top: calc(5rem + env(safe-area-inset-top, 0px));

@@ -58,10 +58,21 @@ import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
 import { OfficeSelector } from '@/components/office/OfficeSelector'
 import { TopNavLinks } from '@/components/layout/TopNavLinks'
+import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
 import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
+import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
+import {
+  buildCadastroNotice,
+  buildLegalNotice,
+  cadastroNoticeDismissed,
+  dismissCadastroNotice,
+  legalNoticePendente,
+  marcarLegalNoticeVisto,
+  type SystemNotice,
+} from '@/lib/system-notices'
 import {
   dispatchNovaConversaIa,
   hasBlockingOverlay,
@@ -140,6 +151,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     limite: number
     ilimitado: boolean
   } | null>(null)
+  const [progressoCadastro, setProgressoCadastro] = useState<ProgressoCadastro | null>(null)
+  const [systemNotices, setSystemNotices] = useState<SystemNotice[]>([])
+  const [supportOpen, setSupportOpen] = useState(false)
+  const { tarefasAbertas, chatNaoLidas } = useMobileNavBadges()
 
   const layoutModalOpen =
     showSearch ||
@@ -218,6 +233,40 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       // super_admin pode usar /dashboard normalmente; /admin e /escolha ficam separados
       setLawyer(lawyer as Lawyer)
+
+      try {
+        let office: Record<string, unknown> | null = null
+        const officeId = (lawyer as Lawyer).office_id
+        if (officeId) {
+          const { data: of } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
+          office = (of as Record<string, unknown>) || null
+        }
+        const { data: oabs } = await supabase
+          .from('lawyer_oabs')
+          .select('numero, uf, is_principal, tipo')
+          .eq('lawyer_id', user.id)
+        const prog = calcularProgressoCadastro({
+          lawyer: lawyer as Record<string, unknown>,
+          office,
+          oabs: oabs || [],
+        })
+        setProgressoCadastro(prog)
+
+        const notices: SystemNotice[] = []
+        if (legalNoticePendente()) notices.push(buildLegalNotice())
+        if (!prog.completo && !cadastroNoticeDismissed(user.id)) {
+          notices.push(
+            buildCadastroNotice(
+              prog.pendentes.map((p) => p.label),
+              prog.pendentes[0]?.href || '/configuracoes?tab=pessoal',
+            ),
+          )
+        }
+        setSystemNotices(notices)
+      } catch {
+        /* avisos de sistema são best-effort */
+      }
+
       setLoading(false)
     }
 
@@ -373,6 +422,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     window.addEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
     return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
   }, [])
+
+  useEffect(() => {
+    if (!supportOpen) return
+    const t = window.setTimeout(() => setSupportOpen(false), 400)
+    return () => window.clearTimeout(t)
+  }, [supportOpen])
 
   async function concluirTutorial() {
     setTourOpen(false)
@@ -591,7 +646,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       title: 'GESTÃO',
       items: filtrarPorModulos(
         [
-          { href: '/institucional?tab=equipe', icon: Briefcase, label: 'Minha Equipe' },
+          { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
           { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
           { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
           ...(verControladoria
@@ -849,9 +904,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.1)',
             }}
           >
+            {/* Hambúrguer só entre 768px e 1023px — no celular a barra de baixo substitui o menu */}
             <button
               type="button"
-              className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
+              className="hidden md:flex lg:hidden items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
               onClick={() => setMenuOpen(true)}
               aria-label="Abrir menu"
               style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: isLight ? '#1E1E1E' : '#fff' }}
@@ -883,7 +939,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
             <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
             <TopNavLinks items={topNav} pathname={pathname} isLight={isLight} />
-            <div className="md:hidden flex-shrink-0">
+            <div className="hidden md:flex lg:hidden flex-shrink-0">
               <OfficeSelector isLight={isLight} compactBelow="xl" />
             </div>
             <div className="flex items-center gap-2 ml-auto relative">
@@ -984,12 +1040,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   setShowSearch(false)
                   setShowProfile(false)
                 }}
+                systemNotices={systemNotices}
+                onDismissSystemNotice={(id) => {
+                  setSystemNotices((prev) => prev.filter((n) => n.id !== id))
+                  if (id.startsWith('system:legal')) marcarLegalNoticeVisto()
+                  if (id.startsWith('system:cadastro') && lawyer?.id) {
+                    dismissCadastroNotice(lawyer.id)
+                  }
+                }}
               />
 
               <button
                 aria-label="Alternar tema"
                 onClick={() => setDarkMode((d) => !d)}
-                className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
+                className="hidden md:flex w-9 h-9 rounded-full items-center justify-center transition-all hover:bg-white/5"
                 style={{ color: isLight ? '#2C2C2C' : '#999' }}
               >
                 {isLight ? <Sun size={17} /> : <Moon size={17} />}
@@ -1003,13 +1067,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     setShowSearch(false)
                     setShowNotif(false)
                   }}
-                  className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs transition-all hover:scale-105 overflow-hidden"
+                  className="relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs transition-all hover:scale-105 overflow-hidden"
                   style={{ background: lawyer?.logo_url ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)', color: '#000', border: lawyer?.logo_url ? '1px solid rgba(212,175,55,0.3)' : 'none' }}
                 >
                   {lawyer?.logo_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={lawyer.logo_url} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
                   ) : initials}
+                  {progressoCadastro && !progressoCadastro.completo && (
+                    <span
+                      className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full"
+                      style={{
+                        background: '#D9A21B',
+                        boxShadow: `0 0 0 2px ${isLight ? '#FFFFFF' : '#14120C'}`,
+                      }}
+                      aria-label="Cadastro incompleto"
+                    />
+                  )}
                 </button>
                 {showProfile && (
                   <div
@@ -1059,7 +1133,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       style={{ borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
                     >
                       {[
-                        { href: '/institucional?tab=equipe', icon: Briefcase, label: 'Gerenciar equipe' },
+                        { href: '/equipe', icon: Briefcase, label: 'Gerenciar equipe' },
                         { href: '/institucional?tab=cargos', icon: ShieldCheck, label: 'Permissões' },
                         { href: '/configuracoes', icon: Settings, label: 'Configurações da conta' },
                         { href: '/assinatura#historico', icon: Receipt, label: 'Emissões e faturas' },
@@ -1101,13 +1175,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
       {menuOpen && (
         <div
-          className="fixed inset-0 z-40 lg:hidden"
+          className="fixed inset-0 z-40 hidden md:block lg:hidden"
           style={{ background: 'rgba(0,0,0,0.5)' }}
           onClick={() => setMenuOpen(false)}
           aria-hidden
         />
       )}
-      <SupportChat/>
+      <MobileBottomNav
+        isLight={isLight}
+        modulosAtivos={modulosAtivos}
+        verFinanceiro={verFinanceiro}
+        tarefasAbertas={tarefasAbertas}
+        chatNaoLidas={chatNaoLidas}
+        onOpenSupport={() => setSupportOpen(true)}
+        onSignOut={async () => {
+          await supabase.auth.signOut()
+          router.push('/login')
+        }}
+      />
+      <SupportChat defaultOpen={supportOpen} />
       {showSobre && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(12px)' }} onClick={() => setShowSobre(false)}>
           <div className="w-full max-w-2xl rounded-3xl p-8 overflow-auto max-h-[85vh]" style={{ background: isLight ? '#FFFFFF' : '#0A0A0A', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)', boxShadow: isLight ? '0 20px 60px rgba(0,0,0,0.12)' : '0 20px 60px rgba(0,0,0,0.7)' }} onClick={e => e.stopPropagation()}>

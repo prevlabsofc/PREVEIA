@@ -70,20 +70,59 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
 }
 
 /**
- * Saudação do dashboard: primeiro nome do advogado + Dr./Dra. se houver sexo.
+ * Saudação do dashboard: primeiro nome do advogado + Dr./Dra. se houver sexo/tratamento.
+ * Prioridade do nome: lawyers.nome → lawyers.name → profiles.nome → user_metadata.full_name.
  * Sem nome pessoal → "Olá". Nunca usa o nome do escritório.
  */
 function saudacaoSemEmoji(texto: string): string {
   return texto.replace(/\p{Extended_Pictographic}/gu, '').trim()
 }
 
-export function saudacaoAdvogado(input: NomeExibicaoInput & {
+export type SaudacaoInput = NomeExibicaoInput & {
   sexo?: string | null
-}): string {
-  const nome = nomeExibicao(input)
-  if (!nome || nome === 'Membro') return 'Olá'
-  const primeiro = nome.split(/\s+/).filter(Boolean)[0]
-  if (!primeiro) return 'Olá'
+  tratamento?: string | null
+  /** auth.user_metadata.full_name / name */
+  full_name?: string | null
+  /** profiles.nome quando existir */
+  profile_nome?: string | null
+}
+
+/** Resolve o melhor nome pessoal disponível para saudação. */
+export function nomeParaSaudacao(input: SaudacaoInput): string {
+  const office = limpar(input.office_name)
+  const candidatos = [
+    limpar(input.nome),
+    limpar(input.name),
+    limpar(input.profile_nome),
+    limpar(input.full_name),
+    limpar(input.display_name),
+  ]
+  for (const c of candidatos) {
+    if (c && !pareceNomeEscritorio(c, office)) return c
+  }
+  const fromEmail = nomeDoEmail(limpar(input.email))
+  if (fromEmail) return fromEmail
+  return ''
+}
+
+function prefixoTratamento(input: SaudacaoInput): 'Dr.' | 'Dra.' | '' {
+  const tratamento = String(input.tratamento || '')
+    .trim()
+    .toLowerCase()
+  if (
+    tratamento === 'dra' ||
+    tratamento === 'dra.' ||
+    tratamento === 'doutora'
+  ) {
+    return 'Dra.'
+  }
+  if (
+    tratamento === 'dr' ||
+    tratamento === 'dr.' ||
+    tratamento === 'doutor'
+  ) {
+    return 'Dr.'
+  }
   const sexo = String(input.sexo || '')
     .trim()
     .toLowerCase()
@@ -93,7 +132,7 @@ export function saudacaoAdvogado(input: NomeExibicaoInput & {
     sexo === 'female' ||
     sexo === 'mulher'
   ) {
-    return saudacaoSemEmoji(`Olá, Dra. ${primeiro}`)
+    return 'Dra.'
   }
   if (
     sexo === 'masculino' ||
@@ -101,8 +140,18 @@ export function saudacaoAdvogado(input: NomeExibicaoInput & {
     sexo === 'male' ||
     sexo === 'homem'
   ) {
-    return saudacaoSemEmoji(`Olá, Dr. ${primeiro}`)
+    return 'Dr.'
   }
+  return ''
+}
+
+export function saudacaoAdvogado(input: SaudacaoInput): string {
+  const nome = nomeParaSaudacao(input)
+  if (!nome) return 'Olá'
+  const primeiro = nome.split(/\s+/).filter(Boolean)[0]
+  if (!primeiro) return 'Olá'
+  const prefixo = prefixoTratamento(input)
+  if (prefixo) return saudacaoSemEmoji(`Olá, ${prefixo} ${primeiro}`)
   return saudacaoSemEmoji(`Olá, ${primeiro}`)
 }
 

@@ -30,6 +30,7 @@ import { CHAT_ACTIVE_EVENT, obterConversaAtivaAtual } from '@/lib/chat-presence'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { iniciaisNome } from '@/lib/nome-exibicao'
+import type { SystemNotice } from '@/lib/system-notices'
 
 interface NotifDoc {
   id: string
@@ -46,6 +47,8 @@ type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onCloseOthers?: () => void
+  systemNotices?: SystemNotice[]
+  onDismissSystemNotice?: (id: string) => void
 }
 
 const ABAS: { id: NotifAba; label: string }[] = [
@@ -85,7 +88,14 @@ function avatarIniciais(n: NotificationRow) {
   return iniciaisNome(String(nome))
 }
 
-export function NotificationBell({ isLight, open, onOpenChange, onCloseOthers }: Props) {
+export function NotificationBell({
+  isLight,
+  open,
+  onOpenChange,
+  onCloseOthers,
+  systemNotices = [],
+  onDismissSystemNotice,
+}: Props) {
   const router = useRouter()
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -435,7 +445,10 @@ export function NotificationBell({ isLight, open, onOpenChange, onCloseOthers }:
     }
   }
 
-  const badge = unread > 99 ? '99+' : String(unread)
+  const systemVisible =
+    aba === 'todas' || aba === 'sistema' ? systemNotices : []
+  const unreadTotal = unread + systemNotices.length
+  const badge = unreadTotal > 99 ? '99+' : String(unreadTotal)
 
   return (
     <>
@@ -457,7 +470,7 @@ export function NotificationBell({ isLight, open, onOpenChange, onCloseOthers }:
           style={{ color: isLight ? '#2C2C2C' : '#999' }}
         >
           <Bell size={17} />
-          {unread > 0 && (
+          {unreadTotal > 0 && (
             <span
               className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full text-[8px] flex items-center justify-center font-bold"
               style={{ background: '#3B82F6', color: '#fff' }}
@@ -538,12 +551,75 @@ export function NotificationBell({ isLight, open, onOpenChange, onCloseOthers }:
                 <div className="flex justify-center py-8">
                   <Loader2 size={18} className="animate-spin" style={{ color: '#D4AF37' }} />
                 </div>
-              ) : items.length === 0 ? (
+              ) : items.length === 0 && systemVisible.length === 0 ? (
                 <div className="text-center py-8 text-xs" style={{ color: textMuted }}>
                   Nenhuma notificação
                 </div>
               ) : (
-                items.map((n) => {
+                <>
+                {systemVisible.map((sn) => (
+                  <div
+                    key={sn.id}
+                    className="flex items-start gap-2.5 p-2.5 rounded-xl"
+                    style={{ background: isLight ? 'rgba(217,162,27,0.08)' : 'rgba(217,162,27,0.1)' }}
+                  >
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
+                      style={{
+                        background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+                        color: '#D4AF37',
+                      }}
+                    >
+                      <FileText size={14} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold" style={{ color: textMain }}>
+                        {sn.title}
+                      </div>
+                      <p className="text-[11px] mt-0.5 leading-snug" style={{ color: textBody }}>
+                        {sn.body}
+                      </p>
+                      <div className="flex flex-wrap gap-x-2 gap-y-1 mt-1.5">
+                        {sn.links?.map((l) => (
+                          <Link
+                            key={l.href}
+                            href={l.href}
+                            className="text-[11px] font-semibold underline underline-offset-2"
+                            style={{ color: '#D4AF37' }}
+                            onClick={() => {
+                              onDismissSystemNotice?.(sn.id)
+                              onOpenChange(false)
+                            }}
+                          >
+                            {l.label}
+                          </Link>
+                        ))}
+                        {sn.link && (
+                          <Link
+                            href={sn.link}
+                            className="text-[11px] font-semibold underline underline-offset-2"
+                            style={{ color: '#D4AF37' }}
+                            onClick={() => {
+                              onDismissSystemNotice?.(sn.id)
+                              onOpenChange(false)
+                            }}
+                          >
+                            Completar
+                          </Link>
+                        )}
+                        <button
+                          type="button"
+                          className="text-[11px] font-medium"
+                          style={{ color: textMuted }}
+                          onClick={() => onDismissSystemNotice?.(sn.id)}
+                        >
+                          Ok, entendi
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {items.map((n) => {
                   const emAndamento = estaEmAndamento(n)
                   const clicavel = !emAndamento && Boolean(n.document_id || n.link)
                   const naoLida = estaNaoLida(n)
@@ -685,7 +761,8 @@ export function NotificationBell({ isLight, open, onOpenChange, onCloseOthers }:
                       </div>
                     </div>
                   )
-                })
+                })}
+                </>
               )}
               {loadingMore && (
                 <div className="flex justify-center py-3">

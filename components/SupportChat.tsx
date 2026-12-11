@@ -198,7 +198,7 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
         <button
           onClick={() => setOpen(o => !o)}
           aria-label={open ? 'Fechar suporte' : 'Abrir suporte'}
-          className="marple-support-fab fixed rounded-full flex items-center justify-center z-40 transition-all hover:scale-105"
+          className="marple-support-fab hidden md:flex fixed rounded-full items-center justify-center z-40 transition-all hover:scale-105"
           style={{
             width: 48,
             height: 48,

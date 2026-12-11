@@ -20,11 +20,17 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { GlassCard } from '@/components/GlassCard'
 import { SupportChat } from '@/components/SupportChat'
-import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
-import { LegalUpdateNotice } from '@/components/dashboard/LegalUpdateNotice'
 import { StatCard } from '@/components/dashboard/StatCard'
+import { DashboardMobile } from '@/components/dashboard/DashboardMobile'
+import {
+  CascataAposSaudacao,
+  SaudacaoAnimada,
+  useSaudacaoSessionAnim,
+} from '@/components/dashboard/SaudacaoAnimada'
+import {
+  agruparPeticoesPorStatus,
+} from '@/components/dashboard/PeticoesStatusDonut'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { ALL_OFFICES_ID } from '@/lib/office-scope'
@@ -60,6 +66,8 @@ interface Doc {
   client_name?: string
   lawyer_id?: string
   created_at: string
+  content?: string | null
+  qualidade_pendente?: boolean | null
 }
 interface Membro {
   id: string
@@ -77,10 +85,12 @@ export default function Dashboard() {
   const [membroFiltro, setMembroFiltro] = useState<string>('todos')
   const [loading, setLoading] = useState(true)
   const [periodo, setPeriodo] = useState<'semana' | 'mes' | 'ano'>('semana')
+  const [periodoMobile, setPeriodoMobile] = useState<'7d' | '14d' | '30d'>('7d')
   const [openSupport, setOpenSupport] = useState(false)
   const [isLight, setIsLight] = useState(false)
-  const [progressoCadastro, setProgressoCadastro] = useState<ProgressoCadastro | null>(null)
+  const [authFullName, setAuthFullName] = useState<string | null>(null)
   const [metricas, setMetricas] = useState<DashboardMetricas>(metricasVazias())
+  const animSaudacao = useSaudacaoSessionAnim()
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -100,6 +110,13 @@ export default function Dashboard() {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
+      const meta = user.user_metadata || {}
+      const fullName =
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        null
+      setAuthFullName(fullName)
+
       const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
 
       let office: Record<string, unknown> | null = null
@@ -119,17 +136,6 @@ export default function Dashboard() {
                 null,
             }
           : null,
-      )
-      const { data: oabs } = await supabase
-        .from('lawyer_oabs')
-        .select('numero, uf, is_principal, tipo')
-        .eq('lawyer_id', user.id)
-      setProgressoCadastro(
-        calcularProgressoCadastro({
-          lawyer: l as Record<string, unknown>,
-          office,
-          oabs: oabs || [],
-        }),
       )
 
       const memberIds = await loadMemberIdsOfScope()
@@ -234,6 +240,27 @@ export default function Dashboard() {
         }
       })
 
+  const diasMobile = periodoMobile === '7d' ? 7 : periodoMobile === '14d' ? 14 : 30
+  const chartDataMobile = Array.from({ length: diasMobile }).map((_, i) => {
+    const d = new Date(hoje)
+    d.setDate(hoje.getDate() - (diasMobile - 1 - i))
+    return {
+      dia: periodoMobile === '7d' ? diasSemana[d.getDay()] : `${d.getDate()}/${d.getMonth() + 1}`,
+      docs: allDocs.filter((doc) => new Date(doc.created_at).toDateString() === d.toDateString()).length,
+    }
+  })
+  const totalMobile = chartDataMobile.reduce((s, x) => s + x.docs, 0)
+  const melhorMobile = chartDataMobile.reduce(
+    (best, x) => (x.docs > best.docs ? x : best),
+    chartDataMobile[0] || { dia: '—', docs: 0 },
+  )
+  const chartResumoMobile = {
+    total: totalMobile,
+    media: diasMobile > 0 ? Math.round((totalMobile / diasMobile) * 10) / 10 : 0,
+    melhor: melhorMobile.docs > 0 ? melhorMobile.dia : '—',
+  }
+  const statusSlices = agruparPeticoesPorStatus(allDocs)
+
   if (loading)
     return (
       <div className="min-h-[80vh] flex items-center justify-center">
@@ -261,6 +288,11 @@ export default function Dashboard() {
         : typeof lawyer?.genero === 'string'
           ? lawyer.genero
           : null,
+    tratamento:
+      typeof lawyer?.tratamento === 'string' ? lawyer.tratamento : null,
+    full_name: authFullName,
+    profile_nome:
+      typeof lawyer?.profile_nome === 'string' ? lawyer.profile_nome : null,
   })
 
   const totalDocs = allDocs.length
@@ -371,23 +403,36 @@ export default function Dashboard() {
 
   return (
     <PageContainer hideBack contentClassName="overflow-x-hidden max-w-full">
-      {progressoCadastro && (
-        <BannerCadastroIncompleto progresso={progressoCadastro} isLight={isLight} />
-      )}
-      <LegalUpdateNotice isLight={isLight} />
+      <DashboardMobile
+        isLight={isLight}
+        saudacao={saudacao}
+        animateSaudacao={animSaudacao}
+        metricas={metricas}
+        statusSlices={statusSlices}
+        chartData={chartDataMobile}
+        periodo={periodoMobile}
+        onPeriodo={setPeriodoMobile}
+        chartResumo={chartResumoMobile}
+        beneficiosRapidos={beneficiosRapidos}
+        ultimasPeticoes={ultimasPeticoes}
+      />
 
+      {/* Desktop (>=768px) — sem banners de cadastro/termos */}
+      <div className="hidden md:block">
       {/* SAUDAÇÃO */}
       <div className="mb-6">
-        <h1
+        <SaudacaoAnimada
+          texto={saudacao}
+          animate={animSaudacao}
           className="font-bold tracking-tight leading-tight"
           style={{ color: heroText, fontSize: 28 }}
-        >
-          {saudacao}
-        </h1>
+        />
         {resumoDia ? (
-          <p className="text-sm mt-1.5" style={{ color: heroMuted }}>
-            {resumoDia}
-          </p>
+          <CascataAposSaudacao animate={animSaudacao} index={0}>
+            <p className="text-sm mt-1.5" style={{ color: heroMuted }}>
+              {resumoDia}
+            </p>
+          </CascataAposSaudacao>
         ) : null}
       </div>
 
@@ -829,6 +874,8 @@ export default function Dashboard() {
         <span className="text-gradient-gold font-bold">MARPLE</span> · Inteligência Jurídica
         que transforma resultados. · 🔒 Segurança de nível bancário
       </div>
+      </div>
+
       <SupportChat defaultOpen={openSupport} />
     </PageContainer>
   )
