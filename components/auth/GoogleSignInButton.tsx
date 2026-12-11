@@ -26,6 +26,10 @@ type Props = {
   isLight?: boolean
   label?: string
   className?: string
+  /** Caminho relativo pós-OAuth (ex.: /convite/ABC). Default: /ia */
+  next?: string
+  /** Código de convite a guardar em cookie httpOnly antes do redirect. */
+  inviteCode?: string
 }
 
 function clearOAuthPendingFlag() {
@@ -49,6 +53,8 @@ export function GoogleSignInButton({
   isLight = false,
   label = 'Entrar com Google',
   className = '',
+  next,
+  inviteCode,
 }: Props) {
   const [loading, setLoading] = useState(false)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -107,7 +113,16 @@ export function GoogleSignInButton({
     }, CONNECTING_TIMEOUT_MS)
 
     try {
-      const { error } = await signInWithGoogle(supabase)
+      if (inviteCode) {
+        await fetch('/api/convites/oauth-cookie', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: inviteCode }),
+        }).catch(() => {})
+      }
+      const { error } = await signInWithGoogle(supabase, {
+        next: next || (inviteCode ? `/convite/${inviteCode}` : undefined),
+      })
       if (error) {
         onError(mensagemErroGoogleOAuth(error))
         resetConnecting()

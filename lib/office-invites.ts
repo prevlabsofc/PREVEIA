@@ -7,6 +7,20 @@ export function expiresAtForLinkInvite(from: Date = new Date()): string {
   return new Date(from.getTime() + LINK_TTL_MS).toISOString()
 }
 
+/** URL canônica do convite de escritório (produção: marple.com.br/convite/CODIGO). */
+export function invitePublicPath(code: string): string {
+  return `/convite/${encodeURIComponent(code.trim())}`
+}
+
+export function invitePublicUrl(code: string, origin?: string | null): string {
+  const base = (
+    origin ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    'https://marple.com.br'
+  ).replace(/\/$/, '')
+  return `${base}${invitePublicPath(code)}`
+}
+
 /**
  * Contagem mm:ss só quando faltar menos de 10 minutos.
  * Caso contrário retorna null (UI deve mostrar "Expirado").

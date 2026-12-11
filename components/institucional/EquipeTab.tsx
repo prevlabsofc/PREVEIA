@@ -372,7 +372,7 @@ export function EquipeTab({
   }
 
   async function copiarInvite(inv: InviteRow) {
-    const link = `${window.location.origin}/registro?convite=${inv.code}`
+    const link = `${window.location.origin}/convite/${inv.code}`
     await navigator.clipboard.writeText(link)
     setCopiedId(inv.id)
     setTimeout(() => setCopiedId(null), 2000)
@@ -452,7 +452,7 @@ export function EquipeTab({
   function renderInviteRow(inv: InviteRow) {
     const st = statusLabel(inv.status, inv.expires_at, nowMs)
     const roleNome = roles.find((r) => r.id === inv.role_id)?.nome || '—'
-    const link = `${typeof window !== 'undefined' ? window.location.origin : ''}/registro?convite=${inv.code}`
+    const link = `${typeof window !== 'undefined' ? window.location.origin : ''}/convite/${inv.code}`
     const isLink = inv.invite_type === 'link'
     const msLeft = inv.expires_at ? new Date(inv.expires_at).getTime() - nowMs : null
     const countdown =

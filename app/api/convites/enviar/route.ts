@@ -3,7 +3,12 @@ import { normalizeAdminSupabaseError, isUnregisteredApiKeyError, supabaseAdmin }
 import { Resend } from 'resend'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
-import { expiresAtForLinkInvite, generateInviteCode } from '@/lib/office-invites'
+import {
+  expiresAtForLinkInvite,
+  generateInviteCode,
+  invitePublicPath,
+  invitePublicUrl,
+} from '@/lib/office-invites'
 import { criarNotificacoes } from '@/lib/notifications'
 import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
 import { checarLimiteUsuariosConvite } from '@/lib/planos/limite-usuarios-escritorio'
@@ -117,9 +122,7 @@ export async function POST(req: Request) {
       })
     }
 
-    const appUrl =
-      (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '') || 'https://marple.com.br'
-    const link = `${appUrl}/registro?convite=${invite.code}`
+    const link = invitePublicUrl(invite.code)
 
     const { data: office } = await admin.from('offices').select('nome').eq('id', officeId).maybeSingle()
     const escritorio = office?.nome || 'escritório'
@@ -140,7 +143,7 @@ export async function POST(req: Request) {
             titulo: `Convite para ${escritorio}`,
             tipo: 'office_invite' as const,
             corpo: `Você foi convidado(a) a entrar no escritório ${escritorio} no Marple.`,
-            link: `/registro?convite=${invite.code}`,
+            link: invitePublicPath(invite.code),
             officeId,
             atorId: sessao.user.id,
             refId: invite.id,

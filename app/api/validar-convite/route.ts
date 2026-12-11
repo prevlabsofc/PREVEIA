@@ -1,6 +1,6 @@
 
-
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
 
 export const runtime = 'nodejs'
 
@@ -33,11 +33,29 @@ export async function GET(req: Request) {
       return Response.json({ valido: false, motivo: 'expirado' })
     }
 
+    const [escritorio, convidadoPor, cargo] = await Promise.all([
+      nomeDoEscritorio(invite.office_id),
+      nomeDoConvidador(invite.created_by),
+      nomeDoCargo(invite.office_id, invite.role_id),
+    ])
+
+    const inviteType = invite.invite_type === 'email' ? 'email' : 'link'
+    const validadeTexto =
+      inviteType === 'link'
+        ? `Expira em ${OFFICE_INVITE_LINK_TTL_MINUTES} min (a partir da geração)`
+        : 'Válido até ser aceito ou revogado'
+
     return Response.json({
       valido: true,
-      escritorio: await nomeDoEscritorio(invite.office_id),
+      escritorio,
+      office_id: invite.office_id,
       role_id: invite.role_id || null,
+      cargo,
+      convidado_por: convidadoPor,
       expires_at: invite.expires_at || null,
+      invite_type: inviteType,
+      email: invite.email || null,
+      validade_texto: validadeTexto,
     })
   } catch {
     return Response.json({ valido: false, motivo: 'invalido' })
@@ -70,4 +88,40 @@ async function nomeDoEscritorio(officeId: string | null): Promise<string | null>
     .maybeSingle()
 
   return fallback?.office_name?.trim() || fallback?.name?.trim() || null
+}
+
+async function nomeDoConvidador(createdBy: string | null): Promise<string | null> {
+  if (!createdBy) return null
+  const { data } = await supabaseAdmin
+    .from('lawyers')
+    .select('name, email')
+    .eq('id', createdBy)
+    .maybeSingle()
+  if (!data) return null
+  return data.name?.trim() || data.email?.trim() || null
+}
+
+async function nomeDoCargo(
+  officeId: string | null,
+  roleId: string | null,
+): Promise<string> {
+  if (roleId) {
+    const { data } = await supabaseAdmin
+      .from('office_roles')
+      .select('nome')
+      .eq('id', roleId)
+      .maybeSingle()
+    if (data?.nome?.trim()) return data.nome.trim()
+  }
+  if (officeId) {
+    const { data } = await supabaseAdmin
+      .from('office_roles')
+      .select('nome')
+      .eq('office_id', officeId)
+      .ilike('nome', 'advogado')
+      .limit(1)
+      .maybeSingle()
+    if (data?.nome?.trim()) return data.nome.trim()
+  }
+  return 'Advogado'
 }

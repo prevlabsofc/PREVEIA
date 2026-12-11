@@ -12,6 +12,7 @@ import {
   type MembroPerfil,
 } from '@/components/institucional/MembroPerfilPanel'
 import { EntrarEscritorioCard } from '@/components/equipe/EntrarEscritorioCard'
+import { EntrarEmEquipePanel } from '@/components/equipe/EntrarEmEquipePanel'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { legacyToOfficeRole, type Office } from '@/lib/escritorio'
 import { nomeExibicao } from '@/lib/nome-exibicao'
@@ -264,6 +265,12 @@ export default function EquipePage() {
       title={<>Minha <span className="text-gradient-gold">Equipe</span></>}
       subtitle="Membros, convites e permissões do escritório."
     >
+      <EntrarEmEquipePanel
+        isLight={isLight}
+        title="Entrar em uma equipe"
+        onAccepted={() => void load()}
+      />
+
       <EquipeTab
         supabase={supabase}
         officeId={officeId}

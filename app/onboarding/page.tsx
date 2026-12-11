@@ -33,70 +33,10 @@ export default function OnboardingPage() {
       const params = new URLSearchParams(window.location.search)
       const inviteToken = (params.get('invite') || params.get('convite') || '').trim()
 
+      // Links antigos /onboarding?invite= → tela única /convite/[codigo]
       if (inviteToken) {
-        setMsg('Vinculando você ao escritório…')
-        try {
-          const { data: me } = await supabase
-            .from('lawyers')
-            .select('office_id, office_role')
-            .eq('id', user.id)
-            .maybeSingle()
-
-          const jaVinculado = me?.office_id && me.office_id !== user.id
-
-          if (!jaVinculado) {
-            const res = await fetch(
-              `/api/validar-convite?codigo=${encodeURIComponent(inviteToken)}`
-            )
-            const d = await res.json()
-            if (!d?.valido) {
-              if (d?.motivo === 'expirado') {
-                setMsg(
-                  'Este link de convite expirou. Peça um novo ao dono do escritório.'
-                )
-                await new Promise((r) => setTimeout(r, 2500))
-              }
-            } else {
-              const { data: accept } = await supabase.rpc('accept_office_invite', {
-                p_code: inviteToken,
-              })
-              if (!accept?.ok) {
-                const { data: invite } = await supabase
-                  .from('office_invites')
-                  .select('*')
-                  .eq('code', inviteToken)
-                  .eq('used', false)
-                  .maybeSingle()
-
-                if (
-                  invite &&
-                  !(invite.expires_at && new Date(invite.expires_at).getTime() < Date.now())
-                ) {
-                  await supabase
-                    .from('lawyers')
-                    .update({ office_id: invite.office_id, office_role: 'member' })
-                    .eq('id', user.id)
-                  await supabase
-                    .from('office_invites')
-                    .update({
-                      used: true,
-                      status: 'aceito',
-                      accepted_at: new Date().toISOString(),
-                      accepted_by: user.id,
-                    })
-                    .eq('id', invite.id)
-                } else if (invite?.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
-                  setMsg(
-                    'Este link de convite expirou. Peça um novo ao dono do escritório.'
-                  )
-                  await new Promise((r) => setTimeout(r, 2500))
-                }
-              }
-            }
-          }
-        } catch {
-          // segue para o dashboard mesmo se o convite falhar
-        }
+        router.replace(`/convite/${encodeURIComponent(inviteToken)}`)
+        return
       }
 
       await supabase.from('lawyers').update({ onboarding_done: true }).eq('id', user.id)

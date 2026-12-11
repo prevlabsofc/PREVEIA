@@ -19,15 +19,20 @@
  *      (ficam só no painel Supabase / secrets do projeto)
  *
  * 3. Authentication → URL Configuration → Redirect URLs
- *    - Inclua: http://localhost:3000/ia
- *    - Inclua a URL de produção: https://seudominio.com/ia
- *    - Inclua /configuracoes se for usar vincular conta
+ *    - Inclua: http://localhost:3000/auth/callback
+ *    - Inclua: https://marple.com.br/auth/callback
+ *    - (legado) /ia e /configuracoes?tab=seguranca se ainda usados
  * ─────────────────────────────────────────────────────────────────────────
  */
 
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+
+export type GoogleOAuthOptions = {
+  /** Caminho relativo pós-login, ex.: /convite/ABC123 ou /ia */
+  next?: string
+}
 
 export const GOOGLE_OAUTH_ADMIN_HINT =
   'Login com Google ainda não está disponível. O administrador precisa configurar o provedor Google no painel do Supabase (Authentication → Providers → Google), com o Client ID e o Client Secret do Google Cloud.'
@@ -55,21 +60,34 @@ export function mensagemErroGoogleOAuth(error: { message?: string; code?: string
   return error?.message?.trim() || 'Não foi possível iniciar o login com Google. Tente novamente.'
 }
 
+function safeNextPath(next?: string | null): string {
+  const n = (next || '/ia').trim()
+  if (n.startsWith('/') && !n.startsWith('//')) return n
+  return '/ia'
+}
+
 /**
- * Inicia OAuth Google e redireciona para /ia após o consentimento.
+ * Inicia OAuth Google via /auth/callback?next=...
  * Nunca usa /admin nem /escolha como redirect OAuth — usuários normais e
- * contas novas vão à IA Geral; só super admin acessa /escolha
- * (via login senha / postLoginPath) ou /admin (após escolha explícita).
- * O fluxo pós-login (perfil em `lawyers`) é tratado no layout do dashboard.
- * Cadastro incompleto: banner no dashboard → pré-requisitos da petição.
+ * contas novas vão à IA Geral (ou ao `next` informado, ex. /convite/CODIGO).
+ * O fluxo pós-login (perfil em `lawyers`) é tratado no layout do dashboard
+ * ou na tela de convite.
  */
-export async function signInWithGoogle(supabase: SupabaseClient) {
+export async function signInWithGoogle(
+  supabase: SupabaseClient,
+  opts?: GoogleOAuthOptions,
+) {
+  const next = safeNextPath(opts?.next)
+  const redirectTo =
+    window.location.origin +
+    '/auth/callback?next=' +
+    encodeURIComponent(next)
+
   // Credenciais: Auth → Providers → Google no painel Supabase (não no .env do Next).
   return supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      // Sempre /ia — nunca /admin.
-      redirectTo: window.location.origin + '/ia',
+      redirectTo,
     },
   })
 }

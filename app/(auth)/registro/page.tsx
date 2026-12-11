@@ -38,35 +38,13 @@ export default function RegistroPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    const c = params.get('convite')
-    if (!c) return
-    setConviteCode(c)
-    setConviteStatus('verificando')
-    fetch(`/api/validar-convite?codigo=${encodeURIComponent(c)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.valido) {
-          setConviteStatus('valido')
-          setConviteMotivo(null)
-          setEscritorio(d?.escritorio || null)
-        } else {
-          setConviteStatus('invalido')
-          setConviteMotivo(
-            d?.motivo === 'expirado' ||
-              d?.motivo === 'usado' ||
-              d?.motivo === 'revogado' ||
-              d?.motivo === 'invalido'
-              ? d.motivo
-              : 'invalido'
-          )
-          setEscritorio(null)
-        }
-      })
-      .catch(() => {
-        setConviteStatus('invalido')
-        setConviteMotivo('invalido')
-      })
-  }, [])
+    const c = (params.get('convite') || params.get('invite') || '').trim()
+    // Links antigos /registro?convite=CODIGO → tela única /convite/[codigo]
+    if (c) {
+      router.replace(`/convite/${encodeURIComponent(c)}`)
+      return
+    }
+  }, [router])
 
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
