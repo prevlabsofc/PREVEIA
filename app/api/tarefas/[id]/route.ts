@@ -11,6 +11,11 @@ import {
   sincronizarAssignees,
   sincronizarWatchers,
 } from '@/lib/tarefas-participantes'
+import {
+  nomeLawyer,
+  patchStatusComHorarios,
+  registrarEventoTarefa,
+} from '@/lib/tarefas-eventos'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 
@@ -24,6 +29,16 @@ function parseIdArray(raw: unknown): string[] | null {
   }
   if (typeof raw === 'string' && raw.trim()) return [raw.trim()]
   return []
+}
+
+function officeFromReq(req: Request, body?: Record<string, unknown> | null): string | null {
+  const url = new URL(req.url)
+  const fromQuery = url.searchParams.get('office_id')
+  if (fromQuery?.trim()) return fromQuery.trim()
+  const header = req.headers.get('x-office-id')
+  if (header?.trim()) return header.trim()
+  if (body?.office_id) return String(body.office_id).trim() || null
+  return null
 }
 
 async function enrichTask(
@@ -42,6 +57,102 @@ async function enrichTask(
   })
 }
 
+export async function GET(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>) {
+  const sessao = await sessaoDaRequisicao(req)
+  if (!sessao) return Response.json({ error: 'unauthorized' }, { status: 401 })
+
+  const { id } = await ctx.params
+  const officeOverride = officeFromReq(req)
+  const perms = await carregarPermissoesUsuario(
+    sessao.supabase,
+    sessao.user.id,
+    officeOverride
+  )
+
+  const { data: atual, error } = await sessao.supabase
+    .from('tasks')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle()
+
+  if (error || !atual) return Response.json({ error: 'nao_encontrada' }, { status: 404 })
+
+  const tarefa = await enrichTask(sessao.supabase, atual as Record<string, unknown>)
+
+  const [{ data: events }, { data: comments }] = await Promise.all([
+    sessao.supabase
+      .from('task_events')
+      .select('id, task_id, actor_id, tipo, mensagem, payload, created_at')
+      .eq('task_id', id)
+      .order('created_at', { ascending: false })
+      .limit(80),
+    sessao.supabase
+      .from('task_comments')
+      .select('id, task_id, autor_id, corpo, mentions, created_at')
+      .eq('task_id', id)
+      .order('created_at', { ascending: true })
+      .limit(200),
+  ])
+
+  const actorIds = [
+    ...new Set([
+      ...(events || []).map((e: { actor_id: string | null }) => e.actor_id).filter(Boolean),
+      ...(comments || []).map((c: { autor_id: string }) => c.autor_id),
+      tarefa.criado_por,
+    ]),
+  ] as string[]
+
+  const nomeMap = new Map<string, string>()
+  if (actorIds.length) {
+    const { data: laws } = await sessao.supabase
+      .from('lawyers')
+      .select('id, name')
+      .in('id', actorIds)
+    for (const l of laws || []) {
+      nomeMap.set(l.id as string, (l.name as string) || '—')
+    }
+  }
+
+  const podeVerAutorReal =
+    perms.isDono || tarefa.criado_por === sessao.user.id || !tarefa.ocultar_criador
+
+  const eventos = (events || []).map((e: Record<string, unknown>) => {
+    const actorId = e.actor_id ? String(e.actor_id) : null
+    let actorNome = actorId ? nomeMap.get(actorId) || null : null
+    if (
+      tarefa.ocultar_criador &&
+      actorId === tarefa.criado_por &&
+      !podeVerAutorReal &&
+      (e.tipo === 'criada' || e.tipo === 'campo')
+    ) {
+      actorNome = null
+    }
+    return {
+      ...e,
+      actor_nome: actorNome,
+    }
+  })
+
+  const comentarios = (comments || []).map((c: Record<string, unknown>) => ({
+    ...c,
+    autor_nome: nomeMap.get(String(c.autor_id)) || null,
+  }))
+
+  return Response.json({
+    tarefa,
+    eventos,
+    comentarios,
+    criador: podeVerAutorReal
+      ? { id: tarefa.criado_por, name: nomeMap.get(tarefa.criado_por) || null }
+      : { id: null, name: null, anonimo: true },
+    permissoes: {
+      podeAtribuir: perms.officeId ? usuarioPode(perms, 'create_assign_tasks') : false,
+      isDono: perms.isDono,
+      officeId: perms.officeId,
+    },
+  })
+}
+
 export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>) {
   const sessao = await sessaoDaRequisicao(req)
   if (!sessao) return Response.json({ error: 'unauthorized' }, { status: 401 })
@@ -49,7 +160,15 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
   const { id } = await ctx.params
   if (!id) return Response.json({ error: 'id_obrigatorio' }, { status: 400 })
 
-  const perms = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id)
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
+  if (!body) return Response.json({ error: 'body_invalido' }, { status: 400 })
+
+  const officeOverride = officeFromReq(req, body)
+  const perms = await carregarPermissoesUsuario(
+    sessao.supabase,
+    sessao.user.id,
+    officeOverride
+  )
 
   let fetchQ = sessao.supabase.from('tasks').select('*').eq('id', id)
   if (perms.officeId) {
@@ -64,7 +183,6 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     return Response.json({ error: 'nao_encontrada' }, { status: 404 })
   }
 
-  // Pessoal: só criador/responsável
   if (!atual.office_id && atual.criado_por !== sessao.user.id && atual.responsavel_id !== sessao.user.id) {
     const { data: asg } = await sessao.supabase
       .from('task_assignees')
@@ -88,15 +206,21 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     if (!asg) return Response.json({ error: 'sem_permissao' }, { status: 403 })
   }
 
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
-  if (!body) return Response.json({ error: 'body_invalido' }, { status: 400 })
-
   const patch: Record<string, unknown> = {}
+  const eventosPendentes: { tipo: string; mensagem: string; payload?: Record<string, unknown> }[] =
+    []
 
   if (typeof body.titulo === 'string') {
     const t = body.titulo.trim()
     if (!t) return Response.json({ error: 'titulo_obrigatorio' }, { status: 400 })
-    patch.titulo = t
+    if (t !== atual.titulo) {
+      patch.titulo = t
+      eventosPendentes.push({
+        tipo: 'campo',
+        mensagem: 'Título atualizado',
+        payload: { campo: 'titulo' },
+      })
+    }
   }
   if (body.descricao !== undefined) {
     patch.descricao = body.descricao == null ? null : String(body.descricao)
@@ -105,11 +229,19 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     if (!isTaskStatus(body.status)) {
       return Response.json({ error: 'status_invalido' }, { status: 400 })
     }
-    patch.status = body.status
-    if (body.status === 'concluida') {
-      patch.concluida_em = atual.concluida_em || new Date().toISOString()
-    } else if (atual.status === 'concluida') {
-      patch.concluida_em = null
+    if (body.status !== atual.status) {
+      const { patch: statusPatch, eventos } = await patchStatusComHorarios(
+        sessao.supabase,
+        {
+          status: String(atual.status),
+          iniciada_em: atual.iniciada_em as string | null,
+          concluida_em: atual.concluida_em as string | null,
+        },
+        body.status,
+        sessao.user.id
+      )
+      Object.assign(patch, statusPatch)
+      eventosPendentes.push(...eventos)
     }
   }
   if (body.prioridade !== undefined) {
@@ -148,10 +280,25 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     patch.document_id = body.document_id ? String(body.document_id) : null
   }
 
+  // Anonimato / visibilidade: só o criador edita
+  if (body.ocultar_criador !== undefined) {
+    if (!souCriador) {
+      return Response.json({ error: 'so_criador_anonimato' }, { status: 403 })
+    }
+    patch.ocultar_criador = body.ocultar_criador === true
+  }
+  if (body.visibilidade !== undefined) {
+    if (!souCriador) {
+      return Response.json({ error: 'so_criador_visibilidade' }, { status: 403 })
+    }
+    patch.visibilidade = body.visibilidade === 'responsavel' ? 'responsavel' : 'equipe'
+  }
+
   const novosResponsaveis = parseIdArray(
     body.responsavel_ids !== undefined ? body.responsavel_ids : body.responsavel_id
   )
   const novosObservadores = parseIdArray(body.observador_ids)
+  const delegar = body.delegar === true || body.acao === 'delegar'
 
   if (novosResponsaveis !== null) {
     if (!novosResponsaveis.length) {
@@ -164,10 +311,30 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
       return Response.json({ error: 'sem_permissao_atribuir' }, { status: 403 })
     }
     if (!perms.officeId) {
-      // pessoal: só eu
       patch.responsavel_id = sessao.user.id
     } else {
       patch.responsavel_id = novosResponsaveis[0]
+    }
+
+    if (mudou && patch.responsavel_id && patch.responsavel_id !== atual.responsavel_id) {
+      const deNome = (await nomeLawyer(sessao.supabase, sessao.user.id)) || 'Alguém'
+      const paraNome =
+        (await nomeLawyer(sessao.supabase, String(patch.responsavel_id))) || 'membro'
+      const hora = new Date().toLocaleTimeString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      eventosPendentes.push({
+        tipo: 'delegada',
+        mensagem: delegar
+          ? `${deNome} delegou para ${paraNome} às ${hora}`
+          : `${deNome} atribuiu a ${paraNome} às ${hora}`,
+        payload: {
+          de: atual.responsavel_id,
+          para: patch.responsavel_id,
+          delegar,
+        },
+      })
     }
   }
 
@@ -190,19 +357,34 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     data = upd.data || atual
   }
 
+  for (const ev of eventosPendentes) {
+    await registrarEventoTarefa(sessao.supabase, {
+      taskId: id,
+      actorId: sessao.user.id,
+      tipo: ev.tipo,
+      mensagem: ev.mensagem,
+      payload: ev.payload,
+    })
+  }
+
   if (novosResponsaveis !== null) {
     const ids = !perms.officeId ? [sessao.user.id] : podeAtribuir ? novosResponsaveis : [sessao.user.id]
     await sincronizarAssignees(sessao.supabase, id, ids)
     const novos = ids.filter((x) => x !== sessao.user.id && x !== atual.responsavel_id)
     if (novos.length) {
+      const anon = !!atual.ocultar_criador
       await notificarParticipantes(sessao.supabase, {
         lawyerIds: novos,
         excluirId: sessao.user.id,
         titulo: String(data?.titulo || atual.titulo),
         taskId: id,
-        prefixo: 'Tarefa atribuída a você',
+        prefixo: anon
+          ? 'Tarefa atribuída anonimamente'
+          : delegar
+            ? 'Tarefa delegada a você'
+            : 'Tarefa atribuída a você',
         tipo: 'task_assigned',
-        atorId: sessao.user.id,
+        atorId: anon ? null : sessao.user.id,
         officeId: perms.officeId,
       })
     }
@@ -212,6 +394,7 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     const ids = !perms.officeId ? [] : novosObservadores
     await sincronizarWatchers(sessao.supabase, id, ids)
     if (ids.length) {
+      const anon = !!atual.ocultar_criador
       await notificarParticipantes(sessao.supabase, {
         lawyerIds: ids,
         excluirId: sessao.user.id,
@@ -219,23 +402,18 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
         taskId: id,
         prefixo: 'Você passou a acompanhar',
         tipo: 'task_assigned',
-        atorId: sessao.user.id,
+        atorId: anon ? null : sessao.user.id,
         officeId: perms.officeId,
       })
     }
   }
 
-  // Tarefa concluída → avisar observadores (e criador, se diferente)
-  if (
-    patch.status === 'concluida' &&
-    atual.status !== 'concluida'
-  ) {
+  if (patch.status === 'concluida' && atual.status !== 'concluida') {
     const { watchers, assignees } = await carregarParticipantes(sessao.supabase, [id])
     const destinatarios = [
       ...(watchers.get(id) || []),
       String(atual.criado_por || ''),
     ].filter((x) => x && x !== sessao.user.id)
-    // Observadores + criador; responsáveis que só concluíram não precisam do aviso
     const assigneesSet = new Set(assignees.get(id) || [])
     const alvos = destinatarios.filter((x) => !assigneesSet.has(x) || x === atual.criado_por)
     if (alvos.length) {
@@ -263,7 +441,12 @@ export async function DELETE(req: Request, ctx: RouteContext<'/api/tarefas/[id]'
   if (!sessao) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
   const { id } = await ctx.params
-  const perms = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id)
+  const officeOverride = officeFromReq(req)
+  const perms = await carregarPermissoesUsuario(
+    sessao.supabase,
+    sessao.user.id,
+    officeOverride
+  )
 
   let fetchQ = sessao.supabase.from('tasks').select('id, criado_por, office_id').eq('id', id)
   if (perms.officeId) {

@@ -898,9 +898,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     <div
                       className="mt-2 rounded-2xl p-2 max-h-80 overflow-auto"
                       style={{
-                        background: '#141410',
-                        border: '1px solid rgba(212,175,55,0.2)',
-                        boxShadow: '0 12px 40px rgba(0,0,0,0.6)',
+                        background: isLight ? '#FFFFFF' : '#141410',
+                        border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
+                        boxShadow: isLight ? '0 12px 40px rgba(0,0,0,0.12)' : '0 12px 40px rgba(0,0,0,0.6)',
                       }}
                     >
                       {searchResults.map((r, idx) => (
@@ -925,15 +925,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             {r.type}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-xs text-gray-300 truncate">{r.label}</span>
+                            <span className="block text-xs truncate" style={{ color: isLight ? '#1E1E1E' : '#d1d5db' }}>{r.label}</span>
                             {r.clienteNome && (
-                              <span className="block text-[10px] truncate" style={{ color: '#888' }}>
+                              <span className="block text-[10px] truncate" style={{ color: isLight ? '#6B7280' : '#888' }}>
                                 Cliente: {r.clienteNome}
                               </span>
                             )}
                             {r.trecho && (
-                              <span className="block text-[10px] italic truncate" style={{ color: '#666' }}>
-                                "{r.trecho}"
+                              <span className="block text-[10px] italic truncate" style={{ color: isLight ? '#9E9E9E' : '#666' }}>
+                                &ldquo;{r.trecho}&rdquo;
                               </span>
                             )}
                           </span>
@@ -1090,29 +1090,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       )}
       <SupportChat/>
       {showSobre && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(12px)' }} onClick={() => setShowSobre(false)}>
-          <div className="w-full max-w-2xl rounded-3xl p-8 overflow-auto max-h-[85vh]" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.25)', boxShadow: '0 20px 60px rgba(0,0,0,0.7)' }} onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(12px)' }} onClick={() => setShowSobre(false)}>
+          <div className="w-full max-w-2xl rounded-3xl p-8 overflow-auto max-h-[85vh]" style={{ background: isLight ? '#FFFFFF' : '#0A0A0A', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)', boxShadow: isLight ? '0 20px 60px rgba(0,0,0,0.12)' : '0 20px 60px rgba(0,0,0,0.7)' }} onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
-                <div style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', background: 'rgba(212,175,55,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {/* Logo sempre em fundo escuro para garantir visibilidade */}
+                <div style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', background: '#1A1A14', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/logo.png" alt="Marple" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/>
+                  <img src="/logo.png" alt="Marple" style={{ width: '80%', height: '80%', objectFit: 'contain' }}/>
                 </div>
                 <div>
-                  <div className="text-2xl font-black"><span className="text-gradient-gold">Mar</span><span className="text-white">ple</span></div>
-                  <div className="text-[10px] tracking-[0.25em] text-gray-500">INTELIGÊNCIA JURÍDICA COM IA</div>
+                  <div className="text-2xl font-black">
+                    <span className="text-gradient-gold">Mar</span>
+                    <span style={{ color: isLight ? '#1E1E1E' : '#ffffff' }}>ple</span>
+                  </div>
+                  <div className="text-[10px] tracking-[0.25em]" style={{ color: isLight ? '#9E9E9E' : '#6b7280' }}>INTELIGÊNCIA JURÍDICA COM IA</div>
                 </div>
               </div>
-              <button onClick={() => setShowSobre(false)} className="text-gray-500 hover:text-white text-xl">×</button>
+              <button onClick={() => setShowSobre(false)} style={{ color: isLight ? '#9E9E9E' : '#6b7280', fontSize: 22, lineHeight: 1 }} aria-label="Fechar">×</button>
             </div>
-            <div className="space-y-5 text-sm text-gray-300 leading-relaxed">
-              <p className="text-base text-white">O <strong className="text-gradient-gold">Marple</strong> é uma plataforma SaaS de inteligência artificial voltada para advogados especializados em Direito Previdenciário brasileiro.</p>
+            <div className="space-y-5 text-sm leading-relaxed" style={{ color: isLight ? '#374151' : '#d1d5db' }}>
+              <p className="text-base" style={{ color: isLight ? '#1E1E1E' : '#ffffff' }}>O <strong className="text-gradient-gold">Marple</strong> é uma plataforma SaaS de inteligência artificial voltada para advogados especializados em Direito Previdenciário brasileiro.</p>
               <div>
-                <h3 className="font-bold text-white mb-2" style={{ color: '#D4AF37' }}>🎯 Nossa Missão</h3>
+                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>🎯 Nossa Missão</h3>
                 <p>Democratizar o acesso à tecnologia jurídica de ponta, permitindo que advogados previdenciaristas atuem com mais precisão, velocidade e confiança — sem abrir mão do julgamento humano.</p>
               </div>
               <div>
-                <h3 className="font-bold mb-2" style={{ color: '#D4AF37' }}>⚡ O que o Marple faz</h3>
+                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>⚡ O que o Marple faz</h3>
                 <ul className="space-y-1.5 pl-4">
                   <li>• Geração de petições previdenciárias com IA (31 agentes especializados)</li>
                   <li>• Análise previdenciária completa com parecer técnico, histórico jurídico e antecedentes</li>
@@ -1124,16 +1128,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </ul>
               </div>
               <div>
-                <h3 className="font-bold mb-2" style={{ color: '#D4AF37' }}>⚠️ Importante</h3>
-                <p>O Marple é um <strong className="text-white">acelerador com revisão humana</strong>. Todas as peças e análises geradas pela IA devem ser revisadas e assinadas pelo advogado responsável antes de qualquer uso profissional.</p>
+                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>⚠️ Importante</h3>
+                <p>O Marple é um <strong style={{ color: isLight ? '#1E1E1E' : '#ffffff' }}>acelerador com revisão humana</strong>. Todas as peças e análises geradas pela IA devem ser revisadas e assinadas pelo advogado responsável antes de qualquer uso profissional.</p>
               </div>
               <div>
-                <h3 className="font-bold mb-2" style={{ color: '#D4AF37' }}>📞 Contato</h3>
+                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>📞 Contato</h3>
                 <p>Suporte: <span style={{ color: '#D4AF37' }}>suporte@marple.com.br</span></p>
                 <p>Privacidade: <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span></p>
               </div>
-              <div className="pt-2 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                <p className="text-xs text-gray-500 text-center">© 2026 Marple · Versão 1.0.0 · Todos os direitos reservados</p>
+              <div className="pt-2 border-t" style={{ borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)' }}>
+                <p className="text-xs text-center" style={{ color: isLight ? '#9E9E9E' : '#6b7280' }}>© 2026 Marple · Versão 1.0.0 · Todos os direitos reservados</p>
               </div>
             </div>
           </div>

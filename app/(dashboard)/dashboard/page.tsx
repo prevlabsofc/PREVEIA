@@ -6,8 +6,6 @@ import { motion } from 'framer-motion'
 import {
   FileText,
   Users,
-  Bot,
-  Target,
   Clock,
   Plus,
   ArrowRight,
@@ -15,6 +13,8 @@ import {
   MoreVertical,
   Headphones,
   BookOpen as BookOpenIcon,
+  ListTodo,
+  CalendarClock,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -22,13 +22,19 @@ import { GlassCard } from '@/components/GlassCard'
 import { SupportChat } from '@/components/SupportChat'
 import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
 import { LegalUpdateNotice } from '@/components/dashboard/LegalUpdateNotice'
+import { StatCard } from '@/components/dashboard/StatCard'
 import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { ALL_OFFICES_ID } from '@/lib/office-scope'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { CardPlanoAtual } from '@/components/dashboard/CardPlanoAtual'
 import { CardNotificacoes } from '@/components/dashboard/CardNotificacoes'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
+import {
+  metricasVazias,
+  type DashboardMetricas,
+} from '@/lib/dashboard-metricas'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -60,7 +66,7 @@ interface Membro {
 export default function Dashboard() {
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
-  const { officeIds, isAllMode, accessible, loadMemberIdsOfScope } = useOfficeScope()
+  const { officeIds, isAllMode, accessible, loadMemberIdsOfScope, selectedOfficeId } = useOfficeScope()
   const [lawyer, setLawyer] = useState<Lawyer | null>(null)
   const [teamDocs, setTeamDocs] = useState<(Doc & { office_id?: string | null })[]>([])
   const [teamClients, setTeamClients] = useState<{ id: string; lawyer_id: string; office_id?: string | null }[]>([])
@@ -72,6 +78,7 @@ export default function Dashboard() {
   const [isLight, setIsLight] = useState(false)
   const [themeMounted, setThemeMounted] = useState(false)
   const [progressoCadastro, setProgressoCadastro] = useState<ProgressoCadastro | null>(null)
+  const [metricas, setMetricas] = useState<DashboardMetricas>(metricasVazias())
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -151,10 +158,27 @@ export default function Dashboard() {
 
       setTeamDocs((docsData as Doc[]) || [])
       setTeamClients((clientsData as { id: string; lawyer_id: string; office_id?: string | null }[]) || [])
+
+      try {
+        const officeQ =
+          isAllMode || !selectedOfficeId
+            ? ALL_OFFICES_ID
+            : selectedOfficeId
+        const res = await fetch(
+          `/api/dashboard/metricas?office_id=${encodeURIComponent(officeQ)}`,
+        )
+        if (res.ok) {
+          const json = await res.json()
+          if (json.metricas) setMetricas(json.metricas as DashboardMetricas)
+        }
+      } catch (err) {
+        console.warn('[dashboard] metricas:', err)
+      }
+
       setLoading(false)
     }
     void load()
-  }, [officeIds.join(','), loadMemberIdsOfScope])
+  }, [officeIds.join(','), loadMemberIdsOfScope, isAllMode, selectedOfficeId])
 
   const allDocs = membroFiltro === 'todos'
     ? teamDocs
@@ -211,7 +235,6 @@ export default function Dashboard() {
   const firstName = lawyer?.name?.split(' ')[0] || 'Doutor'
 
   const totalDocs = allDocs.length
-  const tempoEconomizado = Math.round(totalDocs * 1.5)
 
   const beneficiosRapidos = [
     { key: 'salario-maternidade-rural', label: 'Salário-Maternidade' },
@@ -230,13 +253,69 @@ export default function Dashboard() {
   const heroText = isLight ? '#1E1E1E' : '#fff'
   const heroMuted = isLight ? '#666' : '#9ca3af'
 
-  const stats = [
-    { icon: FileText, label: 'Peças Geradas', value: totalDocs, growth: totalDocs > 0 ? `${totalDocs} no total` : 'Comece agora', color: '#D4AF37' },
-    { icon: Users, label: 'Clientes Ativos', value: clientCount, growth: clientCount > 0 ? `${clientCount} cadastrados` : 'Nenhum ainda', color: '#3B82F6' },
-    { icon: Bot, label: 'Agentes de IA', value: '200+', growth: '✓ Atualizados', color: '#A855F7' },
-    { icon: Target, label: 'Precisão Jurídica', value: '99%', growth: '✓ Zero erros', color: '#22C55E' },
-    { icon: Clock, label: 'Tempo Economizado', value: `${tempoEconomizado}h`, growth: totalDocs > 0 ? 'Baseado no uso' : 'Comece agora', color: '#F59E0B' },
-  ]
+  const indicatorCards = [
+    {
+      icon: FileText,
+      label: 'Petições geradas',
+      value: metricas.peticoes.total,
+      detail:
+        metricas.peticoes.esteMes > 0
+          ? `+${metricas.peticoes.esteMes} este mês`
+          : metricas.peticoes.total === 0
+            ? 'Comece agora'
+            : 'Nenhuma este mês',
+      detailColor: metricas.peticoes.esteMes > 0 ? '#22C55E' : isLight ? '#6B6457' : '#A39B8C',
+      href: '/documentos',
+    },
+    {
+      icon: Users,
+      label: 'Clientes ativos',
+      value: metricas.clientes.total,
+      detail:
+        metricas.clientes.esteMes > 0
+          ? `+${metricas.clientes.esteMes} este mês`
+          : metricas.clientes.total === 0
+            ? 'Nenhum ainda'
+            : 'Nenhum este mês',
+      detailColor: metricas.clientes.esteMes > 0 ? '#22C55E' : isLight ? '#6B6457' : '#A39B8C',
+      href: '/clientes',
+    },
+    {
+      icon: ListTodo,
+      label: 'Tarefas abertas',
+      value: metricas.tarefas.abertas,
+      detail:
+        metricas.tarefas.atrasadas > 0
+          ? `${metricas.tarefas.atrasadas} atrasadas`
+          : metricas.tarefas.abertas === 0
+            ? 'Nenhuma aberta'
+            : 'Nenhuma atrasada',
+      detailColor: metricas.tarefas.atrasadas > 0 ? '#EF4444' : '#22C55E',
+      href: '/tarefas',
+    },
+    {
+      icon: CalendarClock,
+      label: 'Prazos esta semana',
+      value: metricas.prazos.estaSemana,
+      detail: metricas.prazos.proximo
+        ? `próximo: ${metricas.prazos.proximo}`
+        : 'Nenhum esta semana',
+      detailColor: isLight ? '#6B6457' : '#A39B8C',
+      href: '/prazos',
+    },
+    {
+      icon: Clock,
+      label: 'Tempo economizado',
+      value: metricas.tempoEconomizadoHoras,
+      suffix: 'h',
+      detail: 'Estimativa (2h / petição)',
+      detailColor: isLight ? '#6B6457' : '#A39B8C',
+      href: '/documentos',
+      tooltip: 'estimativa',
+    },
+  ] as const
+
+  void clientCount
 
   return (
     <div className="w-full max-w-none pb-6 px-0">
@@ -440,24 +519,23 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* LINHA DE STATS */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
-        {stats.map((s) => {
-          const label = s.label === 'Precisão Jurídica' ? 'Precisão' : s.label === 'Tempo Economizado' ? 'Tempo' : s.label
-          return (
-            <div key={s.label} className="text-center sm:text-left">
-              <div className="text-lg font-black" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                {s.value}
-              </div>
-              <div
-                className="text-[10px] font-bold tracking-widest mt-1"
-                style={{ color: isLight ? '#666' : '#9ca3af' }}
-              >
-                {label}
-              </div>
-            </div>
-          )
-        })}
+      {/* LINHA DE INDICADORES */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
+        {indicatorCards.map((s, i) => (
+          <StatCard
+            key={s.label}
+            icon={s.icon}
+            label={s.label}
+            value={s.value}
+            suffix={'suffix' in s ? s.suffix : ''}
+            detail={s.detail}
+            detailColor={s.detailColor}
+            href={s.href}
+            tooltip={'tooltip' in s ? s.tooltip : undefined}
+            index={i}
+            isLight={isLight}
+          />
+        ))}
       </div>
 
       {/* PRODUTIVIDADE */}

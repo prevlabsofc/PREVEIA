@@ -151,7 +151,8 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
       typeof window !== 'undefined' ? localStorage.getItem(OFFICE_STORAGE_KEY) : null
     let next = saved
     if (next === ALL_OFFICES_ID) {
-      const podeTodos = list.some((o) => o.is_matriz_gestor)
+      // Qualquer usuário com acesso a ≥1 escritório (ou CEO matriz) pode usar "Todos"
+      const podeTodos = list.length >= 1 || list.some((o) => o.is_matriz_gestor)
       if (!podeTodos) next = list[0]?.id || null
     } else if (!next || !list.some((o) => o.id === next)) {
       next = list.find((o) => o.id)?.id || null

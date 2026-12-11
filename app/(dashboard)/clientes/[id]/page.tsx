@@ -48,6 +48,11 @@ import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import { GerarDocumentoModelo } from '@/components/modelos/GerarDocumentoModelo'
 import type { TipoModeloDocumento } from '@/lib/modelos'
+import { MoverClienteEscritorio } from '@/components/clientes/MoverClienteEscritorio'
+import { OfficeBadge } from '@/components/office/OfficeBadge'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { rotuloEscritorio } from '@/lib/office-scope'
+import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -68,6 +73,7 @@ export default function ClienteDetalhesPage() {
   const { id } = useParams()
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
+  const { accessible } = useOfficeScope()
   const [client, setClient] = useState<any>(null)
   const [docs, setDocs] = useState<any[]>([])
   const [processos, setProcessos] = useState<ProcessoParaPasta[]>([])
@@ -76,6 +82,7 @@ export default function ClienteDetalhesPage() {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState<any>({})
   const [isLight, setIsLight] = useState(false)
+  const [podeMover, setPodeMover] = useState(false)
   const [showAddPeticao, setShowAddPeticao] = useState(false)
   const [novaPeticao, setNovaPeticao] = useState({ titulo: '', conteudo: '', created_at: '' })
   const [salvandoPeticao, setSalvandoPeticao] = useState(false)
@@ -108,7 +115,7 @@ export default function ClienteDetalhesPage() {
       setMembros(membrosLista)
 
       let c: Record<string, any> | null = null
-      for (const cols of [CLIENTS_SELECT_PT, CLIENTS_SELECT_EN, '*'] as const) {
+      for (const cols of [`${CLIENTS_SELECT_PT}, office_id`, `${CLIENTS_SELECT_EN}, office_id`, '*'] as const) {
         const { data, error } = await supabase
           .from('clients')
           .select(cols as string)
@@ -116,9 +123,23 @@ export default function ClienteDetalhesPage() {
           .maybeSingle()
         if (!error && data) {
           c = normalizeCliente(data as unknown as Record<string, unknown>)
+          c.office_id = (data as { office_id?: string | null }).office_id ?? null
           break
         }
         if (error) console.error('[clientes/id] select:', cols, error.message)
+      }
+      if (c) {
+        const perms = await carregarPermissoesUsuario(
+          supabase,
+          user.id,
+          (c.office_id as string | null) || null,
+        )
+        setPodeMover(
+          usuarioPode(perms, 'move_clients') ||
+            usuarioPode(perms, 'view_all_clients') ||
+            perms.isDono ||
+            (!c.office_id && c.lawyer_id === user.id),
+        )
       }
       if (c?.assigned_lawyer_id && !membrosLista.some((m) => m.id === c!.assigned_lawyer_id)) {
         const extras = await carregarNomesForaDaEquipe(supabase, [c.assigned_lawyer_id])
@@ -361,6 +382,23 @@ export default function ClienteDetalhesPage() {
           <button onClick={arquivar} className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 flex items-center gap-1.5" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
             <Archive size={13}/> {isClienteArquivado(client) ? 'Reativar' : 'Arquivar'}
           </button>
+          <MoverClienteEscritorio
+            clientId={String(client.id)}
+            officeId={(client.office_id as string | null) || null}
+            podeMover={podeMover}
+            isLight={isLight}
+            onMoved={(destinoId) => {
+              setClient((prev: any) =>
+                prev
+                  ? {
+                      ...prev,
+                      office_id: destinoId,
+                      office_label: rotuloEscritorio(destinoId, accessible),
+                    }
+                  : prev,
+              )
+            }}
+          />
         </div>
       }
     >
@@ -399,6 +437,14 @@ export default function ClienteDetalhesPage() {
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-xs text-gray-400">CPF: {client.cpf}</span>
                 {client.zona && <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>{client.zona === 'rural' ? '🌾 Rural' : '🏢 Urbano'}</span>}
+                <OfficeBadge
+                  label={
+                    client.office_label ||
+                    rotuloEscritorio((client.office_id as string | null) || null, accessible)
+                  }
+                  isPersonal={!client.office_id}
+                  isLight={isLight}
+                />
               </div>
             </div>
             <div className="flex items-center gap-2">

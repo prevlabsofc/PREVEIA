@@ -99,7 +99,7 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-24 right-6 w-80 h-96 rounded-2xl flex flex-col z-50 overflow-hidden"
+            className="fixed bottom-28 right-4 sm:right-6 w-80 h-96 rounded-2xl flex flex-col z-50 overflow-hidden"
             style={{ background: '#141410', border: '1px solid rgba(212,175,55,0.25)', boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
             <div className="flex items-center justify-between p-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
               <div className="flex items-center gap-2">
@@ -141,8 +141,13 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
           </motion.div>
         )}
       </AnimatePresence>
-      <button onClick={() => setOpen(o => !o)} className="fixed bottom-6 right-6 w-14 h-14 rounded-full flex items-center justify-center z-50 transition-all hover:scale-105"
-        style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)', boxShadow: '0 8px 24px rgba(212,175,55,0.4)' }}>
+      {/* Deslocado um pouco da borda para não cobrir ações à direita das listas (ex.: pastas em Meu Espaço) */}
+      <button
+        onClick={() => setOpen(o => !o)}
+        aria-label={open ? 'Fechar suporte' : 'Abrir suporte'}
+        className="fixed bottom-5 right-3 sm:bottom-6 sm:right-4 w-14 h-14 rounded-full flex items-center justify-center z-40 transition-all hover:scale-105"
+        style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)', boxShadow: '0 8px 24px rgba(212,175,55,0.4)' }}
+      >
         <Headphones size={22} color="#000"/>
       </button>
     </>

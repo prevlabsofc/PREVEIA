@@ -388,9 +388,8 @@ export function ControladoriaDashboard() {
             icon={s.icon}
             label={s.label}
             value={s.value}
-            growth={s.growth}
-            color={s.color}
-            growthColor={s.growthColor}
+            detail={s.growth}
+            detailColor={s.growthColor}
             index={i}
           />
         ))}

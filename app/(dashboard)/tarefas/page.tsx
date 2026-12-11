@@ -19,7 +19,6 @@ import {
   Plus,
   Scale,
   Send,
-  Trash2,
   Users,
   X,
   type LucideIcon,
@@ -27,7 +26,13 @@ import {
 import { GlassCard } from '@/components/GlassCard'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
+import {
+  IconesPrivacidade,
+  TarefaDetalhePanel,
+  TemposCard,
+} from '@/components/tarefas/TarefaDetalhePanel'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
 import {
   PRIORIDADE_COR,
   PRIORIDADE_ROTULO,
@@ -50,6 +55,15 @@ import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { listarCargosEscritorio, type OfficeRoleRow } from '@/lib/permissions/office-roles'
 import { GRUPOS_AGENTES } from '@/lib/agentes/catalogo'
 import { rotuloCargo } from '@/lib/permissions/cargos'
+import { ListScopeSelector } from '@/components/office/ListScopeSelector'
+import { OfficeBadge } from '@/components/office/OfficeBadge'
+import {
+  listScopeOfficeIds,
+  readListScope,
+  rotuloEscritorio,
+  writeListScope,
+  type ListScopeMode,
+} from '@/lib/office-scope'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -104,16 +118,20 @@ function AvatarCargo({
   membro,
   isLight,
   onOpen,
+  comoEu,
 }: {
   membro?: MembroOpt | null
   isLight: boolean
   onOpen?: () => void
+  /** Exibe "Eu" no lugar do nome (mantém cargo real). */
+  comoEu?: boolean
 }) {
   const cor = membro?.roleCor || '#D4AF37'
   const label =
     membro?.roleNome ||
     (membro?.cargo ? rotuloCargo(membro.cargo) : null) ||
     'Membro'
+  const nomeExibir = comoEu ? 'Eu' : membro?.name || '—'
   const inner = (
     <>
       <div
@@ -121,14 +139,14 @@ function AvatarCargo({
         style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
         title={membro?.name || ''}
       >
-        {iniciais(membro?.name)}
+        {iniciais(comoEu ? 'Eu' : membro?.name)}
       </div>
       <div className="min-w-0">
         <div
           className="text-xs font-semibold truncate"
           style={{ color: isLight ? '#1E1E1E' : '#fff' }}
         >
-          {membro?.name || '—'}
+          {nomeExibir}
         </div>
         <span
           className="inline-block text-[9px] px-1.5 py-0.5 rounded-full font-bold"
@@ -163,11 +181,13 @@ function AvataresResponsaveis({
   membroMap,
   isLight,
   onOpen,
+  euMesmoId,
 }: {
   ids: string[]
   membroMap: Map<string, MembroOpt>
   isLight: boolean
   onOpen: (id: string) => void
+  euMesmoId?: string | null
 }) {
   const list = ids.length ? ids : []
   if (list.length === 0) return null
@@ -177,6 +197,7 @@ function AvataresResponsaveis({
         membro={membroMap.get(list[0])}
         isLight={isLight}
         onOpen={() => onOpen(list[0])}
+        comoEu={!!euMesmoId && list[0] === euMesmoId}
       />
     )
   }
@@ -281,6 +302,10 @@ function TarefasPageInner() {
   const [filtroPrazoAte, setFiltroPrazoAte] = useState('')
   const [filtroTipo, setFiltroTipo] = useState('')
 
+  const [meuRoleNome, setMeuRoleNome] = useState<string | null>(null)
+  const [meuRoleCor, setMeuRoleCor] = useState<string | null>(null)
+  const [isDono, setIsDono] = useState(false)
+
   const [form, setForm] = useState({
     titulo: '',
     descricao: '',
@@ -292,7 +317,21 @@ function TarefasPageInner() {
     tipo_tarefa: 'outro' as TaskTipo,
     tipo_peticao: '',
     checklist: [] as TaskChecklistItem[],
+    ocultar_criador: false,
+    visibilidade: 'equipe' as 'equipe' | 'responsavel',
   })
+
+  const {
+    selectedOfficeId,
+    currentOffice,
+    loading: officeLoading,
+    accessible,
+  } = useOfficeScope()
+  const [listScope, setListScope] = useState<ListScopeMode>('current')
+
+  useEffect(() => {
+    setListScope(readListScope())
+  }, [])
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -303,6 +342,7 @@ function TarefasPageInner() {
   }, [])
 
   const carregar = useCallback(async () => {
+    if (officeLoading) return
     setLoading(true)
     setErro(null)
     const {
@@ -320,44 +360,77 @@ function TarefasPageInner() {
       .eq('id', user.id)
       .maybeSingle()
 
-    const oid = me?.office_id || null
+    const scope = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
+    const oid =
+      scope.isAllMode
+        ? scope.officeIds[0] || null
+        : scope.officeIds[0] ||
+          currentOffice?.id ||
+          accessible[0]?.id ||
+          me?.office_id ||
+          null
+    const scopeOfficeIds = scope.officeIds.length > 0 ? scope.officeIds : oid ? [oid] : []
+
     setOfficeId(oid)
-    setDicaEscritorio(!oid)
+    setDicaEscritorio(scopeOfficeIds.length === 0 && accessible.length === 0)
 
     let membrosUI: MembroOpt[] = []
-    if (oid) {
-      const time = await carregarMembrosEscritorio(supabase, user.id)
+    if (scopeOfficeIds.length > 0) {
+      const time = await carregarMembrosEscritorio(supabase, user.id, scopeOfficeIds)
+      const { data: memIds } = await supabase
+        .from('office_members')
+        .select('lawyer_id, role_id, role')
+        .in('office_id', scopeOfficeIds)
+
+      const lawyerIds = [
+        ...new Set([
+          ...(memIds || []).map((m) => m.lawyer_id as string),
+          ...time.map((t) => t.id),
+        ]),
+      ]
+
       const { data: lawyersExtra } = await supabase
         .from('lawyers')
         .select('id, name, cargo')
-        .eq('office_id', oid)
+        .in('id', lawyerIds.length ? lawyerIds : [user.id])
 
-      const roles = await listarCargosEscritorio(supabase, oid)
+      const roles = oid ? await listarCargosEscritorio(supabase, oid) : []
       setCargos(roles)
 
-      const { data: memRoles } = await supabase
-        .from('office_members')
-        .select('lawyer_id, role_id')
-        .eq('office_id', oid)
-
       const roleByLawyer = new Map<string, string>()
-      for (const m of memRoles || []) {
+      const officeRoleByLawyer = new Map<string, string>()
+      for (const m of memIds || []) {
         if (m.role_id) roleByLawyer.set(m.lawyer_id, m.role_id)
+        if (m.role) officeRoleByLawyer.set(m.lawyer_id, m.role as string)
       }
       const roleMap = new Map(roles.map((r) => [r.id, r]))
 
-      membrosUI = (lawyersExtra || time).map((m) => {
+      membrosUI = (lawyersExtra || []).map((m) => {
         const rid = roleByLawyer.get(m.id)
         const role = rid ? roleMap.get(rid) : undefined
-        const law = (lawyersExtra || []).find((l) => l.id === m.id)
+        const isDonoMem = officeRoleByLawyer.get(m.id) === 'dono'
         return {
           id: m.id,
           name: m.name,
-          cargo: law?.cargo ?? null,
-          roleNome: role?.nome,
-          roleCor: role?.cor,
+          cargo: m.cargo ?? null,
+          roleNome: role?.nome || (isDonoMem ? 'CEO / Dono' : null),
+          roleCor: role?.cor || (isDonoMem ? '#D4AF37' : null),
         }
       })
+
+      // Garante o usuário atual na lista
+      if (!membrosUI.some((m) => m.id === user.id)) {
+        const rid = roleByLawyer.get(user.id)
+        const role = rid ? roleMap.get(rid) : undefined
+        const isDonoMem = officeRoleByLawyer.get(user.id) === 'dono'
+        membrosUI.unshift({
+          id: user.id,
+          name: me?.name || 'Eu',
+          cargo: me?.cargo || null,
+          roleNome: role?.nome || (isDonoMem ? 'CEO / Dono' : null),
+          roleCor: role?.cor || '#D4AF37',
+        })
+      }
     } else {
       membrosUI = [
         {
@@ -369,6 +442,8 @@ function TarefasPageInner() {
       setCargos([])
       setPodeAtribuir(false)
       setPodeVerTodas(false)
+      setIsDono(false)
+      setMeuRoleNome(null)
     }
     setMembros(membrosUI)
 
@@ -381,7 +456,12 @@ function TarefasPageInner() {
     setClientes((cli as ClienteOpt[]) || [])
 
     const qs = new URLSearchParams()
-    qs.set('visao', oid && visao === 'equipe' ? 'equipe' : 'minhas')
+    qs.set('visao', scopeOfficeIds.length && visao === 'equipe' ? 'equipe' : 'minhas')
+    if (scope.isAllMode && scopeOfficeIds.length > 1) {
+      qs.set('office_ids', scopeOfficeIds.join(','))
+    } else if (oid) {
+      qs.set('office_id', oid)
+    }
     if (filtroResponsavel) qs.set('responsavel', filtroResponsavel)
     if (filtroCargo) qs.set('cargo', filtroCargo)
     if (filtroCliente) qs.set('cliente', filtroCliente)
@@ -402,13 +482,45 @@ function TarefasPageInner() {
       if (oid) {
         setPodeVerTodas(!!json.permissoes?.podeVerTodas)
         setPodeAtribuir(!!json.permissoes?.podeAtribuir)
+        setIsDono(!!json.permissoes?.isDono)
+        setMeuRoleNome(
+          json.permissoes?.roleNome ||
+            (json.permissoes?.isDono ? 'CEO / Dono' : null)
+        )
+        setMeuRoleCor(json.permissoes?.roleCor || '#D4AF37')
+        // Atualiza cargo do usuário atual na lista de membros
+        setMembros((list) =>
+          list.map((m) =>
+            m.id === user.id
+              ? {
+                  ...m,
+                  roleNome:
+                    json.permissoes?.roleNome ||
+                    (json.permissoes?.isDono ? 'CEO / Dono' : m.roleNome),
+                  roleCor: json.permissoes?.roleCor || m.roleCor || '#D4AF37',
+                }
+              : m
+          )
+        )
       }
       if (json.error === 'migration_pendente') {
         setErro('Execute a migration de tasks no Supabase para ativar Tarefas.')
       }
     }
     setLoading(false)
-  }, [visao, filtroResponsavel, filtroCargo, filtroCliente, filtroPrazoAte, filtroTipo])
+  }, [
+    visao,
+    filtroResponsavel,
+    filtroCargo,
+    filtroCliente,
+    filtroPrazoAte,
+    filtroTipo,
+    selectedOfficeId,
+    currentOffice?.id,
+    accessible,
+    officeLoading,
+    listScope,
+  ])
 
   useEffect(() => {
     carregar()
@@ -439,6 +551,8 @@ function TarefasPageInner() {
     border: isLight ? '1px solid #EDEDED' : '1px solid #333',
   }
 
+  const officeQuery = officeId ? `office_id=${encodeURIComponent(officeId)}` : ''
+
   function abrirNova() {
     setForm({
       titulo: '',
@@ -451,6 +565,8 @@ function TarefasPageInner() {
       tipo_tarefa: 'outro',
       tipo_peticao: '',
       checklist: [],
+      ocultar_criador: false,
+      visibilidade: 'equipe',
     })
     setShowForm(true)
   }
@@ -458,9 +574,12 @@ function TarefasPageInner() {
   async function salvarNova() {
     if (!form.titulo.trim()) return
     setSalvando(true)
-    const res = await fetch('/api/tarefas', {
+    const res = await fetch(`/api/tarefas${officeQuery ? `?${officeQuery}` : ''}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(officeId ? { 'x-office-id': officeId } : {}),
+      },
       body: JSON.stringify({
         titulo: form.titulo,
         descricao: form.descricao || null,
@@ -476,6 +595,9 @@ function TarefasPageInner() {
         tipo_tarefa: form.tipo_tarefa,
         tipo_peticao: form.tipo_tarefa === 'peticao' ? form.tipo_peticao || null : null,
         checklist: form.checklist,
+        ocultar_criador: form.ocultar_criador,
+        visibilidade: form.visibilidade,
+        office_id: officeId,
       }),
     })
     setSalvando(false)
@@ -494,16 +616,21 @@ function TarefasPageInner() {
 
   async function atualizar(id: string, patch: Record<string, unknown>) {
     const prev = tarefas
+    const optimistic = { ...patch }
+    delete optimistic.delegar
     setTarefas((list) =>
-      list.map((t) => (t.id === id ? ({ ...t, ...patch } as TaskRow) : t))
+      list.map((t) => (t.id === id ? ({ ...t, ...optimistic } as TaskRow) : t))
     )
     if (detalhe?.id === id) {
-      setDetalhe((d) => (d ? ({ ...d, ...patch } as TaskRow) : d))
+      setDetalhe((d) => (d ? ({ ...d, ...optimistic } as TaskRow) : d))
     }
-    const res = await fetch(`/api/tarefas/${id}`, {
+    const res = await fetch(`/api/tarefas/${id}${officeQuery ? `?${officeQuery}` : ''}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(officeId ? { 'x-office-id': officeId } : {}),
+      },
+      body: JSON.stringify({ ...patch, office_id: officeId }),
     })
     if (!res.ok) {
       setTarefas(prev)
@@ -520,7 +647,10 @@ function TarefasPageInner() {
 
   async function excluir(id: string) {
     if (!confirm('Excluir esta tarefa?')) return
-    const res = await fetch(`/api/tarefas/${id}`, { method: 'DELETE' })
+    const res = await fetch(`/api/tarefas/${id}${officeQuery ? `?${officeQuery}` : ''}`, {
+      method: 'DELETE',
+      headers: officeId ? { 'x-office-id': officeId } : undefined,
+    })
     if (!res.ok) {
       setErro('Não foi possível excluir')
       return
@@ -558,15 +688,18 @@ function TarefasPageInner() {
           <div className="text-sm font-semibold leading-snug" style={{ color: text }}>
             {t.titulo}
           </div>
-          <span
-            className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0"
-            style={{
-              background: `${PRIORIDADE_COR[t.prioridade]}22`,
-              color: PRIORIDADE_COR[t.prioridade],
-            }}
-          >
-            {PRIORIDADE_ROTULO[t.prioridade]}
-          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <IconesPrivacidade t={t} />
+            <span
+              className="text-[9px] px-1.5 py-0.5 rounded-full font-bold"
+              style={{
+                background: `${PRIORIDADE_COR[t.prioridade]}22`,
+                color: PRIORIDADE_COR[t.prioridade],
+              }}
+            >
+              {PRIORIDADE_ROTULO[t.prioridade]}
+            </span>
+          </div>
         </div>
         <div className="mb-1.5">
           <TipoBadge tipo={t.tipo_tarefa} />
@@ -576,15 +709,27 @@ function TarefasPageInner() {
             {clienteMap.get(t.cliente_id) || 'Cliente'}
           </div>
         )}
+        {listScope === 'all' && (
+          <div className="mb-1.5">
+            <OfficeBadge
+              label={rotuloEscritorio(t.office_id, accessible)}
+              isPersonal={!t.office_id}
+              isLight={isLight}
+              compact
+            />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2 mt-2">
           <AvataresResponsaveis
             ids={ids}
             membroMap={membroMap}
             isLight={isLight}
             onOpen={openMemberProfile}
+            euMesmoId={userId}
           />
           <PrazoBadge prazo={t.prazo} isLight={isLight} />
         </div>
+        <TemposCard t={t} muted={muted} />
         {t.checklist.length > 0 && (
           <div className="mt-2" onClick={(e) => e.stopPropagation()}>
             <TarefaChecklist
@@ -598,7 +743,7 @@ function TarefasPageInner() {
     )
   }
 
-  if (loading) {
+  if (loading || officeLoading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <Loader2 className="animate-spin" size={28} color="#D4AF37" />
@@ -616,9 +761,23 @@ function TarefasPageInner() {
             </h1>
             <p className="text-sm" style={{ color: muted }}>
               {officeId
-                ? 'Organize o trabalho da equipe e acompanhe petições vinculadas'
+                ? `Organize o trabalho da equipe${currentOffice?.nome ? ` · ${currentOffice.nome}` : ''}`
                 : 'Suas tarefas pessoais'}
             </p>
+            {officeId && userId && (
+              <div className="mt-2">
+                <AvatarCargo
+                  membro={{
+                    id: userId,
+                    name: membros.find((m) => m.id === userId)?.name || 'Eu',
+                    roleNome: meuRoleNome || membros.find((m) => m.id === userId)?.roleNome,
+                    roleCor: meuRoleCor || membros.find((m) => m.id === userId)?.roleCor,
+                  }}
+                  isLight={isLight}
+                  onOpen={() => openMemberProfile(userId)}
+                />
+              </div>
+            )}
           </div>
           <button type="button" onClick={abrirNova} className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm">
             <Plus size={16} /> Nova tarefa
@@ -674,6 +833,17 @@ function TarefasPageInner() {
             </button>
           )}
         </div>
+
+        {visao === 'equipe' && accessible.length >= 1 && (
+          <ListScopeSelector
+            value={listScope}
+            onChange={(mode) => {
+              setListScope(mode)
+              writeListScope(mode)
+            }}
+            isLight={isLight}
+          />
+        )}
 
         <div
           className="inline-flex rounded-xl p-1"
@@ -843,16 +1013,19 @@ function TarefasPageInner() {
                     {STATUS_ROTULO[t.status]}
                   </span>
                   <TipoBadge tipo={t.tipo_tarefa} />
+                  <IconesPrivacidade t={t} />
                 </div>
                 <div className="text-sm font-medium line-clamp-2" style={{ color: text }}>
                   {t.titulo}
                 </div>
+                <TemposCard t={t} muted={muted} />
                 <div className="flex items-center justify-between gap-2 mt-auto">
                   <AvataresResponsaveis
                     ids={ids}
                     membroMap={membroMap}
                     isLight={isLight}
                     onOpen={openMemberProfile}
+                    euMesmoId={userId}
                   />
                   <PrazoBadge prazo={t.prazo} isLight={isLight} />
                 </div>
@@ -1058,6 +1231,54 @@ function TarefasPageInner() {
                   </button>
                 )}
               </div>
+
+              {officeId && (
+                <div
+                  className="rounded-xl p-3 space-y-3"
+                  style={{
+                    background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
+                    border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
+                  }}
+                >
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.ocultar_criador}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, ocultar_criador: e.target.checked }))
+                      }
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="text-sm font-semibold" style={{ color: text }}>
+                        Ocultar quem criou esta tarefa
+                      </span>
+                      <span className="block text-[11px]" style={{ color: muted }}>
+                        Outros veem “Atribuída anonimamente”
+                      </span>
+                    </span>
+                  </label>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
+                      Quem pode ver a tarefa
+                    </label>
+                    <select
+                      value={form.visibilidade}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          visibilidade: e.target.value as 'equipe' | 'responsavel',
+                        }))
+                      }
+                      className="w-full text-sm rounded-xl px-3 py-2"
+                      style={fieldStyle}
+                    >
+                      <option value="equipe">Toda a equipe</option>
+                      <option value="responsavel">Só o responsável</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 mt-5">
               <button
@@ -1081,94 +1302,23 @@ function TarefasPageInner() {
         </div>
       )}
 
-      {/* Detalhe */}
       {detalhe && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)' }}>
-          <div
-            className="w-full max-w-md rounded-2xl p-5 max-h-[90vh] overflow-y-auto"
-            style={{ background: isLight ? '#fff' : '#141410', border: '1px solid rgba(212,175,55,0.25)' }}
-          >
-            <div className="flex items-start justify-between gap-2 mb-3">
-              <h2 className="text-lg font-bold" style={{ color: text }}>
-                {detalhe.titulo}
-              </h2>
-              <button type="button" onClick={() => setDetalhe(null)} aria-label="Fechar">
-                <X size={18} color={muted} />
-              </button>
-            </div>
-            <div className="mb-2">
-              <TipoBadge tipo={detalhe.tipo_tarefa} />
-            </div>
-            {detalhe.descricao && (
-              <p className="text-sm mb-3 whitespace-pre-wrap" style={{ color: muted }}>
-                {detalhe.descricao}
-              </p>
-            )}
-            <div className="mb-3">
-              <div className="text-xs font-semibold mb-1" style={{ color: muted }}>
-                Responsável
-              </div>
-              <AvataresResponsaveis
-                ids={detalhe.responsavel_ids?.length ? detalhe.responsavel_ids : [detalhe.responsavel_id]}
-                membroMap={membroMap}
-                isLight={isLight}
-                onOpen={openMemberProfile}
-              />
-            </div>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {TASK_STATUS.map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => void atualizar(detalhe.id, { status: st })}
-                  className="text-[10px] px-2.5 py-1 rounded-full font-bold"
-                  style={{
-                    background: detalhe.status === st ? `${STATUS_COR[st]}33` : 'transparent',
-                    color: STATUS_COR[st],
-                    border: `1px solid ${STATUS_COR[st]}55`,
-                  }}
-                >
-                  {STATUS_ROTULO[st]}
-                </button>
-              ))}
-            </div>
-            <PrazoBadge prazo={detalhe.prazo} isLight={isLight} />
-            {detalhe.cliente_id && (
-              <div className="text-xs mt-2" style={{ color: muted }}>
-                Cliente: {clienteMap.get(detalhe.cliente_id) || detalhe.cliente_id}
-              </div>
-            )}
-            {detalhe.tipo_tarefa === 'peticao' && detalhe.tipo_peticao && (
-              <div className="text-xs mt-1" style={{ color: muted }}>
-                Agente: {AGENTES.find((a) => a.key === detalhe.tipo_peticao)?.nome || detalhe.tipo_peticao}
-              </div>
-            )}
-            {detalhe.document_id && (
-              <a
-                href={`/documentos?id=${detalhe.document_id}`}
-                className="text-xs mt-2 inline-block"
-                style={{ color: '#D4AF37' }}
-              >
-                Ver documento gerado
-              </a>
-            )}
-            <TarefaChecklist
-              items={detalhe.checklist}
-              isLight={isLight}
-              onChange={(checklist) => void atualizar(detalhe.id, { checklist })}
-            />
-            <div className="flex justify-end mt-4">
-              <button
-                type="button"
-                onClick={() => void excluir(detalhe.id)}
-                className="flex items-center gap-1 text-xs"
-                style={{ color: '#EF4444' }}
-              >
-                <Trash2 size={14} /> Excluir
-              </button>
-            </div>
-          </div>
-        </div>
+        <TarefaDetalhePanel
+          tarefa={detalhe}
+          isLight={isLight}
+          userId={userId}
+          officeId={officeId}
+          podeAtribuir={podeAtribuir}
+          isDono={isDono}
+          membros={membros}
+          clientes={clientes}
+          agentes={AGENTES}
+          officeQuery={officeQuery}
+          onClose={() => setDetalhe(null)}
+          onUpdate={atualizar}
+          onDelete={excluir}
+          onOpenProfile={openMemberProfile}
+        />
       )}
     </div>
   )

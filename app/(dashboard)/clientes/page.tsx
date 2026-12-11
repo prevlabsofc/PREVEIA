@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
@@ -18,17 +18,30 @@ import {
 import { PageContainer } from '@/components/layout/PageContainer'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
+import { ListScopeSelector } from '@/components/office/ListScopeSelector'
+import { OfficeBadge } from '@/components/office/OfficeBadge'
+import { OfficeMultiFilter } from '@/components/office/OfficeMultiFilter'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { trfPorUf } from '@/lib/jurisdicao/trf'
 import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
 import {
-  fetchClientsByLawyer,
-} from '@/lib/clients-schema'
+  fetchClientsByScope,
+  filtrarPorEscritoriosSelecionados,
+  type ClienteComEscritorio,
+} from '@/lib/clients-scope'
 import { cpfDigitos } from '@/lib/clientes-cpf'
 import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { isClienteArquivado } from '@/lib/client-archive'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
+import {
+  listScopeOfficeIds,
+  readListScope,
+  writeListScope,
+  type ListScopeMode,
+} from '@/lib/office-scope'
+import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -71,7 +84,8 @@ const zonaColors = {
 export default function ClientesPage() {
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
-  const [clients, setClients] = useState<any[]>([])
+  const { accessible, selectedOfficeId, currentOffice } = useOfficeScope()
+  const [clients, setClients] = useState<ClienteComEscritorio[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('Ativos')
@@ -93,13 +107,27 @@ export default function ClientesPage() {
   const [cpfDuplicado, setCpfDuplicado] = useState<{ id: string; name?: string | null } | null>(null)
   const [importDup, setImportDup] = useState<{ id: string; name: string } | null>(null)
   const [bannerKey, setBannerKey] = useState(0)
+  const [listScope, setListScope] = useState<ListScopeMode>('current')
+  const [officeFilterIds, setOfficeFilterIds] = useState<string[]>([])
+  const [scopeReady, setScopeReady] = useState(false)
 
   useEscapeKey(showModal, () => setShowModal(false))
 
   /** Atualização otimista usada pelas visões Tabela e Funil — e também pelo
    *  rollback quando o Supabase recusa a alteração. */
   function patchCliente(id: string, patch: Record<string, unknown>) {
-    setClients(prev => prev.map(c => (c.id === id ? { ...c, ...patch } : c)))
+    setClients(prev => prev.map(c => (c.id === id ? { ...c, ...patch } as ClienteComEscritorio : c)))
+  }
+
+  useEffect(() => {
+    setListScope(readListScope())
+    setScopeReady(true)
+  }, [])
+
+  function mudarListScope(mode: ListScopeMode) {
+    setListScope(mode)
+    writeListScope(mode)
+    if (mode !== 'all') setOfficeFilterIds([])
   }
 
   const [isLight, setIsLight] = useState(false)
@@ -130,14 +158,26 @@ export default function ClientesPage() {
   }, [showExportMenu])
 
 
-  async function loadClients() {
+  const loadClients = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) {
         setLoading(false)
         return
       }
-      const rows = await fetchClientsByLawyer(supabase, user.id)
+
+      const scope = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
+      const officeForPerms = scope.officeIds[0] || selectedOfficeId || currentOffice?.id || null
+      const perms = await carregarPermissoesUsuario(supabase, user.id, officeForPerms)
+      const onlyOwn = !usuarioPode(perms, 'view_all_clients')
+
+      const rows = await fetchClientsByScope(supabase, {
+        userId: user.id,
+        officeIds: scope.officeIds,
+        includePersonal: scope.includePersonal,
+        onlyOwn,
+        accessible,
+      })
       setClients(rows)
     } catch (err) {
       console.error('[clientes] loadClients:', err)
@@ -150,9 +190,13 @@ export default function ClientesPage() {
       setSearch(termoBusca)
       localStorage.removeItem('marple_search')
     }
-  }
+  }, [accessible, currentOffice?.id, listScope, selectedOfficeId])
 
-  useEffect(() => { loadClients() }, [])
+  useEffect(() => {
+    if (!scopeReady) return
+    setLoading(true)
+    void loadClients()
+  }, [loadClients, scopeReady])
 
   async function buscarCEP(cep: string) {
     const n = cep.replace(/\D/g, '')
@@ -421,8 +465,7 @@ export default function ClientesPage() {
       }
       setImportMsg(msg)
       setBannerKey((k) => k + 1)
-      const clientesAtualizados = await fetchClientsByLawyer(supabase, user.id)
-      setClients(clientesAtualizados)
+      await loadClients()
     } catch {
       setImportMsg('Erro ao processar o arquivo CSV.')
     } finally {
@@ -441,7 +484,9 @@ export default function ClientesPage() {
       'Cidade': c.city || '',
       'Estado': c.state || '',
       'CEP': c.cep || '',
-      'Cadastrado em': new Date(c.created_at).toLocaleDateString('pt-BR'),
+      'Cadastrado em': c.created_at
+        ? new Date(c.created_at).toLocaleDateString('pt-BR')
+        : '',
     }))
     const ws = XLSX.utils.json_to_sheet(dados)
     const wb = XLSX.utils.book_new()
@@ -459,7 +504,9 @@ export default function ClientesPage() {
       'Cidade': c.city || '',
       'Estado': c.state || '',
       'CEP': c.cep || '',
-      'Cadastrado em': new Date(c.created_at).toLocaleDateString('pt-BR'),
+      'Cadastrado em': c.created_at
+        ? new Date(c.created_at).toLocaleDateString('pt-BR')
+        : '',
     }))
     const ws = XLSX.utils.json_to_sheet(dados)
     const csv = XLSX.utils.sheet_to_csv(ws)
@@ -472,7 +519,7 @@ export default function ClientesPage() {
 
   function exportarTXT() {
     const linhas = clients.map((c, i) =>
-      `${i + 1}. ${c.name || 'N/A'}\n   CPF: ${c.cpf || 'N/A'}\n   Email: ${c.email || 'N/A'}\n   Telefone: ${c.phone || 'N/A'}\n   Endereço: ${c.address || 'N/A'}, ${c.city || ''} - ${c.state || ''}\n   CEP: ${c.cep || 'N/A'}\n   Cadastrado: ${new Date(c.created_at).toLocaleDateString('pt-BR')}\n`
+      `${i + 1}. ${c.name || 'N/A'}\n   CPF: ${c.cpf || 'N/A'}\n   Email: ${c.email || 'N/A'}\n   Telefone: ${c.phone || 'N/A'}\n   Endereço: ${c.address || 'N/A'}, ${c.city || ''} - ${c.state || ''}\n   CEP: ${c.cep || 'N/A'}\n   Cadastrado: ${c.created_at ? new Date(c.created_at).toLocaleDateString('pt-BR') : 'N/A'}\n`
     )
     const texto = `CARTEIRA DE CLIENTES - MARPLE\nTotal: ${clients.length} clientes\nExportado em: ${new Date().toLocaleDateString('pt-BR')}\n${'='.repeat(50)}\n\n` + linhas.join('\n')
     const blob = new Blob([texto], { type: 'text/plain;charset=utf-8;' })
@@ -510,7 +557,11 @@ export default function ClientesPage() {
     doc.save('clientes-marple.pdf')
   }
 
-  const filtered = clients.filter(c => {
+  const scopeMeta = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
+  const showOfficeBadge = scopeMeta.isAllMode
+  const showScopeSelector = accessible.length >= 1
+
+  const filtered = filtrarPorEscritoriosSelecionados(clients, officeFilterIds).filter(c => {
     const termo = search.trim().toLowerCase()
     const temBusca = termo.length > 0
     const matchSearch = !temBusca ||
@@ -591,7 +642,7 @@ export default function ClientesPage() {
         }}
       />
 
-      {/* FILTROS + BUSCA */}
+      {/* FILTROS + BUSCA + ESCOPO */}
       <div className="flex items-center gap-4 mb-6 flex-wrap">
         <div className="flex gap-2 flex-wrap">
           {['Todos', 'Ativos', 'Arquivados', 'Rural', 'Urbano'].map(f => (
@@ -606,6 +657,21 @@ export default function ClientesPage() {
             </button>
           ))}
         </div>
+        <ListScopeSelector
+          value={listScope}
+          onChange={mudarListScope}
+          isLight={isLight}
+          visible={showScopeSelector}
+        />
+        {showOfficeBadge && (
+          <OfficeMultiFilter
+            accessible={accessible}
+            selectedIds={officeFilterIds}
+            onChange={setOfficeFilterIds}
+            includePersonal
+            isLight={isLight}
+          />
+        )}
         <div className="flex-1 min-w-48 relative">
           <Search size={15} color="#555" className="absolute left-3 top-1/2 -translate-y-1/2" />
           <input value={search} onChange={e => setSearch(e.target.value)}
@@ -723,6 +789,14 @@ export default function ClientesPage() {
                           <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(136,136,136,0.18)', color: '#888' }}>
                             Arquivado
                           </span>
+                        )}
+                        {showOfficeBadge && (
+                          <OfficeBadge
+                            label={client.office_label}
+                            isPersonal={client.is_personal}
+                            isLight={isLight}
+                            compact
+                          />
                         )}
                       </div>
                       <div className="text-xs" style={{ color: '#555' }}>

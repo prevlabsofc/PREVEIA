@@ -15,6 +15,7 @@ export const PERMISSOES = {
   generate_petitions: 'Gerar petições',
   generate_contracts: 'Gerar contratos e procurações',
   view_all_clients: 'Ver todos os clientes do escritório',
+  move_clients: 'Mover clientes entre escritórios',
   access_controladoria: 'Acessar Controladoria',
   access_financeiro: 'Acessar financeiro',
 } as const
@@ -51,6 +52,7 @@ export const ALL_PERMISSIONS_TRUE: OfficeRolePermissions = {
   generate_petitions: true,
   generate_contracts: true,
   view_all_clients: true,
+  move_clients: true,
   access_controladoria: true,
   access_financeiro: true,
 }

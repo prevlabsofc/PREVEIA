@@ -545,33 +545,29 @@ export function FinanceiroDashboard({ officeId }: Props) {
           icon={Wallet}
           label="A receber"
           value={formatarBRL(resumo.aReceber)}
-          color="#3B82F6"
-          growth="Honorários em aberto"
+          detail="Honorários em aberto"
           index={0}
         />
         <StatCard
           icon={CheckCircle2}
           label="Recebidos no mês"
           value={formatarBRL(resumo.recebidosMes)}
-          color="#22C55E"
-          growth="Entradas pagas"
+          detail="Entradas pagas"
           index={1}
         />
         <StatCard
           icon={AlertTriangle}
           label="Em atraso"
           value={formatarBRL(resumo.emAtraso)}
-          color="#EF4444"
-          growthColor="#EF4444"
-          growth="Vencidos sem pagamento"
+          detailColor="#EF4444"
+          detail="Vencidos sem pagamento"
           index={2}
         />
         <StatCard
           icon={FileText}
           label="Saídas no mês"
           value={formatarBRL(resumo.saidasMes)}
-          color="#F59E0B"
-          growth="Despesas lançadas"
+          detail="Despesas lançadas"
           index={3}
         />
       </div>

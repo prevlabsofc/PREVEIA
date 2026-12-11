@@ -3,15 +3,32 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
-import { FolderOpen, FileText, Plus, Trash2, Pencil, Lock, X, BookMarked } from 'lucide-react'
+import {
+  FolderOpen,
+  FileText,
+  Plus,
+  Trash2,
+  Pencil,
+  Lock,
+  X,
+  BookMarked,
+  Search,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const SEM_PASTA = '__sem_pasta__'
+const PAGE_SIZE = 10
 
 /** Colunas reais em produção (probe REST): id, lawyer_id, nome, tipo, conteudo, created_at, updated_at */
 const MODELOS_COLS = 'id, lawyer_id, nome, tipo, conteudo, created_at, updated_at'
+
+function storageKeyEspacoAberto(lawyerId: string) {
+  return `marple:meu-espaco-aberto:${lawyerId}`
+}
 
 interface DocPessoal {
   id: string
@@ -66,6 +83,14 @@ function normalizeModelos(rows: unknown): ModeloPessoal[] {
     .filter((m): m is ModeloPessoal => Boolean(m))
 }
 
+function normalizarBusca(s: string) {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
 export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _membros, isLight }: Props) {
   const [aba, setAba] = useState<'peticoes' | 'modelos'>('peticoes')
   const [docs, setDocs] = useState<DocPessoal[]>([])
@@ -82,6 +107,32 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
   const [formModelo, setFormModelo] = useState(MODELO_VAZIO)
   const [modalModelo, setModalModelo] = useState(false)
   const [salvandoModelo, setSalvandoModelo] = useState(false)
+
+  /** Default = fechado; preferência por usuário em localStorage */
+  const [secaoAberta, setSecaoAberta] = useState(false)
+  const [preferenciaCarregada, setPreferenciaCarregada] = useState(false)
+  const [busca, setBusca] = useState('')
+  const [limiteVisivel, setLimiteVisivel] = useState(PAGE_SIZE)
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(storageKeyEspacoAberto(lawyerId))
+      setSecaoAberta(raw === '1')
+    } catch {
+      setSecaoAberta(false)
+    } finally {
+      setPreferenciaCarregada(true)
+    }
+  }, [lawyerId])
+
+  function persistirAberto(aberto: boolean) {
+    setSecaoAberta(aberto)
+    try {
+      localStorage.setItem(storageKeyEspacoAberto(lawyerId), aberto ? '1' : '0')
+    } catch {
+      /* ignore quota / private mode */
+    }
+  }
 
   useEffect(() => {
     async function carregar() {
@@ -154,13 +205,50 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
     return Array.from(nomes).sort((a, b) => a.localeCompare(b, 'pt-BR'))
   }, [docs])
 
-  const docsFiltrados = useMemo(() => {
+  const docsPorPasta = useMemo(() => {
     if (!pastaAtiva) return docs
     if (pastaAtiva === SEM_PASTA) return docs.filter(d => !d.pasta)
     return docs.filter(d => d.pasta === pastaAtiva)
   }, [docs, pastaAtiva])
 
+  const termo = normalizarBusca(busca)
+
+  const docsFiltrados = useMemo(() => {
+    if (!termo) return docsPorPasta
+    return docsPorPasta.filter(d => {
+      const titulo = normalizarBusca(docTitulo(d))
+      const tipo = normalizarBusca(d.agent_type || d.type || '')
+      const pasta = normalizarBusca(d.pasta || '')
+      return titulo.includes(termo) || tipo.includes(termo) || pasta.includes(termo)
+    })
+  }, [docsPorPasta, termo])
+
+  const modelosFiltrados = useMemo(() => {
+    if (!termo) return meusModelos
+    return meusModelos.filter(m => {
+      const titulo = normalizarBusca(m.titulo)
+      const cat = normalizarBusca(m.categoria || '')
+      const corpo = normalizarBusca(m.conteudo.slice(0, 200))
+      return titulo.includes(termo) || cat.includes(termo) || corpo.includes(termo)
+    })
+  }, [meusModelos, termo])
+
+  const listaAtual = aba === 'peticoes' ? docsFiltrados : modelosFiltrados
+  const totalAba = aba === 'peticoes' ? docsFiltrados.length : modelosFiltrados.length
+  const itensVisiveis = listaAtual.slice(0, limiteVisivel)
+  const temMais = listaAtual.length > limiteVisivel
+
   const semPastaTotal = docs.filter(d => !d.pasta).length
+
+  useEffect(() => {
+    setLimiteVisivel(PAGE_SIZE)
+  }, [aba, pastaAtiva, busca])
+
+  function selecionarPasta(pasta: string | null) {
+    setPastaAtiva(pasta)
+    setAba('peticoes')
+    if (!secaoAberta) persistirAberto(true)
+  }
 
   function abrirMoverPasta(doc: DocPessoal) {
     setDocEmMovimento(doc)
@@ -235,6 +323,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
     return (
       <button
         key={rotulo}
+        type="button"
         onClick={onClick}
         className="text-xs px-3 py-1.5 rounded-full font-medium transition-colors"
         style={{
@@ -248,9 +337,20 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
     )
   }
 
+  const rotuloToggle = secaoAberta
+    ? 'Ocultar'
+    : aba === 'peticoes'
+      ? `Mostrar petições (${totalAba})`
+      : `Mostrar modelos (${totalAba})`
+
   return (
     <>
-      <GlassCard intensity={0.3} style={{ padding: 24 }}>
+      {/* Padding inferior/direita reserva espaço do FAB dourado de suporte */}
+      <GlassCard
+        intensity={0.3}
+        style={{ padding: '24px 24px 88px 24px' }}
+        contentClassName="relative"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <FolderOpen size={18} color="#D4AF37"/>
@@ -262,9 +362,10 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
             </div>
           </div>
           <div className="flex items-center gap-1 p-1 rounded-xl" style={{ background: isLight ? '#F3F3F3' : 'rgba(255,255,255,0.04)' }}>
-            {([['peticoes', 'Minhas petições'], ['modelos', 'Meus modelos']] as const).map(([id, rotulo]) => (
+            {([['peticoes', 'Minhas petições', docs.length], ['modelos', 'Meus modelos', meusModelos.length]] as const).map(([id, rotulo, count]) => (
               <button
                 key={id}
+                type="button"
                 onClick={() => setAba(id)}
                 className="text-xs px-3 py-1.5 rounded-lg font-medium transition-colors"
                 style={{
@@ -273,6 +374,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
                 }}
               >
                 {rotulo}
+                <span className="ml-1 opacity-70">({count})</span>
               </button>
             ))}
           </div>
@@ -288,123 +390,235 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
           <div className="py-10 flex justify-center">
             <div className="w-6 h-6 rounded-full border-2 animate-spin" style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}/>
           </div>
-        ) : aba === 'peticoes' ? (
-          <>
-            <div className="flex flex-wrap gap-2 mb-4">
-              {chip(`Todas (${docs.length})`, pastaAtiva === null, () => setPastaAtiva(null))}
-              {pastas.map(p => chip(`${p} (${docs.filter(d => d.pasta === p).length})`, pastaAtiva === p, () => setPastaAtiva(p)))}
-              {semPastaTotal > 0 && chip(`Sem pasta (${semPastaTotal})`, pastaAtiva === SEM_PASTA, () => setPastaAtiva(SEM_PASTA))}
-            </div>
-
-            <div className="space-y-2">
-              {docsFiltrados.slice(0, 30).map(d => (
-                <div key={d.id} className="flex items-center gap-3 p-3 rounded-2xl" style={{ background: fundoItem, border: bordaItem }}>
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
-                    <FileText size={16} color="#D4AF37"/>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium truncate" style={{ color: corTexto }}>{docTitulo(d)}</div>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      {d.pasta && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>
-                          {d.pasta}
-                        </span>
-                      )}
-                      <span className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
-                        {new Date(d.created_at).toLocaleDateString('pt-BR')}
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => abrirMoverPasta(d)}
-                    disabled={semMigracao}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)] disabled:opacity-40"
-                    style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                    title="Organizar em pasta"
-                  >
-                    <FolderOpen size={14}/>
-                  </button>
-                </div>
-              ))}
-
-              {docsFiltrados.length === 0 && (
-                <div className="text-center py-10">
-                  <FileText size={32} color="#333" className="mx-auto mb-3"/>
-                  <p className="text-sm" style={{ color: corSecundaria }}>
-                    {docs.length === 0 ? 'Você ainda não gerou petições' : 'Nenhuma petição nesta pasta'}
-                  </p>
-                </div>
-              )}
-
-              {docsFiltrados.length > 30 && (
-                <p className="text-xs pt-1" style={{ color: corSecundaria }}>
-                  Mostrando as 30 petições mais recentes de {docsFiltrados.length}.
-                </p>
-              )}
-            </div>
-          </>
         ) : (
           <>
-            <button
-              onClick={abrirNovoModelo}
-              disabled={semMigracao}
-              className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm mb-4 disabled:opacity-40"
-            >
-              <Plus size={15}/> Novo modelo pessoal
-            </button>
+            {aba === 'peticoes' && (
+              <div className="flex flex-wrap gap-2 mb-4">
+                {chip(`Todas (${docs.length})`, pastaAtiva === null, () => selecionarPasta(null))}
+                {pastas.map(p => chip(`${p} (${docs.filter(d => d.pasta === p).length})`, pastaAtiva === p, () => selecionarPasta(p)))}
+                {semPastaTotal > 0 && chip(`Sem pasta (${semPastaTotal})`, pastaAtiva === SEM_PASTA, () => selecionarPasta(SEM_PASTA))}
+              </div>
+            )}
 
-            <div className="space-y-2">
-              {meusModelos.map(m => (
-                <div key={m.id} className="p-4 rounded-2xl" style={{ background: fundoItem, border: bordaItem }}>
-                  <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
-                      <BookMarked size={16} color="#D4AF37"/>
+            {preferenciaCarregada && (
+              <button
+                type="button"
+                onClick={() => persistirAberto(!secaoAberta)}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors mb-1"
+                style={{
+                  background: isLight ? '#F3F3F3' : 'rgba(255,255,255,0.04)',
+                  border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.07)',
+                  color: corTexto,
+                }}
+                aria-expanded={secaoAberta}
+              >
+                {rotuloToggle}
+                {secaoAberta ? <ChevronUp size={16} color="#D4AF37" /> : <ChevronDown size={16} color="#D4AF37" />}
+              </button>
+            )}
+
+            <AnimatePresence initial={false}>
+              {secaoAberta && (
+                <motion.div
+                  key="meu-espaco-conteudo"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="pt-4 space-y-4">
+                    {aba === 'modelos' && (
+                      <button
+                        type="button"
+                        onClick={abrirNovoModelo}
+                        disabled={semMigracao}
+                        className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm disabled:opacity-40"
+                      >
+                        <Plus size={15}/> Novo modelo pessoal
+                      </button>
+                    )}
+
+                    <div className="relative">
+                      <Search
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        style={{ color: corSecundaria }}
+                      />
+                      <input
+                        value={busca}
+                        onChange={e => setBusca(e.target.value)}
+                        placeholder={
+                          aba === 'peticoes'
+                            ? 'Buscar por nome do cliente ou tipo…'
+                            : 'Buscar por título ou tipo do modelo…'
+                        }
+                        className="input-glass w-full pl-9 pr-4 text-sm"
+                        style={{ height: 42 }}
+                        spellCheck={true}
+                      />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold" style={{ color: corTexto }}>{m.titulo}</span>
-                        {m.categoria && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(59,130,246,0.12)', color: '#3B82F6' }}>
-                            {m.categoria}
-                          </span>
-                        )}
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1"
-                          style={{ background: 'rgba(255,255,255,0.05)', color: '#888' }}>
-                          <Lock size={10}/> Privado
-                        </span>
-                      </div>
-                      {m.conteudo && (
-                        <p className="text-xs mt-1.5" style={{ color: corSecundaria }}>
-                          {m.conteudo.slice(0, 160)}{m.conteudo.length > 160 ? '…' : ''}
+
+                    {/* pr reserva coluna do FAB; ações sobem no hover */}
+                    <div className="space-y-2 pr-14 sm:pr-16">
+                      {aba === 'peticoes' ? (
+                        <>
+                          {(itensVisiveis as DocPessoal[]).map(d => (
+                            <div
+                              key={d.id}
+                              className="group flex items-center gap-3 p-3 rounded-2xl relative"
+                              style={{ background: fundoItem, border: bordaItem }}
+                            >
+                              <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
+                                <FileText size={16} color="#D4AF37"/>
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-sm font-medium truncate" style={{ color: corTexto }}>{docTitulo(d)}</div>
+                                <div className="flex items-center gap-2 mt-0.5">
+                                  {d.pasta && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>
+                                      {d.pasta}
+                                    </span>
+                                  )}
+                                  <span className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
+                                    {new Date(d.created_at).toLocaleDateString('pt-BR')}
+                                  </span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => abrirMoverPasta(d)}
+                                disabled={semMigracao}
+                                className="relative z-[55] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)] disabled:opacity-40 group-hover:shadow-md"
+                                style={{
+                                  border: '1px solid rgba(212,175,55,0.3)',
+                                  color: '#D4AF37',
+                                  background: isLight ? '#FFFFFF' : '#141410',
+                                }}
+                                title="Organizar em pasta"
+                              >
+                                <FolderOpen size={14}/>
+                              </button>
+                            </div>
+                          ))}
+
+                          {docsFiltrados.length === 0 && (
+                            <div className="text-center py-10">
+                              <FileText size={32} color="#333" className="mx-auto mb-3"/>
+                              <p className="text-sm" style={{ color: corSecundaria }}>
+                                {docs.length === 0
+                                  ? 'Você ainda não gerou petições'
+                                  : termo
+                                    ? 'Nenhuma petição encontrada na busca'
+                                    : 'Nenhuma petição nesta pasta'}
+                              </p>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {(itensVisiveis as ModeloPessoal[]).map(m => (
+                            <div
+                              key={m.id}
+                              className="group p-4 rounded-2xl relative"
+                              style={{ background: fundoItem, border: bordaItem }}
+                            >
+                              <div className="flex items-start gap-3">
+                                <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
+                                  <BookMarked size={16} color="#D4AF37"/>
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-sm font-bold" style={{ color: corTexto }}>{m.titulo}</span>
+                                    {m.categoria && (
+                                      <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(59,130,246,0.12)', color: '#3B82F6' }}>
+                                        {m.categoria}
+                                      </span>
+                                    )}
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1"
+                                      style={{ background: 'rgba(255,255,255,0.05)', color: '#888' }}>
+                                      <Lock size={10}/> Privado
+                                    </span>
+                                  </div>
+                                  {m.conteudo && (
+                                    <p className="text-xs mt-1.5" style={{ color: corSecundaria }}>
+                                      {m.conteudo.slice(0, 160)}{m.conteudo.length > 160 ? '…' : ''}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="relative z-[55] flex items-center gap-1.5 flex-shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirEdicaoModelo(m)}
+                                    className="px-2.5 py-1.5 rounded-lg transition-colors hover:bg-[rgba(212,175,55,0.08)] group-hover:shadow-md"
+                                    style={{
+                                      border: '1px solid rgba(212,175,55,0.3)',
+                                      color: '#D4AF37',
+                                      background: isLight ? '#FFFFFF' : '#141410',
+                                    }}
+                                    title="Editar modelo"
+                                  >
+                                    <Pencil size={13}/>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => excluirModelo(m.id)}
+                                    className="px-2.5 py-1.5 rounded-lg transition-colors hover:bg-[rgba(239,68,68,0.1)] group-hover:shadow-md"
+                                    style={{
+                                      border: '1px solid rgba(239,68,68,0.3)',
+                                      color: '#EF4444',
+                                      background: isLight ? '#FFFFFF' : '#141410',
+                                    }}
+                                    title="Excluir modelo"
+                                  >
+                                    <Trash2 size={13}/>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+
+                          {meusModelos.length === 0 && !semMigracao && (
+                            <div className="text-center py-10">
+                              <BookMarked size={32} color="#333" className="mx-auto mb-3"/>
+                              <p className="text-sm" style={{ color: corSecundaria }}>Nenhum modelo pessoal ainda</p>
+                              <p className="text-xs mt-1" style={{ color: '#666' }}>Salve seus estilos de petição para reutilizar depois</p>
+                            </div>
+                          )}
+
+                          {meusModelos.length > 0 && modelosFiltrados.length === 0 && (
+                            <div className="text-center py-8">
+                              <p className="text-sm" style={{ color: corSecundaria }}>Nenhum modelo encontrado na busca</p>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {temMais && (
+                        <button
+                          type="button"
+                          onClick={() => setLimiteVisivel(v => v + PAGE_SIZE)}
+                          className="w-full py-2.5 rounded-xl text-sm font-medium transition-colors"
+                          style={{
+                            background: 'rgba(212,175,55,0.1)',
+                            border: '1px solid rgba(212,175,55,0.3)',
+                            color: '#D4AF37',
+                          }}
+                        >
+                          Ver mais ({listaAtual.length - limiteVisivel} restantes)
+                        </button>
+                      )}
+
+                      {!temMais && listaAtual.length > PAGE_SIZE && (
+                        <p className="text-xs text-center pt-1" style={{ color: corSecundaria }}>
+                          Exibindo todas as {listaAtual.length} {aba === 'peticoes' ? 'petições' : 'modelos'}.
                         </p>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
-                      <button onClick={() => abrirEdicaoModelo(m)}
-                        className="px-2.5 py-1.5 rounded-lg transition-colors hover:bg-[rgba(212,175,55,0.08)]"
-                        style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                        title="Editar modelo">
-                        <Pencil size={13}/>
-                      </button>
-                      <button onClick={() => excluirModelo(m.id)}
-                        className="px-2.5 py-1.5 rounded-lg transition-colors hover:bg-[rgba(239,68,68,0.1)]"
-                        style={{ border: '1px solid rgba(239,68,68,0.3)', color: '#EF4444' }}
-                        title="Excluir modelo">
-                        <Trash2 size={13}/>
-                      </button>
-                    </div>
                   </div>
-                </div>
-              ))}
-
-              {meusModelos.length === 0 && !semMigracao && (
-                <div className="text-center py-10">
-                  <BookMarked size={32} color="#333" className="mx-auto mb-3"/>
-                  <p className="text-sm" style={{ color: corSecundaria }}>Nenhum modelo pessoal ainda</p>
-                  <p className="text-xs mt-1" style={{ color: '#666' }}>Salve seus estilos de petição para reutilizar depois</p>
-                </div>
+                </motion.div>
               )}
-            </div>
+            </AnimatePresence>
           </>
         )}
       </GlassCard>
@@ -429,7 +643,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
             >
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-bold" style={{ color: corTexto }}>Organizar em pasta</h3>
-                <button onClick={() => setDocEmMovimento(null)} className="p-1 rounded-lg hover:bg-white/5">
+                <button type="button" onClick={() => setDocEmMovimento(null)} className="p-1 rounded-lg hover:bg-white/5">
                   <X size={16} color="#888"/>
                 </button>
               </div>
@@ -445,7 +659,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
               {pastas.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-4">
                   {pastas.map(p => (
-                    <button key={p} onClick={() => setPastaDigitada(p)}
+                    <button key={p} type="button" onClick={() => setPastaDigitada(p)}
                       className="text-xs px-2.5 py-1 rounded-full"
                       style={{ background: 'rgba(212,175,55,0.1)', color: '#D4AF37', border: '1px solid rgba(212,175,55,0.25)' }}>
                       {p}
@@ -455,6 +669,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
               )}
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => salvarPasta(pastaDigitada.trim() || null)}
                   disabled={salvandoPasta}
                   className="btn-gold flex-1 py-2.5 rounded-xl text-sm font-bold disabled:opacity-50"
@@ -463,6 +678,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
                 </button>
                 {docEmMovimento.pasta && (
                   <button
+                    type="button"
                     onClick={() => salvarPasta(null)}
                     disabled={salvandoPasta}
                     className="px-4 py-2.5 rounded-xl text-sm disabled:opacity-50"
@@ -499,7 +715,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
                 <h3 className="font-bold" style={{ color: corTexto }}>
                   {editandoModelo ? 'Editar modelo' : 'Novo modelo pessoal'}
                 </h3>
-                <button onClick={() => setModalModelo(false)} className="p-1 rounded-lg hover:bg-white/5">
+                <button type="button" onClick={() => setModalModelo(false)} className="p-1 rounded-lg hover:bg-white/5">
                   <X size={16} color="#888"/>
                 </button>
               </div>
@@ -522,6 +738,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
                 </div>
               </div>
               <button
+                type="button"
                 onClick={salvarModelo}
                 disabled={salvandoModelo || !formModelo.titulo.trim()}
                 className="btn-gold w-full py-3 rounded-xl text-sm font-bold mt-4 disabled:opacity-50"

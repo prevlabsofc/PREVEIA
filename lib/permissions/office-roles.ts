@@ -11,7 +11,7 @@ import {
   type PermissaoKey,
   type PermissionOverrides,
 } from '@/lib/permissions/can'
-import { legacyToOfficeRole } from '@/lib/escritorio'
+import { isGestaoRole, legacyToOfficeRole } from '@/lib/escritorio'
 
 export type {
   CanContext,
@@ -44,10 +44,61 @@ const VAZIO: PermissoesUsuario = {
   context: { isDono: false, rolePermissions: {}, overrides: {}, permissions: {} },
 }
 
+/**
+ * Resolve o escritório efetivo do usuário.
+ * Preferência: officeIdOverride (seletor) → lawyers.office_id → membership em office_members.
+ */
+async function resolverOfficeId(
+  supabase: SupabaseClient,
+  userId: string,
+  profileOfficeId: string | null | undefined,
+  officeIdOverride?: string | null,
+): Promise<string | null> {
+  const override = officeIdOverride?.trim() || null
+  if (override) {
+    const { data: mem } = await supabase
+      .from('office_members')
+      .select('office_id')
+      .eq('lawyer_id', userId)
+      .eq('office_id', override)
+      .maybeSingle()
+    if (mem?.office_id) return override
+
+    if (profileOfficeId === override) return override
+
+    const { data: office } = await supabase
+      .from('offices')
+      .select('id, parent_office_id')
+      .eq('id', override)
+      .maybeSingle()
+    if (office?.parent_office_id) {
+      const { data: parentMem } = await supabase
+        .from('office_members')
+        .select('role')
+        .eq('office_id', office.parent_office_id)
+        .eq('lawyer_id', userId)
+        .maybeSingle()
+      if (parentMem && isGestaoRole(parentMem.role as string)) return override
+    }
+  }
+
+  if (profileOfficeId) return profileOfficeId
+
+  const { data: firstMem } = await supabase
+    .from('office_members')
+    .select('office_id')
+    .eq('lawyer_id', userId)
+    .limit(1)
+    .maybeSingle()
+
+  return (firstMem?.office_id as string) || null
+}
+
 /** Carrega cargo + overrides + permissões efetivas do usuário. */
 export async function carregarPermissoesUsuario(
   supabase: SupabaseClient,
   userId: string,
+  officeIdOverride?: string | null,
 ): Promise<PermissoesUsuario> {
   const { data: me } = await supabase
     .from('lawyers')
@@ -55,14 +106,22 @@ export async function carregarPermissoesUsuario(
     .eq('id', userId)
     .maybeSingle()
 
-  if (!me?.office_id) return VAZIO
+  const officeId = await resolverOfficeId(
+    supabase,
+    userId,
+    (me?.office_id as string) || null,
+    officeIdOverride,
+  )
 
-  const isDonoLegacy = legacyToOfficeRole(me.office_role) === 'dono'
+  if (!officeId) return VAZIO
+
+  const isDonoLegacy =
+    legacyToOfficeRole(me?.office_role) === 'dono' && me?.office_id === officeId
 
   const { data: mem } = await supabase
     .from('office_members')
     .select('role, role_id, display_name')
-    .eq('office_id', me.office_id)
+    .eq('office_id', officeId)
     .eq('lawyer_id', userId)
     .maybeSingle()
 
@@ -78,6 +137,19 @@ export async function carregarPermissoesUsuario(
     if (roleRow) role = normalizeRoleRow(roleRow as Record<string, unknown>)
   }
 
+  // Fallback: se é dono mas sem role_id, tenta achar cargo CEO/Dono do escritório
+  if (!role && isDono) {
+    const { data: ceoRole } = await supabase
+      .from('office_roles')
+      .select('*')
+      .eq('office_id', officeId)
+      .or('is_system.eq.true,nome.ilike.%CEO%,nome.ilike.%Dono%')
+      .order('nivel', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (ceoRole) role = normalizeRoleRow(ceoRole as Record<string, unknown>)
+  }
+
   const rolePermissions = isDono
     ? { ...ALL_PERMISSIONS_TRUE }
     : role?.permissoes || {}
@@ -86,7 +158,7 @@ export async function carregarPermissoesUsuario(
   const { data: overrideRows } = await supabase
     .from('member_permission_overrides')
     .select('permissao, valor')
-    .eq('office_id', me.office_id)
+    .eq('office_id', officeId)
     .eq('user_id', userId)
 
   for (const row of overrideRows || []) {
@@ -96,16 +168,16 @@ export async function carregarPermissoesUsuario(
 
   const context: CanContext = {
     isDono,
-    isSystemCeo: !!role?.is_system,
+    isSystemCeo: !!role?.is_system || isDono,
     rolePermissions,
     overrides,
     permissions: rolePermissions,
   }
 
   return {
-    officeId: me.office_id as string,
+    officeId,
     isDono,
-    roleId: (mem?.role_id as string) || null,
+    roleId: (mem?.role_id as string) || role?.id || null,
     role,
     rolePermissions,
     overrides,

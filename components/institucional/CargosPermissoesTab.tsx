@@ -83,6 +83,7 @@ export function CargosPermissoesTab({
         generate_petitions: false,
         generate_contracts: false,
         view_all_clients: false,
+        move_clients: false,
         access_controladoria: false,
         access_financeiro: false,
       },

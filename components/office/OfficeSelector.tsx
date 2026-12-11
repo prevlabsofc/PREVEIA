@@ -40,12 +40,14 @@ export function OfficeSelector({ isLight }: { isLight: boolean }) {
   if (accessible.length < 2 && !isMatrizGestor) return null
 
   const label = isAllMode
-    ? 'Todos os escritórios'
+    ? 'Todos os meus escritórios'
     : currentOffice?.nome || 'Escritório'
 
   const muted = isLight ? '#5E5E5E' : '#999'
   const title = isLight ? '#1E1E1E' : '#fff'
-  const showAll = isMatrizGestor && pageSupportsAllOffices(pathname)
+  // Qualquer membro com 2+ escritórios (ou CEO da matriz) pode ver "Todos" nas páginas suportadas
+  const showAll =
+    pageSupportsAllOffices(pathname) && (accessible.length >= 2 || isMatrizGestor)
 
   return (
     <div ref={ref} className="relative">
@@ -83,7 +85,7 @@ export function OfficeSelector({ isLight }: { isLight: boolean }) {
                 setOpen(false)
               }}
             >
-              <span className="flex-1 font-medium">Todos os escritórios</span>
+              <span className="flex-1 font-medium">Todos os meus escritórios</span>
               {isAllMode && <Check size={14} color="#D4AF37" />}
             </button>
           )}

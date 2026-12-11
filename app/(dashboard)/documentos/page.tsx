@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
@@ -12,6 +12,10 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
+import { ListScopeSelector } from '@/components/office/ListScopeSelector'
+import { OfficeBadge } from '@/components/office/OfficeBadge'
+import { OfficeMultiFilter } from '@/components/office/OfficeMultiFilter'
+import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { extrairNumeroProtocoloDoc, formatarCpfExibicao } from '@/lib/documentos-pastas'
 import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
@@ -21,6 +25,16 @@ import {
   type ExtracaoDocumentoPdf,
 } from '@/lib/extracao-documento-pdf'
 import { normalizarEstiloPeticao, type EstiloPeticao } from '@/lib/peticao-export'
+import {
+  PERSONAL_OFFICE_ID,
+  listScopeOfficeIds,
+  readListScope,
+  rotuloEscritorio,
+  writeListScope,
+  type ListScopeMode,
+} from '@/lib/office-scope'
+import { filtrarPorEscritoriosSelecionados } from '@/lib/clients-scope'
+import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -46,6 +60,8 @@ interface Doc {
   protocolo?: string | null
   file_url?: string | null
   extracao_json?: ExtracaoDocumentoPdf | null
+  office_id?: string | null
+  lawyer_id?: string | null
 }
 
 function docTypeLabel(d: Doc) {
@@ -61,12 +77,21 @@ function docTypeLabel(d: Doc) {
 export default function DocumentosPage() {
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
+  const { accessible, selectedOfficeId, currentOffice } = useOfficeScope()
   const [docs, setDocs] = useState<Doc[]>([])
   const [clients, setClients] = useState<Client[]>([])
   const [processos, setProcessos] = useState<ProcessoParaPasta[]>([])
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(true)
+  const [listScope, setListScope] = useState<ListScopeMode>('current')
+  const [officeFilterIds, setOfficeFilterIds] = useState<string[]>([])
+  const [scopeReady, setScopeReady] = useState(false)
+
+  useEffect(() => {
+    setListScope(readListScope())
+    setScopeReady(true)
+  }, [])
   const [selected, setSelected] = useState<Doc | null>(null)
   const [linkingDoc, setLinkingDoc] = useState<Doc | null>(null)
 
@@ -98,67 +123,112 @@ export default function DocumentosPage() {
     return () => observer.disconnect()
   }, [])
 
-  useEffect(() => {
-    async function load() {
+  const load = useCallback(async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+
+      const scope = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
+      const officeForPerms = scope.officeIds[0] || currentOffice?.id || null
+      const perms = await carregarPermissoesUsuario(supabase, user.id, officeForPerms)
+      const onlyOwn = !usuarioPode(perms, 'view_all_clients')
+
+      const membros = await carregarMembrosEscritorio(
+        supabase,
+        user.id,
+        scope.officeIds.length ? scope.officeIds : undefined,
+      )
+      const memberIds = membros.map((m) => m.id)
+
+      let clientList: any[] = []
       try {
-        const { data: { user } } = await supabase.auth.getUser()
-        if (!user) return
-        const membros = await carregarMembrosEscritorio(supabase, user.id)
-        const memberIds = membros.map((m) => m.id)
-
-        let clientList: any[] = []
-        try {
-          const r1 = await supabase.from('clients').select('id, name, cpf').in('lawyer_id', memberIds).order('name')
-          if (r1.error) {
-            const r2 = await supabase.from('clients').select('id, name, cpf').in('lawyer_id', memberIds)
-            clientList = ((r2.data as any[]) || []).map((c) => ({ ...c, name: c.name || c.nome }))
-          } else {
-            clientList = (r1.data as any[]) || []
+        let cq = supabase.from('clients').select('id, name, cpf, status, office_id')
+        if (scope.officeIds.length === 1) cq = cq.eq('office_id', scope.officeIds[0])
+        else if (scope.officeIds.length > 1) cq = cq.in('office_id', scope.officeIds)
+        else cq = cq.in('lawyer_id', memberIds.length ? memberIds : [user.id])
+        if (onlyOwn) cq = cq.eq('lawyer_id', user.id)
+        const r1 = await cq.order('name')
+        clientList = ((r1.data as any[]) || []).map((c) => ({ ...c, name: c.name || c.nome }))
+        if (scope.includePersonal) {
+          const { data: pessoais } = await supabase
+            .from('clients')
+            .select('id, name, cpf, status, office_id')
+            .is('office_id', null)
+            .eq('lawyer_id', user.id)
+          const ids = new Set(clientList.map((c) => c.id))
+          for (const c of pessoais || []) {
+            if (!ids.has(c.id)) clientList.push({ ...c, name: c.name || '' })
           }
-        } catch {
-          clientList = []
         }
+      } catch {
+        clientList = []
+      }
 
-        const docsQuery = supabase
+      let docsQuery = supabase.from('documents').select('*').order('created_at', { ascending: false })
+      if (scope.officeIds.length === 1) docsQuery = docsQuery.eq('office_id', scope.officeIds[0])
+      else if (scope.officeIds.length > 1) docsQuery = docsQuery.in('office_id', scope.officeIds)
+      else docsQuery = docsQuery.in('lawyer_id', memberIds.length ? memberIds : [user.id])
+      if (onlyOwn) docsQuery = docsQuery.eq('lawyer_id', user.id)
+
+      const [{ data, error: docsError }, { data: procs }, { data: lawyer }] = await Promise.all([
+        docsQuery,
+        (() => {
+          let pq = supabase.from('processos').select('id, numero, tribunal, cliente_id, office_id')
+          if (scope.officeIds.length === 1) pq = pq.eq('office_id', scope.officeIds[0])
+          else if (scope.officeIds.length > 1) pq = pq.in('office_id', scope.officeIds)
+          else pq = pq.in('lawyer_id', memberIds.length ? memberIds : [user.id])
+          return pq
+        })(),
+        supabase.from('lawyers').select('estilo_peticao, cor_peticao').eq('id', user.id).maybeSingle(),
+      ])
+
+      let docsData = (data as Doc[]) || []
+      if (docsError) {
+        console.error('[documentos] order by created_at:', docsError.message)
+        const { data: fallback } = await supabase
           .from('documents')
           .select('*')
-          .in('lawyer_id', memberIds)
-          .order('created_at', { ascending: false })
+          .in('lawyer_id', memberIds.length ? memberIds : [user.id])
+        docsData = (fallback as Doc[]) || []
+      }
 
-        const [{ data, error: docsError }, { data: procs }, { data: lawyer }] = await Promise.all([
-          docsQuery,
-          supabase.from('processos').select('id, numero, tribunal, cliente_id').in('lawyer_id', memberIds),
-          supabase.from('lawyers').select('estilo_peticao, cor_peticao').eq('id', user.id).maybeSingle(),
-        ])
-
-        if (docsError) {
-          console.error('[documentos] order by created_at:', docsError.message)
-          const { data: fallback } = await supabase.from('documents').select('*').in('lawyer_id', memberIds)
-          setDocs((fallback as Doc[]) || [])
-        } else {
-          setDocs((data as Doc[]) || [])
-        }
-
-        setClients(clientList)
-        setProcessos((procs as ProcessoParaPasta[]) || [])
-        if (lawyer) {
-          setEstiloPeticao(normalizarEstiloPeticao((lawyer as { estilo_peticao?: string }).estilo_peticao))
-          setCorPeticao((lawyer as { cor_peticao?: string }).cor_peticao || '#1d4ed8')
-        }
-      } catch (err) {
-        console.error('[documentos] load:', err)
-        setDocs([])
-      } finally {
-        setLoading(false)
-        const termoBusca = localStorage.getItem('marple_search')
-        if (termoBusca) {
-          setSearch(termoBusca)
-          localStorage.removeItem('marple_search')
+      if (scope.includePersonal && scope.officeIds.length > 0) {
+        const { data: pessoais } = await supabase
+          .from('documents')
+          .select('*')
+          .is('office_id', null)
+          .eq('lawyer_id', user.id)
+        const ids = new Set(docsData.map((d) => d.id))
+        for (const d of (pessoais as Doc[]) || []) {
+          if (!ids.has(d.id)) docsData.push(d)
         }
       }
+
+      setDocs(docsData)
+      setClients(clientList)
+      setProcessos((procs as ProcessoParaPasta[]) || [])
+      if (lawyer) {
+        setEstiloPeticao(normalizarEstiloPeticao((lawyer as { estilo_peticao?: string }).estilo_peticao))
+        setCorPeticao((lawyer as { cor_peticao?: string }).cor_peticao || '#1d4ed8')
+      }
+    } catch (err) {
+      console.error('[documentos] load:', err)
+      setDocs([])
+    } finally {
+      setLoading(false)
+      const termoBusca = localStorage.getItem('marple_search')
+      if (termoBusca) {
+        setSearch(termoBusca)
+        localStorage.removeItem('marple_search')
+      }
     }
-    load()
-  }, [])
+  }, [accessible, currentOffice?.id, listScope, selectedOfficeId])
+
+  useEffect(() => {
+    if (!scopeReady) return
+    setLoading(true)
+    void load()
+  }, [load, scopeReady])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
@@ -231,12 +301,16 @@ export default function DocumentosPage() {
 
   const clientsById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients])
 
+  const scopeMeta = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
+  const showOfficeBadge = scopeMeta.isAllMode
+
   const filtered = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase()
     const temBusca = term.length > 0
     const termDigits = term.replace(/\D/g, '')
+    const scoped = filtrarPorEscritoriosSelecionados(docs, officeFilterIds)
 
-    return docs.filter((d) => {
+    return scoped.filter((d) => {
       const doClienteArquivado = Boolean(d.client_id && archivedClientIds.has(d.client_id))
       // Lista do dia a dia: esconde docs de casos arquivados. Busca e a aba
       // Arquivados continuam encontrando.
@@ -257,6 +331,7 @@ export default function DocumentosPage() {
         d.type,
         d.title,
         d.id,
+        showOfficeBadge ? rotuloEscritorio(d.office_id, accessible) : '',
       ]
         .filter(Boolean)
         .join(' ')
@@ -277,7 +352,16 @@ export default function DocumentosPage() {
       }
       return false
     })
-  }, [docs, debouncedSearch, archivedClientIds, mostrarArquivados, clientsById])
+  }, [
+    docs,
+    debouncedSearch,
+    archivedClientIds,
+    mostrarArquivados,
+    clientsById,
+    officeFilterIds,
+    showOfficeBadge,
+    accessible,
+  ])
 
   const hasActiveSearch = debouncedSearch.trim().length > 0
   const isEmptyLibrary = docs.length === 0

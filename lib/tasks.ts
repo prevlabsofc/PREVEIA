@@ -28,6 +28,8 @@ export type TaskChecklistItem = {
   feito: boolean
 }
 
+export type TaskVisibilidade = 'equipe' | 'responsavel'
+
 export type TaskRow = {
   id: string
   office_id: string | null
@@ -46,7 +48,42 @@ export type TaskRow = {
   document_id: string | null
   checklist: TaskChecklistItem[]
   created_at: string
+  iniciada_em: string | null
   concluida_em: string | null
+  ocultar_criador: boolean
+  visibilidade: TaskVisibilidade
+}
+
+export type TaskEventTipo =
+  | 'criada'
+  | 'status'
+  | 'iniciada'
+  | 'concluida'
+  | 'reaberta'
+  | 'delegada'
+  | 'comentario'
+  | 'campo'
+  | 'checklist'
+
+export type TaskEventRow = {
+  id: string
+  task_id: string
+  actor_id: string | null
+  tipo: string
+  mensagem: string | null
+  payload: Record<string, unknown>
+  created_at: string
+  actor_nome?: string | null
+}
+
+export type TaskCommentRow = {
+  id: string
+  task_id: string
+  autor_id: string
+  corpo: string
+  mentions: string[]
+  created_at: string
+  autor_nome?: string | null
 }
 
 export const STATUS_ROTULO: Record<TaskStatus, string> = {
@@ -197,6 +234,9 @@ export function normalizeTaskRow(row: Record<string, unknown>): TaskRow {
   if (isTaskTipo(row.tipo_tarefa)) tipo = row.tipo_tarefa
   else if (row.tipo_peticao) tipo = 'peticao'
 
+  const vis =
+    row.visibilidade === 'responsavel' ? 'responsavel' : 'equipe'
+
   return {
     id: String(row.id),
     office_id: row.office_id != null ? String(row.office_id) : null,
@@ -215,8 +255,59 @@ export function normalizeTaskRow(row: Record<string, unknown>): TaskRow {
     document_id: row.document_id != null ? String(row.document_id) : null,
     checklist: parseChecklist(row.checklist),
     created_at: String(row.created_at || ''),
+    iniciada_em: row.iniciada_em != null ? String(row.iniciada_em) : null,
     concluida_em: row.concluida_em != null ? String(row.concluida_em) : null,
+    ocultar_criador: row.ocultar_criador === true,
+    visibilidade: vis,
   }
+}
+
+/** Formata data/hora curta: "11/12 às 01:49" */
+export function formatarDataHoraCurta(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  const dia = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return `${dia} às ${hora}`
+}
+
+/** Duração legível entre dois instantes (ex.: "1h21", "45min", "2d 3h"). */
+export function formatarDuracao(
+  inicioIso: string | null | undefined,
+  fimIso: string | null | undefined
+): string | null {
+  if (!inicioIso || !fimIso) return null
+  const a = new Date(inicioIso).getTime()
+  const b = new Date(fimIso).getTime()
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a) return null
+  const mins = Math.round((b - a) / 60000)
+  if (mins < 60) return `${Math.max(1, mins)}min`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  if (h < 48) return m > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`
+  const dias = Math.floor(h / 24)
+  const restoH = h % 24
+  return restoH > 0 ? `${dias}d ${restoH}h` : `${dias}d`
+}
+
+export function rotuloInicioTarefa(
+  iniciadaEm: string | null | undefined,
+  porNome?: string | null
+): string | null {
+  const quando = formatarDataHoraCurta(iniciadaEm)
+  if (!quando) return null
+  return porNome ? `Iniciada em ${quando} por ${porNome}` : `Iniciada em ${quando}`
+}
+
+export function rotuloConclusaoTarefa(
+  concluidaEm: string | null | undefined,
+  iniciadaEm?: string | null
+): string | null {
+  const quando = formatarDataHoraCurta(concluidaEm)
+  if (!quando) return null
+  const dur = formatarDuracao(iniciadaEm, concluidaEm)
+  return dur ? `Concluída em ${quando} · levou ${dur}` : `Concluída em ${quando}`
 }
 
 /** Dias até o prazo (negativo = atrasado). null se sem prazo. */

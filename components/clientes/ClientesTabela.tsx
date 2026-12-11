@@ -18,6 +18,7 @@ import {
   valorExibicao,
 } from './clientes-shared'
 import FeedbackToast from './FeedbackToast'
+import { OfficeBadge } from '@/components/office/OfficeBadge'
 import { getStageMeta } from '@/lib/client-stages'
 import { isClienteArquivado, patchPorTransicaoEtapa, updateEtapaPayload } from '@/lib/client-archive'
 import { normalizeStatusToDb } from '@/lib/clients-schema'
@@ -329,7 +330,7 @@ export default function ClientesTabela({
                             e.currentTarget.style.borderColor = 'transparent'
                           }}
                         >
-                          <span className="inline-flex items-center gap-1.5 max-w-full">
+                          <span className="inline-flex items-center gap-1.5 max-w-full flex-wrap">
                             {campo.key === 'name' && (
                               <span
                                 className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-black"
@@ -337,6 +338,14 @@ export default function ClientesTabela({
                               >
                                 {iniciais(cliente.name)}
                               </span>
+                            )}
+                            {campo.key === 'name' && cliente.office_label && (
+                              <OfficeBadge
+                                label={String(cliente.office_label)}
+                                isPersonal={Boolean(cliente.is_personal)}
+                                isLight={isLight}
+                                compact
+                              />
                             )}
                             {stage ? (
                               <span className="inline-flex items-center gap-1.5 max-w-full">

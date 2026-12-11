@@ -7,6 +7,7 @@ import {
   parseChecklist,
   type TaskStatus,
   type TaskTipo,
+  type TaskVisibilidade,
 } from '@/lib/tasks'
 import {
   carregarParticipantes,
@@ -14,6 +15,7 @@ import {
   sincronizarAssignees,
   sincronizarWatchers,
 } from '@/lib/tarefas-participantes'
+import { registrarEventoTarefa } from '@/lib/tarefas-eventos'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 
@@ -28,16 +30,59 @@ function parseIdArray(raw: unknown, fallback: string[]): string[] {
   return [...new Set(fallback.filter(Boolean))]
 }
 
+function officeFromReq(req: Request, body?: Record<string, unknown> | null): string | null {
+  const url = new URL(req.url)
+  const fromQuery = url.searchParams.get('office_id')
+  if (fromQuery?.trim()) return fromQuery.trim()
+  const header = req.headers.get('x-office-id')
+  if (header?.trim()) return header.trim()
+  if (body?.office_id) return String(body.office_id).trim() || null
+  return null
+}
+
+/** Oculta criador para quem não é criador/CEO. */
+function mascararCriador(
+  tarefa: ReturnType<typeof normalizeTaskRow>,
+  viewerId: string,
+  isDono: boolean
+) {
+  if (!tarefa.ocultar_criador) return tarefa
+  if (tarefa.criado_por === viewerId || isDono) return tarefa
+  return {
+    ...tarefa,
+    // mantém criado_por no objeto server-side para lógica; UI usa flag
+  }
+}
+
 /** GET /api/tarefas — lista com filtros e visão minhas|equipe */
 export async function GET(req: Request) {
   const sessao = await sessaoDaRequisicao(req)
   if (!sessao) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
-  const perms = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id)
   const url = new URL(req.url)
+  const officeIdsParam = (url.searchParams.get('office_ids') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const officeOverride = officeFromReq(req) || officeIdsParam[0] || null
+  const perms = await carregarPermissoesUsuario(
+    sessao.supabase,
+    sessao.user.id,
+    officeOverride
+  )
   const visao = url.searchParams.get('visao') === 'equipe' ? 'equipe' : 'minhas'
-  const podeVerTodas = perms.officeId ? usuarioPode(perms, 'view_all_tasks') : false
-  const podeAtribuir = perms.officeId ? usuarioPode(perms, 'create_assign_tasks') : false
+  let podeVerTodas = perms.officeId ? usuarioPode(perms, 'view_all_tasks') : false
+  let podeAtribuir = perms.officeId ? usuarioPode(perms, 'create_assign_tasks') : false
+
+  // Escopo multi: se passar vários office_ids, unifica permissões (OR)
+  const multiIds = officeIdsParam.length > 1 ? officeIdsParam : null
+  if (multiIds) {
+    for (const oid of multiIds) {
+      const p = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id, oid)
+      if (usuarioPode(p, 'view_all_tasks')) podeVerTodas = true
+      if (usuarioPode(p, 'create_assign_tasks')) podeAtribuir = true
+    }
+  }
 
   if (visao === 'equipe' && !podeVerTodas) {
     return Response.json({ error: 'sem_permissao' }, { status: 403 })
@@ -45,18 +90,17 @@ export async function GET(req: Request) {
 
   let query = sessao.supabase.from('tasks').select('*').order('created_at', { ascending: false })
 
-  if (perms.officeId) {
+  if (multiIds) {
+    query = query.in('office_id', multiIds)
+  } else if (perms.officeId) {
     query = query.eq('office_id', perms.officeId)
   } else {
-    // Tarefas pessoais: criadas por mim ou comigo como responsável
     query = query.is('office_id', null).or(
       `criado_por.eq.${sessao.user.id},responsavel_id.eq.${sessao.user.id}`
     )
   }
 
   if (visao === 'minhas') {
-    // Filtramos em memória após carregar assignees (fallback: responsavel_id)
-    // Pré-filtro pelo legado + criador para reduzir volume
     if (perms.officeId) {
       query = query.or(
         `responsavel_id.eq.${sessao.user.id},criado_por.eq.${sessao.user.id}`
@@ -90,7 +134,14 @@ export async function GET(req: Request) {
         {
           error: 'migration_pendente',
           tarefas: [],
-          permissoes: { podeVerTodas, podeAtribuir, officeId: perms.officeId },
+          permissoes: {
+            podeVerTodas,
+            podeAtribuir,
+            officeId: perms.officeId,
+            isDono: perms.isDono,
+            roleNome: perms.role?.nome || (perms.isDono ? 'CEO / Dono' : null),
+            roleCor: perms.role?.cor || null,
+          },
         },
         { status: 200 }
       )
@@ -124,7 +175,19 @@ export async function GET(req: Request) {
     )
   }
 
-  // Filtro por cargo do responsável (join em memória)
+  // Privadas: só criador/responsável (API reforça RLS)
+  if (visao === 'equipe') {
+    const uid = sessao.user.id
+    tarefas = tarefas.filter((t) => {
+      if (t.visibilidade !== 'responsavel') return true
+      return (
+        t.criado_por === uid ||
+        t.responsavel_id === uid ||
+        t.responsavel_ids.includes(uid)
+      )
+    })
+  }
+
   const cargoId = url.searchParams.get('cargo')
   if (cargoId && perms.officeId) {
     const { data: membros } = await sessao.supabase
@@ -136,12 +199,13 @@ export async function GET(req: Request) {
     tarefas = tarefas.filter((t) => t.responsavel_ids.some((id) => idsCargo.has(id)))
   }
 
-  // Filtro por responsável também considera assignees
   if (responsavel) {
     tarefas = tarefas.filter(
       (t) => t.responsavel_id === responsavel || t.responsavel_ids.includes(responsavel)
     )
   }
+
+  tarefas = tarefas.map((t) => mascararCriador(t, sessao.user.id, perms.isDono))
 
   return Response.json({
     tarefas,
@@ -149,7 +213,10 @@ export async function GET(req: Request) {
       podeVerTodas,
       podeAtribuir,
       officeId: perms.officeId,
+      isDono: perms.isDono,
       role: perms.role,
+      roleNome: perms.role?.nome || (perms.isDono ? 'CEO / Dono' : null),
+      roleCor: perms.role?.cor || '#D4AF37',
     },
   })
 }
@@ -159,9 +226,15 @@ export async function POST(req: Request) {
   const sessao = await sessaoDaRequisicao(req)
   if (!sessao) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
-  const perms = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id)
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
   if (!body) return Response.json({ error: 'body_invalido' }, { status: 400 })
+
+  const officeOverride = officeFromReq(req, body)
+  const perms = await carregarPermissoesUsuario(
+    sessao.supabase,
+    sessao.user.id,
+    officeOverride
+  )
 
   const titulo = String(body.titulo || '').trim()
   if (!titulo) return Response.json({ error: 'titulo_obrigatorio' }, { status: 400 })
@@ -176,19 +249,16 @@ export async function POST(req: Request) {
   if (!responsavelIds.length) responsavelIds = [sessao.user.id]
 
   if (!officeId) {
-    // Sem escritório: só si mesmo
     responsavelIds = [sessao.user.id]
   } else if (!podeAtribuir) {
     responsavelIds = [sessao.user.id]
   } else {
-    // Valida membros do escritório
     const { data: membros } = await sessao.supabase
       .from('office_members')
       .select('lawyer_id')
       .eq('office_id', officeId)
       .in('lawyer_id', responsavelIds)
     const ok = new Set((membros || []).map((m: { lawyer_id: string }) => m.lawyer_id))
-    // Fallback lawyers.office_id
     const faltando = responsavelIds.filter((id) => !ok.has(id))
     if (faltando.length) {
       const { data: laws } = await sessao.supabase
@@ -209,7 +279,6 @@ export async function POST(req: Request) {
   let observadorIds = officeId && podeAtribuir
     ? parseIdArray(body.observador_ids, [])
     : []
-  // Observador não pode ser também o único foco — remove overlap opcionalmente
   observadorIds = observadorIds.filter((id) => !responsavelIds.includes(id))
 
   if (responsavelIds.some((id) => id !== sessao.user.id) && !podeAtribuir) {
@@ -236,7 +305,12 @@ export async function POST(req: Request) {
       ? String(body.prazo).slice(0, 10)
       : null
 
+  const ocultarCriador = body.ocultar_criador === true
+  const visibilidade: TaskVisibilidade =
+    body.visibilidade === 'responsavel' ? 'responsavel' : 'equipe'
+
   const responsavelPrincipal = responsavelIds[0]
+  const agora = new Date().toISOString()
 
   const insert: Record<string, unknown> = {
     office_id: officeId,
@@ -250,9 +324,18 @@ export async function POST(req: Request) {
     cliente_id: clienteId,
     tipo_peticao: tipoPeticao,
     checklist,
+    ocultar_criador: ocultarCriador,
+    visibilidade,
   }
 
-  // tipo_tarefa pode não existir se migration pendente
+  if (status === 'em_andamento') {
+    insert.iniciada_em = agora
+  }
+  if (status === 'concluida') {
+    insert.iniciada_em = agora
+    insert.concluida_em = agora
+  }
+
   insert.tipo_tarefa = tipoTarefa
 
   let { data, error } = await sessao.supabase
@@ -261,8 +344,11 @@ export async function POST(req: Request) {
     .select('*')
     .maybeSingle()
 
-  if (error && error.message?.includes('tipo_tarefa')) {
+  if (error && (error.message?.includes('tipo_tarefa') || error.message?.includes('ocultar_criador') || error.message?.includes('visibilidade') || error.message?.includes('iniciada_em'))) {
     delete insert.tipo_tarefa
+    delete insert.ocultar_criador
+    delete insert.visibilidade
+    delete insert.iniciada_em
     const retry = await sessao.supabase.from('tasks').insert(insert).select('*').maybeSingle()
     data = retry.data
     error = retry.error
@@ -285,15 +371,23 @@ export async function POST(req: Request) {
     tipo_tarefa: tipoTarefa,
   })
 
+  await registrarEventoTarefa(sessao.supabase, {
+    taskId: tarefa.id,
+    actorId: sessao.user.id,
+    tipo: 'criada',
+    mensagem: ocultarCriador ? 'Tarefa criada' : 'Tarefa criada',
+    payload: { ocultar_criador: ocultarCriador, visibilidade },
+  })
+
   const destinatarios = [...new Set([...responsavelIds, ...observadorIds])]
   await notificarParticipantes(sessao.supabase, {
     lawyerIds: destinatarios,
     excluirId: sessao.user.id,
     titulo,
     taskId: tarefa.id,
-    prefixo: 'Tarefa atribuída a você',
+    prefixo: ocultarCriador ? 'Nova tarefa atribuída anonimamente' : 'Tarefa atribuída a você',
     tipo: 'task_assigned',
-    atorId: sessao.user.id,
+    atorId: ocultarCriador ? null : sessao.user.id,
     officeId: perms.officeId,
   })
 

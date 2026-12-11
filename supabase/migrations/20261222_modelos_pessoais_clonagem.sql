@@ -1,32 +1,140 @@
 -- Marple — Modelos pessoais com clonagem exata (DOCX/PDF)
--- Estende modelos_pessoais: arquivo original, template com {{vars}},
--- visibilidade privado|escritorio, versões e bucket de storage.
--- Idempotente. Compatível com schemas onde `compartilhado` NÃO existe.
+-- Idempotente e defensivo: não assume colunas (office_id, compartilhado, etc.)
+-- nem funções is_office_* já existentes no schema de produção.
+--
+-- Ordem: create mínima → ADD COLUMN (todas) → helpers RLS → backfills
+--         → constraints → indexes → RLS → storage.
 
 -- ============================================================================
--- 1) Garantir tabela base (mínima) — CREATE IF NOT EXISTS não altera
---    tabelas já existentes; colunas extras vêm nos ADD COLUMN abaixo.
+-- 1) Tabela base mínima
+--    CREATE IF NOT EXISTS NÃO altera tabela já existente — por isso
+--    office_id e demais colunas vêm SEMPRE via ADD COLUMN abaixo.
 -- ============================================================================
 
 create table if not exists public.modelos_pessoais (
   id uuid primary key default gen_random_uuid(),
   lawyer_id uuid not null references public.lawyers(id) on delete cascade,
-  office_id uuid,
   conteudo text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
--- Colunas de nome/tipo (produção PREV LABS usa nome/tipo; migration antiga usava titulo/categoria)
+-- ============================================================================
+-- 2) TODAS as colunas com ADD COLUMN IF NOT EXISTS (antes de indexes/RLS)
+-- ============================================================================
+
+alter table public.modelos_pessoais add column if not exists office_id uuid;
+alter table public.modelos_pessoais add column if not exists autor_id uuid references public.lawyers(id) on delete set null;
 alter table public.modelos_pessoais add column if not exists nome text;
 alter table public.modelos_pessoais add column if not exists titulo text;
 alter table public.modelos_pessoais add column if not exists tipo text;
 alter table public.modelos_pessoais add column if not exists categoria text;
-alter table public.modelos_pessoais add column if not exists compartilhado boolean not null default false;
+alter table public.modelos_pessoais add column if not exists compartilhado boolean default false;
+alter table public.modelos_pessoais add column if not exists visibilidade text;
+alter table public.modelos_pessoais add column if not exists arquivo_original_path text;
+alter table public.modelos_pessoais add column if not exists arquivo_original_nome text;
+alter table public.modelos_pessoais add column if not exists arquivo_mime text;
+alter table public.modelos_pessoais add column if not exists arquivo_template_path text;
+alter table public.modelos_pessoais add column if not exists preview_original text;
+alter table public.modelos_pessoais add column if not exists preview_clone text;
+alter table public.modelos_pessoais add column if not exists variaveis jsonb not null default '[]'::jsonb;
+alter table public.modelos_pessoais add column if not exists versao integer not null default 1;
+alter table public.modelos_pessoais add column if not exists status text not null default 'rascunho';
+alter table public.modelos_pessoais add column if not exists aviso_pdf boolean not null default false;
+alter table public.modelos_pessoais add column if not exists conteudo text;
+alter table public.modelos_pessoais add column if not exists created_at timestamptz default now();
+alter table public.modelos_pessoais add column if not exists updated_at timestamptz default now();
 
--- Normaliza nome/titulo e tipo/categoria se só um lado tiver valor
+-- ============================================================================
+-- 3) Stubs seguros de is_office_member / is_office_dono
+--    Só cria se a função (uuid) ainda não existir. Fallback: lawyers.office_id
+--    (+ office_members se a tabela existir).
+-- ============================================================================
+
 do $$
 begin
+  if not exists (
+    select 1
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'is_office_member'
+       and pg_get_function_identity_arguments(p.oid) in ('p_office_id uuid', 'uuid')
+  ) then
+    create function public.is_office_member(p_office_id uuid)
+    returns boolean
+    language plpgsql
+    stable
+    security definer
+    set search_path = public, pg_temp
+    as $fn$
+    begin
+      if p_office_id is null or auth.uid() is null then
+        return false;
+      end if;
+      if to_regclass('public.office_members') is not null then
+        return exists (
+          select 1 from public.office_members om
+           where om.office_id = p_office_id
+             and om.lawyer_id = auth.uid()
+        );
+      end if;
+      return exists (
+        select 1 from public.lawyers l
+         where l.id = auth.uid()
+           and l.office_id = p_office_id
+      );
+    end;
+    $fn$;
+    grant execute on function public.is_office_member(uuid) to authenticated;
+  end if;
+
+  if not exists (
+    select 1
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'is_office_dono'
+       and pg_get_function_identity_arguments(p.oid) in ('p_office_id uuid', 'uuid')
+  ) then
+    create function public.is_office_dono(p_office_id uuid)
+    returns boolean
+    language plpgsql
+    stable
+    security definer
+    set search_path = public, pg_temp
+    as $fn$
+    begin
+      if p_office_id is null or auth.uid() is null then
+        return false;
+      end if;
+      if to_regclass('public.office_members') is not null then
+        return exists (
+          select 1 from public.office_members om
+           where om.office_id = p_office_id
+             and om.lawyer_id = auth.uid()
+             and om.role in ('dono', 'gestor', 'owner')
+        );
+      end if;
+      return exists (
+        select 1 from public.lawyers l
+         where l.id = auth.uid()
+           and l.office_id = p_office_id
+           and coalesce(l.office_role, '') in ('owner', 'dono')
+      );
+    end;
+    $fn$;
+    grant execute on function public.is_office_dono(uuid) to authenticated;
+  end if;
+end $$;
+
+-- ============================================================================
+-- 4) Normalizações e backfills
+-- ============================================================================
+
+do $$
+begin
+  -- nome ↔ titulo
   if exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'modelos_pessoais' and column_name = 'nome'
@@ -38,6 +146,7 @@ begin
     update public.modelos_pessoais set nome = coalesce(nome, titulo) where nome is null and titulo is not null;
   end if;
 
+  -- tipo ↔ categoria
   if exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'modelos_pessoais' and column_name = 'tipo'
@@ -50,54 +159,20 @@ begin
   end if;
 end $$;
 
--- ============================================================================
--- 2) Colunas da clonagem / privacidade / versão
--- ============================================================================
-
-alter table public.modelos_pessoais
-  add column if not exists autor_id uuid references public.lawyers(id) on delete set null;
-
-alter table public.modelos_pessoais
-  add column if not exists visibilidade text;
-
-alter table public.modelos_pessoais
-  add column if not exists arquivo_original_path text;
-
-alter table public.modelos_pessoais
-  add column if not exists arquivo_original_nome text;
-
-alter table public.modelos_pessoais
-  add column if not exists arquivo_mime text;
-
-alter table public.modelos_pessoais
-  add column if not exists arquivo_template_path text;
-
-alter table public.modelos_pessoais
-  add column if not exists preview_original text;
-
-alter table public.modelos_pessoais
-  add column if not exists preview_clone text;
-
-alter table public.modelos_pessoais
-  add column if not exists variaveis jsonb not null default '[]'::jsonb;
-
-alter table public.modelos_pessoais
-  add column if not exists versao integer not null default 1;
-
-alter table public.modelos_pessoais
-  add column if not exists status text not null default 'rascunho';
-
-alter table public.modelos_pessoais
-  add column if not exists aviso_pdf boolean not null default false;
-
--- Backfill autor_id
+-- autor_id ← lawyer_id
 update public.modelos_pessoais
    set autor_id = coalesce(autor_id, lawyer_id)
  where autor_id is null;
 
--- Backfill visibilidade:
--- - se a coluna `compartilhado` existir E for true → 'escritorio'
--- - caso contrário (ou se a coluna não existir) → 'privado'
+-- office_id ← lawyers.office_id do autor (quando ainda null)
+update public.modelos_pessoais mp
+   set office_id = l.office_id
+  from public.lawyers l
+ where mp.office_id is null
+   and l.id = coalesce(mp.autor_id, mp.lawyer_id)
+   and l.office_id is not null;
+
+-- visibilidade: usa compartilhado só se a coluna existir
 do $$
 begin
   if exists (
@@ -126,11 +201,14 @@ alter table public.modelos_pessoais
 
 update public.modelos_pessoais set visibilidade = 'privado' where visibilidade is null;
 
+-- ============================================================================
+-- 5) Constraints
+-- ============================================================================
+
 do $$
 begin
   if not exists (
-    select 1 from pg_constraint
-    where conname = 'modelos_pessoais_visibilidade_check'
+    select 1 from pg_constraint where conname = 'modelos_pessoais_visibilidade_check'
   ) then
     alter table public.modelos_pessoais
       add constraint modelos_pessoais_visibilidade_check
@@ -138,14 +216,17 @@ begin
   end if;
 
   if not exists (
-    select 1 from pg_constraint
-    where conname = 'modelos_pessoais_status_check'
+    select 1 from pg_constraint where conname = 'modelos_pessoais_status_check'
   ) then
     alter table public.modelos_pessoais
       add constraint modelos_pessoais_status_check
       check (status in ('rascunho', 'aprovado', 'arquivado'));
   end if;
 end $$;
+
+-- ============================================================================
+-- 6) Indexes (somente depois das colunas existirem)
+-- ============================================================================
 
 create index if not exists modelos_pessoais_lawyer_idx
   on public.modelos_pessoais (lawyer_id, updated_at desc);
@@ -170,7 +251,7 @@ comment on column public.modelos_pessoais.arquivo_template_path is
   'DOCX clonado com marcadores {{chave}} — base para docxtemplater.';
 
 -- ============================================================================
--- 3) Histórico de versões
+-- 7) Histórico de versões
 -- ============================================================================
 
 create table if not exists public.modelos_pessoais_versoes (
@@ -183,9 +264,18 @@ create table if not exists public.modelos_pessoais_versoes (
   variaveis jsonb not null default '[]'::jsonb,
   conteudo text,
   nota text,
-  created_at timestamptz not null default now(),
-  constraint modelos_pessoais_versoes_uidx unique (modelo_id, versao)
+  created_at timestamptz not null default now()
 );
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'modelos_pessoais_versoes_uidx'
+  ) then
+    alter table public.modelos_pessoais_versoes
+      add constraint modelos_pessoais_versoes_uidx unique (modelo_id, versao);
+  end if;
+end $$;
 
 create index if not exists modelos_pessoais_versoes_modelo_idx
   on public.modelos_pessoais_versoes (modelo_id, versao desc);
@@ -194,7 +284,7 @@ comment on table public.modelos_pessoais_versoes is
   'Histórico de versões de modelos pessoais. Só o autor cria novas versões.';
 
 -- ============================================================================
--- 4) updated_at automático
+-- 8) updated_at automático
 -- ============================================================================
 
 create or replace function public.trg_modelos_pessoais_updated_at()
@@ -214,7 +304,7 @@ create trigger modelos_pessoais_updated_at
   execute function public.trg_modelos_pessoais_updated_at();
 
 -- ============================================================================
--- 5) RLS
+-- 9) RLS (depois de office_id + helpers)
 -- ============================================================================
 
 alter table public.modelos_pessoais enable row level security;
@@ -223,7 +313,6 @@ alter table public.modelos_pessoais_versoes enable row level security;
 grant select, insert, update, delete on public.modelos_pessoais to authenticated;
 grant select, insert, update, delete on public.modelos_pessoais_versoes to authenticated;
 
--- SELECT: autor OU (visibilidade escritorio + mesmo office)
 drop policy if exists modelos_pessoais_select on public.modelos_pessoais;
 create policy modelos_pessoais_select on public.modelos_pessoais
   for select to authenticated
@@ -236,7 +325,6 @@ create policy modelos_pessoais_select on public.modelos_pessoais
     )
   );
 
--- INSERT: só como autor
 drop policy if exists modelos_pessoais_insert on public.modelos_pessoais;
 create policy modelos_pessoais_insert on public.modelos_pessoais
   for insert to authenticated
@@ -245,7 +333,6 @@ create policy modelos_pessoais_insert on public.modelos_pessoais
     and lawyer_id = auth.uid()
   );
 
--- UPDATE: só autor (ou dono do escritório)
 drop policy if exists modelos_pessoais_update on public.modelos_pessoais;
 create policy modelos_pessoais_update on public.modelos_pessoais
   for update to authenticated
@@ -258,7 +345,6 @@ create policy modelos_pessoais_update on public.modelos_pessoais
     or (office_id is not null and public.is_office_dono(office_id))
   );
 
--- DELETE: só autor (ou dono)
 drop policy if exists modelos_pessoais_delete on public.modelos_pessoais;
 create policy modelos_pessoais_delete on public.modelos_pessoais
   for delete to authenticated
@@ -267,7 +353,6 @@ create policy modelos_pessoais_delete on public.modelos_pessoais
     or (office_id is not null and public.is_office_dono(office_id))
   );
 
--- Versões: visíveis se o modelo for visível; escrita só pelo autor da versão
 drop policy if exists modelos_pessoais_versoes_select on public.modelos_pessoais_versoes;
 create policy modelos_pessoais_versoes_select on public.modelos_pessoais_versoes
   for select to authenticated
@@ -310,7 +395,7 @@ create policy modelos_pessoais_versoes_delete on public.modelos_pessoais_versoes
   using (autor_id = auth.uid());
 
 -- ============================================================================
--- 6) Storage bucket privado
+-- 10) Storage bucket privado
 -- Path: <lawyer_id>/<modelo_id>/<arquivo>
 -- ============================================================================
 
