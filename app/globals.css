@@ -280,6 +280,29 @@ body.marple-keyboard-open .marple-support-fab {
   display: none !important;
 }
 
+/* IA Geral mobile: conversa em tela cheia (estilo ChatGPT), sem chrome do sistema */
+@media (max-width: 767px) {
+  body.marple-ia-mobile .marple-dashboard-header {
+    display: none !important;
+  }
+  body.marple-ia-mobile .marple-dashboard-main {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden !important;
+  }
+  body.marple-ia-mobile .marple-mobile-bottom-nav,
+  body.marple-ia-mobile .marple-support-fab {
+    display: none !important;
+  }
+  body.marple-ia-mobile .marple-ia-page {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    padding: 0 !important;
+  }
+}
+
 /* Sidebar drawer — mobile full-height sem “vazamento” de borda; desktop flutuante */
 .marple-sidebar {
   top: 0;

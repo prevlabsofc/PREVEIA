@@ -2,8 +2,11 @@
 import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion } from 'framer-motion'
-import { Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye, Paperclip, Wand2 } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import {
+  Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye, Paperclip, Wand2,
+  SquarePen, MoreHorizontal, Mic, MicOff, Camera, Image as ImageIcon, Square,
+} from 'lucide-react'
 import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
 import type { ModeloPessoal } from '@/lib/modelos-pessoais/client'
@@ -11,6 +14,10 @@ import { GlassCard } from '@/components/GlassCard'
 import { BackButton } from '@/components/BackButton'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
+import { IaMobileDrawer } from '@/components/ia/IaMobileDrawer'
+import { IaAssistantActions } from '@/components/ia/IaAssistantActions'
+import { ConversaContextMenu } from '@/components/ia/ConversaContextMenu'
+import { useChatLayoutMobile } from '@/lib/chat'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { PeticaoChecklist } from '@/components/ia/peticao/PeticaoChecklist'
@@ -117,6 +124,19 @@ const CHIPS = [
   'Requisitos para auxílio-doença?',
 ]
 
+const MOBILE_SUGESTOES = [
+  'Gerar petição de salário-maternidade rural',
+  'Buscar petições de um cliente',
+  'Analisar um documento',
+  CHIP_GERAR_PETICAO,
+]
+
+function primeiroNomeExibicao(nome: string | null | undefined): string | null {
+  const limpo = String(nome || '').trim()
+  if (!limpo) return null
+  return limpo.split(/\s+/)[0] || null
+}
+
 function ultimoFluxoAtivo(msgs: IaMessage[]): PeticaoFormStepData | null {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i]
@@ -205,6 +225,15 @@ export default function IAPage() {
   const [wizardArquivoInicial, setWizardArquivoInicial] = useState<File | null>(null)
   const [gerarModeloPessoal, setGerarModeloPessoal] = useState<ModeloPessoal | null>(null)
   const [autorNomeIa, setAutorNomeIa] = useState<string | null>(null)
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  const [mobileAttachOpen, setMobileAttachOpen] = useState(false)
+  const [mobileHeaderMenu, setMobileHeaderMenu] = useState<{ x: number; y: number } | null>(null)
+  const [dictando, setDictando] = useState(false)
+  const mobileInputRef = useRef<HTMLTextAreaElement>(null)
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const recognitionRef = useRef<{ stop: () => void } | null>(null)
+  const reduceMotion = useReducedMotion()
+  const { isMobile, composerSafePad } = useChatLayoutMobile()
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
@@ -231,6 +260,96 @@ export default function IAPage() {
   }, [])
 
   useEscapeKey(loading || petStreaming, cancelarGeracao)
+
+  useEffect(() => {
+    document.body.classList.add('marple-ia-mobile')
+    return () => {
+      document.body.classList.remove('marple-ia-mobile')
+      recognitionRef.current?.stop()
+      recognitionRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isMobile || loadingConversas || activeId) return
+    if (conversas.length > 0) setActiveId(conversas[0].id)
+  }, [isMobile, loadingConversas, activeId, conversas])
+
+  const saudacaoMobile = useMemo(() => {
+    const nome = primeiroNomeExibicao(autorNomeIa)
+    return nome ? `Olá, Dr. ${nome}. Como posso ajudar?` : 'Olá. Como posso ajudar?'
+  }, [autorNomeIa])
+
+  const pastasMobile = useMemo(() => {
+    const set = new Set<string>()
+    conversas.forEach((c) => {
+      const p = c.pasta?.trim()
+      if (p) set.add(p)
+    })
+    return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  }, [conversas])
+
+  const toggleDictacao = useCallback(() => {
+    type Rec = {
+      lang: string
+      interimResults: boolean
+      continuous: boolean
+      onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null
+      onerror: (() => void) | null
+      onend: (() => void) | null
+      start: () => void
+      stop: () => void
+    }
+    const w = window as Window & {
+      SpeechRecognition?: new () => Rec
+      webkitSpeechRecognition?: new () => Rec
+    }
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition
+    if (!SR) {
+      showToast('Ditamento não disponível neste navegador', 'erro')
+      return
+    }
+    if (dictando && recognitionRef.current) {
+      recognitionRef.current.stop()
+      recognitionRef.current = null
+      setDictando(false)
+      return
+    }
+    const rec = new SR()
+    rec.lang = 'pt-BR'
+    rec.interimResults = true
+    rec.continuous = false
+    rec.onresult = (ev) => {
+      let texto = ''
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        texto += ev.results[i][0]?.transcript || ''
+      }
+      if (texto) setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
+    }
+    rec.onerror = () => {
+      setDictando(false)
+      recognitionRef.current = null
+    }
+    rec.onend = () => {
+      setDictando(false)
+      recognitionRef.current = null
+    }
+    recognitionRef.current = rec
+    setDictando(true)
+    rec.start()
+  }, [dictando])
+
+  const autoResizeMobileInput = useCallback(() => {
+    const el = mobileInputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const max = 5 * 24
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`
+  }, [])
+
+  useEffect(() => {
+    if (isMobile) autoResizeMobileInput()
+  }, [input, isMobile, autoResizeMobileInput])
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     const el = messagesScrollRef.current
@@ -2352,14 +2471,27 @@ export default function IAPage() {
     checklistItems.length > 0,
   )
 
+  const userBubbleStyleMobile = isLight
+    ? {
+        background: 'var(--gold-soft, #FFF4D6)',
+        border: '1px solid rgba(212,175,55,0.28)',
+        color: '#18213A',
+      }
+    : {
+        background: '#18213A',
+        border: '1px solid rgba(255,255,255,0.08)',
+        color: '#F5F0E6',
+      }
+
   return (
     <PageContainer
       variant="app"
       hideBack
-      contentClassName="flex flex-row gap-4 min-h-0"
+      className="marple-ia-page"
+      contentClassName="flex flex-row gap-4 min-h-0 max-md:gap-0"
     >
-      {/* ESQUERDA ~300px — voltar + nova conversa + histórico */}
-      <div className="w-[300px] flex-shrink-0 flex flex-col min-h-0">
+      {/* ESQUERDA ~300px — só desktop */}
+      <div className="hidden md:flex w-[300px] flex-shrink-0 flex-col min-h-0">
         <div className="flex items-center gap-2 mb-2 flex-shrink-0">
           <BackButton iconOnly />
           <button
@@ -2390,8 +2522,8 @@ export default function IAPage() {
         </GlassCard>
       </div>
 
-      {/* CENTRO — conversa em toda a largura restante */}
-      <div className="flex-1 flex flex-col min-h-0 min-w-0">
+      {/* CENTRO — conversa (fullscreen no mobile) */}
+      <div className="flex-1 flex flex-col min-h-0 min-w-0 max-md:bg-[var(--bg-primary,#050505)]">
         <FileDropZone
           className="flex-1 flex flex-col min-h-0"
           disabled={loading || petStreaming}
@@ -2400,70 +2532,170 @@ export default function IAPage() {
         <GlassCard
           intensity={0.2}
           style={{ padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          className="max-md:!bg-transparent max-md:!border-0 max-md:!shadow-none max-md:!rounded-none max-md:[backdrop-filter:none]"
           contentClassName="relative flex flex-1 flex-col min-h-0"
         >
-          <div ref={messagesScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6">
+          {/* Topo mobile estilo ChatGPT */}
+          <div
+            className="md:hidden flex items-center justify-between gap-3 px-3 flex-shrink-0"
+            style={{
+              paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))',
+              paddingBottom: '0.5rem',
+              background: isLight ? 'rgba(248,248,248,0.92)' : 'rgba(5,5,5,0.92)',
+              borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}`,
+              backdropFilter: 'blur(12px)',
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Abrir histórico"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="w-10 h-10 rounded-full flex items-center justify-center"
+              style={{
+                background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+                color: isLight ? '#18213A' : '#F5F0E6',
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
+                <path d="M4 6.5h10M4 11.5h10" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+              </svg>
+            </button>
+            <div
+              className="flex items-center rounded-full p-1 gap-0.5"
+              style={{
+                background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+                border: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)'}`,
+              }}
+            >
+              <button
+                type="button"
+                aria-label="Nova conversa"
+                onClick={() => void novaConversa()}
+                className="w-9 h-9 rounded-full flex items-center justify-center"
+                style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+              >
+                <SquarePen size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="Opções da conversa"
+                disabled={!activeId}
+                onClick={(e) => {
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                  setMobileHeaderMenu({ x: r.right - 244, y: r.bottom + 6 })
+                }}
+                className="w-9 h-9 rounded-full flex items-center justify-center disabled:opacity-40"
+                style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+              >
+                <MoreHorizontal size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={messagesScrollRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 max-md:px-4 max-md:pt-3 max-md:pb-4"
+          >
             {isEmptyState ? (
-              <div className="h-full w-full flex flex-col items-center justify-center text-center px-4">
-                <motion.div
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
-                  style={{ background: 'rgba(212,175,55,0.12)', border: '1px solid rgba(212,175,55,0.25)' }}
-                >
-                  <Sparkles size={30} color="#D4AF37" />
-                </motion.div>
-                <h2 className="text-xl font-bold mb-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                  IA Consultora Jurídica
-                </h2>
-                <p className="text-sm text-gray-400 mb-2 max-w-md">
-                  Tire dúvidas sobre benefícios, carências, jurisprudência — ou gere uma petição com os mesmos agentes de /agentes.
-                </p>
-                <p className="text-xs font-medium mb-6" style={{ color: '#D4AF37' }}>
-                  ↓ Digite sua pergunta abaixo ou clique em um exemplo
-                </p>
-                <div className="w-full max-w-xl">
-                  <p className="text-[10px] font-bold tracking-widest mb-3" style={{ color: '#666' }}>
-                    ATALHOS — CLIQUE PARA ENVIAR
+              <>
+                {/* Empty desktop */}
+                <div className="hidden md:flex h-full w-full flex-col items-center justify-center text-center px-4">
+                  <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
+                    style={{ background: 'rgba(212,175,55,0.12)', border: '1px solid rgba(212,175,55,0.25)' }}
+                  >
+                    <Sparkles size={30} color="#D4AF37" />
+                  </motion.div>
+                  <h2 className="text-xl font-bold mb-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                    IA Consultora Jurídica
+                  </h2>
+                  <p className="text-sm text-gray-400 mb-2 max-w-md">
+                    Tire dúvidas sobre benefícios, carências, jurisprudência — ou gere uma petição com os mesmos agentes de /agentes.
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {CHIPS.map(chip => (
-                      <button
+                  <p className="text-xs font-medium mb-6" style={{ color: '#D4AF37' }}>
+                    ↓ Digite sua pergunta abaixo ou clique em um exemplo
+                  </p>
+                  <div className="w-full max-w-xl">
+                    <p className="text-[10px] font-bold tracking-widest mb-3" style={{ color: '#666' }}>
+                      ATALHOS — CLIQUE PARA ENVIAR
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {CHIPS.map(chip => (
+                        <button
+                          key={chip}
+                          onClick={() => enviar(chip)}
+                          disabled={loading}
+                          className="flex items-start gap-2 text-xs p-3 rounded-xl text-left transition-all duration-200 hover:bg-[rgba(212,175,55,0.08)] hover:border-[rgba(212,175,55,0.4)] hover:text-[#ddd] disabled:opacity-50"
+                          style={
+                            chip === CHIP_GERAR_PETICAO
+                              ? {
+                                  background: 'var(--form-btn-primary-bg, #D9A21B)',
+                                  border: '1px solid rgba(217,162,27,0.6)',
+                                  color: 'var(--form-btn-primary-text, #18213A)',
+                                  fontWeight: 700,
+                                  boxShadow: '0 4px 16px rgba(217,162,27,0.3)',
+                                }
+                              : {
+                                  background: 'rgba(255,255,255,0.03)',
+                                  border: '1px solid rgba(212,175,55,0.18)',
+                                  color: '#aaa',
+                                }
+                          }
+                        >
+                          {chip === CHIP_GERAR_PETICAO
+                            ? <FileText size={12} className="flex-shrink-0 mt-0.5" style={{ color: 'inherit' }} />
+                            : <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5" />}
+                          <span>{chip}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                {/* Empty mobile */}
+                <div className="md:hidden h-full w-full flex flex-col items-center justify-center text-center px-2">
+                  <motion.h2
+                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35 }}
+                    className="text-[22px] font-semibold leading-snug mb-8 max-w-[18rem]"
+                    style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+                  >
+                    {saudacaoMobile}
+                  </motion.h2>
+                  <div className="w-full max-w-sm space-y-2">
+                    {MOBILE_SUGESTOES.map((chip, idx) => (
+                      <motion.button
                         key={chip}
+                        type="button"
+                        initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.3, delay: reduceMotion ? 0 : 0.05 * idx }}
                         onClick={() => enviar(chip)}
                         disabled={loading}
-                        className="flex items-start gap-2 text-xs p-3 rounded-xl text-left transition-all duration-200 hover:bg-[rgba(212,175,55,0.08)] hover:border-[rgba(212,175,55,0.4)] hover:text-[#ddd] disabled:opacity-50"
-                        style={
-                          chip === CHIP_GERAR_PETICAO
-                            ? {
-                                background: 'var(--form-btn-primary-bg, #D9A21B)',
-                                border: '1px solid rgba(217,162,27,0.6)',
-                                color: 'var(--form-btn-primary-text, #18213A)',
-                                fontWeight: 700,
-                                boxShadow: '0 4px 16px rgba(217,162,27,0.3)',
-                              }
-                            : {
-                                background: 'rgba(255,255,255,0.03)',
-                                border: '1px solid rgba(212,175,55,0.18)',
-                                color: '#aaa',
-                              }
-                        }
+                        className="w-full text-left text-[13px] px-4 py-3 rounded-2xl disabled:opacity-50"
+                        style={{
+                          background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)',
+                          border: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)'}`,
+                          color: isLight ? '#18213A' : '#E8E4DA',
+                        }}
                       >
-                        {chip === CHIP_GERAR_PETICAO
-                          ? <FileText size={12} className="flex-shrink-0 mt-0.5" style={{ color: 'inherit' }} />
-                          : <Sparkles size={12} color="#D4AF37" className="flex-shrink-0 mt-0.5" />}
-                        <span>{chip}</span>
-                      </button>
+                        {chip}
+                      </motion.button>
                     ))}
                   </div>
                 </div>
-              </div>
+              </>
             ) : (
-              <div className="w-full min-w-0 space-y-4">
+              <div className="w-full min-w-0 space-y-4 max-md:space-y-5">
                 {messages.map((msg, i) => (
-                  <div
+                  <motion.div
                     key={i}
                     id={`msg-${i}`}
+                    initial={reduceMotion || !isMobile ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.25 }}
                     className={`flex scroll-mt-6 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     {isFormStepMessage(msg) ? (
@@ -2496,20 +2728,28 @@ export default function IAPage() {
                       </div>
                     ) : (
                       <div
-                        className={`max-w-[80%] p-4 rounded-2xl text-sm leading-relaxed ${msg.role === 'user' ? 'whitespace-pre-wrap' : ''}`}
-                        style={{
-                          background:
-                            msg.role === 'user'
-                              ? 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))'
-                              : isLight
-                                ? 'rgba(0,0,0,0.04)'
-                                : 'rgba(255,255,255,0.03)',
-                          border:
-                            msg.role === 'user'
-                              ? '1px solid rgba(212,175,55,0.25)'
-                              : `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'}`,
-                          color: isLight ? '#1E1E1E' : '#ddd',
-                        }}
+                        className={[
+                          'text-sm leading-relaxed',
+                          msg.role === 'user' ? 'whitespace-pre-wrap max-w-[85%] md:max-w-[80%] p-3.5 md:p-4 rounded-2xl' : 'w-full max-w-[920px] md:max-w-[80%] md:p-4 md:rounded-2xl',
+                          msg.role === 'assistant' && isMobile ? 'px-0.5' : '',
+                        ].join(' ')}
+                        style={
+                          msg.role === 'user'
+                            ? isMobile
+                              ? userBubbleStyleMobile
+                              : {
+                                  background: 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))',
+                                  border: '1px solid rgba(212,175,55,0.25)',
+                                  color: isLight ? '#1E1E1E' : '#ddd',
+                                }
+                            : isMobile
+                              ? { background: 'transparent', border: 'none', color: isLight ? '#1E1E1E' : '#ddd' }
+                              : {
+                                  background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.03)',
+                                  border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'}`,
+                                  color: isLight ? '#1E1E1E' : '#ddd',
+                                }
+                        }
                       >
                         {msg.role === 'assistant' && msg.content ? (
                           <MarkdownMessage
@@ -2551,11 +2791,16 @@ export default function IAPage() {
                           </>
                         )}
                         {msg.role === 'assistant' && msg.content && (
-                          <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3" />
+                          <>
+                            <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3" />
+                            {isMobile && !loading && (
+                              <IaAssistantActions content={msg.content} isLight={isLight} />
+                            )}
+                          </>
                         )}
                       </div>
                     )}
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             )}
@@ -2566,7 +2811,7 @@ export default function IAPage() {
               type="button"
               onClick={() => scrollToBottom()}
               aria-label="Ir para a mensagem mais recente"
-              className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-medium transition-all duration-200 hover:bg-[rgba(212,175,55,0.18)]"
+              className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-medium transition-all duration-200 hover:bg-[rgba(212,175,55,0.18)] max-md:bottom-28"
               style={{
                 background: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(20,18,12,0.92)',
                 border: '1px solid rgba(212,175,55,0.35)',
@@ -2578,8 +2823,31 @@ export default function IAPage() {
             </button>
           )}
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={ACCEPT_ATTR}
+            className="hidden"
+            onChange={(e) => void onAnexoSelecionado(e.target.files)}
+          />
+          <input
+            ref={modeloPessoalInputRef}
+            type="file"
+            accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0] || null
+              if (!f) return
+              setWizardArquivoInicial(f)
+              setWizardModeloOpen(true)
+              if (modeloPessoalInputRef.current) modeloPessoalInputRef.current.value = ''
+            }}
+          />
+
+          {/* Composer desktop — inalterado */}
           <div
-            className="p-4 flex-shrink-0"
+            className="hidden md:block p-4 flex-shrink-0"
             style={{ borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'}` }}
           >
             {!isEmptyState && (
@@ -2635,27 +2903,6 @@ export default function IAPage() {
                   : undefined
               }
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept={ACCEPT_ATTR}
-                className="hidden"
-                onChange={(e) => void onAnexoSelecionado(e.target.files)}
-              />
-              <input
-                ref={modeloPessoalInputRef}
-                type="file"
-                accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null
-                  if (!f) return
-                  setWizardArquivoInicial(f)
-                  setWizardModeloOpen(true)
-                  if (modeloPessoalInputRef.current) modeloPessoalInputRef.current.value = ''
-                }}
-              />
               <button
                 type="button"
                 title="Anexar petição (PDF/DOCX/imagem)"
@@ -2748,9 +2995,254 @@ export default function IAPage() {
               </p>
             )}
           </div>
+
+          {/* Composer mobile — cápsula ChatGPT */}
+          <div
+            className="md:hidden flex-shrink-0 px-3 pt-1 relative"
+            style={{ paddingBottom: composerSafePad }}
+          >
+            {showPeticaoSide && (
+              <div className="flex justify-end mb-2">
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold"
+                  style={{
+                    background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)',
+                    border: '1px solid rgba(212,175,55,0.3)',
+                    color: '#D4AF37',
+                  }}
+                  onClick={() => setPreviewDrawerOpen(true)}
+                >
+                  <Eye size={11} /> Ver prévia
+                </button>
+              </div>
+            )}
+            {anexos.erros.length > 0 && (
+              <p className="text-[11px] mb-2" style={{ color: '#F87171' }}>
+                {anexos.erros.join(' · ')}
+              </p>
+            )}
+            <AttachmentChips
+              items={anexos.pending}
+              onRemove={anexos.remove}
+              isLight={isLight}
+            />
+            <AnimatePresence>
+              {mobileAttachOpen && (
+                <>
+                  <button
+                    type="button"
+                    className="fixed inset-0 z-[40]"
+                    aria-label="Fechar anexos"
+                    onClick={() => setMobileAttachOpen(false)}
+                  />
+                  <motion.div
+                    className="absolute left-3 right-3 bottom-[calc(100%-0.25rem)] z-[41] rounded-2xl overflow-hidden"
+                    style={{
+                      background: isLight ? '#FFFFFF' : '#16181D',
+                      border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
+                      boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+                    }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduceMotion ? undefined : { opacity: 0, y: 8 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    {[
+                      {
+                        label: 'Anexar arquivo',
+                        icon: Paperclip,
+                        onClick: () => fileInputRef.current?.click(),
+                      },
+                      {
+                        label: 'Foto da galeria',
+                        icon: ImageIcon,
+                        onClick: () => fileInputRef.current?.click(),
+                      },
+                      {
+                        label: 'Câmera',
+                        icon: Camera,
+                        onClick: () => cameraInputRef.current?.click(),
+                      },
+                      {
+                        label: 'Gerar petição',
+                        icon: FileText,
+                        onClick: () => void enviar(CHIP_GERAR_PETICAO),
+                      },
+                    ].map((item) => {
+                      const Icon = item.icon
+                      return (
+                        <button
+                          key={item.label}
+                          type="button"
+                          className="w-full flex items-center gap-3 px-4 py-3.5 text-left text-[14px]"
+                          style={{
+                            color: isLight ? '#18213A' : '#F5F0E6',
+                            borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)'}`,
+                          }}
+                          onClick={() => {
+                            setMobileAttachOpen(false)
+                            item.onClick()
+                          }}
+                        >
+                          <Icon size={18} color="#D4AF37" />
+                          {item.label}
+                        </button>
+                      )
+                    })}
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => void onAnexoSelecionado(e.target.files)}
+            />
+            <div
+              className="flex items-end gap-1.5 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
+              style={{
+                background: isLight ? '#FFFFFF' : '#16181D',
+                border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
+                boxShadow: isLight
+                  ? '0 4px 20px rgba(24,33,58,0.08)'
+                  : '0 6px 24px rgba(0,0,0,0.35)',
+              }}
+            >
+              <button
+                type="button"
+                aria-label="Anexar"
+                disabled={loading || petStreaming}
+                onClick={() => setMobileAttachOpen((v) => !v)}
+                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                style={{
+                  background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+                  color: isLight ? '#18213A' : '#F5F0E6',
+                }}
+              >
+                <Plus size={20} />
+              </button>
+              <textarea
+                ref={mobileInputRef}
+                value={input}
+                rows={1}
+                onChange={(e) => {
+                  setInput(e.target.value)
+                  autoResizeMobileInput()
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void enviar()
+                  }
+                }}
+                placeholder="Pergunte ao Marple…"
+                className="flex-1 min-w-0 bg-transparent outline-none resize-none py-2.5 px-1 leading-6"
+                style={{
+                  color: isLight ? '#18213A' : '#F5F0E6',
+                  fontSize: 16,
+                  maxHeight: 120,
+                }}
+                spellCheck
+              />
+              <button
+                type="button"
+                aria-label={dictando ? 'Parar ditado' : 'Ditado'}
+                onClick={toggleDictacao}
+                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                style={{
+                  color: dictando ? '#D4AF37' : isLight ? '#6B6457' : '#9CA3AF',
+                }}
+              >
+                {dictando ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+              {(loading || petStreaming) ? (
+                <button
+                  type="button"
+                  aria-label="Parar"
+                  onClick={cancelarGeracao}
+                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  style={{ background: '#D4AF37', color: '#18213A' }}
+                >
+                  <Square size={14} fill="currentColor" />
+                </button>
+              ) : (input.trim() || anexos.pending.length > 0) ? (
+                <button
+                  type="button"
+                  aria-label="Enviar"
+                  onClick={() => void enviar()}
+                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  style={{ background: '#D4AF37', color: '#18213A' }}
+                >
+                  <Send size={16} />
+                </button>
+              ) : null}
+            </div>
+          </div>
         </GlassCard>
         </FileDropZone>
       </div>
+
+      <IaMobileDrawer
+        open={mobileDrawerOpen}
+        onClose={() => setMobileDrawerOpen(false)}
+        isLight={isLight}
+        conversas={conversas}
+        clientes={clientes}
+        activeId={activeId}
+        loading={loadingConversas}
+        userName={autorNomeIa}
+        onSelecionar={setActiveId}
+        onNovaConversa={() => void novaConversa()}
+        onExcluir={apagarConversa}
+        onAtualizar={atualizarConversa}
+      />
+
+      {mobileHeaderMenu && active && (
+        <ConversaContextMenu
+          x={mobileHeaderMenu.x}
+          y={mobileHeaderMenu.y}
+          pastaAtual={active.pasta}
+          clientIdAtual={active.client_id}
+          pinned={Boolean(active.pinned)}
+          pastas={pastasMobile}
+          clientes={clientes}
+          isLight={isLight}
+          onRenomear={() => {
+            const novo = window.prompt('Novo título', active.title || '')
+            if (novo?.trim() && activeId) {
+              void atualizarConversa(activeId, { title: novo.trim(), title_locked: true })
+            }
+            setMobileHeaderMenu(null)
+          }}
+          onTogglePin={() => {
+            if (!activeId) return
+            const next = !active.pinned
+            void atualizarConversa(activeId, {
+              pinned: next,
+              pinned_at: next ? new Date().toISOString() : null,
+            })
+            setMobileHeaderMenu(null)
+          }}
+          onMoverPasta={(pasta) => {
+            if (activeId) void atualizarConversa(activeId, { pasta })
+            setMobileHeaderMenu(null)
+          }}
+          onCriarPasta={() => undefined}
+          onAnexarCaso={(client_id) => {
+            if (activeId) void atualizarConversa(activeId, { client_id })
+            setMobileHeaderMenu(null)
+          }}
+          onExcluir={() => {
+            if (activeId) void apagarConversa(activeId)
+            setMobileHeaderMenu(null)
+          }}
+          onClose={() => setMobileHeaderMenu(null)}
+        />
+      )}
 
       <ClientImportModal
         open={importOpen}

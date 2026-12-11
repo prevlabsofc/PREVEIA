@@ -130,7 +130,7 @@ export function MobileBottomNav({
   return (
     <>
       <nav
-        className="md:hidden fixed z-[55] left-3 right-3"
+        className="marple-mobile-bottom-nav md:hidden fixed z-[55] left-3 right-3"
         style={{
           bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
         }}
