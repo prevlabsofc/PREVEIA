@@ -1,12 +1,11 @@
 /**
  * Nome mostrado na equipe, chat e tarefas.
  *
- * Prioridade:
+ * Prioridade (schema real de produção — sem tabela profiles):
  * 1. display_name do membership (editável pelo CEO), se não for nome do escritório
- * 2. lawyers.nome → lawyers.name
- * 3. profiles.nome
- * 4. user_metadata.full_name
- * 5. e-mail
+ * 2. lawyers.name
+ * 3. auth.user_metadata.full_name
+ * 4. e-mail
  *
  * Nunca retorna "Membro" genérico.
  * Corrige o bug em que `lawyers.name` foi preenchido com o nome do escritório.
@@ -14,20 +13,18 @@
 
 export type NomeExibicaoInput = {
   display_name?: string | null
-  /** Coluna legada `lawyers.nome` quando existir. */
+  /** Alias legado — preferir `name` (coluna real: lawyers.name). */
   nome?: string | null
   name?: string | null
   email?: string | null
   office_name?: string | null
-  /** profiles.nome */
-  profile_nome?: string | null
   /** auth.user_metadata.full_name */
   full_name?: string | null
 }
 
-/** Nome civil no cadastro (`nome` ou `name`). */
+/** Nome civil no cadastro (`name`, com alias `nome`). */
 export function nomeCadastroLawyer(input: NomeExibicaoInput): string {
-  return limpar(input.nome) || limpar(input.name)
+  return limpar(input.name) || limpar(input.nome)
 }
 
 function limpar(v: string | null | undefined): string {
@@ -66,9 +63,8 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
   if (display && !pareceNomeEscritorio(display, office)) return display
 
   const candidatos = [
-    limpar(input.nome),
     limpar(input.name),
-    limpar(input.profile_nome),
+    limpar(input.nome),
     limpar(input.full_name),
   ]
   for (const c of candidatos) {
@@ -85,7 +81,7 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
 
 /**
  * Saudação do dashboard: primeiro nome do advogado + Dr./Dra. se houver sexo/tratamento.
- * Prioridade do nome: lawyers.nome → lawyers.name → profiles.nome → user_metadata.full_name.
+ * Prioridade: lawyers.name → user_metadata.full_name → e-mail.
  * Sem nome pessoal → "Olá". Nunca usa o nome do escritório.
  */
 function saudacaoSemEmoji(texto: string): string {
@@ -95,19 +91,14 @@ function saudacaoSemEmoji(texto: string): string {
 export type SaudacaoInput = NomeExibicaoInput & {
   sexo?: string | null
   tratamento?: string | null
-  /** auth.user_metadata.full_name / name */
-  full_name?: string | null
-  /** profiles.nome quando existir */
-  profile_nome?: string | null
 }
 
 /** Resolve o melhor nome pessoal disponível para saudação. */
 export function nomeParaSaudacao(input: SaudacaoInput): string {
   const office = limpar(input.office_name)
   const candidatos = [
-    limpar(input.nome),
     limpar(input.name),
-    limpar(input.profile_nome),
+    limpar(input.nome),
     limpar(input.full_name),
     limpar(input.display_name),
   ]

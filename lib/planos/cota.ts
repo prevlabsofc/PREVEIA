@@ -257,11 +257,28 @@ async function resolverContextoCota(
   }
 }
 
+function logCotaUsoErro(
+  etapa: string,
+  error: { message?: string; code?: string; details?: string; hint?: string } | null,
+  meta?: Record<string, unknown>,
+) {
+  if (!error) return
+  console.error('[cota] cota_uso erro:', {
+    etapa,
+    message: error.message,
+    code: error.code,
+    details: error.details,
+    hint: error.hint,
+    ...meta,
+  })
+}
+
 async function garantirUsoMensal(
   supabase: SupabaseClient,
   ctx: ContextoCota,
   periodo: string,
   userId: string,
+  throwOnError = false,
 ): Promise<UsoRow> {
   const zero: UsoRow = {
     peticoes: 0,
@@ -270,16 +287,33 @@ async function garantirUsoMensal(
     contratos_ia: 0,
   }
 
+  const colunasUso = 'peticoes, mensagens, anexos, contratos_ia' as const
+
   if (ctx.escopo === 'office') {
     if (!ctx.officeIdCota) return zero
 
-    const { data: existing } = await supabase
+    const { data: existing, error: selErr } = await supabase
       .from('cota_uso')
-      .select('peticoes, mensagens, anexos, contratos_ia')
+      .select(colunasUso)
       .eq('periodo', periodo)
       .eq('escopo', 'office')
       .eq('office_id', ctx.officeIdCota)
       .maybeSingle()
+
+    if (selErr) {
+      logCotaUsoErro('select office', selErr, {
+        periodo,
+        officeIdCota: ctx.officeIdCota,
+      })
+      if (throwOnError) {
+        throw Object.assign(new Error(selErr.message || 'Falha ao ler cota_uso'), {
+          code: selErr.code || 'cota_indisponivel',
+          codigo: 'consumo_indisponivel',
+          details: selErr.details,
+          hint: selErr.hint,
+        })
+      }
+    }
 
     if (existing) {
       return {
@@ -302,17 +336,27 @@ async function garantirUsoMensal(
         anexos: 0,
         contratos_ia: 0,
       })
-      .select('peticoes, mensagens, anexos, contratos_ia')
+      .select(colunasUso)
       .maybeSingle()
 
     if (error) {
-      const { data: again } = await supabase
+      logCotaUsoErro('insert office', error, {
+        periodo,
+        officeIdCota: ctx.officeIdCota,
+      })
+      const { data: again, error: againErr } = await supabase
         .from('cota_uso')
-        .select('peticoes, mensagens, anexos, contratos_ia')
+        .select(colunasUso)
         .eq('periodo', periodo)
         .eq('escopo', 'office')
         .eq('office_id', ctx.officeIdCota)
         .maybeSingle()
+      if (againErr) {
+        logCotaUsoErro('reselect office', againErr, {
+          periodo,
+          officeIdCota: ctx.officeIdCota,
+        })
+      }
       if (again) {
         return {
           peticoes: Number(again.peticoes) || 0,
@@ -320,6 +364,14 @@ async function garantirUsoMensal(
           anexos: Number(again.anexos) || 0,
           contratos_ia: Number(again.contratos_ia) || 0,
         }
+      }
+      if (throwOnError) {
+        throw Object.assign(new Error(error.message || 'Falha ao criar cota_uso'), {
+          code: error.code || 'cota_indisponivel',
+          codigo: 'consumo_indisponivel',
+          details: error.details,
+          hint: error.hint,
+        })
       }
     }
 
@@ -331,13 +383,25 @@ async function garantirUsoMensal(
     }
   }
 
-  const { data: existing } = await supabase
+  const { data: existing, error: selUserErr } = await supabase
     .from('cota_uso')
-    .select('peticoes, mensagens, anexos, contratos_ia')
+    .select(colunasUso)
     .eq('periodo', periodo)
     .eq('escopo', 'user')
     .eq('user_id', userId)
     .maybeSingle()
+
+  if (selUserErr) {
+    logCotaUsoErro('select user', selUserErr, { periodo, userId })
+    if (throwOnError) {
+      throw Object.assign(new Error(selUserErr.message || 'Falha ao ler cota_uso'), {
+        code: selUserErr.code || 'cota_indisponivel',
+        codigo: 'consumo_indisponivel',
+        details: selUserErr.details,
+        hint: selUserErr.hint,
+      })
+    }
+  }
 
   if (existing) {
     return {
@@ -360,17 +424,21 @@ async function garantirUsoMensal(
       anexos: 0,
       contratos_ia: 0,
     })
-    .select('peticoes, mensagens, anexos, contratos_ia')
+    .select(colunasUso)
     .maybeSingle()
 
   if (error) {
-    const { data: again } = await supabase
+    logCotaUsoErro('insert user', error, { periodo, userId })
+    const { data: again, error: againErr } = await supabase
       .from('cota_uso')
-      .select('peticoes, mensagens, anexos, contratos_ia')
+      .select(colunasUso)
       .eq('periodo', periodo)
       .eq('escopo', 'user')
       .eq('user_id', userId)
       .maybeSingle()
+    if (againErr) {
+      logCotaUsoErro('reselect user', againErr, { periodo, userId })
+    }
     if (again) {
       return {
         peticoes: Number(again.peticoes) || 0,
@@ -378,6 +446,14 @@ async function garantirUsoMensal(
         anexos: Number(again.anexos) || 0,
         contratos_ia: Number(again.contratos_ia) || 0,
       }
+    }
+    if (throwOnError) {
+      throw Object.assign(new Error(error.message || 'Falha ao criar cota_uso'), {
+        code: error.code || 'cota_indisponivel',
+        codigo: 'consumo_indisponivel',
+        details: error.details,
+        hint: error.hint,
+      })
     }
   }
 
@@ -570,7 +646,13 @@ export async function obterConsumoCota(opts: {
 
     const ctx = await resolverContextoCota(supabase, lawyer, opts.officeId)
     const periodo = periodoAtualYm()
-    const uso = await garantirUsoMensal(supabase, ctx, periodo, opts.userId)
+    const uso = await garantirUsoMensal(
+      supabase,
+      ctx,
+      periodo,
+      opts.userId,
+      Boolean(opts.throwOnError),
+    )
     const limites = limitesDoPlano(ctx.plan)
 
     // UI / resumo: petições do MÊS atual (cota_uso). Trial lifetime só no checarEConsumirCota.

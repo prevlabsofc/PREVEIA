@@ -1,6 +1,7 @@
 /**
  * GET /api/consumo — resumo de cotas do usuário logado (barra lateral + avisos).
  * Usa obterPerfilAdvogado + obterResumoCota (obterPlanoEfetivo via cota).
+ * Enterprise = "Uso ilimitado" (ilimitado: true).
  */
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
@@ -48,6 +49,28 @@ function motivoCurtoDeErro(err: Error & { codigo?: string; code?: string }): str
   return 'Consumo indisponível'
 }
 
+function logErroConsumo(contexto: string, err: unknown) {
+  const e = err as {
+    message?: string
+    code?: string
+    codigo?: string
+    details?: string
+    hint?: string
+    stack?: string
+    name?: string
+  }
+  console.error('[api/consumo] erro exato:', {
+    contexto,
+    name: e?.name,
+    message: e?.message,
+    code: e?.code,
+    codigo: e?.codigo,
+    details: e?.details,
+    hint: e?.hint,
+    stack: e?.stack?.split('\n').slice(0, 6).join('\n'),
+  })
+}
+
 export async function GET(req: Request) {
   const contexto = await sessaoComAcesso(req)
   if (!contexto) {
@@ -86,9 +109,12 @@ export async function GET(req: Request) {
     })
 
     if (!resumo) {
-      console.error('[api/consumo] resumo null', {
+      console.error('[api/consumo] resumo null após obterResumoCota', {
+        userId,
+        officeId: perfil.officeId,
         temOffice: Boolean(perfil.officeId),
         created: perfil.created,
+        planFallback: perfil.lawyer.plan,
       })
       const motivo = 'Plano não encontrado'
       return Response.json(
@@ -113,22 +139,29 @@ export async function GET(req: Request) {
       ilimitado,
       isSuperAdmin: resumo.isSuperAdmin || isSuperAdmin,
       plan: resumo.consumo.plan || plan,
-      planNome: resumo.planNome,
+      planNome: ilimitado ? 'Enterprise' : resumo.planNome,
       podeComprarPacote,
       pacotes: podeComprarPacote ? PACOTES_AVULSOS : null,
       officeId: perfil.officeId,
       officeNome: perfil.office?.nome || null,
+      // UI: "Uso ilimitado" quando enterprise / super admin
+      rotuloUso: ilimitado ? 'Uso ilimitado' : undefined,
     })
   } catch (e: unknown) {
+    logErroConsumo('GET catch', e)
     const normalized = normalizeAdminSupabaseError(e) as Error & {
       code?: string
       codigo?: string
+      details?: string
+      hint?: string
     }
-    console.error(
-      '[api/consumo] erro real:',
-      normalized.message,
-      normalized.codigo || normalized.code,
-    )
+    console.error('[api/consumo] erro normalizado:', {
+      message: normalized.message,
+      code: normalized.code,
+      codigo: normalized.codigo,
+      details: (normalized as { details?: string }).details,
+      hint: (normalized as { hint?: string }).hint,
+    })
     const motivo = motivoCurtoDeErro(normalized)
     return Response.json(
       {

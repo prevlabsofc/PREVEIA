@@ -174,14 +174,34 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
     void refreshOffices()
   }, [refreshOffices])
 
-  const setSelectedOfficeId = useCallback((id: string) => {
-    setSelectedOfficeIdState(id)
-    try {
-      localStorage.setItem(OFFICE_STORAGE_KEY, id)
-    } catch {
-      /* ignore */
-    }
-  }, [])
+  const setSelectedOfficeId = useCallback(
+    (id: string) => {
+      setSelectedOfficeIdState(id)
+      try {
+        localStorage.setItem(OFFICE_STORAGE_KEY, id)
+      } catch {
+        /* ignore */
+      }
+
+      // Persiste escritório ativo no perfil (lawyers.office_id) e recarrega dados
+      // via officeIds nos consumidores. Modo "Todos" não altera lawyers.office_id.
+      if (isAllOfficesSelection(id)) return
+      void (async () => {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser()
+        if (!user) return
+        const office = accessible.find((o) => o.id === id)
+        const patch: { office_id: string; office_name?: string } = { office_id: id }
+        if (office?.nome) patch.office_name = office.nome
+        const { error } = await supabase.from('lawyers').update(patch).eq('id', user.id)
+        if (error) {
+          console.warn('[office-scope] update lawyers.office_id:', error.message)
+        }
+      })()
+    },
+    [accessible],
+  )
 
   const isMatrizGestor = useMemo(
     () => accessible.some((o) => o.is_matriz_gestor),

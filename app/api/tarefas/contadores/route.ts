@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic'
 /**
  * GET /api/tarefas/contadores?periodo_dias=30
  * Retorna por membro: tarefas concluídas + petições geradas no período.
+ * Responsáveis vêm de task_assignees (não de assignee_id / coluna inexistente).
  */
 export async function GET(req: Request) {
   const sessao = await sessaoDaRequisicao(req)
@@ -40,14 +41,13 @@ export async function GET(req: Request) {
   const podeVerTodas = usuarioPode(perms, 'view_all_tasks')
   const idsEscopo = podeVerTodas ? ids : [sessao.user.id]
 
-  const [{ data: tasks }, { data: docs }] = await Promise.all([
+  const [{ data: tasksConcluidas }, { data: docs }] = await Promise.all([
     sessao.supabase
       .from('tasks')
-      .select('responsavel_id, concluida_em, status')
+      .select('id, concluida_em, status')
       .eq('office_id', perms.officeId)
       .eq('status', 'concluida')
-      .gte('concluida_em', desdeIso)
-      .in('responsavel_id', idsEscopo),
+      .gte('concluida_em', desdeIso),
     sessao.supabase
       .from('documents')
       .select('lawyer_id, created_at')
@@ -55,13 +55,31 @@ export async function GET(req: Request) {
       .gte('created_at', desdeIso),
   ])
 
+  const taskIds = (tasksConcluidas || []).map((t) => t.id as string).filter(Boolean)
+  const assigneesByLawyer = new Map<string, number>()
+  for (const id of idsEscopo) assigneesByLawyer.set(id, 0)
+
+  if (taskIds.length > 0) {
+    const { data: asgn } = await sessao.supabase
+      .from('task_assignees')
+      .select('task_id, lawyer_id')
+      .in('task_id', taskIds)
+      .in('lawyer_id', idsEscopo)
+
+    for (const a of asgn || []) {
+      const lid = a.lawyer_id as string
+      if (assigneesByLawyer.has(lid)) {
+        assigneesByLawyer.set(lid, (assigneesByLawyer.get(lid) || 0) + 1)
+      }
+    }
+  }
+
   const map = new Map<string, { tarefasConcluidas: number; peticoes: number }>()
   for (const id of idsEscopo) {
-    map.set(id, { tarefasConcluidas: 0, peticoes: 0 })
-  }
-  for (const t of tasks || []) {
-    const s = map.get(t.responsavel_id as string)
-    if (s) s.tarefasConcluidas += 1
+    map.set(id, {
+      tarefasConcluidas: assigneesByLawyer.get(id) || 0,
+      peticoes: 0,
+    })
   }
   for (const d of docs || []) {
     const s = map.get(d.lawyer_id as string)

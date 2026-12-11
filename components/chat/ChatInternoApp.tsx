@@ -50,6 +50,7 @@ import {
 import {
   erroChatGrupo,
   rpcApagarConversa,
+  rpcAbrirConversaPessoal,
   rpcCriarGrupo,
   rpcSetSilenciada,
   silenciadaAteDeOpcao,
@@ -219,7 +220,7 @@ export function ChatInternoApp() {
   const [meName, setMeName] = useState('')
   const [officeId, setOfficeId] = useState<string | null>(null)
   const [team, setTeam] = useState<OfficeMemberUI[]>([])
-  /** lawyer_ids que são offices.owner_id no escopo (fonte da verdade do CEO). */
+  /** Só offices.owner_id do escritório atual é CEO/Dono no chat. */
   const [ownerIds, setOwnerIds] = useState<Set<string>>(() => new Set())
   const [conversas, setConversas] = useState<ConversationWithDetails[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -306,6 +307,7 @@ export function ChatInternoApp() {
   const cargoDe = useCallback(
     (userId: string, fallback?: string | null) => {
       const t = team.find((x) => x.id === userId)
+      // Só owner_id do escritório (não role='dono' legado / cargo com nome CEO)
       return (
         cargoExibicaoMembro({
           roleNome: t?.roleNome,
@@ -356,17 +358,10 @@ export function ChatInternoApp() {
         )
       )
       if (missingIds.length > 0) {
-        const [{ data: laws }, { data: profiles }] = await Promise.all([
-          supabase
-            .from('lawyers')
-            .select('id, name, email, logo_url, selfie_url, office_name, office_role')
-            .in('id', missingIds),
-          supabase.from('profiles').select('id, nome').in('id', missingIds),
-        ])
-        const profileById = new Map<string, string>()
-        for (const p of profiles || []) {
-          if (p?.id && p?.nome) profileById.set(p.id as string, String(p.nome))
-        }
+        const { data: laws } = await supabase
+          .from('lawyers')
+          .select('id, name, email, logo_url, selfie_url, office_name, office_role')
+          .in('id', missingIds)
         for (const l of laws || []) {
           const lid = l.id as string
           const isDono = ownerIds.has(lid)
@@ -374,7 +369,6 @@ export function ChatInternoApp() {
             name: l.name,
             email: l.email,
             office_name: l.office_name,
-            profile_nome: profileById.get(lid) || null,
           })
           teamMap.set(lid, {
             id: lid,
@@ -602,38 +596,26 @@ export function ChatInternoApp() {
         return existente.id
       }
 
-      const { data: criada, error } = await supabase
-        .from('chat_conversations')
-        .insert({
-          office_id: oid,
-          type: 'private',
-          name: null,
-          created_by: userId,
-        })
-        .select()
-        .single()
-      chatResult({ data: criada, error }, 'chat_conversations', 'insert')
-
-      if (error || !criada) {
+      // Só via RPC SECURITY DEFINER (insert ... returning falha na policy SELECT)
+      const { id, error } = await rpcAbrirConversaPessoal(supabase, outroId)
+      if (error || !id) {
         setErro(traduzirErro(error, 'Não foi possível abrir a conversa pessoal.'))
         return null
       }
 
-      const memRes = await supabase.from('chat_conversation_members').insert([
-        { conversation_id: criada.id, user_id: userId, role: 'member' },
-        { conversation_id: criada.id, user_id: outroId, role: 'member' },
-      ])
-      chatResult(memRes, 'chat_conversation_members', 'insert')
-      if (memRes.error) {
-        setErro(traduzirErro(memRes.error, 'Não foi possível adicionar participantes.'))
-        return null
-      }
+      // Após criar, SELECT já passa (usuário é membro)
+      const buscada = await supabase
+        .from('chat_conversations')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle()
+      chatResult(buscada, 'chat_conversations', 'select')
 
       await recarregarConversas(userId, oid, teamList)
-      setActiveId(criada.id as string)
+      setActiveId(id)
       setMobileShowChat(true)
       setInfoOpen(false)
-      return criada.id as string
+      return id
     },
     [supabase, recarregarConversas]
   )
@@ -678,59 +660,17 @@ export function ChatInternoApp() {
         description: grupoDesc.trim() || null,
       })
       if (error || !id) {
-        // Fallback sem RPC (migration ainda não aplicada): insert direto
-        if (error && (error.code === 'PGRST202' || String(error.message || '').includes('chat_create_group'))) {
-          const { data: criada, error: insErr } = await supabase
-            .from('chat_conversations')
-            .insert({
-              office_id: officeId,
-              type: 'group',
-              name: nome,
-              description: grupoDesc.trim() || null,
-              photo_url: photoUrl,
-              created_by: meId,
-            })
-            .select()
-            .single()
-          chatResult({ data: criada, error: insErr }, 'chat_conversations', 'insert')
-          if (insErr || !criada) {
-            setErroGrupo(erroChatGrupo(insErr, 'Não foi possível criar o grupo.'))
-            return
-          }
-          const membros = Array.from(new Set([meId, ...grupoMembros]))
-          const memRes = await supabase.from('chat_conversation_members').insert(
-            membros.map((user_id) => ({
-              conversation_id: criada.id,
-              user_id,
-              role: user_id === meId ? 'admin' : 'member',
-            }))
-          )
-          chatResult(memRes, 'chat_conversation_members', 'insert')
-          if (memRes.error) {
-            setErroGrupo(erroChatGrupo(memRes.error, 'Grupo criado, mas falhou ao adicionar membros.'))
-            return
-          }
-          chatResult(
-            await supabase.from('chat_messages').insert({
-              conversation_id: criada.id,
-              sender_id: meId,
-              sender_name: meName,
-              content: `${meName} criou o grupo`,
-              message_type: 'system',
-            }),
-            'chat_messages',
-            'insert'
-          )
-          await recarregarConversas(meId, officeId, team)
-          setActiveId(criada.id as string)
-        } else {
-          setErroGrupo(erroChatGrupo(error, 'Não foi possível criar o grupo.'))
-          return
-        }
-      } else {
-        await recarregarConversas(meId, officeId, team)
-        setActiveId(id)
+        setErroGrupo(erroChatGrupo(error, 'Não foi possível criar o grupo.'))
+        return
       }
+      // Após criar via RPC, SELECT já passa (criador é admin/membro)
+      chatResult(
+        await supabase.from('chat_conversations').select('*').eq('id', id).maybeSingle(),
+        'chat_conversations',
+        'select'
+      )
+      await recarregarConversas(meId, officeId, team)
+      setActiveId(id)
       setMobileShowChat(true)
       resetWizardGrupo()
       setCriandoGrupo(false)
@@ -743,7 +683,6 @@ export function ChatInternoApp() {
     }
   }, [
     meId,
-    meName,
     officeId,
     grupoNome,
     grupoDesc,
@@ -880,11 +819,14 @@ export function ChatInternoApp() {
         .from('offices')
         .select('id, nome, owner_id')
         .in('id', scopeIds)
-      const owners = new Set(
-        (officesScope || [])
-          .map((o) => o.owner_id as string | null)
-          .filter(Boolean) as string[]
-      )
+      const byOffice = new Map<string, string>()
+      for (const o of officesScope || []) {
+        if (o?.id && o?.owner_id) byOffice.set(o.id as string, o.owner_id as string)
+      }
+      // Fonte da verdade: apenas owner_id do escritório atual (não role/cargo legado)
+      const currentOwner = byOffice.get(oid) || null
+      const owners = new Set<string>()
+      if (currentOwner) owners.add(currentOwner)
       if (!cancelado) setOwnerIds(owners)
 
       // Mesma fonte de membros que Minha Equipe (+ sub-escritórios)
@@ -896,37 +838,15 @@ export function ChatInternoApp() {
         selfie_url: string | null
         email: string | null
         name: string | null
-        nome?: string | null
       }[] = []
       if (ids.length) {
-        const withNome = await supabase
+        const logosRes = await supabase
           .from('lawyers')
-          .select('id, logo_url, selfie_url, email, name, nome')
+          .select('id, logo_url, selfie_url, email, name')
           .in('id', ids)
-        if (withNome.error) {
-          const semNome = await supabase
-            .from('lawyers')
-            .select('id, logo_url, selfie_url, email, name')
-            .in('id', ids)
-          logos = (semNome.data || []) as typeof logos
-        } else {
-          logos = (withNome.data || []) as typeof logos
-        }
+        logos = (logosRes.data || []) as typeof logos
       }
       const logoById = new Map(logos.map((l) => [l.id, l]))
-
-      const profileNomeById = new Map<string, string>()
-      if (ids.length > 0) {
-        const { data: profiles, error: profilesErr } = await supabase
-          .from('profiles')
-          .select('id, nome')
-          .in('id', ids)
-        if (!profilesErr) {
-          for (const p of profiles || []) {
-            if (p?.id && p?.nome) profileNomeById.set(p.id as string, String(p.nome))
-          }
-        }
-      }
 
       // Reforço: cargos reais de office_members + office_roles do escopo
       const { data: memRows } = await supabase
@@ -975,26 +895,29 @@ export function ChatInternoApp() {
         const mem = memById.get(m.id)
         const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
         const membershipRole = (mem?.role as string) || m.office_role
-        const isDono = owners.has(m.id)
+        // Só offices.owner_id do escritório atual — nunca role='dono' legado
+        const isDono = currentOwner !== null && currentOwner === m.id
         const roleNome = cargoExibicaoMembro({
           roleNome: role?.nome || m.role_nome,
           membershipRole,
           isDono,
         })
-        // Nome: lawyers.nome → lawyers.name → profiles.nome → full_name; e-mail só se não houver nome
+        // Nome: lawyers.name → full_name → e-mail
         const nomeReal = nomeExibicao({
           display_name: mem?.display_name || m.display_name,
-          nome: extra?.nome || null,
           name: extra?.name || m.name,
           email: extra?.email,
           office_name: officeNomeExibicao,
-          profile_nome: profileNomeById.get(m.id) || null,
           full_name: m.id === user.id ? meuFullName : null,
         })
         return {
           id: m.id,
           name: nomeReal,
-          cargo: isDono ? 'dono' : mem?.role || m.office_role || null,
+          cargo: isDono
+            ? 'dono'
+            : mem?.role === 'dono'
+              ? 'advogado'
+              : mem?.role || m.office_role || null,
           roleNome: roleNome || null,
           roleCor: role?.cor || m.role_cor || null,
           logo_url: extra?.selfie_url || extra?.logo_url || null,
@@ -1206,22 +1129,13 @@ export function ChatInternoApp() {
           void (async () => {
             const membros = await carregarMembrosEscritorio(supabase, meId, scopeOfficeIds)
             const ids = membros.map((m) => m.id)
-            const [{ data: logos }, { data: profiles }] = await Promise.all([
-              ids.length
-                ? supabase
-                    .from('lawyers')
-                    .select('id, logo_url, selfie_url, email, name')
-                    .in('id', ids)
-                : Promise.resolve({ data: [] as { id: string; logo_url: string | null; selfie_url: string | null; email: string | null; name: string | null }[] }),
-              ids.length
-                ? supabase.from('profiles').select('id, nome').in('id', ids)
-                : Promise.resolve({ data: [] as { id: string; nome: string | null }[] }),
-            ])
+            const { data: logos } = ids.length
+              ? await supabase
+                  .from('lawyers')
+                  .select('id, logo_url, selfie_url, email, name')
+                  .in('id', ids)
+              : { data: [] as { id: string; logo_url: string | null; selfie_url: string | null; email: string | null; name: string | null }[] }
             const logoById = new Map((logos || []).map((l) => [l.id as string, l]))
-            const profileNomeById = new Map<string, string>()
-            for (const p of profiles || []) {
-              if (p?.id && p?.nome) profileNomeById.set(p.id as string, String(p.nome))
-            }
             const officeNomeExibicao = currentOffice?.nome || null
             const teamList: OfficeMemberUI[] = membros.map((m) => {
               const extra = logoById.get(m.id)
@@ -1232,7 +1146,6 @@ export function ChatInternoApp() {
                   name: extra?.name || m.name,
                   email: extra?.email,
                   office_name: officeNomeExibicao,
-                  profile_nome: profileNomeById.get(m.id) || null,
                 }),
                 cargo: m.office_role || null,
                 roleNome: m.role_nome || null,

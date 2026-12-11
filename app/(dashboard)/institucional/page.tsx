@@ -290,7 +290,7 @@ export default function InstitucionalPage() {
         (typeof meta.name === 'string' && meta.name.trim()) ||
         null
 
-      const [{ data: lawyers }, { data: oabs }, profilesRes] = await Promise.all([
+      const [{ data: lawyers }, { data: oabs }] = await Promise.all([
         supabase
           .from('lawyers')
           .select(
@@ -301,14 +301,7 @@ export default function InstitucionalPage() {
           .from('lawyer_oabs')
           .select('lawyer_id, numero, uf, is_principal')
           .in('lawyer_id', lawyerIds),
-        supabase.from('profiles').select('id, nome').in('id', lawyerIds),
       ])
-      const profileNomeById = new Map<string, string>()
-      if (!profilesRes.error) {
-        for (const p of profilesRes.data || []) {
-          if (p?.id && p?.nome) profileNomeById.set(p.id as string, String(p.nome))
-        }
-      }
       const byId = new Map((lawyers || []).map((l) => [l.id, l]))
       const oabsByLawyer = new Map<string, { numero: string; uf: string; principal?: boolean }[]>()
       for (const o of oabs || []) {
@@ -327,11 +320,9 @@ export default function InstitucionalPage() {
         const isDonoMem = m.role === 'dono'
         const display = nomeExibicao({
           display_name: m.display_name,
-          nome: (l as { nome?: string | null } | undefined)?.nome,
           name: l?.name,
           email: l?.email,
           office_name: office?.nome || l?.office_name,
-          profile_nome: profileNomeById.get(m.lawyer_id) || null,
           full_name: m.lawyer_id === user.id ? meuFullName : null,
         })
         // Só o dono é "CEO / Dono". Demais: cargo real (não-sistema) ou "Advogado".

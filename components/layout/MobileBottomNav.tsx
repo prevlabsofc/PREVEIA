@@ -91,7 +91,6 @@ export function MobileBottomNav({
 
   const maisItems = useMemo(() => {
     const raw = [
-      { href: '/institucional', icon: Building2, label: 'Institucional' },
       { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
       { href: '/tarefas', icon: CheckSquare, label: 'Tarefas', badge: tarefasAbertas },
       { href: '/chat', icon: MessageSquare, label: 'Chat Interno', badge: chatNaoLidas },
@@ -105,6 +104,7 @@ export function MobileBottomNav({
       { href: '/contratos', icon: FileText, label: 'Contratos' },
       { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
       { href: '/assinatura', icon: CreditCard, label: 'Planos' },
+      { href: '/institucional', icon: Building2, label: 'Institucional' },
       { href: '/configuracoes', icon: Settings, label: 'Configurações' },
     ]
     return filtrarPorModulos(raw, modulosAtivos)
@@ -410,18 +410,29 @@ export function useMobileNavBadges() {
       } = await badgesSupabase.auth.getUser()
       if (!user || cancelled) return
 
-      const [{ count }, { data: chatTotal }] = await Promise.all([
+      const [{ data: asgn }, { data: chatTotal }] = await Promise.all([
         badgesSupabase
-          .from('tasks')
-          .select('id', { count: 'exact', head: true })
-          .eq('assignee_id', user.id)
-          .neq('status', 'concluida')
-          .neq('status', 'cancelada'),
+          .from('task_assignees')
+          .select('task_id')
+          .eq('lawyer_id', user.id),
         badgesSupabase.rpc('chat_unread_total'),
       ])
 
+      const taskIds = Array.from(
+        new Set((asgn || []).map((a) => a.task_id as string).filter(Boolean)),
+      )
+      let abertas = 0
+      if (taskIds.length > 0) {
+        const { count } = await badgesSupabase
+          .from('tasks')
+          .select('id', { count: 'exact', head: true })
+          .in('id', taskIds)
+          .neq('status', 'concluida')
+        abertas = typeof count === 'number' ? count : 0
+      }
+
       if (cancelled) return
-      setTarefasAbertas(typeof count === 'number' ? count : 0)
+      setTarefasAbertas(abertas)
       setChatNaoLidas(typeof chatTotal === 'number' ? chatTotal : 0)
     }
     void load()

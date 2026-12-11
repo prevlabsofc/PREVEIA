@@ -2,9 +2,21 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { LogOut, Moon, Settings, Sun, UserRound } from 'lucide-react'
+import {
+  CreditCard,
+  Headphones,
+  LogOut,
+  Moon,
+  Settings,
+  Sparkles,
+  Sun,
+  UserRound,
+  X,
+} from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import { pedirTutorialNovamente } from '@/lib/tutorial'
 import {
   THEME_MENU_OPTIONS,
   themeMenuLabel,
@@ -21,10 +33,23 @@ type Props = {
   themePref: ThemePreference
   onThemeChange: (pref: ThemePreference) => void
   onSignOut: () => void | Promise<void>
+  onOpenSupport?: () => void
   /** 'header' = canto superior; 'sidebar' = rodapé do menu */
   variant?: 'header' | 'sidebar'
   collapsed?: boolean
   roleLabel?: string
+}
+
+function useIsMobileMd() {
+  const [mobile, setMobile] = useState(false)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const apply = () => setMobile(mq.matches)
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [])
+  return mobile
 }
 
 export function UserAvatarMenu({
@@ -37,12 +62,15 @@ export function UserAvatarMenu({
   themePref,
   onThemeChange,
   onSignOut,
+  onOpenSupport,
   variant = 'header',
   collapsed = false,
   roleLabel = 'Advogado',
 }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const reduce = useReducedMotion()
+  const isMobile = useIsMobileMd()
   const { currentOffice, accessible, selectedOfficeId } = useOfficeScope()
 
   const escritorioAtual =
@@ -51,16 +79,29 @@ export function UserAvatarMenu({
     accessible[0]?.nome ||
     'Pessoal'
 
+  const useSheet = variant === 'header' && isMobile
+
   useEscapeKey(open, () => setOpen(false))
 
   useEffect(() => {
-    if (!open) return
+    if (!open || useSheet) return
     function onDoc(e: MouseEvent) {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
-  }, [open])
+  }, [open, useSheet])
+
+  useEffect(() => {
+    if (!open || !useSheet) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [open, useSheet])
+
+  const close = () => setOpen(false)
 
   const avatarBtn = (
     <button
@@ -98,20 +139,16 @@ export function UserAvatarMenu({
     </button>
   )
 
-  const menu = open && (
-    <div
-      className={`absolute z-50 w-64 rounded-2xl p-4 max-h-[calc(100vh-7rem)] overflow-y-auto ${
-        variant === 'sidebar' ? 'left-0 bottom-14' : 'right-0 top-12'
-      }`}
-      style={{
-        background: isLight ? '#FFFFFF' : '#141410',
-        border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
-        boxShadow: isLight
-          ? '0 10px 30px rgba(0,0,0,0.10)'
-          : '0 12px 40px rgba(0,0,0,0.6)',
-      }}
-      role="menu"
-    >
+  const itemCls =
+    'flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(212,175,55,0.25)] hover:bg-[rgba(212,175,55,0.08)]'
+  const itemColor = isLight ? '#374151' : '#aaa'
+  const muted = isLight ? '#6B7280' : '#666'
+  const title = isLight ? '#1E1E1E' : '#fff'
+  const sheetBg = isLight ? '#FBF7EE' : '#0F1115'
+  const sheetCard = isLight ? '#FFFFFF' : '#16181D'
+
+  const menuBody = (
+    <>
       <div
         className="flex items-center gap-3 mb-3 pb-3"
         style={{ borderBottom: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
@@ -132,10 +169,10 @@ export function UserAvatarMenu({
           )}
         </div>
         <div className="min-w-0">
-          <div className="text-sm font-bold truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+          <div className="text-sm font-bold truncate" style={{ color: title }}>
             {name || 'Advogado'}
           </div>
-          <div className="text-[10px] truncate" style={{ color: isLight ? '#6B7280' : '#666' }}>
+          <div className="text-[10px] truncate" style={{ color: muted }}>
             {email || '—'}
           </div>
         </div>
@@ -143,8 +180,8 @@ export function UserAvatarMenu({
 
       <div className="space-y-1 text-xs mb-3">
         <div className="flex justify-between gap-2">
-          <span style={{ color: isLight ? '#6B7280' : '#666' }}>Escritório</span>
-          <span className="truncate text-right" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+          <span style={{ color: muted }}>Escritório</span>
+          <span className="truncate text-right" style={{ color: title }}>
             {escritorioAtual}
           </span>
         </div>
@@ -156,12 +193,30 @@ export function UserAvatarMenu({
       >
         <Link
           href="/configuracoes?tab=pessoal"
-          onClick={() => setOpen(false)}
-          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(212,175,55,0.25)] hover:bg-[rgba(212,175,55,0.08)]"
-          style={{ color: isLight ? '#374151' : '#aaa' }}
+          onClick={close}
+          className={itemCls}
+          style={{ color: itemColor }}
           role="menuitem"
         >
           <UserRound size={14} /> Meu perfil
+        </Link>
+        <Link
+          href="/configuracoes"
+          onClick={close}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <Settings size={14} /> Configurações
+        </Link>
+        <Link
+          href="/assinatura"
+          onClick={close}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <CreditCard size={14} /> Planos e assinatura
         </Link>
 
         <div
@@ -175,9 +230,9 @@ export function UserAvatarMenu({
             key={opt.id}
             type="button"
             onClick={() => onThemeChange(opt.id)}
-            className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(212,175,55,0.25)] hover:bg-[rgba(212,175,55,0.08)]"
+            className={itemCls}
             style={{
-              color: themePref === opt.id ? '#D4AF37' : isLight ? '#374151' : '#aaa',
+              color: themePref === opt.id ? '#D4AF37' : itemColor,
               background: themePref === opt.id ? 'rgba(212,175,55,0.08)' : 'transparent',
             }}
             role="menuitem"
@@ -192,12 +247,38 @@ export function UserAvatarMenu({
             {opt.label}
           </button>
         ))}
+
+        <button
+          type="button"
+          onClick={() => {
+            close()
+            pedirTutorialNovamente()
+          }}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <Sparkles size={14} /> Ver tutorial
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            close()
+            onOpenSupport?.()
+          }}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <Headphones size={14} /> Suporte
+        </button>
       </div>
 
       <button
         type="button"
         onClick={async () => {
-          setOpen(false)
+          close()
           await onSignOut()
         }}
         className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs transition-colors duration-200 border border-transparent hover:border-[rgba(239,68,68,0.25)] hover:bg-red-500/10"
@@ -206,7 +287,97 @@ export function UserAvatarMenu({
       >
         <LogOut size={14} /> Sair
       </button>
+    </>
+  )
+
+  const desktopMenu = open && !useSheet && (
+    <div
+      className={`absolute z-[80] w-64 rounded-2xl p-4 max-h-[calc(100vh-7rem)] overflow-y-auto ${
+        variant === 'sidebar' ? 'left-0 bottom-14' : 'right-0 top-12'
+      }`}
+      style={{
+        background: isLight ? '#FFFFFF' : '#141410',
+        border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
+        boxShadow: isLight
+          ? '0 10px 30px rgba(0,0,0,0.10)'
+          : '0 12px 40px rgba(0,0,0,0.6)',
+      }}
+      role="menu"
+    >
+      {menuBody}
     </div>
+  )
+
+  const mobileSheet = (
+    <AnimatePresence>
+      {open && useSheet && (
+        <>
+          <motion.button
+            type="button"
+            aria-label="Fechar"
+            className="md:hidden fixed inset-0 z-[60]"
+            style={{ background: 'rgba(0,0,0,0.45)' }}
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={close}
+          />
+          <motion.div
+            className="md:hidden fixed inset-x-0 bottom-0 z-[61] rounded-t-3xl overflow-hidden"
+            style={{
+              background: sheetBg,
+              maxHeight: 'min(78dvh, 640px)',
+              paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+            }}
+            initial={reduce ? false : { y: '100%' }}
+            animate={{ y: 0 }}
+            exit={reduce ? undefined : { y: '100%' }}
+            transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu do perfil"
+          >
+            <div className="flex items-center justify-between px-5 pt-4 pb-2">
+              <div>
+                <div
+                  className="mx-auto mb-3 h-1 w-10 rounded-full"
+                  style={{
+                    background: isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.15)',
+                  }}
+                />
+                <h2 className="text-base font-bold" style={{ color: title }}>
+                  Conta
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={close}
+                className="w-9 h-9 rounded-full flex items-center justify-center"
+                style={{
+                  color: muted,
+                  background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+                }}
+                aria-label="Fechar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div
+              className="px-4 pb-4 overflow-y-auto rounded-2xl mx-3 mb-3 p-3"
+              style={{
+                maxHeight: 'calc(min(78dvh, 640px) - 4rem)',
+                background: sheetCard,
+                border: isLight
+                  ? '1px solid rgba(0,0,0,0.05)'
+                  : '1px solid rgba(255,255,255,0.06)',
+              }}
+            >
+              {menuBody}
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   )
 
   if (variant === 'sidebar') {
@@ -234,7 +405,7 @@ export function UserAvatarMenu({
             </div>
           </button>
         )}
-        {menu}
+        {desktopMenu}
       </div>
     )
   }
@@ -242,7 +413,8 @@ export function UserAvatarMenu({
   return (
     <div className="relative" ref={rootRef}>
       {avatarBtn}
-      {menu}
+      {desktopMenu}
+      {mobileSheet}
     </div>
   )
 }

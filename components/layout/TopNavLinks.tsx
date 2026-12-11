@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown } from 'lucide-react'
 import { OfficeSelector } from '@/components/office/OfficeSelector'
+import { useEscapeKey } from '@/lib/use-escape-key'
 
 export type TopNavItem = {
   href: string
@@ -29,13 +30,16 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
   const [maisOpen, setMaisOpen] = useState(false)
   const maisRef = useRef<HTMLDivElement>(null)
 
+  useEscapeKey(maisOpen, () => setMaisOpen(false))
+
   useEffect(() => {
+    if (!maisOpen) return
     function onDoc(e: MouseEvent) {
       if (!maisRef.current?.contains(e.target as Node)) setMaisOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
-  }, [])
+  }, [maisOpen])
 
   useLayoutEffect(() => {
     const wrap = wrapRef.current
@@ -95,7 +99,9 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
   return (
     <nav
       ref={wrapRef}
-      className="marple-top-nav hidden md:flex items-center gap-1 flex-1 min-w-0 overflow-hidden"
+      className={`marple-top-nav hidden md:flex items-center gap-1 flex-1 min-w-0 ${
+        maisOpen ? 'overflow-visible' : 'overflow-hidden'
+      }`}
       aria-label="Menu principal"
     >
       <div
@@ -163,7 +169,7 @@ export function TopNavLinks({ items, pathname, isLight }: Props) {
           {maisOpen && (
             <div
               role="menu"
-              className="absolute left-0 top-full mt-2 z-50 min-w-[180px] rounded-2xl py-2 shadow-xl"
+              className="absolute left-0 top-full mt-2 z-[80] min-w-[200px] max-h-[min(70vh,420px)] overflow-y-auto rounded-2xl py-2 shadow-xl"
               style={{
                 background: isLight ? '#FFFFFF' : 'rgba(24,22,16,0.98)',
                 border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)',

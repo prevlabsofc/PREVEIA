@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { Building2, Check, ChevronDown } from 'lucide-react'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { ALL_OFFICES_ID, pageSupportsAllOffices } from '@/lib/office-scope'
+import { useEscapeKey } from '@/lib/use-escape-key'
 
 export function OfficeSelector({
   isLight,
@@ -27,13 +28,16 @@ export function OfficeSelector({
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
+  useEscapeKey(open, () => setOpen(false))
+
   useEffect(() => {
+    if (!open) return
     function onDoc(e: MouseEvent) {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
-  }, [])
+  }, [open])
 
   // Fora das páginas com "Todos", força um office concreto se estava em all
   useEffect(() => {
@@ -92,7 +96,7 @@ export function OfficeSelector({
 
       {open && (
         <div
-          className="absolute left-0 top-full mt-2 z-50 min-w-[240px] max-w-[320px] rounded-2xl py-2 shadow-xl"
+          className="absolute left-0 top-full mt-2 z-[80] min-w-[240px] max-w-[320px] max-h-[min(70vh,420px)] overflow-y-auto rounded-2xl py-2 shadow-xl"
           style={{
             background: isLight ? '#FFFFFF' : 'rgba(24,22,16,0.98)',
             border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)',

@@ -56,7 +56,6 @@ import { getIsSuperAdmin } from '@/lib/auth/super-admin'
 import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { TUTORIAL_EVENT } from '@/lib/tutorial'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
-import { OfficeSelector } from '@/components/office/OfficeSelector'
 import { TopNavLinks } from '@/components/layout/TopNavLinks'
 import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
@@ -726,6 +725,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/agentes', label: 'Petição', tour: 'peticao' },
       { href: '/clientes', label: 'Clientes', tour: 'clientes' },
       { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
+      // Itens secundários — normalmente caem em "Mais ▾"
+      { href: '/equipe', label: 'Minha Equipe' },
+      { href: '/tarefas', label: 'Tarefas' },
+      { href: '/chat', label: 'Chat Interno' },
+      ...(verControladoria
+        ? [{ href: '/controladoria', label: 'Controladoria' }]
+        : []),
+      ...(verFinanceiro
+        ? [{ href: '/financeiro', label: 'Financeiro' }]
+        : []),
+      { href: '/documentos', label: 'Documentos' },
+      { href: '/modelos', label: 'Modelos' },
+      { href: '/processos', label: 'Processos' },
+      { href: '/prazos', label: 'Prazos' },
+      { href: '/contratos', label: 'Contratos' },
+      { href: '/jurisprudencia', label: 'Jurisprudência' },
+      { href: '/assinatura', label: 'Planos' },
     ],
     modulosAtivos
   )
@@ -893,6 +909,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           themePref={themePref}
           onThemeChange={(pref) => void persistThemePreference(pref)}
           roleLabel={isAdmin ? 'Administrador' : 'Advogado'}
+          onOpenSupport={() => setSupportOpen(true)}
           onSignOut={async () => {
             await supabase.auth.signOut()
             router.push('/login')
@@ -912,7 +929,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* TOP NAV fixo + safe-area — sem espaço vazio acima; fundo sólido */}
         <header className="marple-dashboard-header flex items-center gap-2 sm:gap-3 px-3 sm:px-4 md:px-6 h-16 flex-shrink-0">
           <div
-            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-2.5 sm:px-3 md:px-5 h-14 rounded-2xl overflow-hidden"
+            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-2.5 sm:px-3 md:px-5 h-14 rounded-2xl overflow-visible"
             style={{
               background: isLight ? '#FFFFFF' : '#14120C',
               border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.1)',
@@ -953,10 +970,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
             <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
             <TopNavLinks items={topNav} pathname={pathname} isLight={isLight} />
-            <div className="hidden md:flex lg:hidden flex-shrink-0">
-              <OfficeSelector isLight={isLight} compactBelow="xl" />
-            </div>
-            <div className="flex items-center gap-2 ml-auto relative">
+            <div className="flex items-center gap-2 ml-auto relative flex-shrink-0">
               {showSearch && (
                 <div className="absolute right-0 top-12 w-80 z-50">
                   <input
@@ -1083,6 +1097,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
                 themePref={themePref}
                 onThemeChange={(pref) => void persistThemePreference(pref)}
+                onOpenSupport={() => setSupportOpen(true)}
                 onSignOut={async () => {
                   await supabase.auth.signOut()
                   router.push('/login')

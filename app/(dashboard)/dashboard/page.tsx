@@ -117,25 +117,48 @@ export default function Dashboard() {
         null
       setAuthFullName(fullName)
 
-      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+      // Schema produção: lawyers.id = auth.users.id; nome em lawyers.name (sem profiles)
+      const { data: l, error: lawyerErr } = await supabase
+        .from('lawyers')
+        .select('*')
+        .eq('id', user.id)
+        .single()
+      if (lawyerErr) {
+        console.warn('[dashboard] lawyers:', lawyerErr.message)
+      }
 
       let office: Record<string, unknown> | null = null
       const officeId = (l as Lawyer | null)?.office_id
       if (officeId) {
-        const { data: of } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
+        const { data: of } = await supabase
+          .from('offices')
+          .select('id, nome')
+          .eq('id', officeId)
+          .maybeSingle()
         office = (of as Record<string, unknown>) || null
       }
       const lawyerRow = l as Lawyer | null
+      const nameFromDb =
+        typeof lawyerRow?.name === 'string' ? lawyerRow.name.trim() : ''
+      // Se lawyers.name estiver vazio, usa full_name do auth só para a saudação/UI
       setLawyer(
         lawyerRow
           ? {
               ...lawyerRow,
+              name: nameFromDb || fullName || '',
               office_name:
                 (typeof office?.nome === 'string' && office.nome) ||
-                lawyerRow.office_name ||
-                null,
+                (typeof lawyerRow.office_name === 'string'
+                  ? lawyerRow.office_name
+                  : null),
             }
-          : null,
+          : {
+              name: fullName || '',
+              plan: '',
+              docs_limit: 0,
+              docs_trial_used: 0,
+              email: user.email || '',
+            },
       )
 
       const memberIds = await loadMemberIdsOfScope()
@@ -271,14 +294,9 @@ export default function Dashboard() {
       </div>
     )
 
-  const lawyerNome =
-    (typeof lawyer?.nome === 'string' && lawyer.nome.trim()) ||
-    lawyer?.name ||
-    null
-
   const saudacao = saudacaoAdvogado({
-    nome: typeof lawyer?.nome === 'string' ? lawyer.nome : null,
-    name: lawyerNome,
+    // Prioridade: lawyers.name → user_metadata.full_name → e-mail
+    name: typeof lawyer?.name === 'string' ? lawyer.name.trim() || null : null,
     email: typeof lawyer?.email === 'string' ? lawyer.email : null,
     office_name:
       typeof lawyer?.office_name === 'string' ? lawyer.office_name : null,
@@ -291,8 +309,6 @@ export default function Dashboard() {
     tratamento:
       typeof lawyer?.tratamento === 'string' ? lawyer.tratamento : null,
     full_name: authFullName,
-    profile_nome:
-      typeof lawyer?.profile_nome === 'string' ? lawyer.profile_nome : null,
   })
 
   const totalDocs = allDocs.length

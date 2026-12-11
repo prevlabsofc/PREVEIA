@@ -1,0 +1,187 @@
+# Schema de produção (confirmado)
+
+> Consulte este arquivo **antes** de escrever queries Supabase.
+> Fonte: fatos confirmados em produção + migrations em `supabase/migrations/`.
+> **Não invente colunas.** A tabela `profiles` **não existe**.
+
+## Regras críticas
+
+| Errado | Correto |
+|--------|---------|
+| `profiles` / `profiles.nome` | Não usar. Nome: `lawyers.name` → `user_metadata.full_name` → e-mail |
+| `lawyers.nome` | `lawyers.name` |
+| `lawyers.user_id` | `lawyers.id = auth.users.id` → `.eq('id', user.id)` |
+| `tasks.assignee_id` | `task_assignees` (`task_id`, `lawyer_id`) |
+| Plano só em `lawyers.plan` | Preferir `assinaturas` (status `ativa`, por `office_id`); `lawyers.plan` é fallback |
+
+CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em cargo legado).
+
+---
+
+## `lawyers`
+
+| Coluna | Notas |
+|--------|--------|
+| `id` | PK = `auth.users.id` |
+| `name` | Nome do advogado |
+| `email` | |
+| `plan` | Fallback de plano |
+| `status` | |
+| `office_id` | Escritório ativo |
+| `office_role` | Ex.: owner / member |
+| `office_name` | Nome do escritório (desnormalizado) |
+| `trial_expires_at`, `docs_trial_used`, `docs_used`, `docs_limit` | Trial / cotas legadas |
+| `logo_url`, `selfie_url` | Avatar |
+| `oab_number`, `oab_uf` | |
+| `whatsapp`, `phone` | |
+| `is_super_admin` | |
+| `cargo` | Dimensão de acesso a dados (socio/advogado/…) |
+| `tutorial_concluido` | |
+| `asaas_customer_id`, `asaas_subscription_id` | Checkout |
+| endereço pessoal | `endereco_*`, `endereco_mesmo_escritorio` |
+
+**Não existem:** `nome`, `user_id`, nem tabela `profiles`.
+
+---
+
+## `offices`
+
+| Coluna | Notas |
+|--------|--------|
+| `id` | PK |
+| `nome` | Nome do escritório (aqui é `nome`, não `name`) |
+| `owner_id` | → `lawyers.id` (dono/CEO) |
+| `parent_office_id` | Matriz (sub-escritórios) |
+| `logo_url`, endereço, e-mails, `cnpj`, `oab_sociedade`, `team_name`, … | Ver migrations institucionais |
+
+---
+
+## `office_members`
+
+| Coluna | Notas |
+|--------|--------|
+| `office_id`, `lawyer_id` | PK composta |
+| `role` | Membership (ex.: dono, advogado, …) |
+| `role_id` | → `office_roles` |
+| `display_name` | Nome editável no membership |
+| `created_at` | |
+
+---
+
+## `office_roles`
+
+| Coluna | Notas |
+|--------|--------|
+| `id`, `nome`, `cor` | Cargo customizável |
+| `is_system`, permissões | Ver migration de roles |
+
+---
+
+## `tasks`
+
+| Coluna | Notas |
+|--------|--------|
+| `id`, `office_id` | `office_id` pode ser null (tarefa pessoal) |
+| `titulo`, `descricao` | |
+| `criado_por` | → `lawyers.id` |
+| `responsavel_id` | Principal/legado → `lawyers.id` |
+| `status` | `a_fazer` \| `em_andamento` \| `concluida` |
+| `prioridade` | `baixa` \| `normal` \| `alta` \| `urgente` |
+| `prazo`, `cliente_id`, `tipo_peticao`, `document_id`, `checklist` | |
+| `tipo_tarefa` | peticao, protocolo, outro, … |
+| `created_at`, `concluida_em`, `iniciada_em` | |
+| `ocultar_criador`, `visibilidade` | `equipe` \| `responsavel` |
+
+**Não existe:** `assignee_id`.
+
+### `task_assignees` (responsáveis múltiplos)
+
+| Coluna | Notas |
+|--------|--------|
+| `task_id`, `lawyer_id` | PK composta |
+| `created_at` | |
+
+Contar tarefas do usuário logado: filtrar `task_assignees.lawyer_id`, depois `tasks` com `status <> 'concluida'`.
+
+### `task_watchers`
+
+| Coluna | Notas |
+|--------|--------|
+| `task_id`, `lawyer_id` | PK composta |
+
+---
+
+## `cota_uso`
+
+| Coluna | Notas |
+|--------|--------|
+| `user_id` | Nullable quando `escopo = 'office'` |
+| `office_id` | |
+| `periodo` | `'YYYY-MM'` (UTC) |
+| `escopo` | `user` \| `office` |
+| `peticoes`, `mensagens`, `anexos`, `contratos_ia` | Contadores |
+| `updated_at`, `created_at` | |
+
+Uniques parciais: `(office_id, periodo)` se office; `(user_id, periodo)` se user.
+
+---
+
+## `assinaturas` (plano efetivo)
+
+| Coluna | Notas |
+|--------|--------|
+| `lawyer_id`, `office_id` | |
+| `plano`, `ciclo` | mensal/anual |
+| `status` | `pendente` \| **`ativa`** \| `cancelada` \| `past_due` \| `expirada` |
+| provedor / Asaas ids, `valor_centavos`, `current_period_end`, `metadata` | |
+
+Plano do escritório: assinatura **ativa** por `office_id` (raiz) / dono → fallback `lawyers.plan` do dono.
+
+Enterprise → UI: **"Uso ilimitado"**.
+
+---
+
+## Chat
+
+### `chat_conversations`
+
+| Coluna | Notas |
+|--------|--------|
+| `id`, `office_id` | |
+| `type` | `private` \| `group` \| `general` |
+| `name`, `description`, `photo_url`, `fundo_url` | |
+| `fechado` | boolean (grupo) |
+| `created_by`, timestamps, `last_message_*` | |
+
+### `chat_conversation_members`
+
+| Coluna | Notas |
+|--------|--------|
+| `conversation_id`, `user_id` | PK; `user_id` → `lawyers.id` |
+| `role` | `admin` \| `member` |
+| `joined_at` | |
+
+### Outras
+
+- `chat_messages` (`conversation_id`, `sender_id`, `content`, …)
+- `chat_reads` (`conversation_id`, `user_id`, `last_read_at`)
+
+---
+
+## Checklist rápido para agentes
+
+1. Advogado logado: `.from('lawyers').eq('id', user.id)` — nunca `user_id`.
+2. Nome: `lawyers.name` (nunca `profiles` / `lawyers.nome`).
+3. Tarefas do usuário: `task_assignees`, não `assignee_id`.
+4. Plano: `assinaturas` status `ativa` por `office_id`; fallback `lawyers.plan`.
+5. Escritório: `offices.nome` e `lawyers.office_id` / `office_role`.
+6. Cota: colunas listadas em `cota_uso` acima (inclui `escopo`).
+7. Não criar tabela nova só para “resolver” mismatch de nome de coluna.
+
+## Migrations de referência
+
+- Tasks: `20261213_tasks.sql`, `20261217_tasks_tipo_assignees_watchers.sql`, `20261223_tasks_horarios_anonimato_eventos.sql`
+- Cota: `20261228_cota_limites_planos.sql`, `20261229_cota_escopo_office_atomico.sql`
+- Assinaturas: `20261231_checkout_asaas_assinaturas.sql`
+- Chat: `20261210_chat_v2.sql`, `20270102_chat_grupos_whatsapp.sql`, `20270106_chat_rls_grupo_admin_fundo.sql`
+- Offices: `20261210_offices_institucional.sql`, `20261212_office_roles_permissoes_convites.sql`

@@ -67,6 +67,22 @@ export async function urlAssinadaFundo(
   return signed.data?.signedUrl || null
 }
 
+/** Abre conversa pessoal (cria se não existir) — só via RPC SECURITY DEFINER. */
+export async function rpcAbrirConversaPessoal(
+  supabase: SupabaseClient,
+  outroUserId: string
+) {
+  const res = await supabase.rpc('abrir_conversa_pessoal', {
+    p_outro_user: outroUserId,
+  })
+  chatResult(res, 'rpc', 'abrir_conversa_pessoal')
+  return { id: res.data as string | null, error: res.error }
+}
+
+/**
+ * Cria grupo via RPC SECURITY DEFINER (nunca insert direto em chat_conversations).
+ * Foto opcional: aplica depois com chat_update_group / rpcAtualizarGrupo.
+ */
 export async function rpcCriarGrupo(
   supabase: SupabaseClient,
   opts: {
@@ -77,15 +93,48 @@ export async function rpcCriarGrupo(
     description?: string | null
   }
 ) {
-  const res = await supabase.rpc('chat_create_group', {
-    p_office_id: opts.officeId,
-    p_name: opts.name,
-    p_member_ids: opts.memberIds,
-    p_photo_url: opts.photoUrl || null,
-    p_description: opts.description || null,
+  // Caminho canônico: criar_grupo (sem insert ... returning no browser)
+  const novo = await supabase.rpc('criar_grupo', {
+    p_nome: opts.name,
+    p_descricao: opts.description || null,
+    p_membros: opts.memberIds,
   })
-  chatResult(res, 'rpc', 'chat_create_group')
-  return { id: res.data as string | null, error: res.error }
+  chatResult(novo, 'rpc', 'criar_grupo')
+
+  if (!novo.error && novo.data) {
+    const id = novo.data as string
+    if (opts.photoUrl) {
+      const foto = await supabase.rpc('chat_update_group', {
+        p_conversation_id: id,
+        p_name: null,
+        p_photo_url: opts.photoUrl,
+        p_description: null,
+        p_clear_photo: false,
+      })
+      chatResult(foto, 'rpc', 'chat_update_group foto')
+    }
+    return { id, error: null as ErroSupabase | null }
+  }
+
+  // Fallback se migration ainda não aplicada: assinatura antiga chat_create_group
+  if (
+    novo.error &&
+    (novo.error.code === 'PGRST202' ||
+      String(novo.error.message || '').includes('criar_grupo') ||
+      String(novo.error.message || '').includes('Could not find the function'))
+  ) {
+    const res = await supabase.rpc('chat_create_group', {
+      p_office_id: opts.officeId,
+      p_name: opts.name,
+      p_member_ids: opts.memberIds,
+      p_photo_url: opts.photoUrl || null,
+      p_description: opts.description || null,
+    })
+    chatResult(res, 'rpc', 'chat_create_group')
+    return { id: res.data as string | null, error: res.error }
+  }
+
+  return { id: null as string | null, error: novo.error }
 }
 
 export async function rpcAdicionarMembros(
