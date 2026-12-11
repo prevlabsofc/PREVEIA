@@ -5,7 +5,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * Webhook Resend (Svix) para open/click de newsletter.
+ * Webhook Resend (Svix) para open/click de newsletter e lembretes de ativação.
  * Configurar no painel Resend → Webhooks:
  *   URL: https://<dominio>/api/webhook-resend
  *   Eventos: email.opened, email.clicked
@@ -114,8 +114,50 @@ export async function POST(req: Request) {
   const url = tipo === 'click' ? (event.data?.click?.link || null) : null
 
   const supabase = admin()
+  const agora = new Date().toISOString()
 
-  // Idempotência
+  // Lembretes de ativação: atualiza aberto_em / clicado_em
+  const { data: lembrete } = await supabase
+    .from('email_lembretes')
+    .select('id, aberto_em, clicado_em')
+    .eq('resend_email_id', emailId)
+    .maybeSingle()
+
+  if (lembrete) {
+    const patch: Record<string, string> = {}
+    if (tipo === 'open' && !lembrete.aberto_em) patch.aberto_em = agora
+    if (tipo === 'click' && !lembrete.clicado_em) patch.clicado_em = agora
+    if (Object.keys(patch).length > 0) {
+      await supabase.from('email_lembretes').update(patch).eq('id', lembrete.id)
+    }
+    return Response.json({ ok: true, tipo, canal: 'lembrete' })
+  }
+
+  // Fallback por tag se o resend_email_id ainda não estiver no registro
+  const tagUser = tagValue(event.data?.tags, 'lembrete_user')
+  const tagTipo = tagValue(event.data?.tags, 'lembrete_tipo')
+  const tagEtapa = tagValue(event.data?.tags, 'lembrete_etapa')
+  if (tagUser && tagTipo && tagEtapa != null) {
+    const { data: byTag } = await supabase
+      .from('email_lembretes')
+      .select('id, aberto_em, clicado_em, resend_email_id')
+      .eq('user_id', tagUser)
+      .eq('tipo', tagTipo)
+      .eq('etapa', Number(tagEtapa))
+      .maybeSingle()
+    if (byTag) {
+      const patch: Record<string, string> = {}
+      if (!byTag.resend_email_id) patch.resend_email_id = emailId
+      if (tipo === 'open' && !byTag.aberto_em) patch.aberto_em = agora
+      if (tipo === 'click' && !byTag.clicado_em) patch.clicado_em = agora
+      if (Object.keys(patch).length > 0) {
+        await supabase.from('email_lembretes').update(patch).eq('id', byTag.id)
+      }
+      return Response.json({ ok: true, tipo, canal: 'lembrete' })
+    }
+  }
+
+  // Idempotência newsletter
   const { data: ja } = await supabase
     .from('newsletter_eventos')
     .select('id')
@@ -159,5 +201,5 @@ export async function POST(req: Request) {
     return Response.json({ error: error.message }, { status: 500 })
   }
 
-  return Response.json({ ok: true, tipo })
+  return Response.json({ ok: true, tipo, canal: 'newsletter' })
 }

@@ -635,12 +635,15 @@ grant select, insert, update, delete on public.member_permission_overrides to au
 
 -- Backfill display_name: quando lawyers.name == nome do escritório, limpa
 -- (a UI cai no e-mail / nome pessoal). Caso contrário, copia o nome pessoal.
+-- Nota: não usar LEFT JOIN ... ON om.x no FROM do UPDATE (Postgres 42P01).
 update public.office_members om
    set display_name = nullif(trim(l.name), '')
   from public.lawyers l
-  left join public.offices o on o.id = om.office_id
  where om.lawyer_id = l.id
    and om.display_name is null
    and nullif(trim(l.name), '') is not null
-   and lower(trim(l.name)) is distinct from lower(trim(coalesce(o.nome, '')))
+   and lower(trim(l.name)) is distinct from lower(trim(coalesce(
+         (select o.nome from public.offices o where o.id = om.office_id),
+         ''
+       )))
    and lower(trim(l.name)) is distinct from lower(trim(coalesce(l.office_name, '')));

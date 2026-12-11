@@ -23,6 +23,7 @@ import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
 import { SupportChat } from '@/components/SupportChat'
 import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
+import { LegalUpdateNotice } from '@/components/dashboard/LegalUpdateNotice'
 import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
@@ -228,6 +229,7 @@ export default function Dashboard() {
       {progressoCadastro && (
         <BannerCadastroIncompleto progresso={progressoCadastro} isLight={isLight} />
       )}
+      <LegalUpdateNotice isLight={isLight} />
       {/* HERO */}
       <div
         className="relative mb-6 rounded-3xl overflow-hidden"

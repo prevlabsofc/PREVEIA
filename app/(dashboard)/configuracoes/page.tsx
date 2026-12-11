@@ -114,6 +114,7 @@ export default function ConfiguracoesPage() {
         endereco_bairro: data?.endereco_bairro || '',
         endereco_cidade: data?.endereco_cidade || '',
         endereco_uf: data?.endereco_uf || data?.estado || '',
+        receber_lembretes: data?.receber_lembretes !== false,
       })
       setCorPeticao(data?.cor_peticao || '#1d4ed8')
       if (data?.signature_url) {
@@ -288,6 +289,7 @@ export default function ConfiguracoesPage() {
     { id: 'escritorio', label: 'Escritório', icon: Building2 },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
     { id: 'assinatura', label: 'Assinatura Digital', icon: PenTool },
+    { id: 'notificacoes', label: 'Notificações', icon: Bell },
     { id: 'plano', label: 'Plano', icon: CreditCard },
     { id: 'seguranca', label: 'Segurança', icon: Lock },
   ]
@@ -626,6 +628,43 @@ export default function ConfiguracoesPage() {
             {assinaturaMsg && (
               <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>{assinaturaMsg}</p>
             )}
+          </div>
+        )}
+
+        {tab === 'notificacoes' && (
+          <div className="space-y-5">
+            <div>
+              <h3 className="font-bold text-sm mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                Lembretes de ativação
+              </h3>
+              <p className="text-xs mb-4" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                E-mails ocasionais para ajudar a completar o cadastro, gerar a primeira petição ou
+                avisar sobre o fim do trial. E-mails de conta e segurança não são afetados.
+              </p>
+              <label
+                className="flex items-start gap-3 p-4 rounded-xl cursor-pointer"
+                style={{
+                  background: isLight ? '#fff' : 'rgba(255,255,255,0.03)',
+                  border: '1px solid rgba(212,175,55,0.25)',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={form.receber_lembretes !== false}
+                  onChange={(e) => set('receber_lembretes', e.target.checked)}
+                  style={{ marginTop: 3, accentColor: '#D4AF37' }}
+                />
+                <span>
+                  <span className="block text-sm font-medium" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
+                    Receber lembretes por e-mail
+                  </span>
+                  <span className="block text-xs mt-1" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                    Você também pode descadastrar pelo link no rodapé de qualquer lembrete (LGPD).
+                  </span>
+                </span>
+              </label>
+            </div>
+            <SaveBtn saving={saving} saved={saved} onClick={salvar} />
           </div>
         )}
 

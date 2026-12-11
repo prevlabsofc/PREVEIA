@@ -16,6 +16,10 @@
     {
       "path": "/api/lembretes-prazo-tarefas",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/lembretes-ativacao",
+      "schedule": "0 13 * * *"
     }
   ]
 }

@@ -59,6 +59,45 @@ create index if not exists notifications_lawyer_unread_idx
   where read = false;
 
 -- ---------------------------------------------------------------------------
+-- 2b) Garante user_has_office_permission (caso roles não tenha commitado)
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if not exists (
+    select 1
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'user_has_office_permission'
+       and pg_get_function_identity_arguments(p.oid) = 'p_permission text, p_office_id uuid'
+  ) and not exists (
+    select 1
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'user_has_office_permission'
+  ) then
+    create function public.user_has_office_permission(
+      p_permission text,
+      p_office_id uuid default null
+    )
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path = public, pg_temp
+    as $f$
+      select coalesce(public.is_office_dono(coalesce(
+        p_office_id,
+        (select l.office_id from public.lawyers l where l.id = auth.uid())
+      )), false);
+    $f$;
+    revoke all on function public.user_has_office_permission(text, uuid) from public, anon;
+    grant execute on function public.user_has_office_permission(text, uuid) to authenticated;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
 -- 3) RLS
 -- ---------------------------------------------------------------------------
 alter table public.tasks enable row level security;

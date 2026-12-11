@@ -85,25 +85,46 @@ as $$
   );
 $$;
 
--- Verifica se o usuário pode criar grupos (cargo com acesso_total = true).
+-- Verifica se o usuário pode criar grupos.
+-- Não depende de public.cargos (pode não existir): usa office_members / owner.
 create or replace function public.pode_criar_grupo()
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
-  select coalesce(
-    (select c.acesso_total
-       from public.lawyers l
-       join public.cargos c on c.cargo = l.cargo
-      where l.id = (select auth.uid())),
-    -- fallback: owner sem cargo configurado também pode criar grupos
-    (select (office_role = 'owner')
-       from public.lawyers
-      where id = (select auth.uid())),
-    false
-  );
+declare
+  v_ok boolean;
+begin
+  -- Legado: tabela cargos, se existir
+  if to_regclass('public.cargos') is not null then
+    select c.acesso_total into v_ok
+      from public.lawyers l
+      join public.cargos c on c.cargo = l.cargo
+     where l.id = auth.uid();
+    if v_ok is not null then
+      return v_ok;
+    end if;
+  end if;
+
+  -- Novo modelo: dono/gestor do escritório
+  if exists (
+    select 1
+      from public.office_members om
+     where om.lawyer_id = auth.uid()
+       and om.role in ('dono', 'gestor')
+  ) then
+    return true;
+  end if;
+
+  -- Fallback: office_role = owner
+  select (office_role = 'owner') into v_ok
+    from public.lawyers
+   where id = auth.uid();
+
+  return coalesce(v_ok, false);
+end;
 $$;
 
 -- Contagem total de mensagens não lidas para o usuário autenticado.
@@ -444,6 +465,7 @@ begin
   alter table public.chat_messages disable trigger chat_msg_notify;
   alter table public.chat_messages disable trigger chat_msg_update_ts;
 
+  -- ce.office_id pode ser text (legado); conv.office_id é uuid → compara via ::text
   insert into public.chat_messages (conversation_id, sender_id, sender_name, content, created_at)
   select
     conv.id,
@@ -453,7 +475,8 @@ begin
     ce.created_at
   from public.chat_escritorio ce
   join public.chat_conversations conv
-    on conv.office_id = ce.office_id and conv.type = 'general'
+    on conv.type = 'general'
+   and conv.office_id::text = ce.office_id::text
   where ce.mensagem is not null
     -- evita duplicatas se a migration já foi rodada antes
     and not exists (

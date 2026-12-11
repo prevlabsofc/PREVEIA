@@ -326,17 +326,69 @@ as $$
   );
 $$;
 
+-- Overloads TEXT: chat_escritorio.office_id legado pode ser text
+create or replace function public.can_access_office(p_office_id text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select case
+    when p_office_id is null or btrim(p_office_id) = '' then false
+    when p_office_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then public.can_access_office(p_office_id::uuid)
+    else false
+  end;
+$$;
+
+create or replace function public.is_office_dono(p_office_id text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select case
+    when p_office_id is null or btrim(p_office_id) = '' then false
+    when p_office_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then public.is_office_dono(p_office_id::uuid)
+    else false
+  end;
+$$;
+
+create or replace function public.is_office_member(p_office_id text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select case
+    when p_office_id is null or btrim(p_office_id) = '' then false
+    when p_office_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then public.is_office_member(p_office_id::uuid)
+    else false
+  end;
+$$;
+
 revoke all on function public.can_access_office(uuid) from public, anon;
+revoke all on function public.can_access_office(text) from public, anon;
 revoke all on function public.accessible_office_ids() from public, anon;
 revoke all on function public.is_matriz_dono(uuid) from public, anon;
 revoke all on function public.is_office_dono(uuid) from public, anon;
+revoke all on function public.is_office_dono(text) from public, anon;
 revoke all on function public.is_office_member(uuid) from public, anon;
+revoke all on function public.is_office_member(text) from public, anon;
 
 grant execute on function public.can_access_office(uuid) to authenticated;
+grant execute on function public.can_access_office(text) to authenticated;
 grant execute on function public.accessible_office_ids() to authenticated;
 grant execute on function public.is_matriz_dono(uuid) to authenticated;
 grant execute on function public.is_office_dono(uuid) to authenticated;
+grant execute on function public.is_office_dono(text) to authenticated;
 grant execute on function public.is_office_member(uuid) to authenticated;
+grant execute on function public.is_office_member(text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 6) RLS: offices / office_members usam can_access_office
@@ -502,7 +554,7 @@ begin
   end loop;
 end $$;
 
--- Chat: usa can_access_office
+-- Chat: usa can_access_office (aceita uuid ou text via overload)
 do $$
 begin
   if to_regclass('public.chat_escritorio') is null then
@@ -515,7 +567,7 @@ begin
   drop policy if exists chat_escritorio_select on public.chat_escritorio;
   create policy chat_escritorio_select on public.chat_escritorio
     for select to authenticated
-    using (public.can_access_office(office_id));
+    using (public.can_access_office(office_id::text));
 
   drop policy if exists "chat_escritorio_insert" on public.chat_escritorio;
   drop policy if exists chat_escritorio_insert on public.chat_escritorio;
@@ -523,7 +575,7 @@ begin
     for insert to authenticated
     with check (
       lawyer_id = auth.uid()
-      and public.can_access_office(office_id)
+      and public.can_access_office(office_id::text)
     );
 
   drop policy if exists "chat_escritorio_delete" on public.chat_escritorio;
@@ -532,7 +584,7 @@ begin
     for delete to authenticated
     using (
       lawyer_id = auth.uid()
-      or public.is_office_dono(office_id)
+      or public.is_office_dono(office_id::text)
     );
 end $$;
 

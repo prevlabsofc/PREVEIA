@@ -115,6 +115,10 @@ export default function AdminPanel() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [newsletterSubs, setNewsletterSubs] = useState<any[]>([])
   const [newsletterEnvios, setNewsletterEnvios] = useState<any[]>([])
+  const [emailLembretes, setEmailLembretes] = useState<any[]>([])
+  const [docsAtivacao, setDocsAtivacao] = useState<{ lawyer_id: string; created_at: string }[]>([])
+  const [dryRunBusy, setDryRunBusy] = useState(false)
+  const [dryRunResult, setDryRunResult] = useState<any>(null)
   const [darkMode, setDarkMode] = useState(true)
   const [isLight, setIsLight] = useState(false)
 
@@ -266,12 +270,21 @@ export default function AdminPanel() {
       const { data: tData } = await supabase.from('support_tickets').select('*').order('created_at', { ascending: false })
       setTickets(tData || [])
 
-      const [{ data: subsData }, { data: enviosData }] = await Promise.all([
-        supabase.from('newsletter_subscribers').select('*').order('created_at', { ascending: false }).limit(200),
-        supabase.from('newsletter_envios').select('*').order('created_at', { ascending: false }).limit(50),
-      ])
+      const [{ data: subsData }, { data: enviosData }, { data: lembretesData }, { data: docsAtiv }] =
+        await Promise.all([
+          supabase.from('newsletter_subscribers').select('*').order('created_at', { ascending: false }).limit(200),
+          supabase.from('newsletter_envios').select('*').order('created_at', { ascending: false }).limit(50),
+          supabase
+            .from('email_lembretes')
+            .select('id, user_id, tipo, etapa, enviado_em, aberto_em, clicado_em')
+            .order('enviado_em', { ascending: false })
+            .limit(2000),
+          supabase.from('documents').select('lawyer_id, created_at').limit(5000),
+        ])
       setNewsletterSubs(subsData || [])
       setNewsletterEnvios(enviosData || [])
+      setEmailLembretes(lembretesData || [])
+      setDocsAtivacao((docsAtiv || []) as { lawyer_id: string; created_at: string }[])
 
       const { data: logsData } = await supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100)
       setLogs(logsData || [])
@@ -343,6 +356,7 @@ export default function AdminPanel() {
       title: 'COMUNICAÇÃO',
       items: [
         { id: 'newsletter', label: 'Newsletters', icon: Mail },
+        { id: 'lembretes', label: 'Lembretes', icon: Bell },
         { id: 'suporte', label: 'Suporte', icon: LifeBuoy },
         { id: 'alertas', label: 'Alertas', icon: Bell },
       ],
@@ -442,6 +456,60 @@ export default function AdminPanel() {
     if (periodoTabela === 'ano') { const a = new Date(agora.getFullYear(),0,1); return data >= a }
     return true
   })
+
+  const metricasLembretes = (() => {
+    const tipos = ['cadastro_incompleto', 'primeira_peticao', 'trial_acabando', 'inativo'] as const
+    const labels: Record<string, string> = {
+      cadastro_incompleto: 'Cadastro incompleto',
+      primeira_peticao: 'Primeira petição',
+      trial_acabando: 'Trial acabando',
+      inativo: 'Inativo',
+    }
+    return tipos.map((tipo) => {
+      const rows = emailLembretes.filter((e) => e.tipo === tipo)
+      const enviados = rows.length
+      const abertos = rows.filter((e) => e.aberto_em).length
+      const cliques = rows.filter((e) => e.clicado_em).length
+      let ativaram = 0
+      for (const e of rows) {
+        const enviadoEm = e.enviado_em ? new Date(e.enviado_em).getTime() : 0
+        if (!enviadoEm) continue
+        if (tipo === 'primeira_peticao' || tipo === 'inativo' || tipo === 'cadastro_incompleto') {
+          const gerouDepois = docsAtivacao.some(
+            (d) => d.lawyer_id === e.user_id && new Date(d.created_at).getTime() > enviadoEm
+          )
+          if (gerouDepois) ativaram++
+        } else if (tipo === 'trial_acabando') {
+          const law = allLawyers.find((l) => l.id === e.user_id)
+          if (law && law.plan !== 'trial') ativaram++
+        }
+      }
+      return {
+        tipo,
+        label: labels[tipo],
+        enviados,
+        abertos,
+        cliques,
+        taxaAbertura: enviados ? Math.round((abertos / enviados) * 100) : 0,
+        taxaClique: enviados ? Math.round((cliques / enviados) * 100) : 0,
+        ativaram,
+      }
+    })
+  })()
+
+  async function rodarDryRunLembretes() {
+    setDryRunBusy(true)
+    setDryRunResult(null)
+    try {
+      const res = await fetch('/api/cron/lembretes-ativacao?dry=1')
+      const data = await res.json()
+      setDryRunResult(data)
+    } catch (e: unknown) {
+      setDryRunResult({ error: e instanceof Error ? e.message : 'erro' })
+    } finally {
+      setDryRunBusy(false)
+    }
+  }
 
   async function alterarStatusAdvogado(id: string, novoStatus: 'active' | 'suspended') {
     await supabase.from('lawyers').update({ status: novoStatus }).eq('id', id)
@@ -1481,6 +1549,107 @@ export default function AdminPanel() {
                 <p className="text-[10px] text-gray-500 mt-1">{new Date().toLocaleString('pt-BR')}</p>
               </GlassCard>
             ))}
+          </motion.div>
+        )}
+
+        {tab === 'lembretes' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+              {[
+                { label: 'Total enviados', value: emailLembretes.length, color: '#D4AF37' },
+                {
+                  label: 'Taxa abertura',
+                  value: `${
+                    emailLembretes.length
+                      ? Math.round(
+                          (emailLembretes.filter((e) => e.aberto_em).length / emailLembretes.length) *
+                            100
+                        )
+                      : 0
+                  }%`,
+                  color: '#22C55E',
+                },
+                {
+                  label: 'Taxa clique',
+                  value: `${
+                    emailLembretes.length
+                      ? Math.round(
+                          (emailLembretes.filter((e) => e.clicado_em).length / emailLembretes.length) *
+                            100
+                        )
+                      : 0
+                  }%`,
+                  color: '#3B82F6',
+                },
+                {
+                  label: 'Ativaram depois',
+                  value: metricasLembretes.reduce((s, m) => s + m.ativaram, 0),
+                  color: '#A855F7',
+                },
+              ].map(({ label, value, color }) => (
+                <GlassCard key={label} intensity={0.8} style={{ padding: 20 }}>
+                  <div className="text-2xl font-black mb-1" style={{ color }}>
+                    {value}
+                  </div>
+                  <div className="text-xs text-gray-400">{label}</div>
+                </GlassCard>
+              ))}
+            </div>
+
+            <GlassCard intensity={0.3} style={{ padding: 24, marginBottom: 16 }}>
+              <h3 className="font-bold text-white mb-4">Por tipo</h3>
+              <div className="space-y-3">
+                {metricasLembretes.map((m) => (
+                  <div
+                    key={m.tipo}
+                    className="flex flex-wrap items-center gap-3 p-3 rounded-xl"
+                    style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)' }}
+                  >
+                    <div className="flex-1 min-w-[140px] text-sm font-medium text-white">{m.label}</div>
+                    <div className="text-xs text-gray-400">
+                      <span className="text-white font-bold">{m.enviados}</span> envios
+                    </div>
+                    <div className="text-xs" style={{ color: '#22C55E' }}>
+                      {m.taxaAbertura}% abert.
+                    </div>
+                    <div className="text-xs" style={{ color: '#3B82F6' }}>
+                      {m.taxaClique}% clique
+                    </div>
+                    <div className="text-xs" style={{ color: '#A855F7' }}>
+                      {m.ativaram} ativaram
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+
+            <GlassCard gold intensity={0.4} style={{ padding: 20, marginBottom: 16 }}>
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div>
+                  <div className="font-bold text-white mb-1">Dry-run de hoje</div>
+                  <div className="text-xs text-gray-400">
+                    Lista quem receberia cada e-mail hoje — sem enviar
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={rodarDryRunLembretes}
+                  disabled={dryRunBusy}
+                  className="btn-gold px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2"
+                >
+                  {dryRunBusy ? <Loader2 size={14} className="animate-spin" /> : null}
+                  Rodar dry-run
+                </button>
+              </div>
+              {dryRunResult && (
+                <pre
+                  className="mt-4 p-3 rounded-xl text-[11px] overflow-auto max-h-64"
+                  style={{ background: 'rgba(0,0,0,0.35)', color: '#ccc' }}
+                >
+                  {JSON.stringify(dryRunResult, null, 2)}
+                </pre>
+              )}
+            </GlassCard>
           </motion.div>
         )}
 
