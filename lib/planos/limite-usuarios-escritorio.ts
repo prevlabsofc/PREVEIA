@@ -1,6 +1,6 @@
 /**
  * Limite de usuários ativos por escritório (ex.: Pequeno = 3).
- * Usado no fluxo de convite.
+ * Equipe só a partir do plano Pequeno (Autônomo/Trial = 1 assento).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -16,12 +16,12 @@ export type LimiteUsuariosResultado =
   | { ok: true; usados: number; limite: number | null; plan: PlanoLimiteId }
   | {
       ok: false
-      codigo: 'limite_usuarios_plano'
+      codigo: 'limite_usuarios_plano' | 'equipe_plano_indisponivel'
       usados: number
       limite: number
       plan: PlanoLimiteId
       planNome: string
-      upgradePara: 'premium'
+      upgradePara: 'plus' | 'premium'
       upgradeNome: string
       message: string
     }
@@ -138,6 +138,21 @@ export async function checarLimiteUsuariosConvite(
   }
 
   if (total >= max) {
+    const semEquipe = plan === 'starter' || plan === 'trial'
+    if (semEquipe) {
+      return {
+        ok: false,
+        codigo: 'equipe_plano_indisponivel',
+        usados: total,
+        limite: max,
+        plan,
+        planNome: LIMITES_POR_PLANO[plan].nome,
+        upgradePara: 'plus',
+        upgradeNome: LIMITES_POR_PLANO.plus.nome,
+        message: 'Disponível a partir do plano Pequeno',
+      }
+    }
+
     return {
       ok: false,
       codigo: 'limite_usuarios_plano',

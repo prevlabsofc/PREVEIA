@@ -1,4 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
+import {
+  createAdminClient,
+  normalizeAdminSupabaseError,
+} from '@/lib/supabase/admin'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 
 export const runtime = 'nodejs'
@@ -12,17 +15,13 @@ export async function GET(req: Request) {
   const gate = await requireSuperAdminRequest(req)
   if (!gate.ok) return gate.response
 
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || serviceKey.split('.').length !== 3) {
-    return Response.json(
-      { error: 'SUPABASE_SERVICE_ROLE_KEY inválida ou ausente no ambiente' },
-      { status: 503 },
-    )
+  let admin
+  try {
+    admin = createAdminClient()
+  } catch (e) {
+    const err = normalizeAdminSupabaseError(e)
+    return Response.json({ error: err.message }, { status: 503 })
   }
-
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
-    auth: { persistSession: false },
-  })
 
   const agora = new Date()
   const hoje = new Date(agora.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }))

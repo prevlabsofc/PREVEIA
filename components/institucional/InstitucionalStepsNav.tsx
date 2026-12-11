@@ -65,8 +65,7 @@ export function InstitucionalStepsNav({
       </div>
 
       <div
-        className="flex items-stretch gap-0 overflow-x-auto pb-1 -mx-1 px-1"
-        style={{ scrollbarWidth: 'thin' }}
+        className="flex items-stretch gap-0 overflow-x-auto scroll-smooth pb-1 -mx-1 px-1 overscroll-x-contain snap-x snap-mandatory [scrollbar-width:thin]"
       >
         {steps.map((step, idx) => {
           const prog = byId.get(step.id)
@@ -81,7 +80,7 @@ export function InstitucionalStepsNav({
               <button
                 type="button"
                 onClick={() => onSelect(step.id)}
-                className={`relative flex flex-col items-center gap-1.5 px-3 py-2.5 rounded-xl text-left transition-all shrink-0 min-w-[7.5rem] sm:min-w-[9rem] ${
+                className={`relative flex flex-col items-center gap-1.5 px-3 py-2.5 rounded-xl text-left transition-all shrink-0 snap-start min-w-[7.5rem] sm:min-w-[9rem] ${
                   showNext ? 'institucional-step-pulse' : ''
                 }`}
                 style={{

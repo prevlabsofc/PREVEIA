@@ -1893,7 +1893,7 @@ function cabecalhoSm(adv: DadosAdvogadoPeticao): string {
   const oabNum = String(adv.oab_number || '')
   const email = String(adv.email || '')
   const logoSrc = adv.logo_url ? String(adv.logo_url).trim() : ''
-  // Só <img> com data-URL válida. Sem logo / falha → espaço vazio (nunca * / texto / broken-image).
+  // Só <img> com data-URL válida. Sem logo / falha → sem caixinha (só o nome).
   const logoOk =
     logoSrc.startsWith('data:image/') &&
     logoSrc.length > 64 &&
@@ -1902,27 +1902,35 @@ function cabecalhoSm(adv: DadosAdvogadoPeticao): string {
     )
   const logo = logoOk
     ? `<img src="${logoSrc}" class="sm-logo" width="60" height="36" alt="" style="height:36px;max-width:110px;width:auto;display:block;border:0;"/>`
-    : `<div class="sm-logo-slot" style="width:60px;height:36px;display:block;" aria-hidden="true"></div>`
+    : ''
 
   const mailLine = email
     ? `<br/><span style="font-size:9px;color:#1d4ed8;line-height:1.4;">${escapar(email)}</span>`
     : ''
-  return `
-    <div class="sm-header">
-      <table class="sm-header-table" cellpadding="0" cellspacing="0" width="100%" border="0" style="width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed;">
-        <colgroup>
+  const nomeBlock = `
+            <p align="right" style="margin:0;padding:0;text-align:right;font-family:'Times New Roman',Times,serif;">
+              <span style="font-weight:bold;font-size:11.5px;text-transform:uppercase;line-height:1.35;color:#0A2540;">${escapar(nome)}</span><br/>
+              <span style="font-size:9px;color:#444;line-height:1.4;">OAB/${escapar(oabUf)} n° ${escapar(oabNum)}</span>${mailLine}
+            </p>`
+  // Com logo: 2 colunas. Sem logo: só o nome (sem caixinha vazia).
+  const row = logo
+    ? `<colgroup>
           <col style="width:130px;" />
           <col style="width:auto;" />
         </colgroup>
         <tr>
           <td width="130" valign="middle" align="left" style="width:130px;vertical-align:middle;text-align:left;padding:0;overflow:visible;">${logo}</td>
-          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0 0 0 10px;overflow:visible;">
-            <p align="right" style="margin:0;padding:0;text-align:right;font-family:'Times New Roman',Times,serif;">
-              <span style="font-weight:bold;font-size:11.5px;text-transform:uppercase;line-height:1.35;color:#0A2540;">${escapar(nome)}</span><br/>
-              <span style="font-size:9px;color:#444;line-height:1.4;">OAB/${escapar(oabUf)} n° ${escapar(oabNum)}</span>${mailLine}
-            </p>
+          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0 0 0 10px;overflow:visible;">${nomeBlock}
           </td>
-        </tr>
+        </tr>`
+    : `<tr>
+          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0;overflow:visible;">${nomeBlock}
+          </td>
+        </tr>`
+  return `
+    <div class="sm-header">
+      <table class="sm-header-table" cellpadding="0" cellspacing="0" width="100%" border="0" style="width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed;">
+        ${row}
       </table>
       <div class="sm-header-line"></div>
     </div>

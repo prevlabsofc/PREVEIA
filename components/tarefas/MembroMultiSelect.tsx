@@ -148,12 +148,12 @@ export function MembroMultiSelect({
         <>
           <button
             type="button"
-            className="fixed inset-0 z-10"
+            className="fixed inset-0 z-[110]"
             aria-label="Fechar"
             onClick={() => setAberto(false)}
           />
           <div
-            className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-xl shadow-lg"
+            className="absolute z-[111] left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-xl shadow-lg"
             style={{ background: isLight ? '#fff' : '#1a1a16', border }}
           >
             {lista.map((m) => {

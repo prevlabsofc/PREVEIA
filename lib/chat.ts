@@ -1,7 +1,54 @@
+'use client'
+
 /**
  * Tipos e utilitários para o Chat Interno v2.
  * Conversas privadas (1×1), grupos e canal Geral.
  */
+
+import { useEffect, useState } from 'react'
+
+/** Largura máxima (px) para layout mobile estilo WhatsApp (lista ↔ conversa). */
+export const CHAT_MOBILE_MAX_WIDTH_PX = 767
+
+/** Espaço inferior ocupado pelo teclado virtual / barra do browser (Visual Viewport API). */
+export function calcularInsetInferiorViewport(): number {
+  if (typeof window === 'undefined') return 0
+  const vv = window.visualViewport
+  if (!vv) return 0
+  const gap = window.innerHeight - vv.height - vv.offsetTop
+  return Math.max(0, Math.round(gap))
+}
+
+/** Atualiza inset inferior e flag mobile (< 768px) para o composer fixo no chat. */
+export function useChatLayoutMobile() {
+  const [isMobile, setIsMobile] = useState(false)
+  const [bottomInset, setBottomInset] = useState(0)
+
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${CHAT_MOBILE_MAX_WIDTH_PX}px)`)
+    const onMq = () => setIsMobile(mq.matches)
+    onMq()
+    mq.addEventListener('change', onMq)
+
+    const vv = window.visualViewport
+    const onVv = () => setBottomInset(calcularInsetInferiorViewport())
+    onVv()
+    vv?.addEventListener('resize', onVv)
+    vv?.addEventListener('scroll', onVv)
+    window.addEventListener('resize', onVv)
+
+    return () => {
+      mq.removeEventListener('change', onMq)
+      vv?.removeEventListener('resize', onVv)
+      vv?.removeEventListener('scroll', onVv)
+      window.removeEventListener('resize', onVv)
+    }
+  }, [])
+
+  const composerSafePad = `calc(env(safe-area-inset-bottom, 0px) + ${bottomInset}px)`
+
+  return { isMobile, bottomInset, composerSafePad }
+}
 
 export type ConversationType = 'private' | 'group' | 'general'
 
@@ -112,17 +159,46 @@ export function rotuloCargoChat(cargo: string | null | undefined): string {
   return mapa[key] ?? cargo
 }
 
-/** Prefere nome do cargo em office_roles; evita confundir todos com CEO/Dono. */
+function pareceCargoCeoDono(nome: string): boolean {
+  const n = nome.trim().toLowerCase()
+  return (
+    n === 'ceo / dono' ||
+    n === 'ceo/dono' ||
+    n === 'dono' ||
+    n === 'ceo' ||
+    n === 'proprietário' ||
+    n === 'proprietario'
+  )
+}
+
+/** Prefere nome do cargo em office_roles; só o dono pode aparecer como CEO/Dono. */
 export function cargoExibicaoMembro(opts: {
   roleNome?: string | null
   membershipRole?: string | null
   legacyRole?: string | null
+  isDono?: boolean
 }): string {
+  const isDono =
+    opts.isDono === true ||
+    opts.membershipRole === 'dono' ||
+    opts.legacyRole === 'dono' ||
+    opts.legacyRole === 'owner'
+
   const nome = opts.roleNome?.trim()
-  if (nome) return nome
+  if (nome) {
+    // Cargo manual/custom permanece; rótulo de sistema CEO só para o dono.
+    if (isDono || !pareceCargoCeoDono(nome)) return nome
+  }
+  if (isDono) return 'CEO / Dono'
   const fromMembership = rotuloCargoChat(opts.membershipRole)
-  if (fromMembership && fromMembership !== 'Membro') return fromMembership
-  return rotuloCargoChat(opts.legacyRole)
+  if (
+    fromMembership &&
+    fromMembership !== 'Membro' &&
+    !pareceCargoCeoDono(fromMembership)
+  ) {
+    return fromMembership
+  }
+  return 'Advogado'
 }
 
 /** Separador de data nas mensagens: Hoje / Ontem / DD/MM. */

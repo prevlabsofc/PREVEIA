@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, X, Zap } from 'lucide-react'
 import {
@@ -9,6 +10,7 @@ import {
   type EscopoCota,
   type TipoCota,
 } from '@/lib/planos/limites'
+import { urlCheckoutPacote } from '@/lib/planos/pacotes'
 
 export type LimiteModalPayload = {
   codigo: string
@@ -25,6 +27,7 @@ type Props = {
   open: boolean
   payload: LimiteModalPayload | null
   onClose: () => void
+  /** @deprecated Preferir links para /checkout/pacote */
   onComprarPacote?: (pacoteId: 'mensagens_500' | 'peticoes_20') => void
   comprando?: boolean
 }
@@ -33,8 +36,6 @@ export function LimiteCotaModal({
   open,
   payload,
   onClose,
-  onComprarPacote,
-  comprando,
 }: Props) {
   useEffect(() => {
     if (!open) return
@@ -55,6 +56,9 @@ export function LimiteCotaModal({
     !trialAcabou &&
     (payload.tipo === 'mensagem' || payload.tipo === 'peticao')
 
+  const hrefPacoteMsg = urlCheckoutPacote({ tipo: 'mensagens', qtd: 500 })
+  const hrefPacotePet = urlCheckoutPacote({ tipo: 'peticoes', qtd: 50 })
+
   return (
     <AnimatePresence>
       {open && (
@@ -73,7 +77,7 @@ export function LimiteCotaModal({
             className="w-full max-w-md rounded-2xl p-5"
             style={{
               background: '#141414',
-              border: '1px solid rgba(212,175,55,0.35)',
+              border: '1px solid rgba(217,162,27,0.35)',
             }}
             initial={{ scale: 0.96, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -131,39 +135,33 @@ export function LimiteCotaModal({
               </Link>
 
               {podePacote && payload.tipo === 'mensagem' && (
-                <button
-                  type="button"
-                  disabled={comprando}
-                  onClick={() => onComprarPacote?.('mensagens_500')}
-                  className="py-2.5 rounded-xl text-xs font-semibold"
+                <Link
+                  href={hrefPacoteMsg}
+                  onClick={onClose}
+                  className="py-2.5 rounded-xl text-xs font-semibold text-center"
                   style={{
                     background: 'rgba(255,255,255,0.06)',
                     border: '1px solid rgba(255,255,255,0.12)',
                     color: '#EEE',
                   }}
                 >
-                  {comprando
-                    ? 'Gerando cobrança…'
-                    : 'Comprar +500 mensagens (R$ 29)'}
-                </button>
+                  Comprar +500 mensagens (R$ 29)
+                </Link>
               )}
 
               {podePacote && payload.tipo === 'peticao' && (
-                <button
-                  type="button"
-                  disabled={comprando}
-                  onClick={() => onComprarPacote?.('peticoes_20')}
-                  className="py-2.5 rounded-xl text-xs font-semibold"
+                <Link
+                  href={hrefPacotePet}
+                  onClick={onClose}
+                  className="py-2.5 rounded-xl text-xs font-semibold text-center"
                   style={{
                     background: 'rgba(255,255,255,0.06)',
                     border: '1px solid rgba(255,255,255,0.12)',
                     color: '#EEE',
                   }}
                 >
-                  {comprando
-                    ? 'Gerando cobrança…'
-                    : 'Comprar +20 petições (R$ 39)'}
-                </button>
+                  Comprar +50 petições (R$ 119)
+                </Link>
               )}
 
               {!esgotou && (
@@ -186,6 +184,7 @@ export function LimiteCotaModal({
 
 /** Hook simples para abrir o modal a partir de erros de API. */
 export function useLimiteCotaModal() {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [payload, setPayload] = useState<LimiteModalPayload | null>(null)
   const [comprando, setComprando] = useState(false)
@@ -225,43 +224,16 @@ export function useLimiteCotaModal() {
     return true
   }
 
+  /** Redireciona ao checkout de pacote (Asaas). */
   async function comprarPacote(pacoteId: 'mensagens_500' | 'peticoes_20') {
     setComprando(true)
     try {
-      const res = await fetch('/api/consumo/comprar-pacote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pacoteId }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setPayload((p) =>
-          p
-            ? {
-                ...p,
-                message: data.message || data.error || 'Não foi possível gerar a cobrança.',
-              }
-            : p,
-        )
-        return
-      }
-      setPix({
-        qrCode: data.qrCode || '',
-        billingId: data.billingId || '',
-        label: data.pacote?.label || pacoteId,
-      })
-      if (data.billingId) {
-        const t = window.setInterval(async () => {
-          const c = await fetch(`/api/checar-pagamento?id=${data.billingId}`)
-          const j = await c.json()
-          if (j.paid) {
-            window.clearInterval(t)
-            setPix(null)
-            setOpen(false)
-            window.location.reload()
-          }
-        }, 3000)
-      }
+      const href =
+        pacoteId === 'mensagens_500'
+          ? urlCheckoutPacote({ tipo: 'mensagens', qtd: 500 })
+          : urlCheckoutPacote({ tipo: 'peticoes', qtd: 20 })
+      setOpen(false)
+      router.push(href)
     } finally {
       setComprando(false)
     }

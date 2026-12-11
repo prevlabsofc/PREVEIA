@@ -1,4 +1,6 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
+import { LargeModal } from '@/components/ui/LargeModal'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -313,7 +315,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
   async function salvarManual() {
     if (!resolvedOfficeId || !meId) return
     if (form.valor == null || form.valor <= 0) {
-      alert('Informe um valor válido.')
+      showToast('Informe um valor válido.')
       return
     }
     setSaving(true)
@@ -357,7 +359,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
       setArquivo(null)
       await carregar()
     } catch (err: any) {
-      alert(err?.message || 'Não foi possível salvar.')
+      showToast(err?.message || 'Não foi possível salvar.')
     } finally {
       setSaving(false)
     }
@@ -374,14 +376,14 @@ export function FinanceiroDashboard({ officeId }: Props) {
         forma_pagamento: forma || null,
       })
       .eq('id', id)
-    if (error) alert(error.message)
+    if (error) showToast(error.message)
     else await carregar()
   }
 
   async function excluirLancamento(id: string) {
     if (!confirm('Excluir este lançamento?')) return
     const { error } = await supabase.from('finance_lancamentos').delete().eq('id', id)
-    if (error) alert(error.message)
+    if (error) showToast(error.message)
     else await carregar()
   }
 
@@ -396,7 +398,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
       if (error) throw error
       await carregar()
     } catch (err: any) {
-      alert(err?.message || 'Falha no anexo.')
+      showToast(err?.message || 'Falha no anexo.')
     }
   }
 
@@ -405,7 +407,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
       .from('finance-comprovantes')
       .createSignedUrl(path, 120)
     if (error || !data?.signedUrl) {
-      alert(error?.message || 'Não foi possível abrir o comprovante.')
+      showToast(error?.message || 'Não foi possível abrir o comprovante.')
       return
     }
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
@@ -413,7 +415,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
 
   async function lancarExito() {
     if (!exitoClientId || exitoAtrasados == null) {
-      alert('Selecione o cliente e informe o valor dos atrasados.')
+      showToast('Selecione o cliente e informe o valor dos atrasados.')
       return
     }
     setSaving(true)
@@ -432,7 +434,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
       setExitoVencimento('')
       await carregar()
     } catch (err: any) {
-      alert(err?.message || 'Não foi possível lançar o êxito.')
+      showToast(err?.message || 'Não foi possível lançar o êxito.')
     } finally {
       setSaving(false)
     }
@@ -649,10 +651,21 @@ export function FinanceiroDashboard({ officeId }: Props) {
               ))}
             {filtrados.filter((l) => l.origem === 'honorario' || l.origem === 'exito').length ===
               0 && (
-              <p className="text-xs" style={{ color: muted }}>
-                Nenhum honorário sincronizado ainda. Cadastre valores fixos em Dados de contrato
-                ou lance o êxito.
-              </p>
+              <div className="py-4 text-center space-y-3">
+                <p className="text-xs leading-relaxed" style={{ color: muted }}>
+                  Os honorários aparecem aqui quando você gera um contrato com valor de honorários
+                </p>
+                <a
+                  href="/contratos"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
+                  style={{
+                    background: 'linear-gradient(135deg,#D4AF37,#B8941F)',
+                    color: '#000',
+                  }}
+                >
+                  Gerar contrato
+                </a>
+              </div>
             )}
           </div>
         </GlassCard>
@@ -887,29 +900,33 @@ export function FinanceiroDashboard({ officeId }: Props) {
         </div>
       </GlassCard>
 
-      {/* Modal lançamento manual */}
-      {showManual && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)' }}
-          onClick={() => setShowManual(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl p-5 max-h-[90vh] overflow-auto"
-            style={{
-              background: isLight ? '#fff' : '#141410',
-              border: '1px solid rgba(212,175,55,0.25)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold" style={{ color: title }}>
-                Novo lançamento
-              </h3>
-              <button type="button" onClick={() => setShowManual(false)} style={{ color: muted }}>
-                <X size={18} />
-              </button>
-            </div>
+      <LargeModal
+        open={showManual}
+        onClose={() => setShowManual(false)}
+        title="Novo lançamento"
+        isLight={isLight}
+        footer={(requestClose) => (
+          <>
+            <button
+              type="button"
+              onClick={requestClose}
+              className="h-11 rounded-xl px-4 text-xs"
+              style={{ color: muted }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void salvarManual()}
+              className="btn-gold h-11 rounded-xl px-5 text-xs font-bold inline-flex items-center gap-2"
+            >
+              {saving && <Loader2 size={14} className="animate-spin" />}
+              Salvar
+            </button>
+          </>
+        )}
+      >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-[10px] font-bold tracking-widest block mb-1" style={{ color: muted }}>
@@ -1073,29 +1090,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2 mt-5">
-              <button
-                type="button"
-                onClick={() => setShowManual(false)}
-                className="px-4 py-2 rounded-xl text-xs"
-                style={{ color: muted }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void salvarManual()}
-                className="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2"
-                style={{ background: 'linear-gradient(135deg,#D4AF37,#B8941F)', color: '#000' }}
-              >
-                {saving && <Loader2 size={14} className="animate-spin" />}
-                Salvar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </LargeModal>
 
       {/* Modal êxito */}
       {showExito && (

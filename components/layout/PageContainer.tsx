@@ -60,10 +60,10 @@ export function PageContainer({
   return (
     <div
       className={[
-        'w-full max-w-none',
-        'px-6',
+        'w-full max-w-none min-w-0',
+        'px-4 md:px-6 marple-page-pad',
         isApp
-          ? 'flex flex-col h-[calc(100vh-7.5rem)] min-h-0 overflow-hidden pt-2 pb-2'
+          ? 'flex flex-col h-[calc(100dvh-var(--marple-header-offset,7.5rem))] min-h-0 overflow-hidden pt-2 pb-2'
           : 'pt-2 pb-6',
         className,
       ]

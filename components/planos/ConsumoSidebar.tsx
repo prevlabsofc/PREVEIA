@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Zap } from 'lucide-react'
 import type { CotaConsumoResumo } from '@/lib/planos/cota'
+import { fetchJson } from '@/lib/http'
 import { LimiteCotaModal, useLimiteCotaModal } from '@/components/planos/LimiteCotaModal'
 
 type ConsumoApi = CotaConsumoResumo & {
@@ -22,13 +23,14 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
 
   const carregar = useCallback(async () => {
     try {
-      const res = await fetch('/api/consumo')
-      if (!res.ok) {
+      const result = await fetchJson<ConsumoApi>('/api/consumo', {
+        friendlyError: 'Não foi possível carregar o consumo.',
+      })
+      if (!result.ok) {
         setConsumoIndisponivel(true)
         return
       }
-      const data = (await res.json()) as ConsumoApi
-      setConsumo(data)
+      setConsumo(result.data)
       setConsumoIndisponivel(false)
     } catch {
       setConsumoIndisponivel(true)
@@ -89,13 +91,18 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
 
   const pet = consumo?.peticoes
   const msg = consumo?.mensagens
+  const ilimitado =
+    Boolean((consumo as ConsumoApi & { ilimitado?: boolean })?.ilimitado) ||
+    consumo?.plan === 'enterprise'
   const isUrgent =
-    Boolean(consumo?.trialExpirado) ||
-    (pet != null && pet.usado >= pet.limite) ||
-    (msg != null && msg.usado >= msg.limite)
+    !ilimitado &&
+    (Boolean(consumo?.trialExpirado) ||
+      (pet != null && pet.usado >= pet.limite) ||
+      (msg != null && msg.usado >= msg.limite))
   const near =
-    (pet != null && pet.limite > 0 && pet.usado / pet.limite >= 0.8) ||
-    (msg != null && msg.limite > 0 && msg.usado / msg.limite >= 0.8)
+    !ilimitado &&
+    ((pet != null && pet.limite > 0 && pet.usado / pet.limite >= 0.8) ||
+      (msg != null && msg.limite > 0 && msg.usado / msg.limite >= 0.8))
 
   const trialLine =
     consumo?.plan === 'trial' && consumo.trialDiasRestantes != null
@@ -108,8 +115,8 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
     return (
       <>
         <Link
-          href="/assinatura"
-          title="Consumo / upgrade"
+          href={ilimitado ? '/assinatura' : '/assinatura'}
+          title={ilimitado ? 'Uso ilimitado' : 'Consumo / upgrade'}
           className="mx-auto mb-3 w-9 h-9 rounded-xl flex items-center justify-center"
           style={{
             background: isUrgent
@@ -162,6 +169,8 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
         <div className="text-[10px] mb-1 leading-relaxed" style={{ color: '#999' }}>
           {consumoIndisponivel && !consumo ? (
             'Consumo indisponível'
+          ) : ilimitado ? (
+            <>Uso ilimitado{trialLine ? ` · ${trialLine}` : ''}</>
           ) : (
             <>
               {consumo?.escopoCota === 'office' ? 'Escritório' : 'Você'}:{' '}
@@ -173,40 +182,60 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
           )}
         </div>
 
-        <div
-          className="w-full h-1.5 rounded-full mb-1.5"
-          style={{ background: 'rgba(255,255,255,0.06)' }}
-        >
-          <div
-            className="h-full rounded-full"
-            style={{
-              width: `${pet && pet.limite ? Math.min((pet.usado / pet.limite) * 100, 100) : 0}%`,
-              background: isUrgent
-                ? 'linear-gradient(90deg, #EF4444, #F87171)'
-                : 'linear-gradient(90deg, #D4AF37, #F0D060)',
-            }}
-          />
-        </div>
-        <div
-          className="w-full h-1 rounded-full mb-3"
-          style={{ background: 'rgba(255,255,255,0.04)' }}
-          title="Mensagens"
-        >
-          <div
-            className="h-full rounded-full"
-            style={{
-              width: `${msg && msg.limite ? Math.min((msg.usado / msg.limite) * 100, 100) : 0}%`,
-              background: 'rgba(212,175,55,0.45)',
-            }}
-          />
-        </div>
+        {!ilimitado && (
+          <>
+            <div
+              className="w-full h-1.5 rounded-full mb-1.5"
+              style={{ background: 'rgba(255,255,255,0.06)' }}
+            >
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${pet && pet.limite ? Math.min((pet.usado / pet.limite) * 100, 100) : 0}%`,
+                  background: isUrgent
+                    ? 'linear-gradient(90deg, #EF4444, #F87171)'
+                    : 'linear-gradient(90deg, #D4AF37, #F0D060)',
+                }}
+              />
+            </div>
+            <div
+              className="w-full h-1 rounded-full mb-3"
+              style={{ background: 'rgba(255,255,255,0.04)' }}
+              title="Mensagens"
+            >
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${msg && msg.limite ? Math.min((msg.usado / msg.limite) * 100, 100) : 0}%`,
+                  background: 'rgba(212,175,55,0.45)',
+                }}
+              />
+            </div>
+          </>
+        )}
 
-        <Link
-          href="/assinatura"
-          className="btn-gold flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-bold"
-        >
-          <Zap size={12} /> FAZER UPGRADE
-        </Link>
+        {!ilimitado && (
+          <div className="flex flex-col gap-1.5">
+            <Link
+              href="/assinatura"
+              className="btn-gold flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-bold"
+            >
+              <Zap size={12} /> FAZER UPGRADE
+            </Link>
+            {consumo?.podeComprarPacote && (
+              <Link
+                href="/checkout/pacote?pacote=mensagens&qtd=500"
+                className="text-center py-1.5 rounded-xl text-[10px] font-semibold"
+                style={{
+                  border: '1px solid rgba(217,162,27,0.35)',
+                  color: '#D9A21B',
+                }}
+              >
+                Comprar pacote extra
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       <LimiteCotaModal
@@ -216,25 +245,6 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
         onComprarPacote={modal.comprarPacote}
         comprando={modal.comprando}
       />
-
-      {modal.pix?.qrCode && (
-        <div
-          className="fixed bottom-4 right-4 z-[130] max-w-xs p-4 rounded-2xl text-xs"
-          style={{
-            background: '#1A1A1A',
-            border: '1px solid rgba(212,175,55,0.4)',
-            color: '#EEE',
-          }}
-        >
-          <div className="font-bold mb-1">PIX — {modal.pix.label}</div>
-          <div className="break-all text-[10px]" style={{ color: '#AAA' }}>
-            {modal.pix.qrCode}
-          </div>
-          <div className="mt-2" style={{ color: '#888' }}>
-            Aguardando pagamento…
-          </div>
-        </div>
-      )}
     </>
   )
 }

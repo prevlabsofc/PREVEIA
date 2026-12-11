@@ -3,8 +3,10 @@
  * Insert via service role — RLS restringe leitura a super admin / próprio usuário.
  */
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import { estimarCustoBrl } from '@/lib/ia/models'
+import { precoMensalDoPlano } from '@/lib/planos/limites'
 
 export type IaAcao =
   | 'peticao'
@@ -42,10 +44,7 @@ export type IaUsageInput = {
 }
 
 function adminClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return null
-  return createClient(url, key)
+  return tryCreateAdminClient()
 }
 
 export async function registrarIaUsage(input: IaUsageInput): Promise<void> {
@@ -80,10 +79,10 @@ export async function registrarIaUsage(input: IaUsageInput): Promise<void> {
       meta: input.meta ?? {},
     })
     if (error) {
-      console.warn('[ia_usage] insert falhou:', error.message)
+      console.error('[ia_usage] insert falhou:', error.message, error.code)
     }
   } catch (err) {
-    console.warn('[ia_usage] erro:', err)
+    console.error('[ia_usage] erro:', err)
   }
 }
 
@@ -101,16 +100,15 @@ export function usageDeRespostaAnthropic(usage: {
   }
 }
 
-/** Preço mensal estimado do plano (R$) — alinhado ao Admin. */
+/** @deprecated Preferir precoMensalDoPlano em lib/planos/limites.ts */
 export const PRECO_PLANO_BRL: Record<string, number> = {
   trial: 0,
   starter: 97,
-  plus: 197,
-  premium: 397,
-  enterprise: 797,
+  plus: 210,
+  premium: 379,
+  enterprise: 997,
 }
 
 export function precoPlanoBrl(plan: string | null | undefined): number {
-  const key = String(plan || 'trial').toLowerCase()
-  return PRECO_PLANO_BRL[key] ?? 0
+  return precoMensalDoPlano(plan)
 }

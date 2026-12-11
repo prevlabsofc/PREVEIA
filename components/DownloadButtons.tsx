@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 import { useEffect, useRef, useState } from 'react'
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
@@ -685,7 +686,7 @@ export function DownloadButtons({
     } catch (err) {
       console.error('Falha ao gerar PDF:', err)
       const msg = err instanceof Error ? err.message : ''
-      alert(
+      showToast(
         msg === ERRO_GERACAO_INTERROMPIDA || msg === ERRO_PROVAS_SM
           ? msg
           : 'Não foi possível gerar o PDF. Tente novamente.',
@@ -755,7 +756,7 @@ export function DownloadButtons({
           : 'Não foi possível gerar o Word (.docx). Tente novamente.'
       setDocxErro(msg)
       if (!previewOpen) {
-        alert(msg)
+        showToast(msg)
       }
     } finally {
       setBaixando(false)

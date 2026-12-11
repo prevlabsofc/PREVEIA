@@ -1,5 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
-
+import { supabaseAdmin } from '@/lib/supabase/admin'
 import { sessaoComAcesso } from "@/lib/permissions/sessao";
 
 export const runtime = "nodejs";
@@ -31,10 +30,7 @@ export async function POST(
 
   if (!row) {
     // Fallback admin + ownership check
-    const sb = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const sb = supabaseAdmin;
     const { data: adminRow } = await sb
       .from("aprovacoes_cliente")
       .select("id, status, client_id")

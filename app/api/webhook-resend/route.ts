@@ -1,4 +1,5 @@
-import { createClient } from '@supabase/supabase-js'
+
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createHmac, timingSafeEqual } from 'crypto'
 
 export const runtime = 'nodejs'
@@ -13,10 +14,7 @@ export const dynamic = 'force-dynamic'
  */
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  return createAdminClient()
 }
 
 function verificarAssinaturaSvix(

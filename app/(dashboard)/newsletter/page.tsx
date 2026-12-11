@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 import { useState, useEffect, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -194,7 +195,7 @@ export default function NewsletterPage() {
   }
 
   async function gerarConteudo() {
-    if (!form.assunto) { alert('Digite o assunto primeiro'); return }
+    if (!form.assunto) { showToast('Digite o assunto primeiro'); return }
     setGerando(true)
     try {
       const tom = form.segmento === 'cliente'
@@ -220,7 +221,7 @@ export default function NewsletterPage() {
         acc += decoder.decode(value)
         setForm(f => ({ ...f, conteudo: acc }))
       }
-    } catch { alert('Erro ao gerar') }
+    } catch { showToast('Erro ao gerar') }
     finally { setGerando(false) }
   }
 

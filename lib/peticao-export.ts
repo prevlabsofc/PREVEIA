@@ -587,9 +587,10 @@ export function montarCabecalhoHtml(adv: DadosAdvogadoPeticao): string {
   const logoSrc = adv.logo_url ? String(adv.logo_url).trim() : ''
   const logoOk =
     logoSrc.startsWith('data:image/') && logoSrc.length > 64
+  // Sem logo / falha: não mostra caixinha — só o nome do escritório.
   const logo = logoOk
     ? `<img src="${escaparHtml(logoSrc)}" class="logo" alt="" style="display:block;"/>`
-    : `<div class="logo-slot" style="width:60px;height:36px;display:block;" aria-hidden="true"></div>`
+    : ''
 
   const linhaOab = oabSociedade
     ? `<div class="office-sub">OAB ${escaparHtml(oabSociedade)}</div>`

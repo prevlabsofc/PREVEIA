@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 import { useState, useEffect } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -52,7 +53,7 @@ export default function BlogPage() {
   }, [])
 
   async function gerarComIA() {
-    if (!form.titulo) { alert('Digite o título primeiro'); return }
+    if (!form.titulo) { showToast('Digite o título primeiro'); return }
     setGerando(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -70,7 +71,7 @@ export default function BlogPage() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok || !data.conteudo) throw new Error(data.error || 'fail')
       setForm(f => ({ ...f, conteudo: data.conteudo }))
-    } catch { alert('Erro ao gerar conteúdo') }
+    } catch { showToast('Erro ao gerar conteúdo') }
     finally { setGerando(false) }
   }
 

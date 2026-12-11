@@ -7,6 +7,7 @@ import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
   buscarCnpjBrasilApi,
   cnpjSomenteDigitos,
+  logoEscritorioUsuario,
   mascaraCNPJ,
 } from '@/lib/escritorio'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
@@ -79,6 +80,7 @@ export function EscritorioForm({
     color: title,
   }
   const labelCls = 'block text-xs font-medium mb-1.5'
+  const logoUrl = logoEscritorioUsuario(form.logo_url)
 
   async function onCnpjChange(raw: string) {
     const masked = mascaraCNPJ(raw)
@@ -232,15 +234,15 @@ export function EscritorioForm({
               className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
               style={{ background: '#fff', border: '1px solid rgba(212,175,55,0.25)' }}
             >
-              {form.logo_url ? (
+              {logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={form.logo_url}
+                  src={logoUrl}
                   alt="Logo do escritório"
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               ) : (
-                <Building2 size={28} color="#999" />
+                <Upload size={26} color="#D4AF37" strokeWidth={1.75} />
               )}
             </div>
             <div className="flex-1 min-w-0">

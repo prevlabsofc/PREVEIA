@@ -1,13 +1,10 @@
-import { createClient } from '@supabase/supabase-js'
+
+import { supabaseAdmin } from '@/lib/supabase/admin'
 import { rateLimit } from '@/lib/rateLimit'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { MODELO_RAPIDO } from '@/lib/ia/models'
 import { executarOuEnfileirar } from '@/lib/ia/batches'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 
 export const runtime = 'nodejs'
 

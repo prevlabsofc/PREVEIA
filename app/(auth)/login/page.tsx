@@ -80,7 +80,7 @@ export default function LoginPage() {
 
   return (
     <div
-      className="min-h-screen h-dvh w-full flex items-center justify-center relative overflow-hidden px-4"
+      className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-hidden px-4"
       style={{ background: isLight ? '#F8F8F8' : '#050505' }}
     >
       <div
@@ -98,7 +98,7 @@ export default function LoginPage() {
         transition={{ duration: 0.6, ease: 'easeOut' }}
         className="relative z-10 w-full max-w-md"
       >
-        <GlassCard gold intensity={0.6} style={{ padding: 44, borderRadius: 28, border: isLight ? '1px solid #EDEDED' : undefined }}>
+        <GlassCard gold intensity={0.6} style={{ padding: 'clamp(24px, 6vw, 44px)', borderRadius: 28, border: isLight ? '1px solid #EDEDED' : undefined }}>
           <div className="flex flex-col items-center mb-8">
             <motion.div
               initial={{ scale: 0 }}
@@ -140,7 +140,7 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu@email.com"
                   required
-                  className="input-glass w-full pl-12 pr-4 text-sm"
+                  className="input-glass w-full pl-12 pr-4"
                   style={{ height: 52 }}
                 />
               </div>
@@ -167,7 +167,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                  className="input-glass w-full pl-12 pr-12 text-sm"
+                  className="input-glass w-full pl-12 pr-12"
                   style={{ height: 52 }}
                 />
                 <button

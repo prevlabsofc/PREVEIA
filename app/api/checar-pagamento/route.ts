@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import { creditarPacote } from '@/lib/planos/cota'
 import { PACOTES_AVULSOS, type PacoteAvulsoId, type TipoCota } from '@/lib/planos/limites'
 
@@ -25,10 +25,8 @@ export async function GET(req: Request) {
       const pacote = PACOTES_AVULSOS[pacoteId]
       const lawyerId = String(meta.lawyer_id)
       if (pacote) {
-        const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-        const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-        if (url && key) {
-          const admin = createClient(url, key, { auth: { persistSession: false } })
+        const admin = tryCreateAdminClient()
+        if (admin) {
           // Evita crédito duplicado: payment_ref único
           const { data: ja } = await admin
             .from('cota_pacotes')

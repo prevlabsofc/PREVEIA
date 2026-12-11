@@ -3,8 +3,9 @@
  */
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { obterConsumoCota } from '@/lib/planos/cota'
+import { obterResumoCota } from '@/lib/planos/cota'
 import { PACOTES_AVULSOS, normalizarPlano } from '@/lib/planos/limites'
+import { normalizeAdminSupabaseError } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -16,14 +17,13 @@ export async function GET(req: Request) {
   }
 
   try {
-    const consumo = await obterConsumoCota({
-      userId: contexto.sessao.user.id,
-      officeId: contexto.acesso.officeId,
-      throwOnError: true,
-    })
+    const resumo = await obterResumoCota(
+      contexto.sessao.user.id,
+      contexto.acesso.officeId,
+    )
 
-    if (!consumo) {
-      console.error('[api/consumo] consumo null sem throw', {
+    if (!resumo) {
+      console.error('[api/consumo] resumo null', {
         userId: contexto.sessao.user.id,
       })
       return Response.json(
@@ -35,25 +35,30 @@ export async function GET(req: Request) {
       )
     }
 
-    const plan = normalizarPlano(consumo.plan)
-    const podeComprarPacote = plan !== 'trial'
+    const plan = normalizarPlano(resumo.plan)
+    const podeComprarPacote = plan !== 'trial' && !resumo.ilimitado
 
     return Response.json({
-      ...consumo,
+      ...resumo.consumo,
+      usado: resumo.usado,
+      limite: resumo.limite,
+      ilimitado: resumo.ilimitado,
+      isSuperAdmin: resumo.isSuperAdmin,
       podeComprarPacote,
       pacotes: podeComprarPacote ? PACOTES_AVULSOS : null,
     })
   } catch (e: unknown) {
-    const err = e as { message?: string; code?: string; codigo?: string }
+    const normalized = normalizeAdminSupabaseError(e)
+    const err = normalized as Error & { code?: string; codigo?: string }
     console.error(
       '[api/consumo] Supabase:',
-      err?.message || e,
-      err?.code || err?.codigo,
+      err.message,
+      err.codigo || err.code,
     )
     return Response.json(
       {
-        erro: err?.message || 'Erro ao consultar consumo.',
-        codigo: err?.codigo || err?.code || 'consumo_indisponivel',
+        erro: err.message || 'Erro ao consultar consumo.',
+        codigo: err.codigo || err.code || 'consumo_indisponivel',
       },
       { status: 503 },
     )

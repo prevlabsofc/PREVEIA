@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -1822,9 +1823,9 @@ function AgentesPageContent() {
                                   `marple:form-rascunho:${selectedAgent.key}`,
                                   JSON.stringify(payload),
                                 )
-                                alert('Rascunho salvo neste navegador.')
+                                showToast('Rascunho salvo neste navegador.')
                               } catch {
-                                alert('Não foi possível salvar o rascunho.')
+                                showToast('Não foi possível salvar o rascunho.')
                               }
                             }}
                             onGerar={iniciarGeracao}
@@ -1924,9 +1925,9 @@ function AgentesPageContent() {
                                   `marple:form-rascunho:${selectedAgent.key}`,
                                   JSON.stringify(payload),
                                 )
-                                alert('Rascunho salvo neste navegador.')
+                                showToast('Rascunho salvo neste navegador.')
                               } catch {
-                                alert('Não foi possível salvar o rascunho.')
+                                showToast('Não foi possível salvar o rascunho.')
                               }
                             }}
                           >

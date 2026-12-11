@@ -3,7 +3,8 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
-import { createClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/lib/supabase/admin'
+
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { requireSuperAdmin } from '@/lib/auth/super-admin'
@@ -26,10 +27,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  )
+  return createAdminClient()
 }
 
 export async function POST(req: Request) {

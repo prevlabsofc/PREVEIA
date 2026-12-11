@@ -21,12 +21,12 @@ import {
   Scale,
   Send,
   Users,
-  X,
   type LucideIcon,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
+import { NovaTarefaModal, taskRowToFormState } from '@/components/tarefas/NovaTarefaModal'
 import {
   IconesPrivacidade,
   TarefaDetalhePanel,
@@ -39,13 +39,11 @@ import {
   PRIORIDADE_ROTULO,
   STATUS_COR,
   STATUS_ROTULO,
-  TASK_PRIORIDADES,
   TASK_STATUS,
   TASK_TIPOS,
   TIPO_TAREFA_ROTULO,
   TIPO_TAREFA_VISUAL,
   diasAtePrazo,
-  novoChecklistItem,
   type TaskChecklistItem,
   type TaskPrioridade,
   type TaskRow,
@@ -294,6 +292,8 @@ function TarefasPageInner() {
   const [erro, setErro] = useState<string | null>(null)
   const [dicaEscritorio, setDicaEscritorio] = useState(false)
   const [showForm, setShowForm] = useState(false)
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
+  const [formBaseline, setFormBaseline] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [detalhe, setDetalhe] = useState<TaskRow | null>(null)
 
@@ -554,27 +554,103 @@ function TarefasPageInner() {
 
   const officeQuery = officeId ? `office_id=${encodeURIComponent(officeId)}` : ''
 
+  const formDirty = useMemo(() => {
+    if (!showForm) return false
+    return JSON.stringify(form) !== formBaseline
+  }, [form, formBaseline, showForm])
+
+  function fecharFormTarefa() {
+    setShowForm(false)
+    setEditingTaskId(null)
+  }
+
   function abrirNova() {
-    setForm({
+    setEditingTaskId(null)
+    const inicial = {
       titulo: '',
       descricao: '',
       responsavel_ids: userId ? [userId] : [],
-      observador_ids: [],
-      prioridade: 'normal',
+      observador_ids: [] as string[],
+      prioridade: 'normal' as TaskPrioridade,
       prazo: '',
       cliente_id: '',
-      tipo_tarefa: 'outro',
+      tipo_tarefa: 'outro' as TaskTipo,
       tipo_peticao: '',
-      checklist: [],
+      checklist: [] as TaskChecklistItem[],
       ocultar_criador: false,
-      visibilidade: 'equipe',
-    })
+      visibilidade: 'equipe' as 'equipe' | 'responsavel',
+    }
+    setForm(inicial)
+    setFormBaseline(JSON.stringify(inicial))
     setShowForm(true)
   }
 
-  async function salvarNova() {
+  async function abrirEdicao(t: TaskRow) {
+    let row = t
+    try {
+      const res = await fetch(`/api/tarefas/${t.id}${officeQuery ? `?${officeQuery}` : ''}`)
+      if (res.ok) {
+        const j = await res.json()
+        if (j.tarefa) row = j.tarefa as TaskRow
+      }
+    } catch {
+      /* mantém dados da lista */
+    }
+    const inicial = taskRowToFormState(row)
+    setEditingTaskId(row.id)
+    setForm(inicial)
+    setFormBaseline(JSON.stringify(inicial))
+    setShowForm(true)
+  }
+
+  function payloadDoForm(includePrivacidade: boolean) {
+    const base = {
+      titulo: form.titulo,
+      descricao: form.descricao || null,
+      responsavel_ids: form.responsavel_ids.length
+        ? form.responsavel_ids
+        : userId
+          ? [userId]
+          : [],
+      observador_ids: form.observador_ids,
+      prioridade: form.prioridade,
+      prazo: form.prazo || null,
+      cliente_id: form.cliente_id || null,
+      tipo_tarefa: form.tipo_tarefa,
+      tipo_peticao: form.tipo_tarefa === 'peticao' ? form.tipo_peticao || null : null,
+      checklist: form.checklist,
+    }
+    if (!includePrivacidade) return base
+    return {
+      ...base,
+      ocultar_criador: form.ocultar_criador,
+      visibilidade: form.visibilidade,
+    }
+  }
+
+  const tarefaEmEdicao = useMemo(() => {
+    if (!editingTaskId) return null
+    return tarefas.find((t) => t.id === editingTaskId) ?? (detalhe?.id === editingTaskId ? detalhe : null)
+  }, [editingTaskId, tarefas, detalhe])
+
+  const podeEditarPrivacidadeForm =
+    !editingTaskId || (userId != null && userId === tarefaEmEdicao?.criado_por)
+
+  async function salvarFormTarefa() {
     if (!form.titulo.trim()) return
     setSalvando(true)
+    const includePrivacidade = podeEditarPrivacidadeForm
+    if (editingTaskId) {
+      const ok = await atualizar(editingTaskId, {
+        ...payloadDoForm(includePrivacidade),
+        office_id: officeId,
+      })
+      setSalvando(false)
+      if (!ok) return
+      setShowForm(false)
+      setEditingTaskId(null)
+      return
+    }
     const res = await fetch(`/api/tarefas${officeQuery ? `?${officeQuery}` : ''}`, {
       method: 'POST',
       headers: {
@@ -582,22 +658,7 @@ function TarefasPageInner() {
         ...(officeId ? { 'x-office-id': officeId } : {}),
       },
       body: JSON.stringify({
-        titulo: form.titulo,
-        descricao: form.descricao || null,
-        responsavel_ids: form.responsavel_ids.length
-          ? form.responsavel_ids
-          : userId
-            ? [userId]
-            : [],
-        observador_ids: form.observador_ids,
-        prioridade: form.prioridade,
-        prazo: form.prazo || null,
-        cliente_id: form.cliente_id || null,
-        tipo_tarefa: form.tipo_tarefa,
-        tipo_peticao: form.tipo_tarefa === 'peticao' ? form.tipo_peticao || null : null,
-        checklist: form.checklist,
-        ocultar_criador: form.ocultar_criador,
-        visibilidade: form.visibilidade,
+        ...payloadDoForm(true),
         office_id: officeId,
       }),
     })
@@ -612,10 +673,11 @@ function TarefasPageInner() {
       return
     }
     setShowForm(false)
+    setEditingTaskId(null)
     await carregar()
   }
 
-  async function atualizar(id: string, patch: Record<string, unknown>) {
+  async function atualizar(id: string, patch: Record<string, unknown>): Promise<boolean> {
     const prev = tarefas
     const optimistic = { ...patch }
     delete optimistic.delegar
@@ -637,13 +699,14 @@ function TarefasPageInner() {
       setTarefas(prev)
       const j = await res.json().catch(() => ({}))
       setErro(j.error || 'Falha ao atualizar')
-      return
+      return false
     }
     const j = await res.json()
     if (j.tarefa) {
       setTarefas((list) => list.map((t) => (t.id === j.tarefa.id ? j.tarefa : t)))
       if (detalhe?.id === j.tarefa.id) setDetalhe(j.tarefa)
     }
+    return true
   }
 
   async function excluir(id: string) {
@@ -1043,267 +1106,24 @@ function TarefasPageInner() {
       )}
       </TabTransition>
 
-      {/* Modal nova tarefa */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)' }}>
-          <div
-            className="w-full max-w-lg rounded-2xl p-5 max-h-[90vh] overflow-y-auto"
-            style={{ background: isLight ? '#fff' : '#141410', border: '1px solid rgba(212,175,55,0.25)' }}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold" style={{ color: text }}>
-                Nova tarefa
-              </h2>
-              <button type="button" onClick={() => setShowForm(false)} aria-label="Fechar">
-                <X size={18} color={muted} />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                  Título *
-                </label>
-                <input
-                  placeholder="Título"
-                  value={form.titulo}
-                  onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
-                  className="w-full rounded-xl px-3 py-2.5 text-sm"
-                  style={fieldStyle}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                  Descrição
-                </label>
-                <textarea
-                  placeholder="Descrição"
-                  value={form.descricao}
-                  onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))}
-                  rows={3}
-                  className="w-full rounded-xl px-3 py-2.5 text-sm"
-                  style={fieldStyle}
-                />
-              </div>
-
-              <MembroMultiSelect
-                label="Responsável"
-                membros={membros}
-                selected={form.responsavel_ids}
-                onChange={(ids) => setForm((f) => ({ ...f, responsavel_ids: ids }))}
-                isLight={isLight}
-                euMesmoId={userId}
-                soEu={!podeAtribuir || !officeId}
-              />
-
-              {podeAtribuir && officeId && (
-                <MembroMultiSelect
-                  label="Acompanhar (opcional)"
-                  membros={membros.filter((m) => !form.responsavel_ids.includes(m.id))}
-                  selected={form.observador_ids}
-                  onChange={(ids) => setForm((f) => ({ ...f, observador_ids: ids }))}
-                  isLight={isLight}
-                  euMesmoId={userId}
-                  placeholder="Buscar observador…"
-                />
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                  Tipo de tarefa
-                </label>
-                <select
-                  value={form.tipo_tarefa}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      tipo_tarefa: e.target.value as TaskTipo,
-                      tipo_peticao: e.target.value === 'peticao' ? f.tipo_peticao : '',
-                    }))
-                  }
-                  className="w-full text-sm rounded-xl px-3 py-2"
-                  style={fieldStyle}
-                >
-                  {TASK_TIPOS.map((t) => (
-                    <option key={t} value={t}>
-                      {TIPO_TAREFA_ROTULO[t]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                    Prioridade
-                  </label>
-                  <select
-                    value={form.prioridade}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, prioridade: e.target.value as TaskPrioridade }))
-                    }
-                    className="w-full text-sm rounded-xl px-3 py-2"
-                    style={fieldStyle}
-                  >
-                    {TASK_PRIORIDADES.map((p) => (
-                      <option key={p} value={p}>
-                        {PRIORIDADE_ROTULO[p]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                    Prazo
-                  </label>
-                  <input
-                    type="date"
-                    value={form.prazo}
-                    onChange={(e) => setForm((f) => ({ ...f, prazo: e.target.value }))}
-                    className="w-full text-sm rounded-xl px-3 py-2"
-                    style={fieldStyle}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                  Cliente (opcional)
-                </label>
-                <select
-                  value={form.cliente_id}
-                  onChange={(e) => setForm((f) => ({ ...f, cliente_id: e.target.value }))}
-                  className="w-full text-sm rounded-xl px-3 py-2"
-                  style={fieldStyle}
-                >
-                  <option value="">Nenhum</option>
-                  {clientes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {form.tipo_tarefa === 'peticao' && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                    Tipo de petição / agente
-                  </label>
-                  <select
-                    value={form.tipo_peticao}
-                    onChange={(e) => setForm((f) => ({ ...f, tipo_peticao: e.target.value }))}
-                    className="w-full text-sm rounded-xl px-3 py-2"
-                    style={fieldStyle}
-                  >
-                    <option value="">Selecione (opcional)</option>
-                    {AGENTES.map((a) => (
-                      <option key={a.key} value={a.key}>
-                        {a.nome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <div className="text-xs font-semibold mb-1" style={{ color: muted }}>
-                  Checklist
-                </div>
-                <TarefaChecklist
-                  items={form.checklist}
-                  isLight={isLight}
-                  onChange={(checklist) => setForm((f) => ({ ...f, checklist }))}
-                />
-                {form.tipo_tarefa === 'peticao' && form.cliente_id && form.tipo_peticao && (
-                  <button
-                    type="button"
-                    className="text-[11px] mt-1"
-                    style={{ color: '#D4AF37' }}
-                    onClick={() =>
-                      setForm((f) => ({
-                        ...f,
-                        checklist: f.checklist.some((i) =>
-                          i.texto.toLowerCase().includes('gerar peti')
-                        )
-                          ? f.checklist
-                          : [...f.checklist, novoChecklistItem('Gerar petição')],
-                      }))
-                    }
-                  >
-                    + Incluir “Gerar petição”
-                  </button>
-                )}
-              </div>
-
-              {officeId && (
-                <div
-                  className="rounded-xl p-3 space-y-3"
-                  style={{
-                    background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
-                    border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
-                  }}
-                >
-                  <label className="flex items-start gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.ocultar_criador}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, ocultar_criador: e.target.checked }))
-                      }
-                      className="mt-0.5"
-                    />
-                    <span>
-                      <span className="text-sm font-semibold" style={{ color: text }}>
-                        Ocultar quem criou esta tarefa
-                      </span>
-                      <span className="block text-[11px]" style={{ color: muted }}>
-                        Outros veem “Atribuída anonimamente”
-                      </span>
-                    </span>
-                  </label>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1" style={{ color: muted }}>
-                      Quem pode ver a tarefa
-                    </label>
-                    <select
-                      value={form.visibilidade}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          visibilidade: e.target.value as 'equipe' | 'responsavel',
-                        }))
-                      }
-                      className="w-full text-sm rounded-xl px-3 py-2"
-                      style={fieldStyle}
-                    >
-                      <option value="equipe">Toda a equipe</option>
-                      <option value="responsavel">Só o responsável</option>
-                    </select>
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 mt-5">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="px-4 py-2 rounded-xl text-sm"
-                style={{ color: muted }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={salvando || !form.titulo.trim()}
-                onClick={() => void salvarNova()}
-                className="btn-gold px-4 py-2 rounded-xl text-sm"
-              >
-                {salvando ? 'Salvando…' : 'Criar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <NovaTarefaModal
+        open={showForm}
+        title={editingTaskId ? 'Editar tarefa' : 'Nova tarefa'}
+        isLight={isLight}
+        form={form}
+        onChange={setForm}
+        onClose={fecharFormTarefa}
+        onSubmit={() => void salvarFormTarefa()}
+        salvando={salvando}
+        dirty={formDirty}
+        membros={membros}
+        clientes={clientes}
+        agentes={AGENTES}
+        officeId={officeId}
+        podeAtribuir={podeAtribuir}
+        userId={userId}
+        podeEditarPrivacidade={podeEditarPrivacidadeForm}
+      />
 
       {detalhe && (
         <TarefaDetalhePanel
@@ -1315,12 +1135,12 @@ function TarefasPageInner() {
           isDono={isDono}
           membros={membros}
           clientes={clientes}
-          agentes={AGENTES}
           officeQuery={officeQuery}
           onClose={() => setDetalhe(null)}
           onUpdate={atualizar}
           onDelete={excluir}
           onOpenProfile={openMemberProfile}
+          onEdit={() => void abrirEdicao(detalhe)}
         />
       )}
     </div>

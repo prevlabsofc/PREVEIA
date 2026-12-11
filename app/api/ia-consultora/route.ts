@@ -89,11 +89,17 @@ export async function POST(req: Request) {
     const userId = contexto.sessao.user.id
     const officeId = contexto.acesso.officeId
 
-    if (!(await checarRateMensagensUsuario(userId))) {
+    const rate = await checarRateMensagensUsuario(userId)
+    if (!rate.ok) {
       return Response.json(
         {
           error: 'rate_mensagens',
-          message: `Limite de ${LIMITES_CHAMADA.maxMensagensPorHora} mensagens por hora atingido. Aguarde e tente de novo.`,
+          codigo: rate.codigo,
+          message: rate.message,
+          limite: rate.limite,
+          usado: rate.usado,
+          liberaEm: rate.liberaEm,
+          liberaEmHora: rate.liberaEmHora,
         },
         { status: 429 },
       )

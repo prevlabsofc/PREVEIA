@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -260,7 +261,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
     setSalvandoPasta(true)
     const { error } = await supabase.from('documents').update({ pasta: valor }).eq('id', docEmMovimento.id)
     setSalvandoPasta(false)
-    if (error) { alert('Não foi possível salvar a pasta.'); return }
+    if (error) { showToast('Não foi possível salvar a pasta.'); return }
     setDocs(prev => prev.map(d => d.id === docEmMovimento.id ? { ...d, pasta: valor } : d))
     setDocEmMovimento(null)
   }
@@ -278,7 +279,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
   }
 
   async function salvarModelo() {
-    if (!formModelo.titulo.trim()) { alert('Informe um título para o modelo.'); return }
+    if (!formModelo.titulo.trim()) { showToast('Informe um título para o modelo.'); return }
     setSalvandoModelo(true)
     const payload = {
       nome: formModelo.titulo.trim(),
@@ -290,7 +291,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
     if (editandoModelo) {
       const { data, error } = await supabase.from('modelos_pessoais').update(payload).eq('id', editandoModelo.id).select(MODELOS_COLS).single()
       setSalvandoModelo(false)
-      if (error) { alert('Não foi possível salvar o modelo.'); return }
+      if (error) { showToast('Não foi possível salvar o modelo.'); return }
       const normalizado = normalizeModelo(data as Record<string, unknown>)
       if (normalizado) setMeusModelos(prev => prev.map(m => m.id === editandoModelo.id ? normalizado : m))
     } else {
@@ -300,7 +301,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
         .select(MODELOS_COLS)
         .single()
       setSalvandoModelo(false)
-      if (error) { alert('Não foi possível criar o modelo.'); return }
+      if (error) { showToast('Não foi possível criar o modelo.'); return }
       const normalizado = normalizeModelo(data as Record<string, unknown>)
       if (normalizado) setMeusModelos(prev => [normalizado, ...prev])
     }
@@ -310,7 +311,7 @@ export function EspacoIndividual({ lawyerId, officeId: _officeId, membros: _memb
   async function excluirModelo(id: string) {
     if (!confirm('Excluir este modelo pessoal?')) return
     const { error } = await supabase.from('modelos_pessoais').delete().eq('id', id)
-    if (error) { alert('Não foi possível excluir o modelo.'); return }
+    if (error) { showToast('Não foi possível excluir o modelo.'); return }
     setMeusModelos(prev => prev.filter(m => m.id !== id))
   }
 

@@ -1,4 +1,5 @@
-import { createClient } from '@supabase/supabase-js'
+
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createHash } from 'crypto'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { executarOuEnfileirar } from '@/lib/ia/batches'
@@ -20,10 +21,7 @@ type FeedItem = {
 }
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  return createAdminClient()
 }
 
 function autorizar(req: Request): boolean {

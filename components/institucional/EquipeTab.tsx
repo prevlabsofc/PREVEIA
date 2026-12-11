@@ -1,4 +1,6 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
+import { fetchJson } from '@/lib/http'
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { RoleTag } from '@/components/institucional/RoleTag'
+import { iniciaisNome } from '@/lib/nome-exibicao'
 import type { OfficeRoleRow } from '@/lib/permissions/can'
 import { can, type CanContext } from '@/lib/permissions/can'
 import {
@@ -35,30 +38,8 @@ type LimiteUsuariosAviso = {
   upgradeNome?: string
 }
 
-function toastEquipe(msg: string, tipo: 'ok' | 'aviso' = 'ok') {
-  const existing = document.getElementById('marple-toast-equipe')
-  if (existing) existing.remove()
-  const toast = document.createElement('div')
-  toast.id = 'marple-toast-equipe'
-  toast.textContent = msg
-  toast.style.cssText = [
-    'position:fixed',
-    'bottom:24px',
-    'left:50%',
-    'transform:translateX(-50%)',
-    'z-index:9999',
-    'max-width:min(520px, calc(100vw - 32px))',
-    'padding:12px 18px',
-    'border-radius:12px',
-    'font-size:13px',
-    'font-weight:600',
-    'box-shadow:0 12px 40px rgba(0,0,0,0.35)',
-    tipo === 'aviso'
-      ? 'background:#3F2A10;color:#F0D060;border:1px solid rgba(212,175,55,0.45)'
-      : 'background:#14301A;color:#86EFAC;border:1px solid rgba(34,197,94,0.35)',
-  ].join(';')
-  document.body.appendChild(toast)
-  window.setTimeout(() => toast.remove(), 4500)
+function toastEquipe(msg: string, tipo: 'ok' | 'aviso' | 'erro' = 'ok') {
+  showToast(msg, tipo === 'ok' ? 'ok' : tipo === 'erro' ? 'erro' : 'aviso')
 }
 
 export type EquipeMember = {
@@ -144,17 +125,45 @@ export function EquipeTab({
   function tratarErroConvite(data: Record<string, unknown>, fallback: string) {
     if (
       data.codigo === 'limite_usuarios_plano' ||
-      data.error === 'limite_usuarios_plano'
+      data.error === 'limite_usuarios_plano' ||
+      data.erro === 'limite_usuarios_plano' ||
+      data.codigo === 'equipe_plano_indisponivel' ||
+      data.error === 'equipe_plano_indisponivel' ||
+      data.erro === 'equipe_plano_indisponivel'
     ) {
       setLimiteUsuarios({
         message: String(data.message || fallback),
         usados: typeof data.usados === 'number' ? data.usados : undefined,
         limite: typeof data.limite === 'number' ? data.limite : undefined,
-        upgradeNome: String(data.upgradeNome || 'Médio'),
+        upgradeNome: String(
+          data.upgradeNome ||
+            (data.codigo === 'equipe_plano_indisponivel' ||
+            data.error === 'equipe_plano_indisponivel'
+              ? 'Pequeno'
+              : 'Médio'),
+        ),
       })
       return
     }
-    toastEquipe(String(data.message || data.error || fallback), 'aviso')
+    const codigo = String(data.codigo || data.error || data.erro || '')
+    if (
+      codigo === 'supabase_admin_key_invalid' ||
+      codigo === 'supabase_admin_config' ||
+      codigo === 'convite_falhou' ||
+      /unregistered\s+api\s+key/i.test(
+        String(data.error || data.erro || data.message || ''),
+      )
+    ) {
+      toastEquipe(
+        'Não foi possível gerar o convite agora. Tente novamente em instantes.',
+        'aviso',
+      )
+      return
+    }
+    toastEquipe(
+      String(data.message || data.erro || data.error || fallback),
+      'aviso',
+    )
   }
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const inputCls = 'w-full px-4 rounded-xl text-sm outline-none'
@@ -211,7 +220,7 @@ export function EquipeTab({
     const { error } = await supabase.from('offices').update({ team_name: nome }).eq('id', officeId)
     setSavingName(false)
     if (error) {
-      alert(error.message)
+      showToast(error.message)
       return
     }
     onTeamNameSaved(nome)
@@ -227,7 +236,7 @@ export function EquipeTab({
       const donos = members.filter((m) => m.role === 'dono')
       const alvo = members.find((m) => m.lawyer_id === lawyerId)
       if (alvo?.role === 'dono' && donos.length <= 1) {
-        alert('Não é possível remover o único dono do escritório.')
+        showToast('Não é possível remover o único dono do escritório.')
         return
       }
     }
@@ -237,7 +246,7 @@ export function EquipeTab({
       .eq('office_id', officeId)
       .eq('lawyer_id', lawyerId)
     if (error) {
-      alert(error.message)
+      showToast(error.message)
       return
     }
     if (memberRole === 'dono') {
@@ -252,12 +261,12 @@ export function EquipeTab({
   async function removerMembro(lawyerId: string) {
     if (!podeConvidar) return
     if (lawyerId === meId) {
-      alert('Use a opção de sair do escritório na sua conta.')
+      showToast('Use a opção de sair do escritório na sua conta.')
       return
     }
     const m = members.find((x) => x.lawyer_id === lawyerId)
     if (m?.role === 'dono') {
-      alert('Não é possível remover o dono.')
+      showToast('Não é possível remover o dono.')
       return
     }
     if (!confirm(`Remover ${m?.name || 'membro'} da equipe?`)) return
@@ -267,7 +276,7 @@ export function EquipeTab({
       .eq('office_id', officeId)
       .eq('lawyer_id', lawyerId)
     if (error) {
-      alert(error.message)
+      showToast(error.message)
       return
     }
     await supabase.from('lawyers').update({ office_id: null, office_role: null }).eq('id', lawyerId)
@@ -283,7 +292,7 @@ export function EquipeTab({
     }
     setSendingEmail(true)
     try {
-      const res = await fetch('/api/convites/enviar', {
+      const result = await fetchJson<Record<string, unknown>>('/api/convites/enviar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -292,18 +301,22 @@ export function EquipeTab({
           roleId: emailRoleId || null,
           tipo: 'email',
         }),
+        friendlyError: 'Não foi possível enviar o convite. Tente novamente.',
       })
-      const data = await res.json()
-      if (!res.ok) {
-        tratarErroConvite(data, 'Falha ao enviar')
+      if (!result.ok) {
+        tratarErroConvite(
+          (result.data ?? { erro: result.error.friendlyMessage }) as Record<string, unknown>,
+          'Falha ao enviar',
+        )
         return
       }
+      const data = result.data
       setEmailInvite('')
       onReload()
       if (data.aviso) toastEquipe(String(data.aviso), 'aviso')
       else toastEquipe('Convite enviado por e-mail.')
-    } catch (e: unknown) {
-      toastEquipe(e instanceof Error ? e.message : 'Erro ao enviar convite', 'aviso')
+    } catch {
+      toastEquipe('Não foi possível enviar o convite. Tente novamente.', 'erro')
     } finally {
       setSendingEmail(false)
     }
@@ -314,7 +327,7 @@ export function EquipeTab({
     setGenerating(true)
     if (opts?.regenerarDe) setBusyInviteId(opts.regenerarDe)
     try {
-      const res = await fetch('/api/convites/enviar', {
+      const result = await fetchJson<Record<string, unknown>>('/api/convites/enviar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -323,20 +336,27 @@ export function EquipeTab({
           tipo: 'link',
           regenerarDe: opts?.regenerarDe || undefined,
         }),
+        friendlyError: 'Não foi possível gerar o convite. Tente novamente.',
       })
-      const data = await res.json()
-      if (!res.ok) {
-        tratarErroConvite(data, 'Falha ao gerar link')
+      if (!result.ok) {
+        tratarErroConvite(
+          (result.data ?? { erro: result.error.friendlyMessage }) as Record<string, unknown>,
+          'Falha ao gerar link',
+        )
         return
       }
+      const data = result.data
       onReload()
-      if (data.link) {
+      if (typeof data.link === 'string') {
         await navigator.clipboard.writeText(data.link)
-        setCopiedId(data.id || 'new')
+        setCopiedId(String(data.id || 'new'))
         setTimeout(() => setCopiedId(null), 2000)
       }
-    } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : 'Erro ao gerar link')
+    } catch {
+      toastEquipe(
+        'Não foi possível gerar o convite. Tente novamente.',
+        'erro',
+      )
     } finally {
       setGenerating(false)
       setBusyInviteId(null)
@@ -358,7 +378,7 @@ export function EquipeTab({
       .update({ status: 'revogado', revoked_at: new Date().toISOString() })
       .eq('id', inv.id)
     setBusyInviteId(null)
-    if (error) alert(error.message)
+    if (error) showToast(error.message)
     else onReload()
   }
 
@@ -366,7 +386,7 @@ export function EquipeTab({
     if (!podeConvidar || !inv.email) return
     setBusyInviteId(inv.id)
     try {
-      const res = await fetch('/api/convites/enviar', {
+      const result = await fetchJson<Record<string, unknown>>('/api/convites/enviar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -376,17 +396,21 @@ export function EquipeTab({
           tipo: 'email',
           reenviarDe: inv.id,
         }),
+        friendlyError: 'Não foi possível reenviar o convite. Tente novamente.',
       })
-      const data = await res.json()
-      if (!res.ok) {
-        tratarErroConvite(data, 'Falha ao reenviar')
+      if (!result.ok) {
+        tratarErroConvite(
+          (result.data ?? { erro: result.error.friendlyMessage }) as Record<string, unknown>,
+          'Falha ao reenviar',
+        )
         return
       }
+      const data = result.data
       onReload()
       if (data.aviso) toastEquipe(String(data.aviso), 'aviso')
       else toastEquipe('Convite reenviado.')
-    } catch (e: unknown) {
-      toastEquipe(e instanceof Error ? e.message : 'Erro ao reenviar', 'aviso')
+    } catch {
+      toastEquipe('Não foi possível reenviar o convite. Tente novamente.', 'erro')
     } finally {
       setBusyInviteId(null)
     }
@@ -597,12 +621,7 @@ export function EquipeTab({
                   color: '#000',
                 }}
               >
-                {m.name
-                  ?.split(' ')
-                  .map((w) => w[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase()}
+                {iniciaisNome(m.name)}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -824,7 +843,9 @@ export function EquipeTab({
           >
             <div className="flex items-start justify-between gap-3 mb-3">
               <h2 className="text-sm font-bold" style={{ color: title }}>
-                Limite de usuários do plano
+                {limiteUsuarios.message === 'Disponível a partir do plano Pequeno'
+                  ? 'Equipe'
+                  : 'Limite de usuários do plano'}
               </h2>
               <button
                 type="button"
@@ -846,11 +867,18 @@ export function EquipeTab({
                 </p>
               )}
             <Link
-              href="/assinatura"
+              href={
+                limiteUsuarios.upgradeNome === 'Pequeno'
+                  ? '/checkout/plus?ciclo=mensal'
+                  : '/assinatura'
+              }
               className="btn-gold flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold"
               onClick={() => setLimiteUsuarios(null)}
             >
-              <Zap size={13} /> Upgrade para {limiteUsuarios.upgradeNome || 'Médio'}
+              <Zap size={13} />{' '}
+              {limiteUsuarios.message === 'Disponível a partir do plano Pequeno'
+                ? 'Upgrade para Pequeno'
+                : `Upgrade para ${limiteUsuarios.upgradeNome || 'Médio'}`}
             </Link>
           </div>
         </div>

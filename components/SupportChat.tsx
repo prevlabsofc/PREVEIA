@@ -9,6 +9,16 @@ const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, proc
 
 interface Msg { role: 'user' | 'assistant'; content: string }
 
+function syncHideSupportFab() {
+  if (typeof document === 'undefined') return
+  const hasFixedActions = Boolean(
+    document.querySelector(
+      '[data-marple-fixed-actions], .marple-fixed-actions, .marple-checkout-footer',
+    ),
+  )
+  document.body.classList.toggle('marple-hide-support-fab', hasFixedActions)
+}
+
 export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
   const [messages, setMessages] = useState<Msg[]>([
@@ -17,6 +27,8 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [historyId, setHistoryId] = useState<string | null>(null)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [hideFab, setHideFab] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -39,6 +51,40 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
       }
     }
     loadHistory()
+  }, [])
+
+  /* Esconde FAB com teclado aberto ou rodapé fixo de ações */
+  useEffect(() => {
+    const vv = window.visualViewport
+    const checkKeyboard = () => {
+      if (!vv) {
+        setKeyboardOpen(false)
+        document.body.classList.remove('marple-keyboard-open')
+        return
+      }
+      const openKb = window.innerHeight - vv.height > 120
+      setKeyboardOpen(openKb)
+      document.body.classList.toggle('marple-keyboard-open', openKb)
+    }
+    const checkFixed = () => {
+      syncHideSupportFab()
+      setHideFab(document.body.classList.contains('marple-hide-support-fab'))
+    }
+    checkKeyboard()
+    checkFixed()
+    vv?.addEventListener('resize', checkKeyboard)
+    vv?.addEventListener('scroll', checkKeyboard)
+    const mo = new MutationObserver(checkFixed)
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-marple-fixed-actions'] })
+    const t = window.setInterval(checkFixed, 800)
+    return () => {
+      vv?.removeEventListener('resize', checkKeyboard)
+      vv?.removeEventListener('scroll', checkKeyboard)
+      mo.disconnect()
+      window.clearInterval(t)
+      document.body.classList.remove('marple-keyboard-open')
+      document.body.classList.remove('marple-hide-support-fab')
+    }
   }, [])
 
   async function saveHistory(msgs: Msg[]) {
@@ -94,19 +140,26 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
     }
   }
 
+  const showFab = !keyboardOpen && !hideFab
+
   return (
     <>
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-28 right-4 sm:right-6 w-80 h-96 rounded-2xl flex flex-col z-50 overflow-hidden"
-            style={{ background: '#141410', border: '1px solid rgba(212,175,55,0.25)', boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
+            className="fixed bottom-28 right-4 sm:right-6 w-[min(20rem,calc(100vw-2rem))] h-96 rounded-2xl flex flex-col z-50 overflow-hidden"
+            style={{
+              background: '#141410',
+              border: '1px solid rgba(212,175,55,0.25)',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)',
+              bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))',
+            }}>
             <div className="flex items-center justify-between p-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
               <div className="flex items-center gap-2">
                 <Headphones size={16} color="#D4AF37"/>
                 <span className="text-sm font-bold text-white">Suporte Marple</span>
               </div>
-              <button onClick={() => setOpen(false)} className="text-gray-500 hover:text-white"><X size={18}/></button>
+              <button onClick={() => setOpen(false)} className="text-gray-500 hover:text-white" aria-label="Fechar suporte"><X size={18}/></button>
             </div>
             <div className="flex-1 overflow-auto p-3 space-y-2">
               {messages.map((m, i) => (
@@ -132,24 +185,32 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
             </div>
             <div className="p-3 flex items-center gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') enviar() }}
-                placeholder="Digite sua mensagem..." className="flex-1 px-3 py-2 rounded-xl text-xs outline-none"
-                style={{ background: '#1A1A1A', border: '1px solid #2A2A2A', color: '#fff' }} spellCheck={true} />
-              <button onClick={enviar} disabled={loading} className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#D4AF37', color: '#000' }}>
+                placeholder="Digite sua mensagem..." className="flex-1 px-3 py-2 rounded-xl text-xs outline-none min-w-0"
+                style={{ background: '#1A1A1A', border: '1px solid #2A2A2A', color: '#fff', fontSize: 16 }} spellCheck={true} />
+              <button onClick={enviar} disabled={loading} className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#D4AF37', color: '#000' }} aria-label="Enviar">
                 <Send size={14}/>
               </button>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Deslocado um pouco da borda para não cobrir ações à direita das listas (ex.: pastas em Meu Espaço) */}
-      <button
-        onClick={() => setOpen(o => !o)}
-        aria-label={open ? 'Fechar suporte' : 'Abrir suporte'}
-        className="fixed bottom-5 right-3 sm:bottom-6 sm:right-4 w-14 h-14 rounded-full flex items-center justify-center z-40 transition-all hover:scale-105"
-        style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)', boxShadow: '0 8px 24px rgba(212,175,55,0.4)' }}
-      >
-        <Headphones size={22} color="#000"/>
-      </button>
+      {showFab && (
+        <button
+          onClick={() => setOpen(o => !o)}
+          aria-label={open ? 'Fechar suporte' : 'Abrir suporte'}
+          className="marple-support-fab fixed rounded-full flex items-center justify-center z-40 transition-all hover:scale-105"
+          style={{
+            width: 48,
+            height: 48,
+            right: 16,
+            bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
+            background: 'linear-gradient(135deg, #D4AF37, #B8941F)',
+            boxShadow: '0 8px 24px rgba(212,175,55,0.4)',
+          }}
+        >
+          <Headphones size={20} color="#000"/>
+        </button>
+      )}
     </>
   )
 }

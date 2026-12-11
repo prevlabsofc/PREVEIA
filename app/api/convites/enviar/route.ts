@@ -1,4 +1,5 @@
-import { createClient } from '@supabase/supabase-js'
+
+import { normalizeAdminSupabaseError, isUnregisteredApiKeyError, supabaseAdmin } from '@/lib/supabase/admin'
 import { Resend } from 'resend'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
@@ -9,12 +10,21 @@ import { checarLimiteUsuariosConvite } from '@/lib/planos/limite-usuarios-escrit
 
 export const runtime = 'nodejs'
 
+function jsonErro(erro: string, status: number, extra?: Record<string, unknown>) {
+  return Response.json({ erro, error: erro, ...extra }, { status })
+}
+
 export async function POST(req: Request) {
   try {
     const sessao = await sessaoDaRequisicao(req)
-    if (!sessao) return Response.json({ error: 'Não autenticado' }, { status: 401 })
+    if (!sessao) return jsonErro('Não autenticado', 401)
 
-    const body = await req.json()
+    let body: Record<string, unknown>
+    try {
+      body = (await req.json()) as Record<string, unknown>
+    } catch {
+      return jsonErro('Corpo da requisição inválido', 400)
+    }
     const officeId = String(body.officeId || '')
     const tipo = body.tipo === 'email' ? 'email' : 'link'
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : null
@@ -23,28 +33,27 @@ export async function POST(req: Request) {
       (body.reenviarDe ? String(body.reenviarDe) : null) ||
       (body.regenerarDe ? String(body.regenerarDe) : null)
 
-    if (!officeId) return Response.json({ error: 'officeId obrigatório' }, { status: 400 })
+    if (!officeId) return jsonErro('officeId obrigatório', 400)
     if (tipo === 'email' && (!email || !email.includes('@'))) {
-      return Response.json({ error: 'E-mail inválido' }, { status: 400 })
+      return jsonErro('E-mail inválido', 400)
     }
 
     const perms = await carregarPermissoesUsuario(sessao.supabase, sessao.user.id)
     if (perms.officeId !== officeId || !usuarioPode(perms, 'invite_members')) {
-      return Response.json({ error: 'Sem permissão para convidar' }, { status: 403 })
+      return jsonErro('Sem permissão para convidar', 403)
     }
 
-    const admin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    )
+    const admin = supabaseAdmin
 
     const limiteAssentos = await checarLimiteUsuariosConvite(admin, officeId, {
       excluirInviteId: revogarId,
     })
     if (!limiteAssentos.ok) {
-      return Response.json(
+      const msg = limiteAssentos.message || 'Limite de usuários do plano atingido'
+      return jsonErro(
+        msg,
+        403,
         {
-          error: limiteAssentos.codigo,
           codigo: limiteAssentos.codigo,
           message: limiteAssentos.message,
           usados: limiteAssentos.usados,
@@ -53,9 +62,11 @@ export async function POST(req: Request) {
           planNome: limiteAssentos.planNome,
           upgradePara: limiteAssentos.upgradePara,
           upgradeNome: limiteAssentos.upgradeNome,
-          upgradeUrl: '/assinatura',
+          upgradeUrl:
+            limiteAssentos.upgradePara === 'plus'
+              ? '/checkout/plus?ciclo=mensal'
+              : '/assinatura',
         },
-        { status: 403 },
       )
     }
 
@@ -90,8 +101,13 @@ export async function POST(req: Request) {
       .single()
 
     if (error || !invite) {
-      console.error('[convites/enviar] falha Supabase ao criar convite:', error?.message || 'sem dados')
-      return Response.json({ error: error?.message || 'Falha ao criar convite' }, { status: 500 })
+      const normalized = normalizeAdminSupabaseError(error || 'Falha ao criar convite')
+      console.error('[convites/enviar] falha Supabase ao criar convite:', normalized.message)
+      return jsonErro(normalized.message, 503, {
+        codigo: isUnregisteredApiKeyError(error)
+          ? 'supabase_admin_key_invalid'
+          : 'convite_falhou',
+      })
     }
 
     const appUrl =
@@ -115,7 +131,7 @@ export async function POST(req: Request) {
           await criarNotificacoes(admin, {
             userIds: [lawyerExistente.id],
             titulo: `Convite para ${escritorio}`,
-            tipo: 'office_invite',
+            tipo: 'office_invite' as const,
             corpo: `Você foi convidado(a) a entrar no escritório ${escritorio} no Marple.`,
             link: `/registro?convite=${invite.code}`,
             officeId,
@@ -209,8 +225,22 @@ export async function POST(req: Request) {
       email_enviado: tipo === 'email' ? emailEnviado : undefined,
     })
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : 'Erro interno'
-    console.error('[convites/enviar] erro interno:', msg)
-    return Response.json({ error: msg }, { status: 500 })
+    const err = normalizeAdminSupabaseError(e)
+    console.error('[convites/enviar] erro interno:', err.message)
+    const status =
+      err.name === 'SupabaseAdminConfigError' ||
+      err.name === 'SupabaseAdminKeyError'
+        ? 503
+        : 500
+    return jsonErro(
+      err.message,
+      status,
+      {
+        codigo:
+          'codigo' in err && typeof (err as { codigo?: string }).codigo === 'string'
+            ? (err as { codigo: string }).codigo
+            : 'erro_interno',
+      },
+    )
   }
 }

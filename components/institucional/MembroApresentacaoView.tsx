@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { jsPDF } from 'jspdf'
@@ -208,7 +209,7 @@ export function MembroApresentacaoView({ open, onClose, lawyerId, isLight }: Pro
       pdf.save(`perfil-${nome}.pdf`)
     } catch (e) {
       console.error(e)
-      alert('Não foi possível exportar o PDF.')
+      showToast('Não foi possível exportar o PDF.')
     } finally {
       setExportando(false)
     }

@@ -47,15 +47,19 @@ export type Lawyer = {
   [key: string]: unknown;
 };
 
+/**
+ * Fallback legado (client-side). Preferir `/api/consumo` → `obterResumoCota`.
+ * Usa limite canônico do plano (não o campo docs_limit desatualizado).
+ */
 export function getDocsUsage(lawyer: Lawyer): { used: number; limit: number } {
   const plan = normalizarPlano(lawyer.plan);
-  if (plan === "trial") {
-    return { used: lawyer.docs_trial_used ?? 0, limit: docsLimitDoPlano("trial") };
-  }
-  return {
-    used: lawyer.docs_used ?? lawyer.docs_trial_used ?? 0,
-    limit: docsLimitDoPlano(plan),
-  };
+  const limit = docsLimitDoPlano(plan);
+  // Preferir docs do mês (docs_used alinhado a cota) quando existir.
+  const used =
+    plan === "trial"
+      ? lawyer.docs_trial_used ?? 0
+      : lawyer.docs_used ?? lawyer.docs_trial_used ?? 0;
+  return { used, limit };
 }
 
 export function daysUntil(iso: string | null): number | null {

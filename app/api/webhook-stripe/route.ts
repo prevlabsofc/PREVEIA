@@ -1,9 +1,9 @@
 import Stripe from 'stripe'
-import { createClient } from '@supabase/supabase-js'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+
 import { docsLimitDoPlano } from '@/lib/planos/limites'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
 const DOCS_LIMIT: Record<string, number> = {
   starter: docsLimitDoPlano('starter'),
@@ -48,10 +48,11 @@ export async function POST(req: Request) {
         stripe_subscription_id: session.subscription as string,
       }).eq('id', lawyerId)
 
+      const { NOTIF_TIPO } = await import('@/lib/notifications')
       await supabaseAdmin.from('notifications').insert({
         lawyer_id: lawyerId,
         title: `Pagamento confirmado! Plano ${plano} ativado.`,
-        type: 'success',
+        type: NOTIF_TIPO.success,
       })
     }
   }

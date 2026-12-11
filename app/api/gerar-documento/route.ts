@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@supabase/ssr'
+import { getSupabaseServiceRoleKey, getSupabaseUrl, normalizeAdminSupabaseError, supabaseAdmin } from '@/lib/supabase/admin'
 import { cookies } from 'next/headers'
 import { getSystemPromptParts } from '@/lib/agents'
 import { temAcessoTotal } from '@/lib/permissions/cargos'
@@ -52,11 +52,6 @@ import {
   checarEConsumirCota,
   corpoCotaEsgotada,
 } from '@/lib/planos/cota'
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-  process.env.SUPABASE_SERVICE_ROLE_KEY || '',
-)
 
 export const runtime = 'nodejs'
 
@@ -220,13 +215,19 @@ export async function POST(request: Request) {
       )
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+    let supabaseUrl = ''
+    let supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+    try {
+      supabaseUrl = getSupabaseUrl()
+      getSupabaseServiceRoleKey()
+    } catch (e) {
+      const err = normalizeAdminSupabaseError(e)
+      return Response.json({ error: err.message }, { status: 500 })
+    }
 
-    if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceKey) {
+    if (!supabaseAnonKey) {
       return Response.json(
-        { error: 'Variáveis de ambiente do Supabase ausentes no servidor.' },
+        { error: 'NEXT_PUBLIC_SUPABASE_ANON_KEY ausente no servidor.' },
         { status: 500 },
       )
     }
@@ -252,7 +253,7 @@ export async function POST(request: Request) {
         .replace('Bearer ', '')
         .trim()
       if (token) {
-        const adminClient = createClient(supabaseUrl, supabaseServiceKey)
+        const adminClient = supabaseAdmin
         const { data: ud } = await adminClient.auth.getUser(token)
         user = ud?.user ?? null
       }
@@ -1043,7 +1044,7 @@ ${JSON.stringify(formComSexo ?? {})}`
           await criarNotificacoes(supabaseAdmin, {
             userIds: [userId],
             titulo: tituloNotif,
-            tipo: 'success',
+            tipo: 'success' as const,
             categoria: 'sistema',
             documentId: novoDoc?.id ?? null,
             link: novoDoc?.id ? `/documentos` : null,
@@ -1076,7 +1077,7 @@ ${JSON.stringify(formComSexo ?? {})}`
                 await criarNotificacoes(supabaseAdmin, {
                   userIds: criadores,
                   titulo: 'Petição gerada na sua tarefa',
-                  tipo: 'petition_generated',
+                  tipo: 'petition_generated' as const,
                   categoria: 'tarefas',
                   corpo: tituloNotif,
                   documentId: novoDoc.id,

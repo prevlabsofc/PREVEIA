@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -185,7 +186,7 @@ export function MembroPerfilPanel({
       .eq('lawyer_id', membro.lawyer_id)
     setSavingName(false)
     if (error) {
-      alert(error.message)
+      showToast(error.message)
       return
     }
     onChanged()
@@ -203,7 +204,7 @@ export function MembroPerfilPanel({
         .eq('office_id', officeId)
         .eq('role', 'dono')
       if ((count || 0) <= 1) {
-        alert('Não é possível remover o único dono do escritório.')
+        showToast('Não é possível remover o único dono do escritório.')
         return
       }
     }
@@ -214,7 +215,7 @@ export function MembroPerfilPanel({
       .eq('office_id', officeId)
       .eq('lawyer_id', membro.lawyer_id)
     if (error) {
-      alert(error.message)
+      showToast(error.message)
       return
     }
     await supabase
@@ -259,7 +260,7 @@ export function MembroPerfilPanel({
         setOverrides((prev) => ({ ...prev, [key]: valor }))
       }
     } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : 'Erro ao salvar permissão')
+      showToast(e instanceof Error ? e.message : 'Erro ao salvar permissão')
     } finally {
       setSavingOverride(null)
     }
@@ -268,7 +269,7 @@ export function MembroPerfilPanel({
   async function remover() {
     if (!isDono || !membro || isSelf) return
     if (membro.role === 'dono') {
-      alert('Não é possível remover o dono.')
+      showToast('Não é possível remover o dono.')
       return
     }
     if (!confirm(`Remover ${nome} do escritório?`)) return
@@ -286,7 +287,7 @@ export function MembroPerfilPanel({
       onChanged()
       onClose()
     } else {
-      alert(error.message)
+      showToast(error.message)
     }
     setRemoving(false)
   }

@@ -2,11 +2,15 @@
  * Anti-abuso do teste grátis e limites por chamada (anexos, taxa de mensagens).
  */
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import {
   LIMITES_CHAMADA,
+  formatHoraLiberacaoBr,
   horaAtualUtcBucket,
+  liberaEmDoBucketHora,
   limitesDoPlano,
+  maxMensagensPorHoraDoPlano,
   normalizarPlano,
 } from '@/lib/planos/limites'
 
@@ -60,10 +64,7 @@ const EMAILS_DESCARTAVEIS = new Set(
 )
 
 function adminClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return null
-  return createClient(url, key, { auth: { persistSession: false } })
+  return tryCreateAdminClient()
 }
 
 export function dominioEmail(email: string): string {
@@ -169,18 +170,55 @@ export async function registrarOuChecarTrialIp(opts: {
   return { ok: true, usados: usados + 1, limite }
 }
 
+export type RateMensagensResultado =
+  | { ok: true; limite: number | null; usado?: number }
+  | {
+      ok: false
+      codigo: 'rate_mensagens'
+      limite: number
+      usado: number
+      liberaEm: string
+      liberaEmHora: string
+      message: string
+    }
+
+function mensagemRateHora(limite: number, liberaEm: Date): string {
+  const hhmm = formatHoraLiberacaoBr(liberaEm)
+  return `Você atingiu o limite de ${limite} mensagens por hora. Libera às ${hhmm}.`
+}
+
 /**
- * 30 mensagens/hora por usuário (contador atômico no banco).
- * Fallback em memória só se o RPC/tabela ainda não existir.
+ * Rate limit de mensagens IA / hora (contador atômico no banco).
+ * Trial: 30/h · pagos: 120/h · Enterprise / super admin: sem limite.
  */
 export async function checarRateMensagensUsuario(
   userId: string,
-): Promise<boolean> {
-  const limite = LIMITES_CHAMADA.maxMensagensPorHora
+  opts?: { plan?: string | null; isSuperAdmin?: boolean },
+): Promise<RateMensagensResultado> {
+  let plan = opts?.plan
+  let isSuperAdmin = opts?.isSuperAdmin === true
+
   const supabase = adminClient()
-  if (!supabase) return true
+  if (!supabase) return { ok: true, limite: null }
+
+  if (plan == null || opts?.isSuperAdmin == null) {
+    const { data: lawyer } = await supabase
+      .from('lawyers')
+      .select('plan, is_super_admin')
+      .eq('id', userId)
+      .maybeSingle()
+    plan = plan ?? lawyer?.plan ?? 'trial'
+    if (opts?.isSuperAdmin == null) {
+      isSuperAdmin = Boolean(lawyer?.is_super_admin)
+    }
+  }
+
+  const limite = maxMensagensPorHoraDoPlano(plan, { isSuperAdmin })
+  if (limite == null) return { ok: true, limite: null }
 
   const hora = horaAtualUtcBucket()
+  const liberaEm = liberaEmDoBucketHora(hora)
+
   const { data, error } = await supabase.rpc('consumir_rate_mensagens_hora', {
     p_user_id: userId,
     p_hora: hora,
@@ -188,7 +226,20 @@ export async function checarRateMensagensUsuario(
   })
 
   if (!error && data && typeof data === 'object') {
-    return Boolean((data as { ok?: boolean }).ok)
+    const row = data as { ok?: boolean; usado?: number; limite?: number }
+    if (row.ok) {
+      return { ok: true, limite, usado: Number(row.usado) || undefined }
+    }
+    const usado = Number(row.usado) || limite
+    return {
+      ok: false,
+      codigo: 'rate_mensagens',
+      limite,
+      usado,
+      liberaEm: liberaEm.toISOString(),
+      liberaEmHora: formatHoraLiberacaoBr(liberaEm),
+      message: mensagemRateHora(limite, liberaEm),
+    }
   }
 
   // Fallback pré-migration: contagem direta na tabela
@@ -200,7 +251,17 @@ export async function checarRateMensagensUsuario(
     .maybeSingle()
 
   const atual = Number(row?.contagem) || 0
-  if (atual >= limite) return false
+  if (atual >= limite) {
+    return {
+      ok: false,
+      codigo: 'rate_mensagens',
+      limite,
+      usado: atual,
+      liberaEm: liberaEm.toISOString(),
+      liberaEmHora: formatHoraLiberacaoBr(liberaEm),
+      message: mensagemRateHora(limite, liberaEm),
+    }
+  }
 
   if (!row) {
     const { error: insErr } = await supabase.from('cota_rate_hora').insert({
@@ -209,7 +270,6 @@ export async function checarRateMensagensUsuario(
       contagem: 1,
     })
     if (insErr) {
-      // Race: tenta update
       const { data: upd } = await supabase
         .from('cota_rate_hora')
         .update({ contagem: atual + 1 })
@@ -218,9 +278,20 @@ export async function checarRateMensagensUsuario(
         .lt('contagem', limite)
         .select('contagem')
         .maybeSingle()
-      return Boolean(upd)
+      if (!upd) {
+        return {
+          ok: false,
+          codigo: 'rate_mensagens',
+          limite,
+          usado: atual,
+          liberaEm: liberaEm.toISOString(),
+          liberaEmHora: formatHoraLiberacaoBr(liberaEm),
+          message: mensagemRateHora(limite, liberaEm),
+        }
+      }
+      return { ok: true, limite, usado: Number(upd.contagem) || 1 }
     }
-    return true
+    return { ok: true, limite, usado: 1 }
   }
 
   const { data: upd } = await supabase
@@ -232,7 +303,18 @@ export async function checarRateMensagensUsuario(
     .select('contagem')
     .maybeSingle()
 
-  return Boolean(upd)
+  if (!upd) {
+    return {
+      ok: false,
+      codigo: 'rate_mensagens',
+      limite,
+      usado: atual,
+      liberaEm: liberaEm.toISOString(),
+      liberaEmHora: formatHoraLiberacaoBr(liberaEm),
+      message: mensagemRateHora(limite, liberaEm),
+    }
+  }
+  return { ok: true, limite, usado: Number(upd.contagem) || atual + 1 }
 }
 
 export function validarAnexosMensagem(opts: {

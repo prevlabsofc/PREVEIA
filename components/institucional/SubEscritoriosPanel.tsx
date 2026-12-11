@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useCallback, useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -15,6 +16,7 @@ import { GlassCard } from '@/components/GlassCard'
 import type { Office } from '@/lib/escritorio'
 import { ensureDefaultRoles } from '@/lib/permissions/office-roles'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
+import { nomeExibicao } from '@/lib/nome-exibicao'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -93,10 +95,14 @@ export function SubEscritoriosPanel({ matrizId, meId, isLight }: Props) {
         responsavelId = donos[0].lawyer_id
         const { data: law } = await supabase
           .from('lawyers')
-          .select('name, email')
+          .select('name, email, office_name')
           .eq('id', donos[0].lawyer_id)
           .maybeSingle()
-        responsavelNome = law?.name || law?.email || '—'
+        responsavelNome = nomeExibicao({
+          name: law?.name,
+          email: law?.email,
+          office_name: o.nome,
+        })
       }
 
       enriched.push({
@@ -137,7 +143,7 @@ export function SubEscritoriosPanel({ matrizId, meId, isLight }: Props) {
 
   async function criarSub() {
     if (!form.nome.trim()) {
-      alert('Informe o nome do sub-escritório.')
+      showToast('Informe o nome do sub-escritório.')
       return
     }
     setSaving(true)
@@ -157,7 +163,7 @@ export function SubEscritoriosPanel({ matrizId, meId, isLight }: Props) {
 
     if (error || !office) {
       setSaving(false)
-      alert('Erro ao criar: ' + (error?.message || 'desconhecido'))
+      showToast('Erro ao criar: ' + (error?.message || 'desconhecido'))
       return
     }
 
@@ -217,7 +223,7 @@ export function SubEscritoriosPanel({ matrizId, meId, isLight }: Props) {
       .from('offices')
       .update({ is_active: !ativo })
       .eq('id', id)
-    if (error) alert(error.message)
+    if (error) showToast(error.message)
     else await load()
   }
 
@@ -258,7 +264,7 @@ export function SubEscritoriosPanel({ matrizId, meId, isLight }: Props) {
         invite_type: 'email',
         status: 'pendente',
       })
-      alert(`Convite gerado para ${email}. Código: ${code}`)
+      showToast(`Convite gerado para ${email}. Código: ${code}`)
     }
     setTrocaId(null)
     setNovoEmail('')

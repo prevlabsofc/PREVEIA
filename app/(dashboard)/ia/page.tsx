@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
@@ -948,7 +949,7 @@ export default function IAPage() {
     if (!cli) return
     const validacao = validarClienteParaPeticao(cli)
     if (!validacao.ok) {
-      alert(validacao.mensagem || 'Cliente incompleto')
+      showToast(validacao.mensagem || 'Cliente incompleto')
       return
     }
     const mapped = mapearClienteParaFormPeticao(cli, {
@@ -1350,7 +1351,7 @@ export default function IAPage() {
         return
       }
       reativarResumoAposErro(convId)
-      alert(codigoOuMsg || 'Erro ao gerar petição')
+      showToast(codigoOuMsg || 'Erro ao gerar petição')
     }
 
     try {
@@ -1500,7 +1501,7 @@ export default function IAPage() {
           })
         } else {
           reativarResumoAposErro(convId)
-          alert(msg)
+          showToast(msg)
         }
         return
       }
@@ -1578,7 +1579,7 @@ export default function IAPage() {
           await tratarErroGeracao(msg)
         } else {
           reativarResumoAposErro(convId)
-          alert(msg)
+          showToast(msg)
         }
       }
     } finally {
@@ -1780,7 +1781,7 @@ export default function IAPage() {
       }
     } catch (e: unknown) {
       setLoading(false)
-      alert(e instanceof Error ? e.message : 'Erro ao processar anexos')
+      showToast(e instanceof Error ? e.message : 'Erro ao processar anexos')
       return
     }
 
@@ -1847,6 +1848,17 @@ export default function IAPage() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({} as Record<string, unknown>))
+        if (
+          err.error === 'rate_mensagens' ||
+          err.codigo === 'rate_mensagens'
+        ) {
+          throw new Error(
+            String(
+              err.message ||
+                'Você atingiu o limite de mensagens por hora. Tente novamente mais tarde.',
+            ),
+          )
+        }
         if (
           err.codigo === 'cota_esgotada' ||
           err.codigo === 'trial_expirado' ||
@@ -1991,7 +2003,14 @@ export default function IAPage() {
         await salvarConversa(convId, errMsgs)
         if (primeiraTroca) void gerarTitulo(convId, msg, '', { messages: errMsgs })
       } else {
-        const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: 'Desculpe, ocorreu um erro. Tente novamente.' }]
+        const msgErro =
+          e instanceof Error && e.message.trim()
+            ? e.message
+            : 'Desculpe, ocorreu um erro. Tente novamente.'
+        const errMsgs: IaMessage[] = [
+          ...currentMsgs,
+          { role: 'assistant', content: msgErro },
+        ]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
         await salvarConversa(convId, errMsgs)
       }

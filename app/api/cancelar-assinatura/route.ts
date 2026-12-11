@@ -1,13 +1,13 @@
 import Stripe from 'stripe'
-import { createClient } from '@supabase/supabase-js'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
-const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
 export async function POST(req: Request) {
   try {
     const token = (req.headers.get('Authorization') || '').replace('Bearer ', '')
-    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+    const supabase = supabaseAdmin
     const { data: { user }, error } = await supabase.auth.getUser(token)
     if (error || !user) return Response.json({ error: 'unauthorized' }, { status: 401 })
 
@@ -17,10 +17,11 @@ export async function POST(req: Request) {
     // Cancela no fim do período (não imediatamente)
     await stripe.subscriptions.update(lawyer.stripe_subscription_id, { cancel_at_period_end: true })
 
+    const { NOTIF_TIPO } = await import('@/lib/notifications')
     await supabaseAdmin.from('notifications').insert({
       lawyer_id: user.id,
       title: 'Assinatura cancelada. Você ainda tem acesso até o fim do período.',
-      type: 'warning',
+      type: NOTIF_TIPO.warning,
     })
 
     return Response.json({ ok: true })

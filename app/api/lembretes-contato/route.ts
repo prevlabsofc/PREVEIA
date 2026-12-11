@@ -1,6 +1,10 @@
-import { createClient } from '@supabase/supabase-js'
+import {
+  createAdminClient,
+  tryCreateAdminClient,
+} from '@/lib/supabase/admin'
 import { COLUNA_ULTIMO_CONTATO, DIAS_ALERTA_SEM_CONTATO_PADRAO } from '@/lib/registrar-contato'
 import { diasDesde } from '@/lib/formatar-data'
+import { NOTIF_TIPO } from '@/lib/notifications'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -9,7 +13,7 @@ export const maxDuration = 60
 /** Não reenvia lembrete do mesmo cliente antes deste intervalo (dias). */
 const COOLDOWN_DIAS = 7
 
-const TIPO_LEMBRETE = 'lembrete_contato'
+const TIPO_LEMBRETE = NOTIF_TIPO.lembreteContato
 
 function autorizarCron(req: Request): boolean {
   const secret = process.env.CRON_SECRET
@@ -21,9 +25,7 @@ function autorizarCron(req: Request): boolean {
 }
 
 function adminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
-  return createClient(url, key, { auth: { persistSession: false } })
+  return createAdminClient()
 }
 
 /**
@@ -122,8 +124,8 @@ export async function GET(req: Request) {
   if (!autorizarCron(req)) {
     return Response.json({ error: 'unauthorized' }, { status: 401 })
   }
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return Response.json({ error: 'service role ausente' }, { status: 503 })
+  if (!tryCreateAdminClient()) {
+    return Response.json({ error: 'SUPABASE_SERVICE_ROLE_KEY ausente' }, { status: 503 })
   }
 
   try {

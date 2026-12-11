@@ -1,0 +1,54 @@
+/**
+ * Toast DOM leve (sem dependência) — substitui alert() no dashboard.
+ */
+
+export type ToastTipo = 'ok' | 'aviso' | 'erro'
+
+const TOAST_ID = 'marple-toast-sistema'
+
+export function showToast(msg: string, tipo: ToastTipo = 'aviso'): void {
+  if (typeof document === 'undefined') return
+  const texto = String(msg || '').trim() || 'Algo deu errado.'
+  const existing = document.getElementById(TOAST_ID)
+  if (existing) existing.remove()
+
+  const toast = document.createElement('div')
+  toast.id = TOAST_ID
+  toast.setAttribute('role', 'status')
+  toast.textContent = texto
+
+  const bg =
+    tipo === 'ok'
+      ? 'rgba(34,197,94,0.95)'
+      : tipo === 'erro'
+        ? 'rgba(239,68,68,0.95)'
+        : 'rgba(28,25,20,0.96)'
+  const border =
+    tipo === 'ok'
+      ? 'rgba(34,197,94,0.5)'
+      : tipo === 'erro'
+        ? 'rgba(239,68,68,0.5)'
+        : 'rgba(212,175,55,0.45)'
+
+  toast.style.cssText = [
+    'position:fixed',
+    'bottom:24px',
+    'left:50%',
+    'transform:translateX(-50%)',
+    'z-index:99999',
+    'max-width:min(440px,92vw)',
+    'padding:12px 18px',
+    'border-radius:14px',
+    `background:${bg}`,
+    `border:1px solid ${border}`,
+    'color:#fff',
+    'font-size:13px',
+    'font-weight:600',
+    'line-height:1.4',
+    'box-shadow:0 12px 40px rgba(0,0,0,0.35)',
+    'pointer-events:none',
+  ].join(';')
+
+  document.body.appendChild(toast)
+  window.setTimeout(() => toast.remove(), 4500)
+}

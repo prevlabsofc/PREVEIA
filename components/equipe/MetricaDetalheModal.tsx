@@ -107,10 +107,19 @@ export function MetricaDetalheModal({ tipo, membros, onClose }: Props) {
         proporcao: totalDocs > 0 ? (m.docs / totalDocs) * 100 : 0,
       }
     }
+    const usado = Number(m.docs_trial_used) || 0
+    const limite = Number(m.docs_limit) || 0
+    if (!limite || limite >= 999999) {
+      return {
+        valor: 'Ilimitado',
+        legenda: `Membro desde ${dataCurta(m.created_at)} · ${usado} no mês`,
+        proporcao: 0,
+      }
+    }
     return {
-      valor: `${m.docs_trial_used || 0}/${m.docs_limit || 5}`,
+      valor: `${usado}/${limite}`,
       legenda: `Membro desde ${dataCurta(m.created_at)}`,
-      proporcao: m.docs_limit ? Math.min(((m.docs_trial_used || 0) / m.docs_limit) * 100, 100) : 0,
+      proporcao: Math.min((usado / limite) * 100, 100),
     }
   }
 

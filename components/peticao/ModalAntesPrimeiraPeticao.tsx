@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, Loader2, MapPin } from 'lucide-react'
-import { useEscapeKey } from '@/lib/use-escape-key'
+import { LargeModal } from '@/components/ui/LargeModal'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { buscarEnderecoViaCep } from '@/lib/viacep'
@@ -96,7 +96,10 @@ export function ModalAntesPrimeiraPeticao({
     setOpcionaisOpen(false)
   }, [open, initial])
 
-  useEscapeKey(open, onClose)
+  const dirty = useMemo(() => {
+    if (!open) return false
+    return JSON.stringify(form) !== JSON.stringify({ ...initial, endereco: { ...initial.endereco } })
+  }, [open, form, initial])
 
   if (!open) return null
 
@@ -154,32 +157,44 @@ export function ModalAntesPrimeiraPeticao({
   const checkCls = 'flex items-center gap-2 text-xs cursor-pointer select-none'
 
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center p-4"
-      style={{ background: isLight ? 'rgba(15,15,15,0.45)' : 'rgba(0,0,0,0.7)' }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-antes-peticao-titulo"
+    <LargeModal
+      open={open}
+      onClose={onClose}
+      title="Antes da sua primeira petição"
+      isLight={isLight}
+      dirty={dirty}
+      footer={(requestClose) => (
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={requestClose}
+            className="h-11 flex-1 rounded-xl px-5 text-sm font-medium sm:flex-initial"
+            style={{
+              border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.12)',
+              color: muted,
+              background: 'transparent',
+            }}
+            disabled={saving}
+          >
+            Agora não
+          </button>
+          <button
+            type="button"
+            disabled={saving || !podeContinuar}
+            onClick={() => void onSalvar(form)}
+            className="btn-gold flex h-11 flex-[1.4] items-center justify-center gap-2 rounded-xl px-5 text-sm sm:flex-initial"
+          >
+            {saving ? (
+              <>
+                <Loader2 size={16} className="animate-spin" /> Salvando…
+              </>
+            ) : (
+              'Salvar e continuar para a petição'
+            )}
+          </button>
+        </div>
+      )}
     >
-      <div
-        className="w-full max-w-lg rounded-2xl p-5 max-h-[92vh] overflow-y-auto"
-        style={{
-          background: isLight ? '#fff' : '#12120e',
-          border: '1px solid rgba(212,175,55,0.28)',
-          boxShadow: isLight
-            ? '0 20px 50px rgba(0,0,0,0.12)'
-            : '0 20px 50px rgba(0,0,0,0.45)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3
-          id="modal-antes-peticao-titulo"
-          className="text-lg font-bold mb-1"
-          style={{ color: '#D4AF37' }}
-        >
-          Antes da sua primeira petição
-        </h3>
         <p className="text-xs mb-4" style={{ color: muted }}>
           Preencha os dados que entram na petição. Campos faltantes estão em destaque.
         </p>
@@ -424,41 +439,6 @@ export function ModalAntesPrimeiraPeticao({
           </p>
         ) : null}
 
-        <div className="flex flex-col sm:flex-row gap-2 mt-5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-3 rounded-xl text-sm font-medium"
-            style={{
-              border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.12)',
-              color: muted,
-              background: 'transparent',
-            }}
-            disabled={saving}
-          >
-            Agora não
-          </button>
-          <button
-            type="button"
-            disabled={saving || !podeContinuar}
-            onClick={() => void onSalvar(form)}
-            className="flex-[1.4] py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
-            style={{
-              background: 'linear-gradient(135deg,#D4AF37,#F0D060)',
-              color: '#000',
-            }}
-          >
-            {saving ? (
-              <>
-                <Loader2 size={16} className="animate-spin" /> Salvando…
-              </>
-            ) : (
-              'Salvar e continuar para a petição'
-            )}
-          </button>
-        </div>
-
-      </div>
-    </div>
+    </LargeModal>
   )
 }

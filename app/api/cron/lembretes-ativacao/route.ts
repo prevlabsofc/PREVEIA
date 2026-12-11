@@ -1,4 +1,8 @@
-import { createClient } from '@supabase/supabase-js'
+import {
+  createAdminClient,
+  normalizeAdminSupabaseError,
+  tryCreateAdminClient,
+} from '@/lib/supabase/admin'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { processarLembretesAtivacao } from '@/lib/lembretes-ativacao/processar'
 
@@ -16,11 +20,7 @@ function autorizarCron(req: Request): boolean {
 }
 
 function adminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  )
+  return createAdminClient()
 }
 
 /**
@@ -46,16 +46,16 @@ export async function GET(req: Request) {
     }
   }
 
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return Response.json({ error: 'service role ausente' }, { status: 503 })
+  if (!tryCreateAdminClient()) {
+    return Response.json({ error: 'SUPABASE_SERVICE_ROLE_KEY ausente' }, { status: 503 })
   }
 
   try {
     const result = await processarLembretesAtivacao(adminClient(), { dry })
     return Response.json({ ok: true, ...result })
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : 'erro'
-    console.error('[cron/lembretes-ativacao]', msg)
-    return Response.json({ error: msg }, { status: 500 })
+    const err = normalizeAdminSupabaseError(e)
+    console.error('[cron/lembretes-ativacao]', err.message)
+    return Response.json({ error: err.message }, { status: 500 })
   }
 }

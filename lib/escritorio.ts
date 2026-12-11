@@ -50,6 +50,14 @@ export function isGestaoRole(role: OfficeMemberRole | string | null | undefined)
   return role === 'dono' || role === 'gestor' || role === 'owner'
 }
 
+/** URL padrão Marple (/logo.png) não deve aparecer como logo do escritório. */
+export function logoEscritorioUsuario(url: string | null | undefined): string {
+  const u = String(url || '').trim()
+  if (!u) return ''
+  if (/\/logo\.png(\?|$)/i.test(u) || u === '/logo.png') return ''
+  return u
+}
+
 /** Logo do sub; se vazio, usa o da matriz. */
 export function logoEscritorioComFallback(
   office: Partial<Office> | null | undefined,

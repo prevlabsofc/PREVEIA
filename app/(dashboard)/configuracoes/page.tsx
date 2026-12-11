@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -192,7 +193,7 @@ export default function ConfiguracoesPage() {
     const ext = file.name.split('.').pop()
     const path = `${me.id}/${field}.${ext}`
     const { error } = await supabase.storage.from(bucket).upload(path, file, { upsert: true })
-    if (error) { setUploading(false); alert('Erro: ' + error.message); return }
+    if (error) { setUploading(false); showToast('Erro: ' + error.message); return }
     const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path)
     const url = `${pub.publicUrl}?t=${Date.now()}`
     set(field, url)
@@ -269,7 +270,7 @@ export default function ConfiguracoesPage() {
 
   async function excluirConta() {
     const confirmacao = prompt('Para confirmar a exclusão, digite "EXCLUIR MINHA CONTA":')
-    if (confirmacao !== 'EXCLUIR MINHA CONTA') { alert('Confirmação incorreta. Conta não excluída.'); return }
+    if (confirmacao !== 'EXCLUIR MINHA CONTA') { showToast('Confirmação incorreta. Conta não excluída.'); return }
     if (!me) return
     await supabase.from('documents').delete().eq('lawyer_id', me.id)
     await supabase.from('clients').delete().eq('lawyer_id', me.id)

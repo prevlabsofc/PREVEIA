@@ -37,7 +37,7 @@ export function LegalUpdateNotice({ isLight }: Props) {
     <div
       role="status"
       aria-live="polite"
-      className="mb-5 rounded-2xl px-4 py-3 flex items-start gap-3"
+      className="mb-5 rounded-2xl px-4 py-3 flex items-start gap-3 min-w-0 max-w-full"
       style={{
         background: isLight ? 'rgba(212,175,55,0.08)' : 'rgba(212,175,55,0.07)',
         border: '1px solid rgba(212,175,55,0.28)',
@@ -45,10 +45,16 @@ export function LegalUpdateNotice({ isLight }: Props) {
     >
       <FileText size={16} className="mt-0.5 flex-shrink-0" style={{ color: '#D4AF37' }} />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold" style={{ color: isLight ? '#1E1E1E' : '#eee' }}>
+        <p
+          className="text-sm font-semibold break-words"
+          style={{ color: isLight ? '#1E1E1E' : '#eee' }}
+        >
           Atualizamos nossos Termos e Política de Privacidade
         </p>
-        <p className="text-xs mt-1" style={{ color: isLight ? '#6B7280' : '#888' }}>
+        <p
+          className="text-xs mt-1 break-words leading-relaxed"
+          style={{ color: isLight ? '#6B7280' : '#888' }}
+        >
           Incluímos detalhes sobre cookies, operadores de dados e seus direitos como titular.{' '}
           <Link
             href="/termos"

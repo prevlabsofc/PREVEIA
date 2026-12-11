@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useState, type CSSProperties } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -53,7 +54,7 @@ export function CargosPermissoesTab({
     setBusy(roleId)
     const { error } = await supabase.from('office_roles').update(patch).eq('id', roleId)
     setBusy(null)
-    if (error) alert(error.message)
+    if (error) showToast(error.message)
     else onReload()
   }
 
@@ -91,7 +92,7 @@ export function CargosPermissoesTab({
     })
     setCreating(false)
     if (error) {
-      alert(error.message)
+      showToast(error.message)
       return
     }
     setNewNome('')
@@ -100,14 +101,14 @@ export function CargosPermissoesTab({
 
   async function apagarCargo(role: OfficeRoleRow) {
     if (role.is_system) {
-      alert('O cargo do dono não pode ser apagado.')
+      showToast('O cargo do dono não pode ser apagado.')
       return
     }
     const count = memberCounts[role.id] || 0
     if (count > 0) {
       const destino = moveRoleId[role.id]
       if (!destino) {
-        alert('Escolha um cargo de destino para mover os membros antes de apagar.')
+        showToast('Escolha um cargo de destino para mover os membros antes de apagar.')
         return
       }
       if (!confirm(`Mover ${count} membro(s) e apagar "${role.nome}"?`)) return
@@ -121,7 +122,7 @@ export function CargosPermissoesTab({
         .eq('office_id', officeId)
         .eq('role_id', role.id)
       if (moveErr) {
-        alert(moveErr.message)
+        showToast(moveErr.message)
         return
       }
     } else if (!confirm(`Apagar o cargo "${role.nome}"?`)) {
@@ -131,7 +132,7 @@ export function CargosPermissoesTab({
     setBusy(role.id)
     const { error } = await supabase.from('office_roles').delete().eq('id', role.id)
     setBusy(null)
-    if (error) alert(error.message)
+    if (error) showToast(error.message)
     else onReload()
   }
 

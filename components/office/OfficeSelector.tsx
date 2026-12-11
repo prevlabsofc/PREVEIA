@@ -46,9 +46,11 @@ export function OfficeSelector({
   // Só mostra seletor se há mais de um escritório OU matriz com visão Todos
   if (accessible.length < 2 && !isMatrizGestor) return null
 
-  const label = isAllMode
+  const labelAberto = isAllMode
     ? 'Todos os meus escritórios'
     : currentOffice?.nome || 'Escritório'
+  /** Botão do topo: só "Escritório" (nome fica dentro do menu). */
+  const label = isAllMode ? 'Todos os meus escritórios' : 'Escritório'
 
   const muted = isLight ? '#5E5E5E' : '#999'
   const title = isLight ? '#1E1E1E' : '#fff'
@@ -76,8 +78,8 @@ export function OfficeSelector({
           border: isLight ? '1px solid #E8E8E8' : '1px solid rgba(212,175,55,0.2)',
           color: title,
         }}
-        aria-label={`Trocar escritório: ${label}`}
-        title={label}
+        aria-label={`Trocar escritório: ${labelAberto}`}
+        title={labelAberto}
       >
         <Building2 size={14} color="#D4AF37" className="flex-shrink-0" />
         <span className={`truncate ${labelHideCls}`}>{label}</span>

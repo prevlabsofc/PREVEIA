@@ -13,9 +13,16 @@
 
 export type NomeExibicaoInput = {
   display_name?: string | null
+  /** Coluna legada `lawyers.nome` quando existir. */
+  nome?: string | null
   name?: string | null
   email?: string | null
   office_name?: string | null
+}
+
+/** Nome civil no cadastro (`nome` ou `name`). */
+export function nomeCadastroLawyer(input: NomeExibicaoInput): string {
+  return limpar(input.nome) || limpar(input.name)
 }
 
 function limpar(v: string | null | undefined): string {
@@ -30,27 +37,73 @@ function pareceNomeEscritorio(nome: string, officeName: string): boolean {
 function nomeDoEmail(email: string): string {
   const local = email.split('@')[0]?.trim()
   if (!local) return ''
-  return local
+  // Evita exibir handles crus (ex.: "Kauavieiraalves15") como nome da pessoa.
+  if (/\d/.test(local) || (!/[._-]/.test(local) && local.length > 14)) {
+    return ''
+  }
+  const formatado = local
     .replace(/[._-]+/g, ' ')
     .split(' ')
     .filter(Boolean)
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
     .join(' ')
+  // Precisa parecer nome (ao menos 2 tokens ou token curto sem dígitos).
+  if (!formatado || (formatado.split(' ').length < 2 && formatado.length > 12)) {
+    return ''
+  }
+  return formatado
 }
 
 export function nomeExibicao(input: NomeExibicaoInput): string {
-  const display = limpar(input.display_name)
-  if (display) return display
-
-  const name = limpar(input.name)
   const office = limpar(input.office_name)
+  const display = limpar(input.display_name)
+  // Nunca usar nome do escritório como nome da pessoa (nem via display_name).
+  if (display && !pareceNomeEscritorio(display, office)) return display
+
+  const name = nomeCadastroLawyer(input)
   if (name && !pareceNomeEscritorio(name, office)) return name
 
   const fromEmail = nomeDoEmail(limpar(input.email))
   if (fromEmail) return fromEmail
 
-  if (name) return name
   return 'Membro'
+}
+
+/**
+ * Saudação do dashboard: primeiro nome do advogado + Dr./Dra. se houver sexo.
+ * Sem nome pessoal → "Olá". Nunca usa o nome do escritório.
+ */
+function saudacaoSemEmoji(texto: string): string {
+  return texto.replace(/\p{Extended_Pictographic}/gu, '').trim()
+}
+
+export function saudacaoAdvogado(input: NomeExibicaoInput & {
+  sexo?: string | null
+}): string {
+  const nome = nomeExibicao(input)
+  if (!nome || nome === 'Membro') return 'Olá'
+  const primeiro = nome.split(/\s+/).filter(Boolean)[0]
+  if (!primeiro) return 'Olá'
+  const sexo = String(input.sexo || '')
+    .trim()
+    .toLowerCase()
+  if (
+    sexo === 'feminino' ||
+    sexo === 'f' ||
+    sexo === 'female' ||
+    sexo === 'mulher'
+  ) {
+    return saudacaoSemEmoji(`Olá, Dra. ${primeiro}`)
+  }
+  if (
+    sexo === 'masculino' ||
+    sexo === 'm' ||
+    sexo === 'male' ||
+    sexo === 'homem'
+  ) {
+    return saudacaoSemEmoji(`Olá, Dr. ${primeiro}`)
+  }
+  return saudacaoSemEmoji(`Olá, ${primeiro}`)
 }
 
 /** Iniciais para avatar a partir do nome de exibição. */

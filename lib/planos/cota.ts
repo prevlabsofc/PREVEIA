@@ -7,7 +7,8 @@
  * - user (demais): cota individual
  */
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { tryCreateAdminClient, normalizeAdminSupabaseError } from '@/lib/supabase/admin'
 import {
   LIMITES_POR_PLANO,
   TIPO_COTA_COLUNA,
@@ -77,10 +78,7 @@ export type CotaErro = {
 export type CotaResultado = CotaOk | CotaErro
 
 function adminClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return null
-  return createClient(url, key, { auth: { persistSession: false } })
+  return tryCreateAdminClient()
 }
 
 function diasRestantes(iso: string | null): number | null {
@@ -535,11 +533,9 @@ export async function obterConsumoCota(opts: {
 }): Promise<CotaConsumoResumo | null> {
   const supabase = adminClient()
   if (!supabase) {
-    console.error(
-      '[cota] config ausente: NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY',
-    )
+    console.error('[cota] chave secreta do Supabase ausente')
     if (opts.throwOnError) {
-      throw Object.assign(new Error('Configuração do servidor incompleta (Supabase).'), {
+      throw Object.assign(new Error('Chave secreta do Supabase ausente'), {
         code: 'config_ausente',
         codigo: 'config_ausente',
       })
@@ -547,31 +543,89 @@ export async function obterConsumoCota(opts: {
     return null
   }
 
-  const lawyer = opts.throwOnError
-    ? await carregarLawyerOuErro(supabase, opts.userId)
-    : await carregarLawyer(supabase, opts.userId)
+  try {
+    const lawyer = opts.throwOnError
+      ? await carregarLawyerOuErro(supabase, opts.userId)
+      : await carregarLawyer(supabase, opts.userId)
+    if (!lawyer) return null
+
+    const ctx = await resolverContextoCota(supabase, lawyer, opts.officeId)
+    const periodo = periodoAtualYm()
+    const uso = await garantirUsoMensal(supabase, ctx, periodo, opts.userId)
+    const limites = limitesDoPlano(ctx.plan)
+
+    // UI / resumo: petições do MÊS atual (cota_uso). Trial lifetime só no checarEConsumirCota.
+    const peticoesUsado = limites.peticoesLifeTime
+      ? Math.max(uso.peticoes, Number(lawyer.docs_trial_used) || 0)
+      : uso.peticoes
+
+    const pacotes = await carregarPacotes(supabase, opts.userId, ctx)
+
+    return montarResumo({
+      plan: ctx.plan,
+      escopo: ctx.escopo,
+      officeIdCota: ctx.officeIdCota,
+      trialExpiresAt: lawyer.trial_expires_at,
+      uso: { ...uso, peticoes: peticoesUsado },
+      peticoesUsadoEfetivo: peticoesUsado,
+      pacotes,
+    })
+  } catch (e) {
+    const normalized = normalizeAdminSupabaseError(e)
+    if (opts.throwOnError) throw normalized
+    console.error('[cota] erro admin:', normalized.message)
+    return null
+  }
+}
+
+export type ResumoCota = {
+  plan: string
+  planNome: string
+  escopo: EscopoCota
+  /** Petições geradas no mês atual (ou lifetime no trial se ainda não há cota_uso). */
+  usado: number
+  limite: number
+  ilimitado: boolean
+  isSuperAdmin: boolean
+  officeIdCota: string | null
+  mensagensUsado: number
+  mensagensLimite: number
+  consumo: CotaConsumoResumo
+}
+
+/**
+ * Fonte única para barra Consumo, card do plano, card do membro e Admin > Consumo.
+ */
+export async function obterResumoCota(
+  userId: string,
+  officeId?: string | null,
+): Promise<ResumoCota | null> {
+  const supabase = adminClient()
+  if (!supabase) return null
+
+  const lawyer = await carregarLawyer(supabase, userId)
   if (!lawyer) return null
 
-  const ctx = await resolverContextoCota(supabase, lawyer, opts.officeId)
-  const periodo = periodoAtualYm()
-  const uso = await garantirUsoMensal(supabase, ctx, periodo, opts.userId)
-  const limites = limitesDoPlano(ctx.plan)
+  const isSuperAdmin = Boolean(lawyer.is_super_admin)
+  const consumo = await obterConsumoCota({ userId, officeId })
+  if (!consumo) return null
 
-  const peticoesUsado = limites.peticoesLifeTime
-    ? Number(lawyer.docs_trial_used) || 0
-    : uso.peticoes
+  const planId = normalizarPlano(consumo.plan)
+  const ilimitado = isSuperAdmin || planId === 'enterprise'
 
-  const pacotes = await carregarPacotes(supabase, opts.userId, ctx)
-
-  return montarResumo({
-    plan: ctx.plan,
-    escopo: ctx.escopo,
-    officeIdCota: ctx.officeIdCota,
-    trialExpiresAt: lawyer.trial_expires_at,
-    uso,
-    peticoesUsadoEfetivo: peticoesUsado,
-    pacotes,
-  })
+  return {
+    plan: consumo.plan,
+    planNome: consumo.planNome,
+    escopo: consumo.escopoCota,
+    usado: consumo.peticoes.usado,
+    limite: consumo.peticoes.limite,
+    ilimitado,
+    isSuperAdmin,
+    officeIdCota: consumo.officeIdCota,
+    mensagensUsado: consumo.mensagens.usado,
+    mensagensLimite: consumo.mensagens.limite,
+    consumo,
+  }
 }
 
 export type ChecarCotaOpts = {
@@ -599,7 +653,7 @@ export async function checarEConsumirCota(
       ok: false,
       codigo: 'config_ausente',
       tipo,
-      message: 'Configuração do servidor incompleta (Supabase).',
+      message: 'Chave secreta do Supabase ausente',
     }
   }
 
@@ -806,6 +860,23 @@ export async function checarEConsumirCota(
           .from('lawyers')
           .update({ docs_trial_used: u2 + doPlano })
           .eq('id', opts.userId)
+      }
+      // Espelha no cota_uso do mês para obterResumoCota / telas de consumo
+      const { error: rpcErr } = await supabase.rpc('consumir_cota', {
+        p_escopo: 'user',
+        p_user_id: opts.userId,
+        p_office_id: ctx.officeIdAtual,
+        p_periodo: periodo,
+        p_coluna: 'peticoes',
+        p_quantidade: doPlano,
+        p_limite: 999999,
+      })
+      if (rpcErr) {
+        await supabase
+          .from('cota_uso')
+          .update({ peticoes: uso.peticoes + doPlano })
+          .eq('periodo', periodo)
+          .eq('user_id', opts.userId)
       }
     } else {
       const col = TIPO_COTA_COLUNA[tipo]

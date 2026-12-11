@@ -1,4 +1,5 @@
-import { createClient } from '@supabase/supabase-js'
+
+import { supabaseAdmin } from '@/lib/supabase/admin'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
 import { capsDoViewer, carregarMembroPerfil } from '@/lib/membro-perfil'
@@ -10,10 +11,6 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 // Admin client bypasses RLS so the CEO can view stats of any team member
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-)
 
 const AGENTE_NOME = new Map(
   GRUPOS_AGENTES.flatMap((g) => g.agentes.map((a) => [a.key, a.nome] as const))

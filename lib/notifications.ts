@@ -11,24 +11,68 @@ import { ptBR } from 'date-fns/locale'
 export type NotifCategoria = 'mensagens' | 'tarefas' | 'sistema'
 export type NotifAba = 'todas' | NotifCategoria
 
-export type NotifTipo =
-  | 'chat_message'
-  | 'task_assigned'
-  | 'task_done'
-  | 'task_due'
-  | 'task_overdue'
-  | 'prazo_tarefa'
-  | 'invite_accepted'
-  | 'office_joined'
-  | 'office_invite'
-  | 'role_changed'
-  | 'petition_generated'
-  | 'client_created'
-  | 'lembrete_contato'
-  | 'success'
-  | 'warning'
-  | 'info'
-  | string
+/**
+ * Tipos permitidos em `notifications.type` (constraint notifications_type_check).
+ * Fonte única — usar só estes valores nos inserts.
+ */
+export const NOTIFICATION_TYPES = [
+  'chat_message',
+  'chat',
+  'task_assigned',
+  'task_done',
+  'task_due',
+  'task_overdue',
+  'task',
+  'prazo_tarefa',
+  'invite_accepted',
+  'office_joined',
+  'office_invite',
+  'role_changed',
+  'petition_generated',
+  'client_created',
+  'lembrete_contato',
+  'success',
+  'warning',
+  'info',
+  'error',
+  'cota',
+  'aprovacao_cliente',
+] as const
+
+export type NotifTipoCanonico = (typeof NOTIFICATION_TYPES)[number]
+export type NotifTipo = NotifTipoCanonico | string
+
+export const NOTIF_TIPO = {
+  chatMessage: 'chat_message',
+  chat: 'chat',
+  taskAssigned: 'task_assigned',
+  taskDone: 'task_done',
+  taskDue: 'task_due',
+  taskOverdue: 'task_overdue',
+  task: 'task',
+  prazoTarefa: 'prazo_tarefa',
+  inviteAccepted: 'invite_accepted',
+  officeJoined: 'office_joined',
+  officeInvite: 'office_invite',
+  roleChanged: 'role_changed',
+  petitionGenerated: 'petition_generated',
+  clientCreated: 'client_created',
+  lembreteContato: 'lembrete_contato',
+  success: 'success',
+  warning: 'warning',
+  info: 'info',
+  error: 'error',
+  cota: 'cota',
+  aprovacaoCliente: 'aprovacao_cliente',
+} as const satisfies Record<string, NotifTipoCanonico>
+
+export function normalizarNotifTipo(tipo?: string | null): NotifTipoCanonico {
+  const t = String(tipo || 'info').trim()
+  if ((NOTIFICATION_TYPES as readonly string[]).includes(t)) {
+    return t as NotifTipoCanonico
+  }
+  return 'info'
+}
 
 export interface NotificationRow {
   id: string
@@ -88,7 +132,6 @@ export function categoriaDeTipo(tipo?: string | null): NotifCategoria {
   if (!tipo) return 'sistema'
   if (tipo === 'chat_message' || tipo === 'chat') return 'mensagens'
   if (
-    tipo === 'info' ||
     tipo === 'prazo_tarefa' ||
     tipo.startsWith('task_') ||
     tipo === 'task'
@@ -152,68 +195,81 @@ export async function criarNotificacoes(
   const ids = [...new Set(opts.userIds.filter((id) => id && id !== opts.excluirId))]
   if (!ids.length || !opts.titulo?.trim()) return 0
 
-  const tipo = opts.tipo || 'info'
+  const tipo = normalizarNotifTipo(opts.tipo)
   const categoria = opts.categoria || categoriaDeTipo(tipo)
   let criadas = 0
 
   for (const userId of ids) {
-    if (opts.preferRpc !== false) {
-      const { data, error } = await db.rpc('criar_notificacao', {
-        p_user_id: userId,
-        p_titulo: opts.titulo,
-        p_tipo: tipo,
-        p_corpo: opts.corpo ?? null,
-        p_link: opts.link ?? null,
-        p_office_id: opts.officeId ?? null,
-        p_ator_id: opts.atorId ?? null,
-        p_ref_id: opts.refId ?? null,
-        p_categoria: categoria,
-        p_document_id: opts.documentId ?? null,
-        p_status: opts.status ?? 'done',
-        p_progress: opts.progress ?? 100,
-        p_meta: opts.meta ?? {},
-      })
-      if (!error && data) {
-        criadas += 1
-        continue
+    try {
+      if (opts.preferRpc !== false) {
+        const { data, error } = await db.rpc('criar_notificacao', {
+          p_user_id: userId,
+          p_titulo: opts.titulo,
+          p_tipo: tipo,
+          p_corpo: opts.corpo ?? null,
+          p_link: opts.link ?? null,
+          p_office_id: opts.officeId ?? null,
+          p_ator_id: opts.atorId ?? null,
+          p_ref_id: opts.refId ?? null,
+          p_categoria: categoria,
+          p_document_id: opts.documentId ?? null,
+          p_status: opts.status ?? 'done',
+          p_progress: opts.progress ?? 100,
+          p_meta: opts.meta ?? {},
+        })
+        if (!error && data) {
+          criadas += 1
+          continue
+        }
+        if (error) {
+          console.error('[notifications] rpc criar_notificacao:', error.message)
+        }
       }
-    }
 
-    const payload = {
-      lawyer_id: userId,
-      user_id: userId,
-      title: opts.titulo,
-      type: tipo,
-      corpo: opts.corpo ?? null,
-      link: opts.link ?? null,
-      office_id: opts.officeId ?? null,
-      ator_id: opts.atorId ?? null,
-      ref_id: opts.refId ?? null,
-      categoria,
-      document_id: opts.documentId ?? null,
-      status: opts.status ?? 'done',
-      progress: opts.progress ?? 100,
-      read: false,
-      unread_count: 1,
-      meta: opts.meta ?? {},
-    }
-
-    const { error } = await db.from('notifications').insert(payload)
-    if (error) {
-      // Fallback sem colunas novas (migration ainda não aplicada)
-      const { error: err2 } = await db.from('notifications').insert({
+      const payload = {
         lawyer_id: userId,
+        user_id: userId,
         title: opts.titulo,
         type: tipo,
+        corpo: opts.corpo ?? null,
         link: opts.link ?? null,
+        office_id: opts.officeId ?? null,
+        ator_id: opts.atorId ?? null,
+        ref_id: opts.refId ?? null,
+        categoria,
         document_id: opts.documentId ?? null,
         status: opts.status ?? 'done',
         progress: opts.progress ?? 100,
         read: false,
-      })
-      if (!err2) criadas += 1
-    } else {
-      criadas += 1
+        unread_count: 1,
+        meta: opts.meta ?? {},
+      }
+
+      const { error } = await db.from('notifications').insert(payload)
+      if (error) {
+        console.error('[notifications] insert:', error.message, error.code)
+        // Fallback sem colunas novas (migration ainda não aplicada)
+        const { error: err2 } = await db.from('notifications').insert({
+          lawyer_id: userId,
+          title: opts.titulo,
+          type: tipo,
+          link: opts.link ?? null,
+          document_id: opts.documentId ?? null,
+          status: opts.status ?? 'done',
+          progress: opts.progress ?? 100,
+          read: false,
+        })
+        if (!err2) criadas += 1
+        else console.error('[notifications] insert fallback:', err2.message)
+      } else {
+        criadas += 1
+      }
+    } catch (e) {
+      // Notificação nunca deve derrubar o fluxo principal (chat, petição, etc.)
+      console.error(
+        '[notifications] falha ignorada:',
+        e instanceof Error ? e.message : e,
+      )
     }
   }
 

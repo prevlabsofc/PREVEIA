@@ -200,11 +200,140 @@ html, body {
   font-family: var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {
   background: var(--bg-primary, #050505);
   color: var(--text-primary, #ffffff);
+}
+
+/* Mobile: sem rolagem horizontal; containers respeitam a viewport */
+html {
+  width: 100%;
+}
+
+body.marple-menu-open,
+body.marple-drawer-open {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+/* Autofill Safari — evita fundo amarelo e zoom em inputs <16px no iPhone */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+@media (min-width: 768px) {
+  input,
+  textarea,
+  select {
+    font-size: inherit;
+  }
+}
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--form-text, #fff) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--form-input-bg, #121212) inset !important;
+  box-shadow: 0 0 0 1000px var(--form-input-bg, #121212) inset !important;
+  background-color: var(--form-input-bg, #121212) !important;
+  background-clip: content-box !important;
+  transition: background-color 99999s ease-out 0s;
+  caret-color: var(--form-text, #fff);
+}
+html.light input:-webkit-autofill,
+html.light input:-webkit-autofill:hover,
+html.light input:-webkit-autofill:focus,
+html.light textarea:-webkit-autofill,
+html.light select:-webkit-autofill {
+  -webkit-text-fill-color: #18213A !important;
+  -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset !important;
+  box-shadow: 0 0 0 1000px #FFFFFF inset !important;
+  background-color: #FFFFFF !important;
+  caret-color: #18213A;
+}
+
+/* Quebra de textos longos que estouram a largura no celular */
+@media (max-width: 767px) {
+  img, video, canvas, svg, iframe {
+    max-width: 100%;
+  }
+  .marple-page-pad {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+}
+
+/* FAB suporte: esconder com rodapé de ações ou teclado */
+body.marple-hide-support-fab .marple-support-fab,
+body.marple-keyboard-open .marple-support-fab {
+  display: none !important;
+}
+
+/* Sidebar drawer — mobile full-height sem “vazamento” de borda; desktop flutuante */
+.marple-sidebar {
+  top: 0;
+  left: 0;
+  bottom: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (min-width: 1024px) {
+  .marple-sidebar {
+    top: 0.75rem;
+    bottom: 0.75rem;
+    height: calc(100vh - 1.5rem);
+    max-height: calc(100vh - 1.5rem);
+    margin: 0.75rem;
+    border-radius: 24px;
+    border-right: var(--sidebar-border, 1px solid #1A1A1A);
+    box-shadow: none;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+/* Header fixo do dashboard com safe-area iPhone */
+.marple-dashboard-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--bg-primary, #050505);
+}
+html.light .marple-dashboard-header {
+  background: #F8F8F8;
+}
+@media (min-width: 1024px) {
+  .marple-dashboard-header {
+    left: var(--marple-sidebar-w, 240px);
+  }
+}
+.marple-dashboard-main {
+  padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+}
+@media (min-width: 1024px) {
+  .marple-dashboard-main {
+    padding-top: calc(5rem + env(safe-area-inset-top, 0px));
+  }
 }
 
 body::before {
@@ -373,6 +502,36 @@ body::before {
   border-color: rgba(212,175,55,0.5);
   box-shadow: inset 0 1px 2px rgba(0,0,0,0.2), 0 0 0 3px rgba(212,175,55,0.12), 0 0 20px rgba(212,175,55,0.1);
   background: linear-gradient(135deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
+}
+
+/* Safari / WebKit autofill — evita fundo amarelo padrão nos campos Marple */
+.input-glass:-webkit-autofill,
+.input-glass:-webkit-autofill:hover,
+.input-glass:-webkit-autofill:focus,
+.input-glass:-webkit-autofill:active {
+  -webkit-text-fill-color: #fff !important;
+  caret-color: #fff;
+  border: 1px solid rgba(255,255,255,0.12) !important;
+  transition: background-color 99999s ease-out 0s, color 99999s ease-out 0s;
+  -webkit-box-shadow: 0 0 0 1000px #121212 inset !important;
+  box-shadow: 0 0 0 1000px #121212 inset !important;
+  background-clip: padding-box !important;
+}
+html.light .input-glass:-webkit-autofill,
+html.light .input-glass:-webkit-autofill:hover,
+html.light .input-glass:-webkit-autofill:focus,
+html.light .input-glass:-webkit-autofill:active {
+  -webkit-text-fill-color: #1e1e1e !important;
+  caret-color: #1e1e1e;
+  border: 1px solid #ededed !important;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+}
+
+/* Login/registro — 16px evita zoom automático no iOS */
+.auth-page .input-glass {
+  font-size: 16px;
+  line-height: 1.4;
 }
 
 /* Estado de erro de validação — o seletor com html.light precisa vencer o
@@ -896,7 +1055,8 @@ html.light input[type='date'] {
   display: flex;
   gap: 12px;
   flex-shrink: 0;
-  position: relative;
+  position: sticky;
+  bottom: 0;
   z-index: 5;
   padding: 14px 24px;
   margin-top: 0;
@@ -1447,6 +1607,121 @@ html.light .modal-sm-rural.peticao-form {
   --form-hover: rgba(0, 0, 0, 0.03);
   --form-upload-bg: #F3F1EA;
   --form-check-mark: #FFFFFF;
+}
+
+/* ===== Modais grandes (formulários) ===== */
+.modal-form-scope .modal-form-label {
+  margin-bottom: 6px;
+  color: #9ca3af;
+}
+
+html.light .modal-form-scope .modal-form-label {
+  color: #5E5E5E;
+}
+
+.modal-form-scope .modal-form-input {
+  min-height: 44px;
+  box-shadow: none;
+}
+
+.modal-form-scope .modal-form-input:focus {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.06);
+}
+
+html.light .modal-form-scope .modal-form-input:focus {
+  border-color: #cfcfcf;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.04);
+}
+
+.modal-form-scope textarea.modal-form-input {
+  min-height: auto;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  resize: vertical;
+}
+
+.modal-form-scope select.modal-form-input {
+  cursor: pointer;
+}
+
+.modal-form-scope input[type='date'].modal-form-input {
+  color-scheme: dark;
+}
+
+html.light .modal-form-scope input[type='date'].modal-form-input {
+  color-scheme: light;
+}
+
+.app-checkbox {
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.app-checkbox[data-checked='true'] {
+  border-color: #D4AF37;
+  background: #D4AF37;
+}
+
+.app-checkbox[data-light='true'] {
+  border-color: #c8c8c8;
+  background: #fff;
+}
+
+.app-checkbox[data-light='true'][data-checked='true'] {
+  border-color: #D4AF37;
+  background: #D4AF37;
+}
+
+.tarefa-form-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  .tarefa-form-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .tarefa-form-grid .tf-col-main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .tarefa-form-grid .tf-col-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 899.98px) {
+  .tarefa-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tarefa-form-grid .tf-col-main,
+  .tarefa-form-grid .tf-col-side {
+    display: contents;
+  }
+
+  .tarefa-form-grid .tf-order-1 { order: 1; }
+  .tarefa-form-grid .tf-order-2 { order: 2; }
+  .tarefa-form-grid .tf-order-3 { order: 3; }
+  .tarefa-form-grid .tf-order-4 { order: 4; }
+  .tarefa-form-grid .tf-order-5 { order: 5; }
+  .tarefa-form-grid .tf-order-6 { order: 6; }
+  .tarefa-form-grid .tf-order-7 { order: 7; }
+  .tarefa-form-grid .tf-order-8 { order: 8; }
+  .tarefa-form-grid .tf-order-9 { order: 9; }
+  .tarefa-form-grid .tf-order-10 { order: 10; }
 }
 
 

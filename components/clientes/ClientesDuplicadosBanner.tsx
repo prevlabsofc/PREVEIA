@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, GitMerge, Loader2, X } from 'lucide-react'
+import { LargeModal } from '@/components/ui/LargeModal'
 import {
   escolherPrincipalPadrao,
   type GrupoDuplicadoCpf,
 } from '@/lib/clientes-cpf'
-import { useEscapeKey } from '@/lib/use-escape-key'
+import { fetchJson, mensagemErroApi } from '@/lib/http'
 
 type Props = {
   isLight?: boolean
@@ -25,13 +26,18 @@ export function ClientesDuplicadosBanner({ isLight = false, onMerged }: Props) {
   const carregar = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/clientes/duplicados', { cache: 'no-store' })
-      if (!res.ok) {
+      const result = await fetchJson<{ grupos?: GrupoDuplicadoCpf[] }>(
+        '/api/clientes/duplicados',
+        {
+          cache: 'no-store',
+          friendlyError: 'Não foi possível listar clientes duplicados.',
+        },
+      )
+      if (!result.ok) {
         setGrupos([])
         return
       }
-      const data = (await res.json()) as { grupos?: GrupoDuplicadoCpf[] }
-      setGrupos(Array.isArray(data.grupos) ? data.grupos : [])
+      setGrupos(Array.isArray(result.data.grupos) ? result.data.grupos : [])
     } catch {
       setGrupos([])
     } finally {
@@ -42,8 +48,6 @@ export function ClientesDuplicadosBanner({ isLight = false, onMerged }: Props) {
   useEffect(() => {
     void carregar()
   }, [carregar])
-
-  useEscapeKey(Boolean(grupoAtivo) && !mesclando, () => setGrupoAtivo(null))
 
   function abrirMescla(g: GrupoDuplicadoCpf) {
     setErro(null)
@@ -59,14 +63,18 @@ export function ClientesDuplicadosBanner({ isLight = false, onMerged }: Props) {
     setMesclando(true)
     setErro(null)
     try {
-      const res = await fetch('/api/clientes/mesclar', {
+      const result = await fetchJson<Record<string, unknown>>('/api/clientes/mesclar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ principal_id: principalId, duplicado_ids: duplicados }),
+        friendlyError: 'Não foi possível mesclar os clientes. Tente novamente.',
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setErro(String(data?.detalhe || data?.error || 'Não foi possível mesclar'))
+      if (!result.ok) {
+        setErro(
+          result.data
+            ? mensagemErroApi(result.data, result.error.friendlyMessage)
+            : result.error.friendlyMessage,
+        )
         return
       }
       setGrupoAtivo(null)
@@ -125,37 +133,38 @@ export function ClientesDuplicadosBanner({ isLight = false, onMerged }: Props) {
         </div>
       </div>
 
-      {grupoAtivo && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)' }}
-          onClick={() => {
-            if (!mesclando) setGrupoAtivo(null)
-          }}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl p-5 max-h-[90vh] overflow-y-auto"
-            style={{
-              background: isLight ? '#fff' : '#0A0A0A',
-              border: '1px solid rgba(212,175,55,0.25)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-bold" style={{ color: texto }}>
-                Mesclar clientes
-              </h2>
-              <button
-                type="button"
-                disabled={mesclando}
-                onClick={() => setGrupoAtivo(null)}
-                className="p-1.5 rounded-lg"
-                style={{ color: muted }}
-                aria-label="Fechar"
-              >
-                <X size={16} />
-              </button>
-            </div>
+      <LargeModal
+        open={Boolean(grupoAtivo)}
+        onClose={() => {
+          if (!mesclando) setGrupoAtivo(null)
+        }}
+        title="Mesclar clientes"
+        isLight={isLight}
+        footer={(requestClose) => (
+          <>
+            <button
+              type="button"
+              disabled={mesclando}
+              onClick={requestClose}
+              className="h-11 rounded-xl px-4 text-sm"
+              style={{ border: '1px solid rgba(255,255,255,0.1)', color: muted }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={mesclando || !principalId}
+              onClick={() => void confirmarMescla()}
+              className="btn-gold inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold"
+            >
+              {mesclando ? <Loader2 size={14} className="animate-spin" /> : <GitMerge size={14} />}
+              Confirmar mescla
+            </button>
+          </>
+        )}
+      >
+        {grupoAtivo ? (
+          <>
             <p className="text-xs mb-4" style={{ color: muted }}>
               CPF {grupoAtivo.cpf_mascarado}. Escolha o cliente principal — documentos, notas,
               processos e tarefas dos demais serão reatribuídos a ele. Os duplicados serão removidos.
@@ -218,30 +227,9 @@ export function ClientesDuplicadosBanner({ isLight = false, onMerged }: Props) {
                 {erro}
               </p>
             )}
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={mesclando}
-                onClick={() => setGrupoAtivo(null)}
-                className="px-4 py-2 rounded-xl text-sm"
-                style={{ border: '1px solid rgba(255,255,255,0.1)', color: muted }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={mesclando || !principalId}
-                onClick={() => void confirmarMescla()}
-                className="btn-gold inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold"
-              >
-                {mesclando ? <Loader2 size={14} className="animate-spin" /> : <GitMerge size={14} />}
-                Confirmar mescla
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </LargeModal>
     </>
   )
 }

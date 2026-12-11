@@ -91,6 +91,10 @@ export default function ClientesPage() {
   const { runWithPeticaoGate } = usePeticaoGate()
   const { accessible, selectedOfficeId, currentOffice } = useOfficeScope()
   const [clients, setClients] = useState<ClienteComEscritorio[]>([])
+  /** Contagens reais por client_id (documents). */
+  const [contagensPorCliente, setContagensPorCliente] = useState<
+    Record<string, { documentos: number; peticoes: number }>
+  >({})
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('Ativos')
@@ -191,9 +195,33 @@ export default function ClientesPage() {
         accessible,
       })
       setClients(rows)
+
+      const ids = rows.map((r) => r.id).filter(Boolean)
+      const counts: Record<string, { documentos: number; peticoes: number }> = {}
+      for (const id of ids) counts[id] = { documentos: 0, peticoes: 0 }
+      if (ids.length > 0) {
+        const { data: docs } = await supabase
+          .from('documents')
+          .select('id, client_id, agent_type, type')
+          .in('client_id', ids)
+        for (const d of docs || []) {
+          const cid = d.client_id as string
+          if (!counts[cid]) counts[cid] = { documentos: 0, peticoes: 0 }
+          counts[cid].documentos += 1
+          const t = String(d.agent_type || d.type || '').toLowerCase()
+          const isContrato =
+            t.includes('contrato') ||
+            t.includes('honorario') ||
+            t.startsWith('procuracao') ||
+            t === 'procuracao'
+          if (!isContrato) counts[cid].peticoes += 1
+        }
+      }
+      setContagensPorCliente(counts)
     } catch (err) {
       console.error('[clientes] loadClients:', err)
       setClients([])
+      setContagensPorCliente({})
     } finally {
       setLoading(false)
     }
@@ -361,7 +389,7 @@ export default function ClientesPage() {
       await criarNotificacoes(supabase, {
         userIds: [user.id],
         titulo: 'Novo cliente cadastrado!',
-        tipo: 'client_created',
+        tipo: 'client_created' as const,
         categoria: 'sistema',
         corpo: form.name || null,
         link: inserted?.id ? `/clientes/${inserted.id}` : '/clientes',
@@ -829,12 +857,21 @@ export default function ClientesPage() {
                   </span>
                 </div>
 
-                {/* Stats */}
+                {/* Stats — contagens via documents.client_id */}
                 <div className="grid grid-cols-3 gap-2 mb-4">
                   {[
-                    { label: 'Documentos', value: '0' },
-                    { label: 'Processos', value: '0' },
-                    { label: 'Último acesso', value: '—' },
+                    {
+                      label: 'Documentos',
+                      value: String(contagensPorCliente[client.id]?.documentos ?? 0),
+                    },
+                    {
+                      label: 'Petições',
+                      value: String(contagensPorCliente[client.id]?.peticoes ?? 0),
+                    },
+                    {
+                      label: 'Último acesso',
+                      value: '—',
+                    },
                   ].map(({ label, value }) => (
                     <div key={label} className="text-center">
                       <div className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{value}</div>

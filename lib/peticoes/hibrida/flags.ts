@@ -3,14 +3,11 @@
  * Desligadas por padrão — ligar no Admin após aprovação no modo comparação.
  */
 
-import { createClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { FLAG_PETICAO_HIBRIDA_SM_RURAL } from '@/lib/peticoes/hibrida/blocos-sm-rural'
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  )
+  return createAdminClient()
 }
 
 export async function flagHabilitada(chave: string): Promise<boolean> {

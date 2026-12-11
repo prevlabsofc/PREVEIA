@@ -1,4 +1,5 @@
 ﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -27,11 +28,13 @@ import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
   cnpjSomenteDigitos,
   legacyToOfficeRole,
+  logoEscritorioUsuario,
   mascaraCNPJ,
   type Office,
 } from '@/lib/escritorio'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { nomeExibicao } from '@/lib/nome-exibicao'
+import { mascaraCPF } from '@/lib/validar-form-peticao'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
@@ -94,7 +97,7 @@ function officeToForm(o: Office): EscritorioFormState {
     nome: o.nome || '',
     cnpj: o.cnpj ? mascaraCNPJ(o.cnpj) : '',
     oab_sociedade: o.oab_sociedade || '',
-    logo_url: o.logo_url || '',
+    logo_url: logoEscritorioUsuario(o.logo_url || ''),
     cep: o.cep ? mascaraCEP(o.cep) : '',
     logradouro: o.logradouro || '',
     numero: o.numero || '',
@@ -197,6 +200,7 @@ export default function InstitucionalPage() {
     setAdvForm({
       ...me,
       email: user.email || me.email || '',
+      cpf: me.cpf ? mascaraCPF(String(me.cpf)) : '',
       whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
       endereco_mesmo_escritorio: me.endereco_mesmo_escritorio !== false,
       endereco_cep: me.endereco_cep || '',
@@ -307,17 +311,28 @@ export default function InstitucionalPage() {
       for (const m of memRows || []) {
         const l = byId.get(m.lawyer_id)
         const role = m.role_id ? rolesById.get(m.role_id) : undefined
+        const isDonoMem = m.role === 'dono'
         const display = nomeExibicao({
           display_name: m.display_name,
+          nome: (l as { nome?: string | null } | undefined)?.nome,
           name: l?.name,
           email: l?.email,
           office_name: office?.nome || l?.office_name,
         })
+        // Só o dono é "CEO / Dono". Demais: cargo real (não-sistema) ou "Advogado".
+        let roleNome: string
+        if (isDonoMem) {
+          roleNome = role?.nome || 'CEO / Dono'
+        } else if (role && !role.is_system && role.nome) {
+          roleNome = role.nome
+        } else {
+          roleNome = 'Advogado'
+        }
         memberList.push({
           lawyer_id: m.lawyer_id,
-          role: m.role === 'dono' ? 'dono' : 'advogado',
+          role: isDonoMem ? 'dono' : 'advogado',
           role_id: m.role_id || null,
-          role_nome: role?.nome || null,
+          role_nome: roleNome,
           role_cor: role?.cor || null,
           name: display,
           email: l?.email || '',
@@ -335,9 +350,9 @@ export default function InstitucionalPage() {
           oab_number: l?.oab_number || '',
           oab_uf: l?.oab_uf || '',
           oabs: oabsByLawyer.get(m.lawyer_id) || [],
-          role: m.role === 'dono' ? 'dono' : 'advogado',
+          role: isDonoMem ? 'dono' : 'advogado',
           role_id: m.role_id || null,
-          role_nome: role?.nome || null,
+          role_nome: roleNome,
           role_cor: role?.cor || null,
           joined_at: m.created_at || null,
           office_nome: office?.nome || null,
@@ -370,7 +385,7 @@ export default function InstitucionalPage() {
   async function uploadLogo(file: File) {
     if (!officeId || !meId || !can(canCtx, 'edit_office')) return
     if (!file.type.startsWith('image/')) {
-      alert('Envie uma imagem (PNG, JPG, WebP…).')
+      showToast('Envie uma imagem (PNG, JPG, WebP…).')
       return
     }
     setUploading(true)
@@ -379,7 +394,7 @@ export default function InstitucionalPage() {
     const { error } = await supabase.storage.from('logos').upload(path, file, { upsert: true })
     if (error) {
       setUploading(false)
-      alert('Erro no upload: ' + error.message)
+      showToast('Erro no upload: ' + error.message)
       return
     }
     const { data: pub } = supabase.storage.from('logos').getPublicUrl(path)
@@ -422,7 +437,7 @@ export default function InstitucionalPage() {
 
     setSaving(false)
     if (error) {
-      alert('Erro ao salvar: ' + error.message)
+      showToast('Erro ao salvar: ' + error.message)
       return false
     }
     setOfficeNome(form.nome.trim())

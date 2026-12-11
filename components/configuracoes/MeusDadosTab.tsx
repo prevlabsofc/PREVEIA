@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -68,6 +69,21 @@ export function MeusDadosTab({
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
 
   const mesmoEscritorio = form.endereco_mesmo_escritorio !== false
+
+  // Valida CPF já carregado (ex.: valor com 10 dígitos no banco).
+  useEffect(() => {
+    const raw = String(form.cpf || '').trim()
+    if (!raw) {
+      setCpfErro(null)
+      return
+    }
+    const digits = raw.replace(/\D/g, '')
+    if (digits.length === 0) {
+      setCpfErro(null)
+      return
+    }
+    setCpfErro(validarCpf(raw, { obrigatorio: false }))
+  }, [form.cpf])
 
   useEffect(() => {
     if (!form.signature_url || !me?.id) return
@@ -190,11 +206,11 @@ export function MeusDadosTab({
   async function uploadSelfie(file: File) {
     if (!me?.id) return
     if (!file.type.startsWith('image/')) {
-      alert('Envie uma imagem (JPG, PNG ou WEBP).')
+      showToast('Envie uma imagem (JPG, PNG ou WEBP).')
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      alert('Arquivo muito grande (máximo 5 MB).')
+      showToast('Arquivo muito grande (máximo 5 MB).')
       return
     }
     setUploading(true)
@@ -206,7 +222,7 @@ export function MeusDadosTab({
     })
     if (error) {
       setUploading(false)
-      alert('Erro ao enviar selfie: ' + error.message)
+      showToast('Erro ao enviar selfie: ' + error.message)
       return
     }
     const { data: pub } = supabase.storage.from('selfies').getPublicUrl(path)
@@ -309,7 +325,7 @@ export function MeusDadosTab({
     const { error } = await supabase.from('lawyers').update(payload).eq('id', me.id)
     setSaving(false)
     if (error) {
-      alert('Erro ao salvar: ' + error.message)
+      showToast('Erro ao salvar: ' + error.message)
       return false
     }
     setSaved(true)
@@ -348,16 +364,27 @@ export function MeusDadosTab({
           onChange={(e) => {
             const v = mascaraCPF(e.target.value)
             set('cpf', v)
-            if (v.replace(/\D/g, '').length === 11) {
-              setCpfErro(validarCpf(v, { obrigatorio: true }))
-            } else {
+            const digits = v.replace(/\D/g, '')
+            if (digits.length === 0) setCpfErro(null)
+            else if (digits.length < 11) setCpfErro('CPF deve ter 11 dígitos')
+            else setCpfErro(validarCpf(v, { obrigatorio: true }))
+          }}
+          onBlur={() => {
+            const raw = String(form.cpf || '').trim()
+            if (!raw) {
               setCpfErro(null)
+              return
             }
+            setCpfErro(validarCpf(raw, { obrigatorio: false }))
           }}
           placeholder="000.000.000-00"
           inputMode="numeric"
+          maxLength={14}
           className={inputCls}
-          style={{ height: 48 }}
+          style={{
+            height: 48,
+            borderColor: cpfErro ? '#EF4444' : undefined,
+          }}
         />
         {cpfErro && (
           <p className="text-xs mt-1" style={{ color: '#EF4444' }}>

@@ -27,7 +27,7 @@ export function StatCard({
   value,
   suffix = '',
   detail,
-  detailColor = '#22C55E',
+  detailColor,
   href,
   tooltip,
   index = 0,
@@ -37,46 +37,43 @@ export function StatCard({
   const counted = useCountUp(numeric ?? 0)
   const shown = numeric !== null ? `${counted}${suffix}` : `${value}${suffix}`
 
-  const bg = isLight ? '#FFFFFF' : '#141410'
-  const border = isLight ? '#EADFC4' : 'rgba(212,175,55,0.22)'
+  const bg = isLight ? '#FFFFFF' : '#16181D'
+  const border = isLight ? '#EADFC4' : 'rgba(255,255,255,0.07)'
   const numberColor = isLight ? '#18213A' : '#F5F0E6'
-  const labelColor = isLight ? '#6B6457' : '#A39B8C'
+  const labelColor = isLight ? '#6B6457' : '#9CA3AF'
+  const mutedDetail = isLight ? '#6B6457' : '#9CA3AF'
+  const iconTone = isLight ? '#8A8478' : '#A1A1AA'
+  const iconBg = isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)'
   const shadow = isLight
-    ? '0 4px 18px rgba(24, 33, 58, 0.06)'
-    : '0 4px 18px rgba(0, 0, 0, 0.35)'
+    ? '0 1px 2px rgba(24, 33, 58, 0.04)'
+    : '0 1px 3px rgba(0, 0, 0, 0.22)'
 
   const inner = (
     <FadeUp
       index={index}
-      className="group h-full rounded-[20px] p-5 transition-all duration-200 hover:-translate-y-0.5"
+      className="group h-full rounded-2xl p-4 transition-colors duration-200"
       style={{
         background: bg,
         border: `1px solid ${border}`,
         boxShadow: shadow,
       }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = '#D4AF37'
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = border
-      }}
       title={tooltip}
     >
-      <div className="flex items-start justify-between gap-2 mb-3">
+      <div className="flex items-start justify-between gap-2 mb-2">
         <div
-          className="text-[44px] leading-none font-extrabold tracking-tight tabular-nums"
+          className="text-[32px] md:text-[34px] leading-none font-extrabold tracking-tight tabular-nums"
           style={{ color: numberColor, fontWeight: 800 }}
         >
           {shown}
         </div>
         <div
-          className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+          className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
           style={{
-            background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.16)',
-            border: '1px solid rgba(212,175,55,0.28)',
+            background: iconBg,
+            border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.06)',
           }}
         >
-          <Icon size={18} color="#D4AF37" strokeWidth={1.75} />
+          <Icon size={15} color={iconTone} strokeWidth={1.75} />
         </div>
       </div>
       <div
@@ -86,7 +83,10 @@ export function StatCard({
         {label}
       </div>
       {detail != null && detail !== '' && (
-        <div className="text-[11px] font-semibold mt-2" style={{ color: detailColor }}>
+        <div
+          className="text-[11px] font-medium mt-1.5"
+          style={{ color: detailColor || mutedDetail }}
+        >
           {detail}
         </div>
       )}

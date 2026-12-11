@@ -2,7 +2,8 @@
  * Varredura de processos monitorados via DataJud + envio de alertas ao cliente.
  */
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { consultarProcesso, formatarNumeroProcesso } from '@/lib/datajud'
 import {
   classificarMovimento,
@@ -12,15 +13,13 @@ import {
   rotuloTipoAlerta,
   type TipoAlertaMovimentoId,
 } from '@/lib/alertas-movimentos'
+import { NOTIF_TIPO } from '@/lib/notifications'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Db = SupabaseClient<any, any, any>
 
 export function adminSupabase(): Db {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  )
+  return createAdminClient() as Db
 }
 
 type ProcessoMonitorado = {
@@ -79,7 +78,7 @@ async function notificarAdvogadoSemEmail(
   await db.from('notifications').insert({
     lawyer_id: lawyerId,
     title: titulo,
-    type: 'warning',
+    type: NOTIF_TIPO.warning,
     link: '/processos',
   })
 }
@@ -225,7 +224,7 @@ async function processarUm(
       await db.from('notifications').insert({
         lawyer_id: proc.lawyer_id,
         title: `Falha ao enviar aviso de ${rotuloTipoAlerta(tipo)} no processo ${numeroFmt}.`,
-        type: 'error',
+        type: NOTIF_TIPO.error,
         link: '/processos',
       })
       continue
@@ -247,7 +246,7 @@ async function processarUm(
     await db.from('notifications').insert({
       lawyer_id: proc.lawyer_id,
       title: `Cliente avisado: ${rotuloTipoAlerta(tipo)} — ${numeroFmt}`,
-      type: 'success',
+      type: NOTIF_TIPO.success,
       link: '/processos',
     })
 

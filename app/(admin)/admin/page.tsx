@@ -1152,12 +1152,12 @@ export default function AdminPanel() {
                 </thead>
                 <tbody>
                   {[
-                    { plano: 'Starter', preco: 97, cor: '#888' },
-                    { plano: 'Plus', preco: 197, cor: '#3B82F6' },
-                    { plano: 'Premium', preco: 397, cor: '#D4AF37' },
-                    { plano: 'Enterprise', preco: 797, cor: '#A855F7' },
-                  ].map(({ plano, preco, cor }) => {
-                    const usuarios = allLawyers.filter(l => l.plan === plano.toLowerCase()).length
+                    { plano: 'starter', label: 'Autônomo', preco: 97, cor: '#888' },
+                    { plano: 'plus', label: 'Pequeno', preco: 210, cor: '#3B82F6' },
+                    { plano: 'premium', label: 'Médio', preco: 379, cor: '#D4AF37' },
+                    { plano: 'enterprise', label: 'Enterprise', preco: 997, cor: '#A855F7' },
+                  ].map(({ plano, label, preco, cor }) => {
+                    const usuarios = allLawyers.filter(l => l.plan === plano).length
                     const receita = usuarios * preco
                     const custoApi = usuarios * 0.08 * 5.5
                     const custoInfra = usuarios * 2.5
@@ -1165,7 +1165,7 @@ export default function AdminPanel() {
                     const margem = receita > 0 ? Math.round((lucro / receita) * 100) : 0
                     return (
                       <tr key={plano} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                        <td className="px-3 py-3"><span className="text-xs px-2 py-1 rounded-full font-bold" style={{ background: `${cor}18`, color: cor }}>{plano}</span></td>
+                        <td className="px-3 py-3"><span className="text-xs px-2 py-1 rounded-full font-bold" style={{ background: `${cor}18`, color: cor }}>{label}</span></td>
                         <td className="px-3 py-3 text-gray-300 text-xs">R$ {preco}</td>
                         <td className="px-3 py-3 text-white text-xs font-bold">{usuarios}</td>
                         <td className="px-3 py-3 text-xs font-bold" style={{ color: '#22C55E' }}>R$ {receita.toLocaleString('pt-BR')}</td>

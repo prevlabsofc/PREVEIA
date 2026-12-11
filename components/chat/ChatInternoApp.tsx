@@ -37,6 +37,7 @@ import {
   type ChatMessage,
   type ConvMember,
   type ConversationWithDetails,
+  useChatLayoutMobile,
 } from '@/lib/chat'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import {
@@ -205,6 +206,8 @@ export function ChatInternoApp() {
   const [grupoNome, setGrupoNome] = useState('')
   const [grupoMembros, setGrupoMembros] = useState<string[]>([])
 
+  const { isMobile, composerSafePad } = useChatLayoutMobile()
+
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const meIdRef = useRef<string | null>(null)
@@ -250,6 +253,7 @@ export function ChatInternoApp() {
           roleNome: t?.roleNome,
           membershipRole: t?.cargo,
           legacyRole: fallback,
+          isDono: t?.cargo === 'dono' || t?.cargo === 'owner',
         }) || fallback || ''
       )
     },
@@ -552,9 +556,11 @@ export function ChatInternoApp() {
         const extra = logoById.get(m.id)
         const mem = memById.get(m.id)
         const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
+        const membershipRole = (mem?.role as string) || m.office_role
         const roleNome = cargoExibicaoMembro({
           roleNome: role?.nome || m.role_nome,
-          membershipRole: (mem?.role as string) || m.office_role,
+          membershipRole,
+          isDono: membershipRole === 'dono' || membershipRole === 'owner',
         })
         return {
           id: m.id,
@@ -978,9 +984,9 @@ export function ChatInternoApp() {
   const listaColuna = (
     <div
       className={[
-        'flex flex-col min-h-0 h-full border-r',
-        'w-full md:w-[380px] md:flex-shrink-0',
-        mobileShowChat ? 'hidden md:flex' : 'flex',
+        'flex flex-col min-h-0 h-full',
+        'w-full md:w-[380px] md:flex-shrink-0 md:border-r',
+        mobileShowChat ? 'hidden md:flex' : 'flex max-md:absolute max-md:inset-0 max-md:z-0',
       ].join(' ')}
       style={{ background: panelBg, borderColor: border }}
     >
@@ -1259,7 +1265,9 @@ export function ChatInternoApp() {
     <FileDropZone
       className={[
         'flex-1 min-w-0 min-h-0 flex-col relative',
-        mobileShowChat ? 'flex' : 'hidden md:flex',
+        mobileShowChat
+          ? 'flex max-md:absolute max-md:inset-0 max-md:z-10 max-md:flex-1'
+          : 'hidden md:flex',
       ].join(' ')}
       disabled={!active || enviando}
       enablePaste={Boolean(active)}
@@ -1481,8 +1489,18 @@ export function ChatInternoApp() {
             )}
           </div>
 
-          {/* Composer */}
-          <div className="flex-shrink-0 px-2 py-2" style={{ background: panelBg, borderTop: `1px solid ${border}` }}>
+          {/* Composer — fixo no rodapé (safe-area + teclado virtual em mobile) */}
+          <div
+            className={[
+              'flex-shrink-0 px-2 pt-2',
+              isMobile && mobileShowChat ? 'sticky bottom-0 z-20' : '',
+            ].join(' ')}
+            style={{
+              background: panelBg,
+              borderTop: `1px solid ${border}`,
+              paddingBottom: isMobile && mobileShowChat ? composerSafePad : 8,
+            }}
+          >
             {erro && (
               <div
                 className="flex items-start gap-2 mb-2 px-3 py-2 rounded-xl text-xs"
@@ -1661,7 +1679,7 @@ export function ChatInternoApp() {
       contentClassName="flex flex-row min-h-0 overflow-hidden"
     >
       <div
-        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden rounded-2xl"
+        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden md:rounded-2xl max-md:min-h-[calc(100dvh-7.5rem)]"
         style={{ background: surfaceAlt }}
       >
         {listaColuna}

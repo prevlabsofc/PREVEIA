@@ -24,7 +24,14 @@ export function TrendLineChart({
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data}>
         <XAxis dataKey="dia" stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
-        <YAxis stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
+        <YAxis
+          stroke="#555"
+          fontSize={11}
+          tickLine={false}
+          axisLine={false}
+          allowDecimals={false}
+          tickCount={6}
+        />
         <Tooltip
           contentStyle={{
             background: 'rgba(20,18,10,0.95)',

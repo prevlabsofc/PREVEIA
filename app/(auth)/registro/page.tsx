@@ -260,7 +260,7 @@ export default function RegistroPage() {
 
   return (
     <div
-      className="min-h-screen h-dvh w-full flex items-center justify-center relative overflow-y-auto px-4 py-6"
+      className="auth-page min-h-screen h-dvh w-full flex items-center justify-center relative overflow-y-auto px-4 py-6"
       style={{ background: '#050505' }}
     >
       <div
@@ -403,7 +403,7 @@ export default function RegistroPage() {
                   onChange={(e) => set('name', e.target.value)}
                   placeholder="Maria da Silva"
                   required
-                  className="input-glass w-full pl-11 pr-4 text-sm"
+                  className="input-glass w-full pl-11 pr-4"
                   style={{ height: 48 }}
                   spellCheck
                 />
@@ -426,7 +426,7 @@ export default function RegistroPage() {
                   onChange={(e) => set('email', e.target.value)}
                   placeholder="seu@email.com"
                   required
-                  className="input-glass w-full pl-11 pr-4 text-sm"
+                  className="input-glass w-full pl-11 pr-4"
                   style={{ height: 48 }}
                 />
               </div>
@@ -448,7 +448,7 @@ export default function RegistroPage() {
                   placeholder="(99) 99999-9999"
                   required
                   inputMode="tel"
-                  className="input-glass w-full pl-11 pr-4 text-sm"
+                  className="input-glass w-full pl-11 pr-4"
                   style={{ height: 48 }}
                 />
               </div>
@@ -478,7 +478,7 @@ export default function RegistroPage() {
                   onChange={(e) => set('password', e.target.value)}
                   placeholder="Mínimo 8 caracteres"
                   required
-                  className="input-glass w-full pl-11 pr-12 text-sm"
+                  className="input-glass w-full pl-11 pr-12"
                   style={{ height: 48 }}
                 />
                 <button
@@ -509,7 +509,7 @@ export default function RegistroPage() {
                   onChange={(e) => set('confirm', e.target.value)}
                   placeholder="Repita a senha"
                   required
-                  className="input-glass w-full pl-11 pr-4 text-sm"
+                  className="input-glass w-full pl-11 pr-4"
                   style={{ height: 48 }}
                 />
               </div>

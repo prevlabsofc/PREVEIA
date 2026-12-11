@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   Sparkles,
@@ -13,6 +14,15 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
+import { fetchJson } from '@/lib/http'
+import type { CotaConsumoResumo } from '@/lib/planos/cota'
+import { LIMITES_POR_PLANO, normalizarPlano } from '@/lib/planos/limites'
+
+type ConsumoApi = CotaConsumoResumo & {
+  usado?: number
+  limite?: number
+  ilimitado?: boolean
+}
 
 interface Doc {
   id: string
@@ -39,45 +49,42 @@ interface Props {
   isLight: boolean
 }
 
-/** Rótulo legível a partir da chave do plano */
-const PLAN_LABELS: Record<string, string> = {
-  trial: 'Trial',
-  starter: 'Básico',
-  basic: 'Básico',
-  basico: 'Básico',
-  professional: 'Profissional',
-  profissional: 'Profissional',
-  enterprise: 'Enterprise',
-  premium: 'Premium',
-  ilimitado: 'Ilimitado',
-}
-
-/** Limite de usuários por chave de plano (null = ilimitado) */
-const PLAN_MAX_USERS: Record<string, number | null> = {
-  trial: 1,
-  starter: 2,
-  basic: 2,
-  basico: 2,
-  professional: 5,
-  profissional: 5,
-  enterprise: null,
-  premium: null,
-  ilimitado: null,
-}
-
 function planLabel(plan: string | null | undefined): string {
   if (!plan) return 'Gratuito'
-  return PLAN_LABELS[plan.toLowerCase()] ?? plan
-}
-
-function isUnlimited(limit: number | null | undefined): boolean {
-  return !limit || limit >= 999999
+  const id = normalizarPlano(plan)
+  return LIMITES_POR_PLANO[id]?.nome ?? plan
 }
 
 export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
   const hoje = new Date()
   const anoAtual = hoje.getFullYear()
   const mesAtual = hoje.getMonth()
+
+  const [consumo, setConsumo] = useState<ConsumoApi | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    async function carregar() {
+      try {
+        const result = await fetchJson<ConsumoApi>('/api/consumo', {
+          friendlyError: 'Não foi possível carregar o consumo do plano.',
+        })
+        if (!result.ok || cancelled) return
+        setConsumo(result.data)
+      } catch {
+        /* mantém fallback */
+      }
+    }
+    void carregar()
+    function onRefresh() {
+      void carregar()
+    }
+    window.addEventListener('marple:consumo-refresh', onRefresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('marple:consumo-refresh', onRefresh)
+    }
+  }, [])
 
   // Counts por mês
   const docsEsteMes = docs.filter((d) => {
@@ -99,19 +106,27 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
         ? 100
         : 0
 
-  const tempoEconomizadoH = docsEsteMes * 2
+  const peticoesUsadoApi =
+    consumo?.peticoes?.usado ?? consumo?.usado ?? null
+  const peticoesMesExibicao =
+    peticoesUsadoApi != null ? peticoesUsadoApi : docsEsteMes
 
-  // Plano
-  const planKey = lawyer?.plan ?? null
-  const planNome = planLabel(planKey)
-  const docsLimit = lawyer?.docs_limit ?? null
-  const docsUsed = lawyer?.docs_trial_used ?? 0
-  const unlimited = isUnlimited(docsLimit)
+  const tempoEconomizadoH = peticoesMesExibicao * 2
+
+  // Plano — mesma fonte que ConsumoSidebar (/api/consumo → obterResumoCota)
+  const planKey = consumo?.plan ?? lawyer?.plan ?? null
+  const planId = normalizarPlano(planKey)
+  const planNome = consumo?.planNome || planLabel(planKey)
+  const docsLimit =
+    consumo?.peticoes?.limite ?? consumo?.limite ?? LIMITES_POR_PLANO[planId].peticoes
+  const docsUsed = peticoesMesExibicao
+  const unlimited =
+    Boolean(consumo?.ilimitado) || planId === 'enterprise'
   const usagePct = unlimited
     ? 0
     : Math.min(Math.round((docsUsed / (docsLimit || 1)) * 100), 100)
   const nearLimit = !unlimited && usagePct >= 80
-  const maxUsers = planKey ? (PLAN_MAX_USERS[planKey.toLowerCase()] ?? null) : null
+  const maxUsers = LIMITES_POR_PLANO[planId].maxUsuariosAtivos
 
   // Sparkline últimos 30 dias
   const sparklineData = Array.from({ length: 30 }).map((_, i) => {
@@ -155,7 +170,7 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
       </div>
 
       {/* Aviso âmbar perto do limite */}
-      {nearLimit && (
+      {nearLimit && !unlimited && (
         <div
           className="flex items-center gap-2 px-3 py-2 rounded-xl mb-3 text-xs font-medium"
           style={{
@@ -177,14 +192,14 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
         <div className="mb-3 text-xs" style={{ color: textMuted }}>
           <span style={{ color: '#D4AF37', fontWeight: 700 }}>Uso ilimitado</span>
           {' · '}
-          {docsEsteMes} petições este mês
+          {docsUsed} petições este mês
         </div>
       ) : (
         <div className="mb-3">
           <div className="flex justify-between text-[11px] mb-1.5">
             <span style={{ color: textMuted }}>Uso este mês</span>
             <span className="font-bold" style={{ color: textMain }}>
-              {docsUsed} de {docsLimit} petições
+              {docsUsed}/{docsLimit} petições
             </span>
           </div>
           <div
@@ -212,7 +227,7 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
             Este mês
           </div>
           <div className="font-bold text-lg leading-tight" style={{ color: textMain }}>
-            {docsEsteMes}
+            {peticoesMesExibicao}
           </div>
           <div
             className="flex items-center gap-1 text-[10px] mt-0.5"
@@ -238,7 +253,7 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
           </div>
           <div className="flex items-center gap-1 text-[10px] mt-0.5" style={{ color: textMuted }}>
             <Clock size={10} />
-            {docsEsteMes} × 2h est.
+            {peticoesMesExibicao} × 2h est.
           </div>
         </div>
 

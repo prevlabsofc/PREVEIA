@@ -1,15 +1,14 @@
-import { createClient } from '@supabase/supabase-js'
+import {
+  createAdminClient,
+  tryCreateAdminClient,
+} from '@/lib/supabase/admin'
 import { verificarTokenDescadastro } from '@/lib/lembretes-ativacao/token-descadastro'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 function admin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  )
+  return createAdminClient()
 }
 
 /** POST { token } — desliga receber_lembretes sem login (LGPD). */
@@ -26,8 +25,8 @@ export async function POST(req: Request) {
       return Response.json({ error: check.erro }, { status: 400 })
     }
 
-    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-      return Response.json({ error: 'service role ausente' }, { status: 503 })
+    if (!tryCreateAdminClient()) {
+      return Response.json({ error: 'SUPABASE_SERVICE_ROLE_KEY ausente' }, { status: 503 })
     }
 
     const { error } = await admin()

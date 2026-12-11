@@ -25,21 +25,27 @@ export function BannerCadastroIncompleto({ progresso, isLight }: Props) {
         border: '1px solid rgba(212,175,55,0.22)',
       }}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-3 min-w-0">
         <AlertCircle size={16} color="#D4AF37" className="mt-0.5 flex-shrink-0" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
             <p
-              className="text-sm font-semibold"
+              className="text-sm font-semibold break-words"
               style={{ color: isLight ? '#1E1E1E' : '#eee' }}
             >
               Complete seu cadastro ({progresso.percent}%)
             </p>
-            <span className="text-[11px] font-medium" style={{ color: '#D4AF37' }}>
+            <span
+              className="text-[11px] font-medium flex-shrink-0 self-start sm:self-center"
+              style={{ color: '#D4AF37' }}
+            >
               Continuar →
             </span>
           </div>
-          <p className="text-xs mt-1" style={{ color: isLight ? '#6B7280' : '#888' }}>
+          <p
+            className="text-xs mt-1 break-words"
+            style={{ color: isLight ? '#6B7280' : '#888' }}
+          >
             Falta: {faltam.join(', ')}
             {resto > 0 ? ` e mais ${resto}` : ''}
           </p>

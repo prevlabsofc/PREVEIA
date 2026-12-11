@@ -3,7 +3,7 @@
  * Super admin only.
  */
 
-import { createClient } from '@supabase/supabase-js'
+import { createAdminClient, normalizeAdminSupabaseError } from '@/lib/supabase/admin'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import {
   LIMITES_POR_PLANO,
@@ -19,9 +19,13 @@ export async function GET(req: Request) {
   const gate = await requireSuperAdminRequest(req)
   if (!gate.ok) return gate.response
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
-  const admin = createClient(url, key, { auth: { persistSession: false } })
+  let admin
+  try {
+    admin = createAdminClient()
+  } catch (e) {
+    const err = normalizeAdminSupabaseError(e)
+    return Response.json({ error: err.message }, { status: 503 })
+  }
   const periodo = periodoAtualYm()
   const officeId = new URL(req.url).searchParams.get('office_id')
 
@@ -89,6 +93,7 @@ export async function GET(req: Request) {
     pacotesPorUser.set(p.user_id as string, list)
   }
 
+  // Mesma regra de obterResumoCota, em lote (mês atual + limites canônicos).
   const rows = (lawyers || []).map((l) => {
     const plan = normalizarPlano(l.plan)
     const limites = limitesDoPlano(plan)
@@ -96,23 +101,25 @@ export async function GET(req: Request) {
     const usoUser = usoMap.get(l.id)
     const usoOffice = l.office_id ? usoOfficeMap.get(l.office_id) : undefined
     const uso = escopo === 'office' ? usoOffice || usoUser : usoUser
+    const peticoesMes = Number(uso?.peticoes) || 0
     const peticoesUsado =
       plan === 'trial'
-        ? Number(l.docs_trial_used) || 0
-        : Number(uso?.peticoes) || Number(l.docs_used) || 0
+        ? Math.max(peticoesMes, Number(l.docs_trial_used) || 0)
+        : peticoesMes
     const mensagens = Number(uso?.mensagens) || 0
     const anexos = Number(uso?.anexos) || 0
     const contratosIa = Number(uso?.contratos_ia) || 0
+    const ilimitado = plan === 'enterprise'
 
     const pctPet =
-      limites.peticoes > 0
-        ? Math.round((peticoesUsado / limites.peticoes) * 100)
-        : 0
+      ilimitado || limites.peticoes <= 0
+        ? 0
+        : Math.round((peticoesUsado / limites.peticoes) * 100)
     const pctMsg =
-      limites.mensagens > 0
-        ? Math.round((mensagens / limites.mensagens) * 100)
-        : 0
-    const perto = pctPet >= 80 || pctMsg >= 80
+      ilimitado || limites.mensagens <= 0
+        ? 0
+        : Math.round((mensagens / limites.mensagens) * 100)
+    const perto = !ilimitado && (pctPet >= 80 || pctMsg >= 80)
 
     return {
       userId: l.id,
@@ -124,6 +131,7 @@ export async function GET(req: Request) {
       officeId: l.office_id,
       status: l.status,
       trialExpiresAt: l.trial_expires_at,
+      ilimitado,
       peticoes: { usado: peticoesUsado, limite: limites.peticoes, pct: pctPet },
       mensagens: { usado: mensagens, limite: limites.mensagens, pct: pctMsg },
       anexos: { usado: anexos, limite: limites.anexos },

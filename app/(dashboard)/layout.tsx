@@ -1,6 +1,6 @@
 ﻿'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import Link from 'next/link'
@@ -126,6 +126,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [showSobre, setShowSobre] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const sidebarNavRef = useRef<HTMLElement | null>(null)
   const [categoriaTop, setCategoriaTop] = useState<string | undefined>()
   const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
   const [modulosCarregados, setModulosCarregados] = useState(false)
@@ -134,6 +135,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [tourChecked, setTourChecked] = useState(false)
   const [showAtalhos, setShowAtalhos] = useState(false)
   const [canContext, setCanContext] = useState<CanContext>(null)
+  const [cotaResumo, setCotaResumo] = useState<{
+    usado: number
+    limite: number
+    ilimitado: boolean
+  } | null>(null)
 
   const layoutModalOpen =
     showSearch ||
@@ -307,6 +313,44 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => clearTimeout(t)
   }, [toastModulo])
 
+  useEffect(() => {
+    if (!lawyer?.id) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/consumo')
+        if (!res.ok || cancelled) return
+        const data = await res.json()
+        if (cancelled) return
+        setCotaResumo({
+          usado: Number(data.usado ?? data.peticoes?.usado) || 0,
+          limite: Number(data.limite ?? data.peticoes?.limite) || 0,
+          ilimitado: Boolean(data.ilimitado) || data.plan === 'enterprise',
+        })
+      } catch {
+        /* ignore */
+      }
+    })()
+    function onRefresh() {
+      void fetch('/api/consumo')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data) return
+          setCotaResumo({
+            usado: Number(data.usado ?? data.peticoes?.usado) || 0,
+            limite: Number(data.limite ?? data.peticoes?.limite) || 0,
+            ilimitado: Boolean(data.ilimitado) || data.plan === 'enterprise',
+          })
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('marple:consumo-refresh', onRefresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('marple:consumo-refresh', onRefresh)
+    }
+  }, [lawyer?.id])
+
   // Tour guiado: inicia no primeiro acesso (tutorial_concluido = false)
   useEffect(() => {
     if (!lawyer?.id || loading || tourChecked) return
@@ -345,6 +389,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEscapeKey(showSobre, () => setShowSobre(false))
   useEscapeKey(showAtalhos, () => setShowAtalhos(false))
+  useEscapeKey(menuOpen, () => setMenuOpen(false))
+
+  /* Drawer mobile: trava scroll do body e sempre abre no topo do menu */
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    if (menuOpen) {
+      document.body.classList.add('marple-menu-open')
+      const nav = sidebarNavRef.current
+      if (nav) {
+        nav.scrollTop = 0
+        requestAnimationFrame(() => {
+          nav.scrollTop = 0
+        })
+      }
+    } else {
+      document.body.classList.remove('marple-menu-open')
+    }
+    return () => document.body.classList.remove('marple-menu-open')
+  }, [menuOpen])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -528,7 +591,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       title: 'GESTÃO',
       items: filtrarPorModulos(
         [
-          { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
+          { href: '/institucional?tab=equipe', icon: Briefcase, label: 'Minha Equipe' },
           { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
           { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
           ...(verControladoria
@@ -587,24 +650,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <OfficeProvider>
     <PeticaoGateProvider>
     <MembroPerfilProvider>
-    <div className="flex min-h-screen" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
-      {/* SIDEBAR */}
+    <div className="flex min-h-screen min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
+      {/* SIDEBAR — mobile: 100% fora da tela sem borda/sombra; desktop: painel flutuante */}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col transition-all duration-300 ${menuOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
+        className={`marple-sidebar fixed z-50 flex flex-col transition-transform duration-300 ease-out ${
+          menuOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
+        } lg:translate-x-0 lg:pointer-events-auto ${
+          menuOpen ? '' : 'max-lg:!border-0 max-lg:!shadow-none'
+        }`}
         style={{
           width: sidebarWidth,
           background: isLight ? '#FFFFFF' : '#111',
-          borderRight: isLight ? '1px solid #EDEDED' : '1px solid #1A1A1A',
-          margin: '0.75rem',
-          borderRadius: 24,
-          bottom: '0.75rem',
-          height: 'calc(100vh - 1.5rem)',
+          ['--sidebar-border' as string]: isLight ? '1px solid #EDEDED' : '1px solid #1A1A1A',
         }}
       >
-        {/* Logo + toggle collapse (desktop) */}
+        {/* Logo + fechar (mobile) + toggle collapse (desktop) */}
         <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2 px-2 py-4' : 'gap-2.5 px-4 py-4'}`}>
           <div
-            className="flex items-center gap-2.5 cursor-pointer min-w-0"
+            className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1"
             onClick={() => setShowSobre(true)}
           >
             <div
@@ -644,6 +707,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
           <button
             type="button"
+            className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
+            onClick={() => setMenuOpen(false)}
+            aria-label="Fechar menu"
+            style={{
+              color: isLight ? '#666' : '#888',
+              background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)',
+            }}
+          >
+            <X size={18} />
+          </button>
+          <button
+            type="button"
             className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ml-auto"
             onClick={toggleSidebarCollapsed}
             title={
@@ -662,8 +737,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
         </div>
 
-        {/* Nav sections */}
-        <nav className={`flex-1 overflow-y-auto ${sidebarCollapsed ? 'px-1.5' : 'px-3'}`}>
+        {/* Nav sections — scroll interno sempre do topo ao abrir */}
+        <nav
+          ref={sidebarNavRef}
+          className={`flex-1 overflow-y-auto overscroll-contain ${sidebarCollapsed ? 'px-1.5' : 'px-3'}`}
+        >
           {sidebarSections.map((section) => (
             <div key={section.title} className="mb-5">
               {!sidebarCollapsed && (
@@ -754,14 +832,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </aside>
 
       {/* MAIN */}
-      <div className={`flex-1 flex flex-col ${mainMarginLg} transition-[margin] duration-300`} style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
-        {/* TOP NAV — altura fixa ~64px, uma linha, overflow → Mais */}
-        <header className="sticky top-0 z-30 flex items-center gap-3 px-4 md:px-6 h-16 mx-3 mt-3 flex-shrink-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${mainMarginLg} transition-[margin] duration-300`}
+        style={{
+          background: isLight ? '#F8F8F8' : 'transparent',
+          ['--marple-sidebar-w' as string]: `${sidebarWidth + 24}px`,
+          ['--marple-header-offset' as string]: 'calc(4.5rem + env(safe-area-inset-top, 0px))',
+        }}
+      >
+        {/* TOP NAV fixo + safe-area — sem espaço vazio acima; fundo sólido */}
+        <header className="marple-dashboard-header flex items-center gap-2 sm:gap-3 px-3 sm:px-4 md:px-6 h-16 flex-shrink-0">
           <div
-            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-3 md:px-5 h-14 rounded-2xl overflow-hidden"
+            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-2.5 sm:px-3 md:px-5 h-14 rounded-2xl overflow-hidden"
             style={{
-              background: isLight ? '#FFFFFF' : 'rgba(20,18,12,0.7)',
-              backdropFilter: isLight ? 'none' : 'blur(20px)',
+              background: isLight ? '#FFFFFF' : '#14120C',
               border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.1)',
             }}
           >
@@ -964,7 +1048,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       <div className="flex justify-between">
                         <span style={{ color: isLight ? '#6B7280' : '#666' }}>Documentos</span>
                         <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                          {lawyer?.docs_trial_used ?? 0}/{lawyer?.docs_limit ?? 5}
+                          {cotaResumo?.ilimitado
+                            ? 'Uso ilimitado'
+                            : `${cotaResumo?.usado ?? '—'}/${cotaResumo?.limite ?? '—'}`}
                         </span>
                       </div>
                     </div>
@@ -973,8 +1059,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       style={{ borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
                     >
                       {[
-                        { href: '/equipe', icon: Briefcase, label: 'Gerenciar equipe' },
-                        { href: '/equipe#permissoes', icon: ShieldCheck, label: 'Permissões' },
+                        { href: '/institucional?tab=equipe', icon: Briefcase, label: 'Gerenciar equipe' },
+                        { href: '/institucional?tab=cargos', icon: ShieldCheck, label: 'Permissões' },
                         { href: '/configuracoes', icon: Settings, label: 'Configurações da conta' },
                         { href: '/assinatura#historico', icon: Receipt, label: 'Emissões e faturas' },
                       ].map(({ href, icon: Icon, label }) => (
@@ -1007,14 +1093,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </header>
 
         <main
-          className="flex-1 min-h-0 overflow-auto pb-2"
+          className="marple-dashboard-main flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto pb-2"
           style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
         >
           {children}
         </main>
       </div>
       {menuOpen && (
-        <div className="fixed inset-0 z-30 lg:hidden" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={() => setMenuOpen(false)}/>
+        <div
+          className="fixed inset-0 z-40 lg:hidden"
+          style={{ background: 'rgba(0,0,0,0.5)' }}
+          onClick={() => setMenuOpen(false)}
+          aria-hidden
+        />
       )}
       <SupportChat/>
       {showSobre && (

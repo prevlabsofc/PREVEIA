@@ -115,23 +115,21 @@ export async function carregarMembrosEscritorio(
       (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
       l.office_name ||
       null
-    // Cargo de exibição: SEMPRE office_roles.nome via role_id; fallback office_members.role.
-    // Nunca usar lawyers.office_role (owner/member) como rótulo visual.
-    const roleNome =
-      role?.nome ||
-      (membershipRole === 'dono'
-        ? 'CEO / Dono'
+    // Cargo: só dono é CEO/Dono; demais usam cargo real (não-sistema) ou "Advogado".
+    const isDonoMem = membershipRole === 'dono'
+    const roleNome = isDonoMem
+      ? role?.nome || 'CEO / Dono'
+      : role?.nome && role.nome.toLowerCase() !== 'ceo / dono' && role.nome.toLowerCase() !== 'dono'
+        ? role.nome
         : membershipRole === 'gestor'
           ? 'Gestor'
-          : membershipRole === 'advogado'
-            ? 'Advogado'
-            : membershipRole === 'secretaria'
-              ? 'Secretária'
-              : membershipRole === 'estagiario'
-                ? 'Estagiário'
-                : membershipRole === 'socio'
-                  ? 'Sócio'
-                  : null)
+          : membershipRole === 'secretaria'
+            ? 'Secretária'
+            : membershipRole === 'estagiario'
+              ? 'Estagiário'
+              : membershipRole === 'socio'
+                ? 'Sócio'
+                : 'Advogado'
     return {
       id: l.id,
       name: nomeExibicao({

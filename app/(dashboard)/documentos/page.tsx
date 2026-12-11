@@ -1,4 +1,5 @@
-'use client'
+﻿'use client'
+import { showToast } from '@/lib/ui/toast'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
@@ -275,7 +276,7 @@ export default function DocumentosPage() {
     if (!linkingDoc) return
     const manual = linkManualName.trim()
     if (!linkClientId && !manual) {
-      alert('Selecione um cliente cadastrado ou informe o nome manual.')
+      showToast('Selecione um cliente cadastrado ou informe o nome manual.')
       return
     }
     setSavingLink(true)
@@ -287,7 +288,7 @@ export default function DocumentosPage() {
     const { error } = await supabase.from('documents').update(updates).eq('id', linkingDoc.id)
     setSavingLink(false)
     if (error) {
-      alert('Erro ao vincular cliente.')
+      showToast('Erro ao vincular cliente.')
       return
     }
     setDocs(prev => prev.map(d => d.id === linkingDoc.id ? { ...d, ...updates } : d))

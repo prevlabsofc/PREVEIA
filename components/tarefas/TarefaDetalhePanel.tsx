@@ -1,24 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  Clock,
-  EyeOff,
-  Lock,
-  Send,
-  Trash2,
-  UserPlus,
-  X,
-} from 'lucide-react'
+import { Calendar, Clock, Lock, Pencil, Send, Trash2, X } from 'lucide-react'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
-import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
+import { type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import {
   PRIORIDADE_ROTULO,
   STATUS_COR,
   STATUS_ROTULO,
-  TASK_PRIORIDADES,
   TASK_STATUS,
-  TASK_TIPOS,
   TIPO_TAREFA_ROTULO,
   formatarDataHoraCurta,
   formatarDuracao,
@@ -26,15 +16,12 @@ import {
   rotuloInicioTarefa,
   type TaskCommentRow,
   type TaskEventRow,
-  type TaskPrioridade,
   type TaskRow,
   type TaskStatus,
-  type TaskTipo,
-  type TaskVisibilidade,
 } from '@/lib/tasks'
+import { fetchJson } from '@/lib/http'
 
 type ClienteOpt = { id: string; name: string }
-type AgenteOpt = { key: string; nome: string }
 
 type Props = {
   tarefa: TaskRow
@@ -45,11 +32,11 @@ type Props = {
   isDono: boolean
   membros: MembroOpt[]
   clientes: ClienteOpt[]
-  agentes: AgenteOpt[]
   onClose: () => void
-  onUpdate: (id: string, patch: Record<string, unknown>) => Promise<void>
+  onUpdate: (id: string, patch: Record<string, unknown>) => Promise<boolean>
   onDelete: (id: string) => Promise<void>
   onOpenProfile: (id: string) => void
+  onEdit: () => void
   officeQuery: string
 }
 
@@ -72,11 +59,11 @@ export function TarefaDetalhePanel({
   isDono,
   membros,
   clientes,
-  agentes,
   onClose,
   onUpdate,
   onDelete,
   onOpenProfile,
+  onEdit,
   officeQuery,
 }: Props) {
   const [tarefa, setTarefa] = useState(tarefaInicial)
@@ -87,9 +74,6 @@ export function TarefaDetalhePanel({
   const [loadingExtra, setLoadingExtra] = useState(true)
   const [comentario, setComentario] = useState('')
   const [enviandoComentario, setEnviandoComentario] = useState(false)
-  const [delegarAberto, setDelegarAberto] = useState(false)
-  const [tituloEdit, setTituloEdit] = useState(tarefaInicial.titulo)
-  const [descEdit, setDescEdit] = useState(tarefaInicial.descricao || '')
 
   const text = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
@@ -105,13 +89,18 @@ export function TarefaDetalhePanel({
     return m
   }, [membros])
 
-  const souCriador = userId === tarefa.criado_por
-
   const carregarExtra = useCallback(async () => {
     setLoadingExtra(true)
-    const res = await fetch(`/api/tarefas/${tarefaInicial.id}?${officeQuery}`)
-    if (res.ok) {
-      const j = await res.json()
+    const result = await fetchJson<{
+      tarefa?: TaskRow
+      eventos?: TaskEventRow[]
+      comentarios?: TaskCommentRow[]
+      criador?: { anonimo?: boolean; name?: string | null }
+    }>(`/api/tarefas/${tarefaInicial.id}?${officeQuery}`, {
+      friendlyError: 'Não foi possível carregar os detalhes da tarefa.',
+    })
+    if (result.ok) {
+      const j = result.data
       if (j.tarefa) setTarefa(j.tarefa)
       setEventos((j.eventos || []) as TaskEventRow[])
       setComentarios((j.comentarios || []) as TaskCommentRow[])
@@ -122,16 +111,12 @@ export function TarefaDetalhePanel({
         setCriadorAnonimo(false)
         setCriadorLabel(j.criador?.name || null)
       }
-      if (j.tarefa?.titulo) setTituloEdit(j.tarefa.titulo)
-      if (j.tarefa) setDescEdit(j.tarefa.descricao || '')
     }
     setLoadingExtra(false)
   }, [tarefaInicial.id, officeQuery])
 
   useEffect(() => {
     setTarefa(tarefaInicial)
-    setTituloEdit(tarefaInicial.titulo)
-    setDescEdit(tarefaInicial.descricao || '')
     void carregarExtra()
   }, [tarefaInicial, carregarExtra])
 
@@ -139,17 +124,6 @@ export function TarefaDetalhePanel({
     await onUpdate(tarefa.id, p)
     setTarefa((t) => ({ ...t, ...p } as TaskRow))
     void carregarExtra()
-  }
-
-  async function salvarTitulo() {
-    const t = tituloEdit.trim()
-    if (!t || t === tarefa.titulo) return
-    await patch({ titulo: t })
-  }
-
-  async function salvarDesc() {
-    if ((descEdit || '') === (tarefa.descricao || '')) return
-    await patch({ descricao: descEdit || null })
   }
 
   async function enviarComentario() {
@@ -200,19 +174,9 @@ export function TarefaDetalhePanel({
           }}
         >
           <div className="min-w-0 flex-1">
-            <input
-              value={tituloEdit}
-              onChange={(e) => setTituloEdit(e.target.value)}
-              onBlur={() => void salvarTitulo()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void salvarTitulo()
-                }
-              }}
-              className="w-full text-xl font-bold bg-transparent outline-none"
-              style={{ color: text }}
-            />
+            <h2 className="text-xl font-bold leading-snug" style={{ color: text }}>
+              {tarefa.titulo}
+            </h2>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               {tarefa.ocultar_criador && (
                 <span className="text-[10px] font-bold" title="Anônima">
@@ -241,92 +205,88 @@ export function TarefaDetalhePanel({
         </div>
 
         <div className="px-5 py-4 space-y-5">
-          {/* Campos principais */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold mb-1" style={{ color: muted }}>
-                Tipo
-              </label>
-              <select
-                value={tarefa.tipo_tarefa}
-                onChange={(e) => void patch({ tipo_tarefa: e.target.value as TaskTipo })}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={fieldStyle}
+          <div
+            className="rounded-xl p-4 space-y-3"
+            style={{
+              background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
+              border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={onEdit}
+                className="btn-gold inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-bold"
               >
-                {TASK_TIPOS.map((t) => (
-                  <option key={t} value={t}>
-                    {TIPO_TAREFA_ROTULO[t]}
-                  </option>
-                ))}
-              </select>
+                <Pencil size={15} />
+                Editar tarefa
+              </button>
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1" style={{ color: muted }}>
-                Prioridade
-              </label>
-              <select
-                value={tarefa.prioridade}
-                onChange={(e) => void patch({ prioridade: e.target.value as TaskPrioridade })}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={fieldStyle}
-              >
-                {TASK_PRIORIDADES.map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORIDADE_ROTULO[p]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1" style={{ color: muted }}>
-                Prazo
-              </label>
-              <input
-                type="date"
-                value={tarefa.prazo || ''}
-                onChange={(e) => void patch({ prazo: e.target.value || null })}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={fieldStyle}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1" style={{ color: muted }}>
-                Cliente
-              </label>
-              <select
-                value={tarefa.cliente_id || ''}
-                onChange={(e) => void patch({ cliente_id: e.target.value || null })}
-                className="w-full text-sm rounded-xl px-3 py-2"
-                style={fieldStyle}
-              >
-                <option value="">Nenhum</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {tarefa.tipo_tarefa === 'peticao' && (
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-semibold mb-1" style={{ color: muted }}>
-                  Petição / agente
-                </label>
-                <select
-                  value={tarefa.tipo_peticao || ''}
-                  onChange={(e) => void patch({ tipo_peticao: e.target.value || null })}
-                  className="w-full text-sm rounded-xl px-3 py-2"
-                  style={fieldStyle}
-                >
-                  <option value="">Nenhum</option>
-                  {agentes.map((a) => (
-                    <option key={a.key} value={a.key}>
-                      {a.nome}
-                    </option>
-                  ))}
-                </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm" style={{ color: text }}>
+              <div>
+                <span className="text-[11px] font-semibold block mb-0.5" style={{ color: muted }}>
+                  Tipo
+                </span>
+                {TIPO_TAREFA_ROTULO[tarefa.tipo_tarefa]}
               </div>
-            )}
+              <div>
+                <span className="text-[11px] font-semibold block mb-0.5" style={{ color: muted }}>
+                  Prioridade
+                </span>
+                {PRIORIDADE_ROTULO[tarefa.prioridade]}
+              </div>
+              <div className="flex items-start gap-1.5">
+                <Calendar size={14} className="mt-0.5 shrink-0" color={muted} />
+                <div>
+                  <span className="text-[11px] font-semibold block mb-0.5" style={{ color: muted }}>
+                    Prazo
+                  </span>
+                  {tarefa.prazo
+                    ? new Date(`${tarefa.prazo.slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR')
+                    : 'Sem prazo'}
+                </div>
+              </div>
+              <div>
+                <span className="text-[11px] font-semibold block mb-0.5" style={{ color: muted }}>
+                  Cliente
+                </span>
+                {tarefa.cliente_id
+                  ? clientes.find((c) => c.id === tarefa.cliente_id)?.name || '—'
+                  : 'Nenhum'}
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-[11px] font-semibold block mb-0.5" style={{ color: muted }}>
+                  Responsável
+                </span>
+                {userId === tarefa.responsavel_id ? 'Eu' : resp?.name || '—'}
+                {(tarefa.responsavel_ids?.length || 0) > 1
+                  ? ` (+${(tarefa.responsavel_ids?.length || 1) - 1})`
+                  : ''}
+              </div>
+            </div>
+            {tarefa.descricao?.trim() ? (
+              <div>
+                <span className="text-[11px] font-semibold block mb-1" style={{ color: muted }}>
+                  Descrição
+                </span>
+                <p className="text-sm whitespace-pre-wrap" style={{ color: text }}>
+                  {tarefa.descricao}
+                </p>
+              </div>
+            ) : null}
+            {tarefa.checklist.length > 0 ? (
+              <div>
+                <span className="text-[11px] font-semibold block mb-2" style={{ color: muted }}>
+                  Checklist
+                </span>
+                <TarefaChecklist
+                  items={tarefa.checklist}
+                  isLight={isLight}
+                  readOnly
+                  onChange={() => {}}
+                />
+              </div>
+            ) : null}
           </div>
 
           {/* Status */}
@@ -367,178 +327,6 @@ export function TarefaDetalhePanel({
               )}
             </div>
           </div>
-
-          {/* Responsável */}
-          <div>
-            <div className="text-[11px] font-semibold mb-2" style={{ color: muted }}>
-              Responsável
-            </div>
-            {podeAtribuir && officeId ? (
-              <div className="space-y-2">
-                <MembroMultiSelect
-                  label=""
-                  membros={membros}
-                  selected={
-                    tarefa.responsavel_ids?.length
-                      ? tarefa.responsavel_ids
-                      : [tarefa.responsavel_id]
-                  }
-                  onChange={(ids) => {
-                    if (!ids.length && userId) ids = [userId]
-                    void patch({ responsavel_ids: ids, responsavel_id: ids[0] })
-                  }}
-                  isLight={isLight}
-                  euMesmoId={userId}
-                />
-                <button
-                  type="button"
-                  onClick={() => setDelegarAberto((v) => !v)}
-                  className="text-[11px] font-bold inline-flex items-center gap-1"
-                  style={{ color: '#D4AF37' }}
-                >
-                  <UserPlus size={12} /> Delegar para…
-                </button>
-                {delegarAberto && (
-                  <div
-                    className="rounded-xl p-3 space-y-1 max-h-40 overflow-y-auto"
-                    style={{
-                      background: isLight ? '#F8F8F8' : '#1a1a16',
-                      border: isLight ? '1px solid #EDEDED' : '1px solid #333',
-                    }}
-                  >
-                    {membros
-                      .filter((m) => m.id !== tarefa.responsavel_id)
-                      .map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-sm hover:opacity-80"
-                          style={{ color: text }}
-                          onClick={() => {
-                            void patch({
-                              responsavel_ids: [m.id],
-                              responsavel_id: m.id,
-                              delegar: true,
-                            })
-                            setDelegarAberto(false)
-                          }}
-                        >
-                          <span
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold"
-                            style={{
-                              background: `linear-gradient(135deg, ${m.roleCor || '#D4AF37'}, #B8941F)`,
-                              color: '#000',
-                            }}
-                          >
-                            {iniciais(m.name)}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block font-semibold truncate">{m.name}</span>
-                            <span className="text-[10px]" style={{ color: muted }}>
-                              {m.roleNome || 'Membro'}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <div
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold"
-                  style={{
-                    background: `linear-gradient(135deg, ${resp?.roleCor || '#D4AF37'}, #B8941F)`,
-                    color: '#000',
-                  }}
-                >
-                  {iniciais(userId === tarefa.responsavel_id ? 'Eu' : resp?.name)}
-                </div>
-                <div>
-                  <div className="text-sm font-semibold" style={{ color: text }}>
-                    {userId === tarefa.responsavel_id ? 'Eu' : resp?.name || '—'}
-                  </div>
-                  <div className="text-[10px]" style={{ color: muted }}>
-                    {resp?.roleNome || 'Membro'}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Descrição */}
-          <div>
-            <label className="block text-[11px] font-semibold mb-1" style={{ color: muted }}>
-              Descrição
-            </label>
-            <textarea
-              value={descEdit}
-              onChange={(e) => setDescEdit(e.target.value)}
-              onBlur={() => void salvarDesc()}
-              rows={5}
-              className="w-full rounded-xl px-3 py-2.5 text-sm"
-              style={fieldStyle}
-              placeholder="Detalhes da tarefa…"
-            />
-          </div>
-
-          {/* Checklist */}
-          <div>
-            <div className="text-[11px] font-semibold mb-2" style={{ color: muted }}>
-              Checklist
-            </div>
-            <TarefaChecklist
-              items={tarefa.checklist}
-              isLight={isLight}
-              onChange={(checklist) => void patch({ checklist })}
-            />
-          </div>
-
-          {/* Anonimato / visibilidade — só criador */}
-          {souCriador && officeId && (
-            <div
-              className="rounded-xl p-3 space-y-3"
-              style={{
-                background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
-                border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
-              }}
-            >
-              <label className="flex items-start gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tarefa.ocultar_criador}
-                  onChange={(e) => void patch({ ocultar_criador: e.target.checked })}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="text-sm font-semibold flex items-center gap-1" style={{ color: text }}>
-                    <EyeOff size={13} /> Ocultar quem criou esta tarefa
-                  </span>
-                  <span className="block text-[11px]" style={{ color: muted }}>
-                    Outros veem “Atribuída anonimamente”. CEO/Dono ainda audita no histórico.
-                  </span>
-                </span>
-              </label>
-              <div>
-                <div className="text-[11px] font-semibold mb-1" style={{ color: muted }}>
-                  Quem pode ver a tarefa
-                </div>
-                <select
-                  value={tarefa.visibilidade}
-                  onChange={(e) =>
-                    void patch({
-                      visibilidade: e.target.value as TaskVisibilidade,
-                    })
-                  }
-                  className="w-full text-sm rounded-xl px-3 py-2"
-                  style={fieldStyle}
-                >
-                  <option value="equipe">Toda a equipe</option>
-                  <option value="responsavel">Só o responsável</option>
-                </select>
-              </div>
-            </div>
-          )}
 
           {/* Comentários */}
           <div>

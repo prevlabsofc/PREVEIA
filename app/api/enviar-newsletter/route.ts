@@ -1,14 +1,11 @@
 import { Resend } from 'resend'
-import { createClient } from '@supabase/supabase-js'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+
 import { telefoneParaWaMe } from '@/lib/aprovacao-cliente-shared'
 import { inscritoCasaComTags } from '@/lib/newsletter-tags'
 import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 
 type Segmento = 'cliente' | 'lead' | 'todos'
 
@@ -37,10 +34,7 @@ function blocoWhatsAppCta(
 export async function POST(req: Request) {
   try {
     const token = (req.headers.get('Authorization') || '').replace('Bearer ', '')
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
+    const supabase = supabaseAdmin
     const { data: { user }, error } = await supabase.auth.getUser(token)
     if (error || !user) return Response.json({ error: 'unauthorized' }, { status: 401 })
 

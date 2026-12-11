@@ -23,11 +23,13 @@ import { SupportChat } from '@/components/SupportChat'
 import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
 import { LegalUpdateNotice } from '@/components/dashboard/LegalUpdateNotice'
 import { StatCard } from '@/components/dashboard/StatCard'
+import { PageContainer } from '@/components/layout/PageContainer'
 import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { ALL_OFFICES_ID } from '@/lib/office-scope'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
+import { saudacaoAdvogado } from '@/lib/nome-exibicao'
 import { CardPlanoAtual } from '@/components/dashboard/CardPlanoAtual'
 import { CardNotificacoes } from '@/components/dashboard/CardNotificacoes'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
@@ -54,6 +56,7 @@ interface Doc {
   id: string
   title?: string
   type?: string
+  agent_type?: string
   client_name?: string
   lawyer_id?: string
   created_at: string
@@ -76,13 +79,11 @@ export default function Dashboard() {
   const [periodo, setPeriodo] = useState<'semana' | 'mes' | 'ano'>('semana')
   const [openSupport, setOpenSupport] = useState(false)
   const [isLight, setIsLight] = useState(false)
-  const [themeMounted, setThemeMounted] = useState(false)
   const [progressoCadastro, setProgressoCadastro] = useState<ProgressoCadastro | null>(null)
   const [metricas, setMetricas] = useState<DashboardMetricas>(metricasVazias())
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
-    setThemeMounted(true)
     const observer = new MutationObserver(check)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     return () => observer.disconnect()
@@ -100,7 +101,6 @@ export default function Dashboard() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
       const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
-      setLawyer(l as Lawyer)
 
       let office: Record<string, unknown> | null = null
       const officeId = (l as Lawyer | null)?.office_id
@@ -108,6 +108,18 @@ export default function Dashboard() {
         const { data: of } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
         office = (of as Record<string, unknown>) || null
       }
+      const lawyerRow = l as Lawyer | null
+      setLawyer(
+        lawyerRow
+          ? {
+              ...lawyerRow,
+              office_name:
+                (typeof office?.nome === 'string' && office.nome) ||
+                lawyerRow.office_name ||
+                null,
+            }
+          : null,
+      )
       const { data: oabs } = await supabase
         .from('lawyer_oabs')
         .select('numero, uf, is_principal, tipo')
@@ -232,9 +244,40 @@ export default function Dashboard() {
       </div>
     )
 
-  const firstName = lawyer?.name?.split(' ')[0] || 'Doutor'
+  const lawyerNome =
+    (typeof lawyer?.nome === 'string' && lawyer.nome.trim()) ||
+    lawyer?.name ||
+    null
+
+  const saudacao = saudacaoAdvogado({
+    nome: typeof lawyer?.nome === 'string' ? lawyer.nome : null,
+    name: lawyerNome,
+    email: typeof lawyer?.email === 'string' ? lawyer.email : null,
+    office_name:
+      typeof lawyer?.office_name === 'string' ? lawyer.office_name : null,
+    sexo:
+      typeof lawyer?.sexo === 'string'
+        ? lawyer.sexo
+        : typeof lawyer?.genero === 'string'
+          ? lawyer.genero
+          : null,
+  })
 
   const totalDocs = allDocs.length
+  const ultimasPeticoes = allDocs.slice(0, 3)
+
+  const resumoDiaParts: string[] = []
+  if (metricas.prazos.estaSemana > 0) {
+    resumoDiaParts.push(
+      `${metricas.prazos.estaSemana} prazo${metricas.prazos.estaSemana === 1 ? '' : 's'} esta semana`,
+    )
+  }
+  if (metricas.tarefas.abertas > 0) {
+    resumoDiaParts.push(
+      `${metricas.tarefas.abertas} tarefa${metricas.tarefas.abertas === 1 ? '' : 's'} aberta${metricas.tarefas.abertas === 1 ? '' : 's'}`,
+    )
+  }
+  const resumoDia = resumoDiaParts.join(' · ')
 
   const beneficiosRapidos = [
     { key: 'salario-maternidade-rural', label: 'Salário-Maternidade' },
@@ -251,7 +294,16 @@ export default function Dashboard() {
   ] as const
 
   const heroText = isLight ? '#1E1E1E' : '#fff'
-  const heroMuted = isLight ? '#666' : '#9ca3af'
+  const heroMuted = isLight ? '#6B6457' : '#9ca3af'
+  const cardBg = isLight ? '#FFFFFF' : '#16181D'
+  const cardBorder = isLight ? '#EADFC4' : 'rgba(255,255,255,0.07)'
+  const cardShadow = isLight
+    ? '0 1px 2px rgba(24, 33, 58, 0.04)'
+    : '0 1px 3px rgba(0, 0, 0, 0.22)'
+  const iconNeutral = isLight ? '#8A8478' : '#A1A1AA'
+  const iconNeutralBg = isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)'
+  const divider = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'
+  const mutedDetail = isLight ? '#6B6457' : '#9CA3AF'
 
   const indicatorCards = [
     {
@@ -264,7 +316,7 @@ export default function Dashboard() {
           : metricas.peticoes.total === 0
             ? 'Comece agora'
             : 'Nenhuma este mês',
-      detailColor: metricas.peticoes.esteMes > 0 ? '#22C55E' : isLight ? '#6B6457' : '#A39B8C',
+      detailColor: metricas.peticoes.esteMes > 0 ? '#22C55E' : mutedDetail,
       href: '/documentos',
     },
     {
@@ -277,7 +329,7 @@ export default function Dashboard() {
           : metricas.clientes.total === 0
             ? 'Nenhum ainda'
             : 'Nenhum este mês',
-      detailColor: metricas.clientes.esteMes > 0 ? '#22C55E' : isLight ? '#6B6457' : '#A39B8C',
+      detailColor: metricas.clientes.esteMes > 0 ? '#22C55E' : mutedDetail,
       href: '/clientes',
     },
     {
@@ -290,7 +342,7 @@ export default function Dashboard() {
           : metricas.tarefas.abertas === 0
             ? 'Nenhuma aberta'
             : 'Nenhuma atrasada',
-      detailColor: metricas.tarefas.atrasadas > 0 ? '#EF4444' : '#22C55E',
+      detailColor: metricas.tarefas.atrasadas > 0 ? '#EF4444' : mutedDetail,
       href: '/tarefas',
     },
     {
@@ -300,7 +352,7 @@ export default function Dashboard() {
       detail: metricas.prazos.proximo
         ? `próximo: ${metricas.prazos.proximo}`
         : 'Nenhum esta semana',
-      detailColor: isLight ? '#6B6457' : '#A39B8C',
+      detailColor: mutedDetail,
       href: '/prazos',
     },
     {
@@ -309,7 +361,7 @@ export default function Dashboard() {
       value: metricas.tempoEconomizadoHoras,
       suffix: 'h',
       detail: 'Estimativa (2h / petição)',
-      detailColor: isLight ? '#6B6457' : '#A39B8C',
+      detailColor: mutedDetail,
       href: '/documentos',
       tooltip: 'estimativa',
     },
@@ -318,224 +370,271 @@ export default function Dashboard() {
   void clientCount
 
   return (
-    <div className="w-full max-w-none pb-6 px-0">
+    <PageContainer hideBack contentClassName="overflow-x-hidden max-w-full">
       {progressoCadastro && (
         <BannerCadastroIncompleto progresso={progressoCadastro} isLight={isLight} />
       )}
       <LegalUpdateNotice isLight={isLight} />
-      {/* HERO */}
-      <div
-        className="relative mb-6 rounded-3xl overflow-hidden"
-        style={{
-          background: isLight ? '#FFFFFF' : '#0A0A0A',
-          border: isLight ? '1px solid rgba(212,175,55,0.18)' : '1px solid rgba(212,175,55,0.12)',
-        }}
-      >
-        <div className="absolute inset-0 pointer-events-none" aria-hidden>
-          {themeMounted && (
-            <img
-              src={isLight ? '/hero-bg-light.png' : '/hero-bg.png'}
-              alt=""
-              className="absolute inset-0 w-full h-full object-cover object-center"
-              style={{ opacity: isLight ? 0.35 : 0.45 }}
-            />
-          )}
-          <div
-            className="absolute inset-0"
-            style={{
-              background: isLight
-                ? 'linear-gradient(105deg, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.88) 45%, rgba(255,248,230,0.75) 100%)'
-                : 'linear-gradient(105deg, rgba(10,10,10,0.94) 0%, rgba(10,10,10,0.82) 50%, rgba(10,10,10,0.55) 100%)',
-            }}
-          />
-        </div>
 
-        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)] gap-5 lg:gap-6 p-6 sm:p-8 lg:p-10 items-stretch">
-          <div className="flex flex-col gap-5 lg:gap-6 min-w-0">
-            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-              <h1 className="text-3xl md:text-4xl font-black" style={{ color: heroText }}>
-                Olá, Dr. {firstName} 👋
-              </h1>
-            </motion.div>
+      {/* SAUDAÇÃO */}
+      <div className="mb-6">
+        <h1
+          className="font-bold tracking-tight leading-tight"
+          style={{ color: heroText, fontSize: 28 }}
+        >
+          {saudacao}
+        </h1>
+        {resumoDia ? (
+          <p className="text-sm mt-1.5" style={{ color: heroMuted }}>
+            {resumoDia}
+          </p>
+        ) : null}
+      </div>
 
-            <GlassCard
-              gold
-              intensity={0.6}
-              className="flex-1 min-h-0"
-              style={{ padding: 24 }}
-              contentClassName="flex flex-col h-full"
+      {/* NOVA PETIÇÃO + AÇÕES RÁPIDAS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-stretch mb-6 min-w-0">
+        <div
+          className="lg:col-span-8 rounded-2xl p-5 sm:p-6 flex flex-col h-full min-h-0 min-w-0 overflow-hidden"
+          style={{
+            background: cardBg,
+            border: `1px solid ${cardBorder}`,
+            boxShadow: cardShadow,
+          }}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+              style={{
+                background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.14)',
+                border: isLight ? '1px solid rgba(212,175,55,0.28)' : '1px solid rgba(212,175,55,0.22)',
+              }}
             >
-              <div className="flex items-start gap-3">
-                <div
-                  className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
-                  style={{ background: 'rgba(212,175,55,0.18)', border: '1px solid rgba(212,175,55,0.35)' }}
-                >
-                  <Brain size={26} color="#D4AF37" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-bold text-xl" style={{ color: heroText }}>
-                    {totalDocs === 0 ? 'Gere sua primeira petição' : 'Nova petição'}
-                  </h3>
-                  <p className="text-xs mt-1.5" style={{ color: heroMuted }}>
-                    Assistente para geração e orientação de peças com IA.
-                  </p>
-                </div>
-              </div>
+              <Brain size={22} color="#D4AF37" strokeWidth={1.75} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-bold text-lg" style={{ color: heroText }}>
+                {totalDocs === 0 ? 'Gere sua primeira petição' : 'Nova petição'}
+              </h3>
+              <p className="text-xs mt-1" style={{ color: heroMuted }}>
+                Assistente para geração e orientação de peças com IA.
+              </p>
+            </div>
+          </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              void runWithPeticaoGate(() => {
+                router.push('/agentes')
+              })
+            }}
+            className="mt-5 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3 rounded-xl font-bold transition-opacity hover:opacity-90"
+            style={{
+              background: 'var(--form-btn-primary-bg, #D9A21B)',
+              color: 'var(--form-btn-primary-text, #18213A)',
+            }}
+          >
+            Gerar petição <ArrowRight size={16} />
+          </button>
+
+          <div className="mt-4 min-w-0">
+            <span
+              className="text-[10px] font-bold tracking-widest block mb-2"
+              style={{ color: heroMuted }}
+            >
+              ATALHOS
+            </span>
+            <div className="flex flex-wrap gap-2 items-center -mx-1 px-1 sm:mx-0 sm:px-0 overflow-x-auto sm:overflow-visible scroll-smooth pb-0.5">
+            {beneficiosRapidos.map(({ key, label }) => (
               <button
+                key={key}
                 type="button"
                 onClick={() => {
                   void runWithPeticaoGate(() => {
-                    router.push('/agentes')
+                    router.push(`/agentes?agent=${key}`)
                   })
                 }}
-                className="mt-5 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3.5 rounded-xl font-bold transition-all hover:brightness-105"
+                className="text-[11px] font-medium px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 style={{
-                  background: 'var(--form-btn-primary-bg, #D9A21B)',
-                  color: 'var(--form-btn-primary-text, #18213A)',
-                  boxShadow: '0 4px 20px rgba(217,162,27,0.35)',
+                  color: isLight ? '#3F3F46' : '#E4E4E7',
+                  background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
+                  border: isLight ? '1px solid rgba(0,0,0,0.08)' : '1px solid rgba(255,255,255,0.08)',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.color = '#D4AF37'
+                  e.currentTarget.style.borderColor = 'rgba(212,175,55,0.45)'
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.color = isLight ? '#3F3F46' : '#E4E4E7'
+                  e.currentTarget.style.borderColor = isLight
+                    ? 'rgba(0,0,0,0.08)'
+                    : 'rgba(255,255,255,0.08)'
                 }}
               >
-                Gerar petição <ArrowRight size={16} />
+                {label}
               </button>
-
-              <div
-                className="mt-5 pt-4 border-t flex flex-col sm:flex-row sm:flex-wrap gap-2"
-                style={{ borderColor: isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)' }}
-              >
-                <span
-                  className="text-[10px] font-bold tracking-widest w-full sm:w-auto sm:mr-1 self-center"
-                  style={{ color: heroMuted }}
-                >
-                  ATALHOS
-                </span>
-                {beneficiosRapidos.map(({ key, label }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      void runWithPeticaoGate(() => {
-                        router.push(`/agentes?agent=${key}`)
-                      })
-                    }}
-                    className="text-[11px] font-semibold px-3 py-1.5 rounded-lg transition-colors hover:brightness-105 text-center sm:text-left"
-                    style={{
-                      color: isLight ? '#7A5A10' : '#E8C96A',
-                      background: isLight ? 'rgba(212,175,55,0.14)' : 'rgba(212,175,55,0.12)',
-                      border: isLight ? '1px solid rgba(212,175,55,0.35)' : '1px solid rgba(212,175,55,0.22)',
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </GlassCard>
+            ))}
+            </div>
           </div>
 
-          <GlassCard
-            intensity={0.45}
-            className="flex flex-col min-h-0 h-full"
-            style={{ padding: 16 }}
-            contentClassName="flex flex-col h-full"
-          >
-            <h3 className="font-bold mb-3 text-sm flex-shrink-0" style={{ color: heroText }}>
-              Ações Rápidas
-            </h3>
-            <div className="space-y-2 flex-1 flex flex-col justify-start">
-              {acoesRapidas.map(({ href, icon: Icon, label }) => {
-                const className =
-                  'group flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 w-full min-h-[44px]'
-                const style = {
-                  border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.05)',
-                } as const
-                const inner = (
-                  <>
-                    <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110"
-                      style={{ background: 'rgba(212,175,55,0.12)' }}
-                    >
-                      <Icon size={15} color="#D4AF37" />
-                    </div>
-                    <span className="text-xs font-medium flex-1 text-left min-w-0" style={{ color: heroText }}>
-                      {label}
-                    </span>
-                    <ArrowRight
-                      size={13}
-                      color={isLight ? '#999' : '#555'}
-                      className="flex-shrink-0 group-hover:translate-x-1 transition-transform"
-                    />
-                  </>
-                )
-                if (href === '/agentes') {
+          {ultimasPeticoes.length > 0 && (
+            <div className="mt-auto pt-5">
+              <div
+                className="text-[10px] font-bold tracking-widest mb-2"
+                style={{ color: heroMuted }}
+              >
+                ÚLTIMAS PETIÇÕES
+              </div>
+              <div className="space-y-0" style={{ borderTop: `1px solid ${divider}` }}>
+                {ultimasPeticoes.map((d) => {
+                  const beneficio = d.title || d.agent_type || d.type || 'Petição'
+                  const cliente = d.client_name || 'Cliente'
+                  const data = new Date(d.created_at).toLocaleDateString('pt-BR')
                   return (
-                    <button
-                      key={label}
-                      type="button"
-                      className={className}
-                      style={style}
-                      onClick={() => {
-                        void runWithPeticaoGate(() => {
-                          router.push(href)
-                        })
+                    <Link
+                      key={d.id}
+                      href="/documentos"
+                      className="flex items-center gap-2 py-2.5 text-xs transition-opacity hover:opacity-80"
+                      style={{
+                        borderBottom: `1px solid ${divider}`,
+                        color: heroText,
                       }}
                     >
-                      {inner}
-                    </button>
+                      <span className="truncate font-medium min-w-0 flex-1">
+                        {cliente}
+                        <span style={{ color: heroMuted }}> · {beneficio}</span>
+                      </span>
+                      <span className="flex-shrink-0 tabular-nums" style={{ color: heroMuted }}>
+                        {data}
+                      </span>
+                    </Link>
                   )
-                }
-                return (
-                  <Link key={label} href={href} className={className} style={style}>
-                    {inner}
-                  </Link>
-                )
-              })}
-
-              <button
-                type="button"
-                onClick={() => setOpenSupport(true)}
-                className="group flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 hover:bg-white/5 w-full min-h-[44px] text-left"
-                style={{
-                  border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.05)',
-                  background: 'transparent',
-                }}
-              >
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110"
-                  style={{ background: 'rgba(212,175,55,0.12)' }}
-                >
-                  <Headphones size={15} color="#D4AF37" />
-                </div>
-                <span className="text-xs font-medium flex-1 text-left min-w-0" style={{ color: heroText }}>
-                  Fale com o suporte
-                </span>
-                <ArrowRight
-                  size={13}
-                  color={isLight ? '#999' : '#555'}
-                  className="flex-shrink-0 group-hover:translate-x-1 transition-transform"
-                />
-              </button>
+                })}
+              </div>
             </div>
-          </GlassCard>
+          )}
+        </div>
+
+        <div
+          className="lg:col-span-4 rounded-2xl p-4 sm:p-5 flex flex-col h-full min-h-0"
+          style={{
+            background: cardBg,
+            border: `1px solid ${cardBorder}`,
+            boxShadow: cardShadow,
+          }}
+        >
+          <h3 className="font-bold mb-1 text-sm flex-shrink-0" style={{ color: heroText }}>
+            Ações Rápidas
+          </h3>
+          <div className="flex flex-col flex-1 justify-start">
+            {[
+              ...acoesRapidas.map((a) => ({ ...a, kind: 'link' as const })),
+              {
+                href: '#suporte',
+                icon: Headphones,
+                label: 'Fale com o suporte',
+                kind: 'support' as const,
+              },
+            ].map((item, idx, arr) => {
+              const Icon = item.icon
+              const className =
+                'group flex items-center gap-3 h-12 px-1 w-full text-left transition-colors'
+              const inner = (
+                <>
+                  <div
+                    className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+                    style={{
+                      background: iconNeutralBg,
+                      border: isLight
+                        ? '1px solid rgba(0,0,0,0.06)'
+                        : '1px solid rgba(255,255,255,0.06)',
+                    }}
+                  >
+                    <Icon size={15} color={iconNeutral} strokeWidth={1.75} />
+                  </div>
+                  <span
+                    className="text-xs font-medium flex-1 text-left min-w-0 truncate"
+                    style={{ color: heroText }}
+                  >
+                    {item.label}
+                  </span>
+                  <ArrowRight
+                    size={13}
+                    color={isLight ? '#999' : '#666'}
+                    className="flex-shrink-0 group-hover:translate-x-0.5 transition-transform"
+                  />
+                </>
+              )
+              const wrapStyle = {
+                borderBottom:
+                  idx < arr.length - 1 ? `1px solid ${divider}` : 'none',
+              } as const
+
+              if (item.kind === 'support') {
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => setOpenSupport(true)}
+                    className={className}
+                    style={wrapStyle}
+                  >
+                    {inner}
+                  </button>
+                )
+              }
+              if (item.href === '/agentes') {
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={className}
+                    style={wrapStyle}
+                    onClick={() => {
+                      void runWithPeticaoGate(() => {
+                        router.push(item.href)
+                      })
+                    }}
+                  >
+                    {inner}
+                  </button>
+                )
+              }
+              return (
+                <Link key={item.label} href={item.href} className={className} style={wrapStyle}>
+                  {inner}
+                </Link>
+              )
+            })}
+          </div>
         </div>
       </div>
 
       {/* LINHA DE INDICADORES */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
-        {indicatorCards.map((s, i) => (
-          <StatCard
-            key={s.label}
-            icon={s.icon}
-            label={s.label}
-            value={s.value}
-            suffix={'suffix' in s ? s.suffix : ''}
-            detail={s.detail}
-            detailColor={s.detailColor}
-            href={s.href}
-            tooltip={'tooltip' in s ? s.tooltip : undefined}
-            index={i}
-            isLight={isLight}
-          />
-        ))}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
+        {indicatorCards.map((s, i) => {
+          const sozinhoNaLinha =
+            indicatorCards.length % 2 === 1 && i === indicatorCards.length - 1
+          return (
+            <div
+              key={s.label}
+              className={sozinhoNaLinha ? 'col-span-2 md:col-span-1 xl:col-span-1' : ''}
+            >
+              <StatCard
+                icon={s.icon}
+                label={s.label}
+                value={s.value}
+                suffix={'suffix' in s ? s.suffix : ''}
+                detail={s.detail}
+                detailColor={s.detailColor}
+                href={s.href}
+                tooltip={'tooltip' in s ? s.tooltip : undefined}
+                index={i}
+                isLight={isLight}
+              />
+            </div>
+          )
+        })}
       </div>
 
       {/* PRODUTIVIDADE */}
@@ -576,7 +675,14 @@ export default function Dashboard() {
                 tickLine={false}
                 axisLine={false}
               />
-              <YAxis stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
+              <YAxis
+                stroke="#555"
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+                allowDecimals={false}
+                tickCount={6}
+              />
               <Tooltip
                 contentStyle={{
                   background: 'rgba(20,18,10,0.95)',
@@ -724,6 +830,6 @@ export default function Dashboard() {
         que transforma resultados. · 🔒 Segurança de nível bancário
       </div>
       <SupportChat defaultOpen={openSupport} />
-    </div>
+    </PageContainer>
   )
 }

@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Loader2, Save } from 'lucide-react'
-import { useEscapeKey } from '@/lib/use-escape-key'
+import { LargeModal } from '@/components/ui/LargeModal'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { normalizarEstiloPeticao } from '@/lib/peticao-export'
 
@@ -44,7 +44,14 @@ export function ModalDadosExportacao({
     setSalvarPerfil(false)
   }, [open, initial, estiloAtual])
 
-  useEscapeKey(open, onClose)
+  const dirty = useMemo(() => {
+    if (!open) return false
+    return (
+      JSON.stringify(form) !== JSON.stringify(initial) ||
+      estilo !== normalizarEstiloPeticao(estiloAtual) ||
+      salvarPerfil
+    )
+  }, [open, form, initial, estilo, estiloAtual, salvarPerfil])
 
   if (!open) return null
 
@@ -60,24 +67,38 @@ export function ModalDadosExportacao({
   } as const
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.65)' }}
-      onClick={onClose}
+    <LargeModal
+      open={open}
+      onClose={onClose}
+      title="Revisar dados antes de exportar"
+      dirty={dirty}
+      footer={(requestClose) => (
+        <>
+          <button
+            type="button"
+            onClick={requestClose}
+            className="h-11 rounded-xl px-5 text-xs"
+            style={{ border: '1px solid rgba(255,255,255,0.12)', color: '#888' }}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={confirming}
+            onClick={() => onConfirm(form, estilo, salvarPerfil)}
+            className="btn-gold h-11 rounded-xl px-5 text-xs font-bold flex items-center gap-1.5"
+          >
+            {confirming ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+            {confirmLabel}
+          </button>
+        </>
+      )}
     >
-      <div
-        className="w-full max-w-lg rounded-2xl p-5 max-h-[90vh] overflow-y-auto"
-        style={{ background: '#12120e', border: '1px solid rgba(212,175,55,0.3)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="text-base font-bold mb-1" style={{ color: '#D4AF37' }}>
-          Revisar dados antes de exportar
-        </h3>
-        <p className="text-xs mb-4" style={{ color: '#888' }}>
-          {titulo}
-        </p>
+      <p className="text-xs mb-4" style={{ color: '#888' }}>
+        {titulo}
+      </p>
 
-        <div className="space-y-3">
+      <div className="space-y-4">
           <div>
             <label className="block text-[11px] mb-1" style={{ color: '#aaa' }}>Nome do advogado</label>
             <input
@@ -197,28 +218,6 @@ export function ModalDadosExportacao({
             Também salvar estes dados em Configurações
           </label>
         </div>
-
-        <div className="flex justify-end gap-2 mt-5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs"
-            style={{ border: '1px solid rgba(255,255,255,0.12)', color: '#888' }}
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={confirming}
-            onClick={() => onConfirm(form, estilo, salvarPerfil)}
-            className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
-            style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
-          >
-            {confirming ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+    </LargeModal>
   )
 }
