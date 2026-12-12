@@ -70,7 +70,8 @@ export async function POST(req: Request) {
 
   const insert: Record<string, unknown> = {
     nome,
-    cnpj: cnpj || matriz.cnpj || null,
+    // CNPJ opcional: null é válido (não herda da matriz automaticamente).
+    cnpj: cnpj || null,
     oab_sociedade: body.oab_sociedade?.trim() || matriz.oab_sociedade || null,
     cep: body.cep?.replace(/\D/g, '') || null,
     logradouro: body.logradouro?.trim() || null,

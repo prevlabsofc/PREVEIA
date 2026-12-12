@@ -28,6 +28,7 @@ import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
 import { isAllOfficesSelection } from '@/lib/office-scope'
 import { NOME_CARGO_DONO, resolverAparenciaCargo } from '@/lib/role-color'
+import { formatarNome } from '@/lib/texto'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -88,6 +89,7 @@ export function UserAvatarMenu({
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
+  const nomeExibido = formatarNome(name) || name || null
   const isMobile = useIsMobileMd()
   const { currentOffice, accessible, selectedOfficeId } = useOfficeScope()
   const [cargoAtivo, setCargoAtivo] = useState<{
@@ -177,7 +179,7 @@ export function UserAvatarMenu({
       className="relative flex items-center justify-center transition-all hover:scale-105 rounded-full"
     >
       <PersonAvatar
-        name={name}
+        name={nomeExibido}
         src={logoUrl}
         size={36}
         roleCor={effectiveRoleCor}
@@ -205,7 +207,7 @@ export function UserAvatarMenu({
         style={{ borderBottom: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
       >
         <PersonAvatar
-          name={name}
+          name={nomeExibido}
           src={logoUrl}
           size={44}
           roleCor={effectiveRoleCor}
@@ -217,7 +219,7 @@ export function UserAvatarMenu({
         />
         <div className="min-w-0">
           <div className="text-sm font-bold truncate" style={{ color: title }}>
-            {name || 'Advogado'}
+            {nomeExibido || 'Advogado'}
           </div>
           <div className="text-[10px] truncate" style={{ color: muted }}>
             {email || '—'}
@@ -449,7 +451,7 @@ export function UserAvatarMenu({
             onClick={() => setOpen((s) => !s)}
             className="flex-1 min-w-0 text-left"
           >
-            <div className="text-xs font-bold text-white truncate">{name}</div>
+            <div className="text-xs font-bold text-white truncate">{nomeExibido}</div>
             <div className="text-[9px] truncate" style={{ color: '#666' }}>
               {effectiveRoleNome || roleLabel}
             </div>

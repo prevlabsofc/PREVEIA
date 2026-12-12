@@ -9,7 +9,10 @@
  *
  * Nunca retorna "Membro" genérico.
  * Corrige o bug em que `lawyers.name` foi preenchido com o nome do escritório.
+ * Formatação title-case é só de exibição (não altera o banco).
  */
+
+import { formatarNome } from '@/lib/texto'
 
 export type NomeExibicaoInput = {
   display_name?: string | null
@@ -60,7 +63,7 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
   const office = limpar(input.office_name)
   const display = limpar(input.display_name)
   // Nunca usar nome do escritório como nome da pessoa (nem via display_name).
-  if (display && !pareceNomeEscritorio(display, office)) return display
+  if (display && !pareceNomeEscritorio(display, office)) return formatarNome(display)
 
   const candidatos = [
     limpar(input.name),
@@ -68,12 +71,12 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
     limpar(input.full_name),
   ]
   for (const c of candidatos) {
-    if (c && !pareceNomeEscritorio(c, office)) return c
+    if (c && !pareceNomeEscritorio(c, office)) return formatarNome(c)
   }
 
   const email = limpar(input.email)
   const fromEmail = nomeDoEmail(email)
-  if (fromEmail) return fromEmail
+  if (fromEmail) return formatarNome(fromEmail)
   if (email) return email
 
   return 'Sem nome'
@@ -153,7 +156,9 @@ function prefixoTratamento(input: SaudacaoInput): 'Dr.' | 'Dra.' | '' {
 export function saudacaoAdvogado(input: SaudacaoInput): string {
   const nome = nomeParaSaudacao(input)
   if (!nome) return 'Olá'
-  const primeiro = nome.split(/\s+/).filter(Boolean)[0]
+  const primeiroRaw = nome.split(/\s+/).filter(Boolean)[0]
+  if (!primeiroRaw) return 'Olá'
+  const primeiro = formatarNome(primeiroRaw)
   if (!primeiro) return 'Olá'
   const prefixo = prefixoTratamento(input)
   if (prefixo) return saudacaoSemEmoji(`Olá, ${prefixo} ${primeiro}`)

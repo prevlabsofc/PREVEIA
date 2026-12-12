@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { LargeModal } from '@/components/ui/LargeModal'
-import { mascaraCNPJ, type Office } from '@/lib/escritorio'
+import { CnpjPrimeiroSection } from '@/components/escritorio/CnpjPrimeiroSection'
+import { cnpjSomenteDigitos, mascaraCNPJ, type Office } from '@/lib/escritorio'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { buscarEnderecoViaCep } from '@/lib/viacep'
 import { showToast } from '@/lib/ui/toast'
@@ -37,10 +38,10 @@ type FormState = {
   gestor_id: string
 }
 
-const empty = (matriz?: Office | null): FormState => ({
+const empty = (): FormState => ({
   nome: '',
-  cnpj: matriz?.cnpj ? mascaraCNPJ(matriz.cnpj) : '',
-  oab_sociedade: matriz?.oab_sociedade || '',
+  cnpj: '',
+  oab_sociedade: '',
   cep: '',
   logradouro: '',
   numero: '',
@@ -96,19 +97,22 @@ export function FilialModal({
   gestorIdInicial,
   onSaved,
 }: Props) {
-  const [form, setForm] = useState<FormState>(() => empty(matriz))
+  const [form, setForm] = useState<FormState>(() => empty())
   const [saving, setSaving] = useState(false)
   const [cepLoading, setCepLoading] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const { submitted, setSubmitted, fieldRefs, trySubmit, hasError, asteriskColor } =
+  const [cnpjSubmitted, setCnpjSubmitted] = useState(false)
+  const cnpjValidarRef = useRef<(() => boolean) | null>(null)
+  const { setSubmitted, fieldRefs, trySubmit, hasError, asteriskColor } =
     useSubmitValidation()
 
   useEffect(() => {
     if (!open) return
     setDirty(false)
     setSubmitted(false)
+    setCnpjSubmitted(false)
     if (editing) setForm(fromOffice(editing, gestorIdInicial))
-    else setForm(empty(matriz))
+    else setForm(empty())
   }, [open, editing, matriz, gestorIdInicial, setSubmitted])
 
   const title = editing ? 'Editar filial' : 'Nova filial'
@@ -116,6 +120,17 @@ export function FilialModal({
   const titleC = isLight ? '#1E1E1E' : '#fff'
   const inputBg = isLight ? '#FFFFFF' : 'rgba(255,255,255,0.04)'
   const inputBorder = isLight ? '1px solid #E8E8E8' : '1px solid rgba(255,255,255,0.1)'
+  const inputCls = 'w-full rounded-xl px-3 py-2.5 text-sm outline-none'
+  const inputStyle: CSSProperties = { background: inputBg, border: inputBorder, color: titleC }
+  const labelCls = 'block text-xs font-medium'
+  const initiallyExpanded = Boolean(
+    editing ||
+      form.nome.trim() ||
+      cnpjSomenteDigitos(form.cnpj) ||
+      form.cep ||
+      form.telefone ||
+      form.email_intimacao,
+  )
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setDirty(true)
@@ -144,12 +159,15 @@ export function FilialModal({
   }
 
   async function salvar() {
+    setCnpjSubmitted(true)
+    if (cnpjValidarRef.current && !cnpjValidarRef.current()) return
     if (!trySubmit({ nome: form.nome })) return
     setSaving(true)
     try {
+      const cnpjDigits = cnpjSomenteDigitos(form.cnpj)
       const payload = {
         nome: form.nome.trim(),
-        cnpj: form.cnpj || null,
+        cnpj: cnpjDigits || null,
         oab_sociedade: form.oab_sociedade || null,
         cep: form.cep || null,
         logradouro: form.logradouro || null,
@@ -192,15 +210,12 @@ export function FilialModal({
 
   const field = (label: string, node: ReactNode) => (
     <label className="block space-y-1">
-      <span className="text-xs font-medium" style={{ color: muted }}>
+      <span className={labelCls} style={{ color: muted }}>
         {label}
       </span>
       {node}
     </label>
   )
-
-  const inputCls = 'w-full rounded-xl px-3 py-2.5 text-sm outline-none'
-  const inputStyle = { background: inputBg, border: inputBorder, color: titleC }
 
   return (
     <LargeModal
@@ -232,166 +247,185 @@ export function FilialModal({
         </div>
       }
     >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label className="block space-y-1">
-          <span className="text-xs font-medium" style={{ color: muted }}>
-            Nome da filial{' '}
-            <span style={{ color: asteriskColor(form.nome) }}>*</span>
-          </span>
-          <div ref={(el) => { fieldRefs.current.nome = el }}>
+      <CnpjPrimeiroSection
+        cnpj={form.cnpj}
+        onCnpjChange={(v) => set('cnpj', v)}
+        onAplicarDados={(dados) => {
+          setDirty(true)
+          setForm((f) => ({
+            ...f,
+            nome: dados.nome || f.nome,
+            telefone: dados.telefone || f.telefone,
+            email_intimacao: dados.email || f.email_intimacao,
+            email_comercial: f.email_comercial || dados.email || '',
+            cep: dados.cep || f.cep,
+            logradouro: dados.logradouro || f.logradouro,
+            numero: dados.numero || f.numero,
+            complemento: dados.complemento || f.complemento,
+            bairro: dados.bairro || f.bairro,
+            cidade: dados.cidade || f.cidade,
+            uf: dados.uf || f.uf,
+          }))
+        }}
+        initiallyExpanded={initiallyExpanded}
+        submitted={cnpjSubmitted}
+        isLight={isLight}
+        inputCls={inputCls}
+        inputStyle={inputStyle}
+        labelCls={labelCls}
+        validarRef={cnpjValidarRef}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="block space-y-1">
+            <span className={labelCls} style={{ color: muted }}>
+              Nome da filial{' '}
+              <span style={{ color: asteriskColor(form.nome) }}>*</span>
+            </span>
+            <div ref={(el) => { fieldRefs.current.nome = el }}>
+              <input
+                className={inputCls}
+                style={{
+                  ...inputStyle,
+                  border: hasError(form.nome) ? FORM_ERROR_BORDER : inputBorder,
+                }}
+                value={form.nome}
+                onChange={(e) => set('nome', e.target.value)}
+              />
+            </div>
+            {hasError(form.nome) && (
+              <p className="text-[11px]" style={{ color: '#EF4444' }}>
+                {FORM_ERROR_MSG}
+              </p>
+            )}
+          </label>
+          {field(
+            'OAB da sociedade (opcional)',
             <input
               className={inputCls}
-              style={{
-                ...inputStyle,
-                border: hasError(form.nome) ? FORM_ERROR_BORDER : inputBorder,
-              }}
-              value={form.nome}
-              onChange={(e) => set('nome', e.target.value)}
-            />
-          </div>
-          {hasError(form.nome) && (
-            <p className="text-[11px]" style={{ color: '#EF4444' }}>
-              {FORM_ERROR_MSG}
-            </p>
+              style={inputStyle}
+              value={form.oab_sociedade}
+              onChange={(e) => set('oab_sociedade', e.target.value)}
+            />,
           )}
-        </label>
-        {field(
-          'CNPJ (opcional — pode ser o da matriz)',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.cnpj}
-            onChange={(e) => set('cnpj', mascaraCNPJ(e.target.value))}
-            placeholder="00.000.000/0000-00"
-          />,
-        )}
-        {field(
-          'OAB da sociedade (opcional)',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.oab_sociedade}
-            onChange={(e) => set('oab_sociedade', e.target.value)}
-          />,
-        )}
-        {field(
-          'Nome da equipe',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.team_name}
-            onChange={(e) => set('team_name', e.target.value)}
-          />,
-        )}
-        {field(
-          `CEP ${cepLoading ? '…' : ''}`,
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.cep}
-            onChange={(e) => set('cep', mascaraCEP(e.target.value))}
-            onBlur={() => void onCepBlur()}
-          />,
-        )}
-        {field(
-          'Logradouro',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.logradouro}
-            onChange={(e) => set('logradouro', e.target.value)}
-          />,
-        )}
-        {field(
-          'Número',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.numero}
-            onChange={(e) => set('numero', e.target.value)}
-          />,
-        )}
-        {field(
-          'Complemento',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.complemento}
-            onChange={(e) => set('complemento', e.target.value)}
-          />,
-        )}
-        {field(
-          'Bairro',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.bairro}
-            onChange={(e) => set('bairro', e.target.value)}
-          />,
-        )}
-        {field(
-          'Cidade',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.cidade}
-            onChange={(e) => set('cidade', e.target.value)}
-          />,
-        )}
-        {field(
-          'UF',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.uf}
-            maxLength={2}
-            onChange={(e) => set('uf', e.target.value.toUpperCase())}
-          />,
-        )}
-        {field(
-          'Telefone',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.telefone}
-            onChange={(e) => set('telefone', e.target.value)}
-          />,
-        )}
-        {field(
-          'E-mail intimação',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.email_intimacao}
-            onChange={(e) => set('email_intimacao', e.target.value)}
-          />,
-        )}
-        {field(
-          'E-mail comercial',
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={form.email_comercial}
-            onChange={(e) => set('email_comercial', e.target.value)}
-          />,
-        )}
-        {field(
-          'Gestor da filial',
-          <select
-            className={inputCls}
-            style={inputStyle}
-            value={form.gestor_id}
-            onChange={(e) => set('gestor_id', e.target.value)}
-          >
-            <option value="">Selecionar membro…</option>
-            {membros.map((m) => (
-              <option key={m.lawyer_id} value={m.lawyer_id}>
-                {m.name || m.email || m.lawyer_id}
-              </option>
-            ))}
-          </select>,
-        )}
-      </div>
+          {field(
+            'Nome da equipe',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.team_name}
+              onChange={(e) => set('team_name', e.target.value)}
+            />,
+          )}
+          {field(
+            `CEP ${cepLoading ? '…' : ''}`,
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.cep}
+              onChange={(e) => set('cep', mascaraCEP(e.target.value))}
+              onBlur={() => void onCepBlur()}
+            />,
+          )}
+          {field(
+            'Logradouro',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.logradouro}
+              onChange={(e) => set('logradouro', e.target.value)}
+            />,
+          )}
+          {field(
+            'Número',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.numero}
+              onChange={(e) => set('numero', e.target.value)}
+            />,
+          )}
+          {field(
+            'Complemento',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.complemento}
+              onChange={(e) => set('complemento', e.target.value)}
+            />,
+          )}
+          {field(
+            'Bairro',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.bairro}
+              onChange={(e) => set('bairro', e.target.value)}
+            />,
+          )}
+          {field(
+            'Cidade',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.cidade}
+              onChange={(e) => set('cidade', e.target.value)}
+            />,
+          )}
+          {field(
+            'UF',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.uf}
+              maxLength={2}
+              onChange={(e) => set('uf', e.target.value.toUpperCase())}
+            />,
+          )}
+          {field(
+            'Telefone',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.telefone}
+              onChange={(e) => set('telefone', e.target.value)}
+            />,
+          )}
+          {field(
+            'E-mail intimação',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.email_intimacao}
+              onChange={(e) => set('email_intimacao', e.target.value)}
+            />,
+          )}
+          {field(
+            'E-mail comercial',
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.email_comercial}
+              onChange={(e) => set('email_comercial', e.target.value)}
+            />,
+          )}
+          {field(
+            'Gestor da filial',
+            <select
+              className={inputCls}
+              style={inputStyle}
+              value={form.gestor_id}
+              onChange={(e) => set('gestor_id', e.target.value)}
+            >
+              <option value="">Selecionar membro…</option>
+              {membros.map((m) => (
+                <option key={m.lawyer_id} value={m.lawyer_id}>
+                  {m.name || m.email || m.lawyer_id}
+                </option>
+              ))}
+            </select>,
+          )}
+        </div>
+      </CnpjPrimeiroSection>
     </LargeModal>
   )
 }

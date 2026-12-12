@@ -38,6 +38,23 @@ export type PreferenciasMemoria = {
   ia_compartilhar_memoria_escritorio: boolean
 }
 
+export type PreferenciasMemoriaStatus = {
+  preferencias: PreferenciasMemoria
+  /** Colunas `ia_aprender` / `ia_compartilhar_memoria_escritorio` ausentes em `lawyers`. */
+  migrationPendente: boolean
+}
+
+const PREFS_MEMORIA_DEFAULT: PreferenciasMemoria = {
+  ia_aprender: true,
+  ia_compartilhar_memoria_escritorio: false,
+}
+
+function erroIndicaMigrationPreferencias(message: string): boolean {
+  return /ia_aprender|ia_compartilhar_memoria|column|does not exist|schema cache|Could not find/i.test(
+    message,
+  )
+}
+
 export type ResumoMemoriaGeracao = {
   texto: string
   aviso: string | null
@@ -146,31 +163,48 @@ function normalizeItem(row: Record<string, unknown>): ItemMemoria | null {
 // Preferências
 // ---------------------------------------------------------------------------
 
-export async function carregarPreferenciasMemoria(
+export async function carregarPreferenciasMemoriaStatus(
   supabase: SupabaseClient,
   lawyerId: string,
-): Promise<PreferenciasMemoria> {
+): Promise<PreferenciasMemoriaStatus> {
   const { data, error } = await supabase
     .from('lawyers')
     .select('ia_aprender, ia_compartilhar_memoria_escritorio')
     .eq('id', lawyerId)
     .maybeSingle()
-  if (error || !data) {
-    return { ia_aprender: true, ia_compartilhar_memoria_escritorio: false }
+  if (error) {
+    return {
+      preferencias: { ...PREFS_MEMORIA_DEFAULT },
+      migrationPendente: erroIndicaMigrationPreferencias(error.message),
+    }
+  }
+  if (!data) {
+    return { preferencias: { ...PREFS_MEMORIA_DEFAULT }, migrationPendente: false }
   }
   return {
-    ia_aprender: data.ia_aprender !== false,
-    ia_compartilhar_memoria_escritorio: Boolean(
-      data.ia_compartilhar_memoria_escritorio,
-    ),
+    preferencias: {
+      ia_aprender: data.ia_aprender !== false,
+      ia_compartilhar_memoria_escritorio: Boolean(
+        data.ia_compartilhar_memoria_escritorio,
+      ),
+    },
+    migrationPendente: false,
   }
+}
+
+export async function carregarPreferenciasMemoria(
+  supabase: SupabaseClient,
+  lawyerId: string,
+): Promise<PreferenciasMemoria> {
+  const { preferencias } = await carregarPreferenciasMemoriaStatus(supabase, lawyerId)
+  return preferencias
 }
 
 export async function salvarPreferenciasMemoria(
   supabase: SupabaseClient,
   lawyerId: string,
   prefs: Partial<PreferenciasMemoria>,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; migrationPendente?: boolean }> {
   const patch: Record<string, unknown> = {}
   if (prefs.ia_aprender !== undefined) patch.ia_aprender = Boolean(prefs.ia_aprender)
   if (prefs.ia_compartilhar_memoria_escritorio !== undefined) {
@@ -179,8 +213,15 @@ export async function salvarPreferenciasMemoria(
     )
   }
   if (!Object.keys(patch).length) return { ok: true }
+  // Upsert por usuário: atualiza colunas independentes em lawyers (id = auth.uid).
   const { error } = await supabase.from('lawyers').update(patch).eq('id', lawyerId)
-  if (error) return { ok: false, error: error.message }
+  if (error) {
+    return {
+      ok: false,
+      error: error.message,
+      migrationPendente: erroIndicaMigrationPreferencias(error.message),
+    }
+  }
   return { ok: true }
 }
 

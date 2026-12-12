@@ -33,6 +33,7 @@
     "next": "^16.2.9",
     "papaparse": "^5.5.2",
     "pdf-parse": "^1.1.1",
+    "pdfjs-dist": "^4.10.38",
     "pizzip": "^3.3.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",

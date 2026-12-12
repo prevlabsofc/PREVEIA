@@ -3,9 +3,11 @@ import { showToast } from '@/lib/ui/toast'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Check, Image as ImageIcon, Loader2, PenTool, Upload } from 'lucide-react'
+import { Check, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { SelfieField } from '@/components/selfie/SelfieField'
+import { LogoDropField } from '@/components/media/LogoDropField'
+import { AssinaturaDropField } from '@/components/media/AssinaturaDropField'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { mascaraCPF, validarCpf } from '@/lib/validar-form-peticao'
@@ -15,13 +17,7 @@ import {
   FORM_ERROR_MSG,
   useSubmitValidation,
 } from '@/lib/ui/form-validation'
-import {
-  ASSINATURA_MAX_BYTES,
-  SIGNATURES_BUCKET,
-  assinaturaDeBytesPng,
-  caminhoAssinaturaStorage,
-  carregarAssinaturaEscritorio,
-} from '@/lib/assinatura-escritorio'
+import { carregarAssinaturaEscritorio } from '@/lib/assinatura-escritorio'
 
 type Props = {
   me: Record<string, any>
@@ -35,8 +31,10 @@ type Props = {
   hideSalvar?: boolean
   /** Expõe a função salvar para o pai (ex.: Salvar e continuar). */
   onBindSalvar?: (fn: () => Promise<boolean>) => void
-  /** Campo de logo (lawyers.logo_url) — Institucional > Advogado. */
+  /** Campo de logo (lawyers.logo_url) — só escritório autônomo. */
   showLogo?: boolean
+  /** Espelha logo em offices.logo_url (autônomo). */
+  mirrorOfficeId?: string | null
 }
 
 type OfficeAddr = {
@@ -60,19 +58,16 @@ export function MeusDadosTab({
   hideSalvar,
   onBindSalvar,
   showLogo = false,
+  mirrorOfficeId,
 }: Props) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [cpfErro, setCpfErro] = useState<string | null>(null)
   const [emailMsg, setEmailMsg] = useState('')
   const [emailBusy, setEmailBusy] = useState(false)
   const [cepLoading, setCepLoading] = useState(false)
   const [assinaturaPreview, setAssinaturaPreview] = useState<string | null>(null)
-  const [assinaturaMsg, setAssinaturaMsg] = useState('')
   const [officeAddr, setOfficeAddr] = useState<OfficeAddr | null>(null)
-  const signRef = useRef<HTMLInputElement>(null)
-  const logoRef = useRef<HTMLInputElement>(null)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
   const { submitted, setSubmitted, fieldRefs, trySubmit, hasError, asteriskColor, focusField } =
     useSubmitValidation()
@@ -195,88 +190,6 @@ export function MeusDadosTab({
       return
     }
     setEmailMsg('Enviamos um link de confirmação para o novo email')
-  }
-
-  async function uploadAssinatura(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file || !me) return
-    setAssinaturaMsg('')
-    if (file.size > ASSINATURA_MAX_BYTES) {
-      setAssinaturaMsg('Arquivo muito grande (máximo 3 MB).')
-      return
-    }
-    const assinatura = assinaturaDeBytesPng(new Uint8Array(await file.arrayBuffer()))
-    if (!assinatura) {
-      setAssinaturaMsg('Envie uma imagem PNG válida.')
-      return
-    }
-    setUploading(true)
-    const path = `${me.id}/assinatura.png`
-    const { error } = await supabase.storage
-      .from(SIGNATURES_BUCKET)
-      .upload(path, file, { upsert: true, contentType: 'image/png' })
-    if (error) {
-      setUploading(false)
-      setAssinaturaMsg('Erro ao enviar: ' + error.message)
-      return
-    }
-    const { error: dbErr } = await supabase
-      .from('lawyers')
-      .update({ signature_url: path })
-      .eq('id', me.id)
-    setUploading(false)
-    if (dbErr) {
-      setAssinaturaMsg('Erro ao salvar: ' + dbErr.message)
-      return
-    }
-    set('signature_url', path)
-    setAssinaturaPreview(assinatura.dataUrl)
-    setAssinaturaMsg('Assinatura salva.')
-  }
-
-  async function removerAssinatura() {
-    if (!me) return
-    if (!confirm('Remover a imagem da assinatura?')) return
-    setUploading(true)
-    const path = caminhoAssinaturaStorage(form.signature_url)
-    if (path) await supabase.storage.from(SIGNATURES_BUCKET).remove([path])
-    await supabase.from('lawyers').update({ signature_url: null }).eq('id', me.id)
-    set('signature_url', null)
-    setAssinaturaPreview(null)
-    setAssinaturaMsg('Assinatura removida.')
-    setUploading(false)
-  }
-
-  async function uploadLogoLawyer(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file || !me?.id) return
-    if (!file.type.startsWith('image/')) {
-      showToast('Envie uma imagem (PNG, JPG, WebP…).')
-      return
-    }
-    setUploading(true)
-    const ext = file.name.split('.').pop() || 'png'
-    const path = `${me.id}/lawyer-logo.${ext}`
-    const { error } = await supabase.storage.from('logos').upload(path, file, { upsert: true })
-    if (error) {
-      setUploading(false)
-      showToast('Erro no upload: ' + error.message)
-      return
-    }
-    const { data: pub } = supabase.storage.from('logos').getPublicUrl(path)
-    const url = `${pub.publicUrl}?t=${Date.now()}`
-    const { error: dbErr } = await supabase
-      .from('lawyers')
-      .update({ logo_url: url })
-      .eq('id', me.id)
-    setUploading(false)
-    if (dbErr) {
-      showToast('Erro ao salvar: ' + dbErr.message)
-      return
-    }
-    set('logo_url', url)
   }
 
   const salvar = useCallback(async (): Promise<boolean> => {
@@ -619,66 +532,17 @@ export function MeusDadosTab({
             Logo
           </p>
           <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-            Opcional. Aparece no topo das suas petições.
+            Opcional. Aparece no topo das suas petições. Arraste, clique ou cole — salva sozinho.
           </p>
-          <div className="flex items-center gap-5">
-            <div
-              className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
-              style={{
-                background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
-                border: '1px solid rgba(212,175,55,0.2)',
-              }}
-            >
-              {form.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={form.logo_url}
-                  alt="Logo"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                />
-              ) : (
-                <Upload size={22} color="#D4AF37" />
-              )}
-            </div>
-            <div>
-              <input
-                ref={logoRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => void uploadLogoLawyer(e)}
-              />
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => logoRef.current?.click()}
-                className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 size={15} className="animate-spin" /> Enviando...
-                  </>
-                ) : (
-                  <>
-                    <Upload size={15} /> Enviar logo
-                  </>
-                )}
-              </button>
-              {form.logo_url ? (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    set('logo_url', null)
-                    await supabase.from('lawyers').update({ logo_url: null }).eq('id', me.id)
-                  }}
-                  className="block mt-2 text-xs"
-                  style={{ color: '#888' }}
-                >
-                  Remover logo
-                </button>
-              ) : null}
-            </div>
-          </div>
+          <LogoDropField
+            mode="lawyer"
+            supabase={supabase}
+            lawyerId={String(me?.id || '')}
+            mirrorOfficeId={mirrorOfficeId}
+            value={form.logo_url || null}
+            onChange={(url) => set('logo_url', url)}
+            isLight={isLight}
+          />
         </div>
       ) : null}
 
@@ -713,66 +577,19 @@ export function MeusDadosTab({
           Assinatura
         </p>
         <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-          PNG com fundo transparente, até 3 MB. Aparece nas petições geradas.
+          PNG, JPG ou PDF · até 5 MB. Fundo branco removido automaticamente. Aparece nas petições.
         </p>
-        <div className="flex items-center gap-5">
-          <div
-            className="w-40 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
-            style={{ background: '#fff', border: '1px solid rgba(212,175,55,0.2)' }}
-          >
-            {assinaturaPreview ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={assinaturaPreview}
-                alt="Assinatura"
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-              />
-            ) : (
-              <PenTool size={28} color="#555" />
-            )}
-          </div>
-          <div className="flex flex-col gap-2">
-            <input
-              ref={signRef}
-              type="file"
-              accept="image/png"
-              onChange={uploadAssinatura}
-              style={{ display: 'none' }}
-            />
-            <button
-              type="button"
-              onClick={() => signRef.current?.click()}
-              disabled={uploading}
-              className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
-            >
-              {uploading ? (
-                <>
-                  <Loader2 size={15} className="animate-spin" /> Enviando...
-                </>
-              ) : (
-                <>
-                  <Upload size={15} /> Enviar Assinatura (PNG)
-                </>
-              )}
-            </button>
-            {form.signature_url && (
-              <button
-                type="button"
-                onClick={removerAssinatura}
-                disabled={uploading}
-                className="block text-xs text-left"
-                style={{ color: '#888' }}
-              >
-                Remover assinatura
-              </button>
-            )}
-          </div>
-        </div>
-        {assinaturaMsg && (
-          <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
-            {assinaturaMsg}
-          </p>
-        )}
+        <AssinaturaDropField
+          supabase={supabase}
+          lawyerId={String(me?.id || '')}
+          signatureUrl={form.signature_url}
+          previewUrl={assinaturaPreview}
+          isLight={isLight}
+          onChange={(path, preview) => {
+            set('signature_url', path)
+            setAssinaturaPreview(preview)
+          }}
+        />
       </div>
 
       {!hideSalvar && (

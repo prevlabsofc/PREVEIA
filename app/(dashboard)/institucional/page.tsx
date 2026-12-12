@@ -586,16 +586,19 @@ export default function InstitucionalPage() {
         : { nome: nomeAdv || form.nome.trim() || 'Advogado' }
 
     // Pré-preenche formulário do escritório com dados do advogado ao sair do autônomo
-    if (next === 'escritorio' && !form.nome.trim()) {
+    // (inclui logo: migrada para offices.logo_url em aplicarTipoAtuacao).
+    if (next === 'escritorio') {
+      const logoAdv = String(advForm.logo_url || meLawyer?.logo_url || '').trim()
       setForm((f) => ({
         ...f,
-        nome: nomeAdv || f.nome,
+        nome: f.nome.trim() || nomeAdv || f.nome,
         email_intimacao: f.email_intimacao || String(advForm.email || meLawyer?.email || ''),
         telefone:
           f.telefone ||
           String(advForm.whatsapp || meLawyer?.whatsapp || meLawyer?.phone || ''),
         cidade: f.cidade || String(advForm.cidade || meLawyer?.cidade || ''),
         uf: f.uf || String(advForm.estado || meLawyer?.estado || 'SP'),
+        logo_url: f.logo_url.trim() || logoAdv || f.logo_url,
       }))
     }
 
@@ -895,6 +898,7 @@ export default function InstitucionalPage() {
             canEdit={canEditOffice}
             hideSalvar
             highlightCampo={highlightCampo}
+            officeId={officeId}
             avisoEquipe={
               lockedEquipe
                 ? textoFazParteDoEscritorio(
@@ -918,7 +922,8 @@ export default function InstitucionalPage() {
             isLight={isLight}
             hideSalvar
             highlightCampo={highlightCampo}
-            showLogo
+            showLogo={ehAutonomo}
+            mirrorOfficeId={ehAutonomo ? officeId : null}
             onBindSalvar={(fn) => {
               advSalvarRef.current = fn
             }}

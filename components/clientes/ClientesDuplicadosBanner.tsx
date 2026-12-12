@@ -9,6 +9,7 @@ import {
   type GrupoDuplicadoCpf,
 } from '@/lib/clientes-cpf'
 import { fetchJson, mensagemErroApi } from '@/lib/http'
+import { formatarNome } from '@/lib/texto'
 
 type Props = {
   isLight?: boolean
@@ -195,7 +196,7 @@ export function ClientesDuplicadosBanner({ isLight = false, onMerged }: Props) {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-bold truncate" style={{ color: texto }}>
-                        {c.name || 'Sem nome'}
+                        {formatarNome(c.name) || c.name || 'Sem nome'}
                         {ativo ? (
                           <span className="ml-2 text-[10px] font-bold" style={{ color: '#D4AF37' }}>
                             Principal

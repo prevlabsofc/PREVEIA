@@ -19,6 +19,7 @@ import {
 import FeedbackToast from './FeedbackToast'
 import { STAGES, STAGE_IDS, type ClientStage, isFinalStage, normalizeStage, stageIndex } from '@/lib/client-stages'
 import { isClienteArquivado, patchPorTransicaoEtapa, updateEtapaPayload } from '@/lib/client-archive'
+import { formatarNome } from '@/lib/texto'
 
 type Props = {
   clients: Cliente[]
@@ -270,7 +271,7 @@ export default function ClientesKanban({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <div className="text-xs font-bold truncate" style={{ color: corTexto }}>
-                              {cliente.name}
+                              {formatarNome(cliente.name) || cliente.name}
                             </div>
                             {isClienteArquivado(cliente) && (
                               <span

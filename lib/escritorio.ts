@@ -119,12 +119,56 @@ export type BrasilApiCnpj = {
   email?: string
 }
 
-export async function buscarCnpjBrasilApi(cnpj: string): Promise<BrasilApiCnpj | null> {
+/** Dados normalizados do lookup CNPJ (BrasilAPI → ReceitaWS). */
+export type CnpjConsultaDados = {
+  razao_social: string
+  nome_fantasia: string
+  cep: string
+  logradouro: string
+  numero: string
+  complemento: string
+  bairro: string
+  municipio: string
+  uf: string
+  telefone: string
+  email: string
+  fonte?: 'brasilapi' | 'receitaws'
+}
+
+/**
+ * Consulta CNPJ via API interna (BrasilAPI com fallback ReceitaWS).
+ * Retorna null se não encontrado / falha de rede.
+ */
+export async function buscarCnpj(cnpj: string): Promise<CnpjConsultaDados | null> {
   const digits = cnpjSomenteDigitos(cnpj)
   if (digits.length !== 14) return null
-  const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${digits}`)
-  if (!res.ok) return null
-  return (await res.json()) as BrasilApiCnpj
+  try {
+    const res = await fetch(`/api/cnpj/${digits}`)
+    if (res.status === 404) return null
+    if (!res.ok) return null
+    return (await res.json()) as CnpjConsultaDados
+  } catch {
+    return null
+  }
+}
+
+/** @deprecated Preferir `buscarCnpj` (com fallback ReceitaWS). */
+export async function buscarCnpjBrasilApi(cnpj: string): Promise<BrasilApiCnpj | null> {
+  const data = await buscarCnpj(cnpj)
+  if (!data) return null
+  return {
+    razao_social: data.razao_social,
+    nome_fantasia: data.nome_fantasia,
+    cep: data.cep,
+    logradouro: data.logradouro,
+    numero: data.numero,
+    complemento: data.complemento,
+    bairro: data.bairro,
+    municipio: data.municipio,
+    uf: data.uf,
+    ddd_telefone_1: data.telefone,
+    email: data.email,
+  }
 }
 
 /** Campos do escritório usados no cabeçalho da petição. */
@@ -157,8 +201,8 @@ export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
   const nomeAdvogado = String(lawyer.name || '').trim()
 
   const logoEscritorio = logoEscritorioComFallback(office, matriz)
-  // Prioridade: logo do advogado → logo do escritório → sem logo (só nome)
-  const logoPeticao = logoAdvogado || logoEscritorio || null
+  // Prioridade: offices.logo_url → lawyers.logo_url → sem logo (UI usa Marple)
+  const logoPeticao = logoEscritorioUsuario(logoEscritorio) || logoEscritorioUsuario(logoAdvogado) || null
 
   if (autonomo) {
     const tel =

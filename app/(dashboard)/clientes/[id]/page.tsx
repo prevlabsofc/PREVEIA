@@ -45,6 +45,7 @@ import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
+import { formatarNome } from '@/lib/texto'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import { GerarDocumentoModelo } from '@/components/modelos/GerarDocumentoModelo'
 import type { TipoModeloDocumento } from '@/lib/modelos'
@@ -367,7 +368,7 @@ export default function ClienteDetalhesPage() {
 
   return (
     <PageContainer
-      title={client.name || 'Cliente'}
+      title={formatarNome(client.name) || client.name || 'Cliente'}
       backFallback="/clientes"
       actions={
         <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -432,7 +433,7 @@ export default function ClienteDetalhesPage() {
               {editing ? (
                 <input value={form.name || ''} onChange={e => setForm((f: any) => ({ ...f, name: e.target.value }))} className="input-glass w-full px-4 text-lg font-bold mb-2" style={{ height: 48 }} spellCheck={true} />
               ) : (
-                <h1 className="text-2xl font-bold mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{client.name}</h1>
+                <h1 className="text-2xl font-bold mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{formatarNome(client.name) || client.name}</h1>
               )}
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-xs text-gray-400">CPF: {client.cpf}</span>

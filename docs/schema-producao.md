@@ -41,8 +41,14 @@ CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em ca
 | `tutorial_minis` | jsonb — mini-tours já vistos (`{"ia":true,…}`) |
 | `asaas_customer_id`, `asaas_subscription_id` | Checkout |
 | endereço pessoal | `endereco_*`, `endereco_mesmo_escritorio` |
+| `ia_aprender` | Preferência Memória da IA (boolean, default true) — migration `20270109_ia_memoria` |
+| `ia_compartilhar_memoria_escritorio` | Preferência padrão do escritório (boolean, default false) — mesma migration |
 
 **Não existem:** `nome`, `user_id`, nem tabela `profiles`.
+
+### `ia_memoria`
+
+Itens aprendidos (estilo/teses/preferências/rejeições). Preferências booleanas ficam em `lawyers` (colunas acima), upsert por `lawyers.id`. Ver migration `20270109_ia_memoria.sql`.
 
 ---
 

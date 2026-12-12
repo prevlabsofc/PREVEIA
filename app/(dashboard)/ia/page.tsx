@@ -91,6 +91,7 @@ import {
   type ConversationType,
 } from '@/lib/ia/titulo-conversa'
 import { cpfMascarado, mesmoCpf } from '@/lib/clientes-cpf'
+import { formatarNome } from '@/lib/texto'
 import { FileDropZone } from '@/components/anexos/FileDropZone'
 import { AttachmentChips } from '@/components/anexos/AttachmentChips'
 import { AttachmentSuggestionChips } from '@/components/anexos/AttachmentSuggestionChips'
@@ -147,7 +148,10 @@ const MOBILE_SUGESTOES = [
 function primeiroNomeExibicao(nome: string | null | undefined): string | null {
   const limpo = String(nome || '').trim()
   if (!limpo) return null
-  return limpo.split(/\s+/)[0] || null
+  const primeiro = limpo.split(/\s+/)[0] || null
+  if (!primeiro) return null
+  const formatado = formatarNome(primeiro)
+  return formatado || primeiro
 }
 
 function ultimoFluxoAtivo(msgs: IaMessage[]): PeticaoFormStepData | null {
@@ -491,7 +495,7 @@ export default function IAPage() {
           office_name: officeNome,
           oab_number: lw.oab_number,
           oab_uf: lw.oab_uf,
-          logo_url: lw.logo_url || officeLogo || null,
+          logo_url: officeLogo || lw.logo_url || null,
         })
         const oabIni = escolherOabParaPeticao(oabs, null, {
           oab_number: lw.oab_number,

@@ -3,7 +3,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { TipoAtuacao } from '@/lib/escritorio'
+import { logoEscritorioUsuario, type TipoAtuacao } from '@/lib/escritorio'
 
 export async function aplicarTipoAtuacao(
   supabase: SupabaseClient,
@@ -39,6 +39,21 @@ export async function aplicarTipoAtuacao(
     patch.nome = String(nomeAdvogado).trim() || patch.nome
   }
 
+  const [{ data: lawLogoRow }, { data: ofLogoRow }] = await Promise.all([
+    supabase.from('lawyers').select('logo_url').eq('id', lawyerId).maybeSingle(),
+    supabase.from('offices').select('logo_url').eq('id', officeId).maybeSingle(),
+  ])
+  const logoAdvAtual = logoEscritorioUsuario(lawLogoRow?.logo_url)
+  const logoOfAtual = logoEscritorioUsuario(ofLogoRow?.logo_url)
+
+  // Autônomo → escritório com equipe: leva a logo do advogado para offices.logo_url
+  // se o escritório ainda não tiver logo própria.
+  if (tipo === 'escritorio' && !logoEscritorioUsuario(String(patch.logo_url || ''))) {
+    if (logoAdvAtual && !logoOfAtual) {
+      patch.logo_url = logoAdvAtual
+    }
+  }
+
   let { error } = await supabase.from('offices').update(patch).eq('id', officeId)
   if (error && /tipo_atuacao|onboarding_escritorio_concluido/i.test(error.message || '')) {
     const {
@@ -58,6 +73,11 @@ export async function aplicarTipoAtuacao(
     lawyerPatch.office_name = String(nomeAdvogado).trim()
   } else if (tipo === 'escritorio' && officePatch?.nome) {
     lawyerPatch.office_name = String(officePatch.nome).trim()
+  }
+  // Escritório → autônomo: se o advogado não tem logo, copia a do escritório
+  // para lawyers.logo_url (campo passa a ser editado na aba Advogado).
+  if (tipo === 'autonomo' && !logoAdvAtual && logoOfAtual) {
+    lawyerPatch.logo_url = logoOfAtual
   }
 
   const upd = await supabase.from('lawyers').update(lawyerPatch).eq('id', lawyerId)

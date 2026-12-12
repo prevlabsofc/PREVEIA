@@ -3,14 +3,9 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { Building2, Check, Loader2, Lock, User } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { CnpjPrimeiroSection } from '@/components/escritorio/CnpjPrimeiroSection'
 import { mascaraCEP } from '@/lib/formatar-endereco'
-import {
-  buscarCnpjBrasilApi,
-  cnpjSomenteDigitos,
-  mascaraCNPJ,
-  type TipoAtuacao,
-} from '@/lib/escritorio'
-import { validarCnpj } from '@/lib/pagamentos/validacao'
+import { cnpjSomenteDigitos, type TipoAtuacao } from '@/lib/escritorio'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import type { EscritorioFormState } from '@/components/institucional/EscritorioForm'
@@ -53,11 +48,9 @@ export function OnboardingTipoAtuacao({
   lockedEquipe = false,
   nomeEscritorioEquipe = null,
 }: Props) {
-  const [cnpjBuscando, setCnpjBuscando] = useState(false)
-  const [cnpjMsg, setCnpjMsg] = useState('')
   const [cepBuscando, setCepBuscando] = useState(false)
-  const [cnpjInvalido, setCnpjInvalido] = useState(false)
-  const lastCnpj = useRef('')
+  const [cnpjSubmitted, setCnpjSubmitted] = useState(false)
+  const cnpjValidarRef = useRef<(() => boolean) | null>(null)
   const { fieldRefs, trySubmit, hasError, asteriskColor, setSubmitted } = useSubmitValidation()
 
   const title = isLight ? '#1E1E1E' : '#fff'
@@ -77,53 +70,13 @@ export function OnboardingTipoAtuacao({
   const labelCls = 'block text-xs font-medium mb-1.5'
   const effectiveChoice = lockedEquipe ? 'escritorio' : choice
   const showForm = effectiveChoice === 'escritorio' && !lockedEquipe
-
-  async function onCnpjChange(raw: string) {
-    const masked = mascaraCNPJ(raw)
-    setField('cnpj', masked)
-    setCnpjMsg('')
-    setCnpjInvalido(false)
-    const digits = cnpjSomenteDigitos(masked)
-    if (digits.length === 0) return
-    if (digits.length < 14) return
-    if (!validarCnpj(digits)) {
-      setCnpjInvalido(true)
-      setCnpjMsg('CNPJ inválido.')
-      return
-    }
-    if (digits === lastCnpj.current) return
-    lastCnpj.current = digits
-    setCnpjBuscando(true)
-    try {
-      const data = await buscarCnpjBrasilApi(digits)
-      if (!data) {
-        setCnpjMsg('CNPJ válido, mas não encontrado na BrasilAPI.')
-        return
-      }
-      setForm((f) => ({
-        ...f,
-        cnpj: mascaraCNPJ(digits),
-        nome: data.razao_social || data.nome_fantasia || f.nome,
-        cep: data.cep ? mascaraCEP(data.cep) : f.cep,
-        logradouro: data.logradouro || f.logradouro,
-        numero: data.numero || f.numero,
-        complemento: data.complemento || f.complemento,
-        bairro: data.bairro || f.bairro,
-        cidade: data.municipio || f.cidade,
-        uf: (data.uf || f.uf).toUpperCase(),
-        telefone: data.ddd_telefone_1
-          ? mascaraWhatsApp(data.ddd_telefone_1)
-          : f.telefone,
-        email_intimacao: data.email || f.email_intimacao,
-        email_comercial: data.email || f.email_comercial,
-      }))
-      setCnpjMsg('Dados preenchidos pela BrasilAPI.')
-    } catch {
-      setCnpjMsg('Falha ao consultar o CNPJ.')
-    } finally {
-      setCnpjBuscando(false)
-    }
-  }
+  const initiallyExpanded = Boolean(
+    form.nome.trim() ||
+      cnpjSomenteDigitos(form.cnpj) ||
+      form.cep ||
+      form.telefone ||
+      form.email_intimacao,
+  )
 
   async function onCepChange(raw: string) {
     const masked = mascaraCEP(raw)
@@ -296,9 +249,35 @@ export function OnboardingTipoAtuacao({
               Dados do escritório
             </h2>
             <p className="text-sm mb-4" style={{ color: obsColor }}>
-              Informe o nome para liberar os convites da equipe (conforme o seu plano).
+              Informe o CNPJ (opcional) ou o nome para liberar os convites da equipe.
             </p>
-            <div className="space-y-4">
+            <CnpjPrimeiroSection
+              cnpj={form.cnpj}
+              onCnpjChange={(v) => setField('cnpj', v)}
+              onAplicarDados={(dados) => {
+                setForm((f) => ({
+                  ...f,
+                  nome: dados.nome || f.nome,
+                  telefone: dados.telefone || f.telefone,
+                  email_intimacao: dados.email || f.email_intimacao,
+                  email_comercial: dados.email || f.email_comercial,
+                  cep: dados.cep || f.cep,
+                  logradouro: dados.logradouro || f.logradouro,
+                  numero: dados.numero || f.numero,
+                  complemento: dados.complemento || f.complemento,
+                  bairro: dados.bairro || f.bairro,
+                  cidade: dados.cidade || f.cidade,
+                  uf: dados.uf || f.uf,
+                }))
+              }}
+              initiallyExpanded={initiallyExpanded}
+              submitted={cnpjSubmitted}
+              isLight={isLight}
+              inputCls={inputCls}
+              inputStyle={inputStyle}
+              labelCls={labelCls}
+              validarRef={cnpjValidarRef}
+            >
               <div ref={(el) => { fieldRefs.current.nome = el }}>
                 <label className={labelCls} style={{ color: muted }}>
                   Nome do escritório{' '}
@@ -321,44 +300,17 @@ export function OnboardingTipoAtuacao({
                 )}
               </div>
 
-              <div className="grid md:grid-cols-2 gap-4">
-                <div>
-                  <label className={labelCls} style={{ color: muted }}>
-                    CNPJ {cnpjBuscando ? <Loader2 size={12} className="inline animate-spin ml-1" /> : null}
-                  </label>
-                  <input
-                    className={inputCls}
-                    style={{
-                      ...inputStyle,
-                      border: cnpjInvalido
-                        ? '1px solid #ef4444'
-                        : inputStyle.border,
-                    }}
-                    value={form.cnpj}
-                    placeholder="00.000.000/0000-00"
-                    onChange={(e) => void onCnpjChange(e.target.value)}
-                  />
-                  {cnpjMsg ? (
-                    <p
-                      className="text-[11px] mt-1"
-                      style={{ color: cnpjInvalido ? '#ef4444' : '#D4AF37' }}
-                    >
-                      {cnpjMsg}
-                    </p>
-                  ) : null}
-                </div>
-                <div>
-                  <label className={labelCls} style={{ color: muted }}>
-                    Registro da sociedade na OAB
-                  </label>
-                  <input
-                    className={inputCls}
-                    style={inputStyle}
-                    value={form.oab_sociedade}
-                    placeholder="Ex.: 12345/SP"
-                    onChange={(e) => setField('oab_sociedade', e.target.value)}
-                  />
-                </div>
+              <div>
+                <label className={labelCls} style={{ color: muted }}>
+                  Registro da sociedade na OAB
+                </label>
+                <input
+                  className={inputCls}
+                  style={inputStyle}
+                  value={form.oab_sociedade}
+                  placeholder="Ex.: 12345/SP"
+                  onChange={(e) => setField('oab_sociedade', e.target.value)}
+                />
               </div>
 
               <div className="grid md:grid-cols-2 gap-4">
@@ -471,7 +423,19 @@ export function OnboardingTipoAtuacao({
                   onChange={(e) => setField('cidade', e.target.value)}
                 />
               </div>
-            </div>
+
+              <div>
+                <label className={labelCls} style={{ color: muted }}>
+                  Complemento
+                </label>
+                <input
+                  className={inputCls}
+                  style={inputStyle}
+                  value={form.complemento}
+                  onChange={(e) => setField('complemento', e.target.value)}
+                />
+              </div>
+            </CnpjPrimeiroSection>
           </GlassCard>
         ) : null}
 
@@ -506,9 +470,13 @@ export function OnboardingTipoAtuacao({
             <>
               <button
                 type="button"
-                disabled={!choice || saving || (showForm && cnpjInvalido)}
+                disabled={!choice || saving}
                 onClick={() => {
-                  if (showForm && !trySubmit({ nome: form.nome })) return
+                  if (showForm) {
+                    setCnpjSubmitted(true)
+                    if (cnpjValidarRef.current && !cnpjValidarRef.current()) return
+                    if (!trySubmit({ nome: form.nome })) return
+                  }
                   onContinuar()
                 }}
                 className="flex-1 rounded-xl px-5 py-3.5 text-sm font-bold transition-opacity disabled:opacity-50"
@@ -536,6 +504,7 @@ export function OnboardingTipoAtuacao({
                   disabled={saving}
                   onClick={() => {
                     setSubmitted(false)
+                    setCnpjSubmitted(false)
                     onPreencherDepois()
                   }}
                   className="sm:w-auto rounded-xl px-5 py-3.5 text-sm font-medium hover:underline disabled:opacity-50"

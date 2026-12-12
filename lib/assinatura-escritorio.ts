@@ -11,7 +11,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const SIGNATURES_BUCKET = 'signatures'
-export const ASSINATURA_MAX_BYTES = 3 * 1024 * 1024
+export const ASSINATURA_MAX_BYTES = 5 * 1024 * 1024
 /** Espaço vertical reservado entre a linha local/data e o traço. */
 export const ASSINATURA_ESPACO_CM = 2.5
 export const ASSINATURA_MAX_ALTURA_CM = 2.2

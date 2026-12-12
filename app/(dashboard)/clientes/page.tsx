@@ -38,6 +38,7 @@ import {
 import { cpfDigitos } from '@/lib/clientes-cpf'
 import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { isClienteArquivado } from '@/lib/client-archive'
+import { formatarNome } from '@/lib/texto'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import {
@@ -828,7 +829,7 @@ export default function ClientesPage() {
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="font-bold text-sm truncate hover:underline" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{client.name}</div>
+                        <div className="font-bold text-sm truncate hover:underline" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{formatarNome(client.name) || client.name}</div>
                         {isClienteArquivado(client) && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(136,136,136,0.18)', color: '#888' }}>
                             Arquivado

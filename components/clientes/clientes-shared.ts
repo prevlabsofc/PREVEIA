@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { STAGES } from '@/lib/client-stages'
+import { formatarNome } from '@/lib/texto'
 
 export type Cliente = Record<string, any>
 
@@ -137,6 +138,7 @@ export function valorExibicao(cliente: Cliente, campo: CampoCliente): string {
   const bruto = cliente[campo.key]
   if (campo.key === 'cpf') return cpfMascarado(bruto)
   if (bruto === null || bruto === undefined || bruto === '') return '—'
+  if (campo.key === 'name') return formatarNome(String(bruto)) || '—'
   if (campo.opcoes) return campo.opcoes.find((o) => o.value === bruto)?.label ?? String(bruto)
   return String(bruto)
 }

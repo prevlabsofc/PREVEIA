@@ -33,6 +33,9 @@ type ItemUi = {
 
 type Props = { isLight: boolean }
 
+const AVISO_MIGRATION =
+  'Preferência salva na sessão; aplique a migration no Supabase para persistir.'
+
 export function MemoriaIaTab({ isLight }: Props) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -44,6 +47,7 @@ export function MemoriaIaTab({ isLight }: Props) {
   })
   const [itens, setItens] = useState<ItemUi[]>([])
   const [podeCompartilhar, setPodeCompartilhar] = useState(false)
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const [editTexto, setEditTexto] = useState('')
   const [filtroTipo, setFiltroTipo] = useState<TipoMemoria | 'todos'>('todos')
@@ -56,6 +60,17 @@ export function MemoriaIaTab({ isLight }: Props) {
   const cardBg = isLight ? '#fff' : 'rgba(255,255,255,0.03)'
   const border = '1px solid rgba(212,175,55,0.25)'
 
+  const aplicarAvisoMigration = useCallback(
+    (pendente: boolean, superAdmin: boolean) => {
+      if (pendente && superAdmin) {
+        setWarning(AVISO_MIGRATION)
+      } else {
+        setWarning('')
+      }
+    },
+    [],
+  )
+
   const carregar = useCallback(async () => {
     try {
       const res = await fetch('/api/ia-memoria')
@@ -67,20 +82,24 @@ export function MemoriaIaTab({ isLight }: Props) {
       if (json.preferencias) setPrefs(json.preferencias)
       setItens(Array.isArray(json.itens) ? json.itens : [])
       setPodeCompartilhar(Boolean(json.podeCompartilharEscritorio))
-      setWarning('')
+      const superAdmin = Boolean(json.isSuperAdmin)
+      setIsSuperAdmin(superAdmin)
+      aplicarAvisoMigration(Boolean(json.migrationPendente), superAdmin)
     } catch {
       setWarning('Falha de rede ao carregar a memória.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [aplicarAvisoMigration])
 
   useEffect(() => {
     void carregar()
   }, [carregar])
 
   async function salvarPrefs(next: PreferenciasMemoria) {
+    const prev = prefs
     setSaving(true)
+    // Estado otimista independente por checkbox — não refetch após salvar.
     setPrefs(next)
     try {
       const res = await fetch('/api/ia-memoria', {
@@ -89,17 +108,43 @@ export function MemoriaIaTab({ isLight }: Props) {
         body: JSON.stringify({ acao: 'preferencias', ...next }),
       })
       const json = await res.json().catch(() => ({}))
-      if (json.preferencias) setPrefs(json.preferencias)
-      if (json.warning) {
-        setWarning(
-          'Preferência salva na sessão; aplique a migration no Supabase para persistir.',
+
+      if (res.status === 403) {
+        setPrefs(prev)
+        showToast(
+          typeof json.error === 'string' && json.error.trim()
+            ? json.error
+            : 'Só o dono ou administrador pode ativar',
         )
+        return
       }
+
+      if (!res.ok) {
+        setPrefs(prev)
+        showToast(
+          typeof json.error === 'string' && json.error.trim()
+            ? json.error
+            : 'Não foi possível salvar a preferência.',
+        )
+        return
+      }
+
+      // Não sobrescrever com valor stale do load inicial: manter `next`.
+      // Só sincroniza se o servidor devolveu preferências coerentes (sem warning de migration).
+      if (json.preferencias && !json.warning && !json.migrationPendente) {
+        setPrefs(json.preferencias)
+      }
+
+      const pendente = Boolean(json.migrationPendente || json.warning === 'migration_pendente')
+      const superAdmin = json.isSuperAdmin !== undefined ? Boolean(json.isSuperAdmin) : isSuperAdmin
+      aplicarAvisoMigration(pendente, superAdmin)
+
+      if (json.error && !pendente && podeCompartilhar) {
+        showToast(String(json.error))
+      }
+
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
-      if (next.ia_compartilhar_memoria_escritorio !== prefs.ia_compartilhar_memoria_escritorio) {
-        await carregar()
-      }
     } finally {
       setSaving(false)
     }
@@ -250,6 +295,7 @@ export function MemoriaIaTab({ isLight }: Props) {
         <input
           type="checkbox"
           checked={prefs.ia_aprender}
+          disabled={saving}
           onChange={(e) =>
             void salvarPrefs({ ...prefs, ia_aprender: e.target.checked })
           }
@@ -266,33 +312,38 @@ export function MemoriaIaTab({ isLight }: Props) {
         </span>
       </label>
 
-      {podeCompartilhar && (
-        <label
-          className="flex items-start gap-3 p-4 rounded-xl cursor-pointer"
-          style={{ background: cardBg, border }}
-        >
-          <input
-            type="checkbox"
-            checked={prefs.ia_compartilhar_memoria_escritorio}
-            onChange={(e) =>
-              void salvarPrefs({
-                ...prefs,
-                ia_compartilhar_memoria_escritorio: e.target.checked,
-              })
-            }
-            style={{ marginTop: 3, accentColor: '#D4AF37' }}
-          />
-          <span>
-            <span className="text-sm font-medium flex items-center gap-1.5" style={{ color: title }}>
-              <Share2 size={14} /> Usar meus modelos e estilo como padrão do escritório
-            </span>
-            <span className="block text-xs mt-1" style={{ color: muted }}>
-              Só dono/admin. Membros passam a ler itens compartilhados na geração de
-              petições.
-            </span>
+      <label
+        className={`flex items-start gap-3 p-4 rounded-xl ${
+          podeCompartilhar && !saving ? 'cursor-pointer' : 'cursor-not-allowed opacity-80'
+        }`}
+        style={{ background: cardBg, border }}
+      >
+        <input
+          type="checkbox"
+          checked={prefs.ia_compartilhar_memoria_escritorio}
+          disabled={!podeCompartilhar || saving}
+          onChange={(e) =>
+            void salvarPrefs({
+              ...prefs,
+              ia_compartilhar_memoria_escritorio: e.target.checked,
+            })
+          }
+          style={{ marginTop: 3, accentColor: '#D4AF37' }}
+        />
+        <span>
+          <span
+            className="text-sm font-medium flex items-center gap-1.5"
+            style={{ color: title }}
+          >
+            <Share2 size={14} /> Usar meus modelos e estilo como padrão do escritório
           </span>
-        </label>
-      )}
+          <span className="block text-xs mt-1" style={{ color: muted }}>
+            {podeCompartilhar
+              ? 'Membros passam a ler itens compartilhados na geração de petições.'
+              : 'Só o dono ou administrador pode ativar'}
+          </span>
+        </span>
+      </label>
 
       <div className="flex flex-wrap items-center gap-2">
         <select

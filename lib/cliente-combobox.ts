@@ -1,4 +1,5 @@
 import { cpfDigitos } from '@/lib/clientes-cpf'
+import { formatarNome } from '@/lib/texto'
 
 /** Remove acentos para busca case-insensitive. */
 export function normalizarBuscaTexto(s: string): string {
@@ -9,20 +10,9 @@ export function normalizarBuscaTexto(s: string): string {
     .trim()
 }
 
-/** Title Case para exibição (não persiste). */
+/** Title Case para exibição (não persiste). Alias de `formatarNome`. */
 export function nomeTitleCase(nome: string | null | undefined): string {
-  const raw = String(nome || '').trim()
-  if (!raw) return ''
-  return raw
-    .toLocaleLowerCase('pt-BR')
-    .split(/\s+/)
-    .map((parte) => {
-      if (!parte) return parte
-      // Mantém conectores comuns em minúsculo (exceto no início).
-      if (/^(d[aeo]s?|e)$/i.test(parte)) return parte.toLocaleLowerCase('pt-BR')
-      return parte.charAt(0).toLocaleUpperCase('pt-BR') + parte.slice(1)
-    })
-    .join(' ')
+  return formatarNome(nome)
 }
 
 /**

@@ -1,10 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
-import { Building2, Loader2, Upload } from 'lucide-react'
+import { Building2, Loader2 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { LogoDropField } from '@/components/media/LogoDropField'
 import {
   EquipeTab,
   type EquipeMember,
@@ -93,9 +94,6 @@ export default function EscritorioUnidadePage() {
     herda_modelos_matriz: true,
     herda_checklists_matriz: true,
   })
-  const [logoUploading, setLogoUploading] = useState(false)
-  const logoInputRef = useRef<HTMLInputElement | null>(null)
-
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -623,58 +621,26 @@ export default function EscritorioUnidadePage() {
 
       {tab === 'dados' && (
         <div className="rounded-2xl p-4 space-y-3" style={{ background: cardBg, border }}>
-          <div className="flex items-center gap-4 mb-2">
-            <div
-              className="w-14 h-14 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0"
-              style={{ background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)', border }}
-            >
-              {form.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={form.logo_url} alt="" className="w-full h-full object-contain" />
-              ) : (
-                <Building2 size={22} color="#D4AF37" />
-              )}
-            </div>
-            {podeEditar && (
-              <div>
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (!file || !office) return
-                    setLogoUploading(true)
-                    try {
-                      const ext = file.name.split('.').pop() || 'png'
-                      const path = `offices/${office.id}/${Date.now()}.${ext}`
-                      const { error } = await supabase.storage
-                        .from('logos')
-                        .upload(path, file, { upsert: true })
-                      if (error) {
-                        showToast(error.message || 'Falha no upload', 'erro')
-                        return
-                      }
-                      const { data: pub } = supabase.storage.from('logos').getPublicUrl(path)
-                      setForm((f) => ({ ...f, logo_url: pub.publicUrl }))
-                    } finally {
-                      setLogoUploading(false)
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  disabled={logoUploading}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold"
-                  style={{ border, color: '#D4AF37' }}
-                >
-                  {logoUploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                  Enviar logo
-                </button>
-              </div>
+          <div className="mb-2">
+            <p className="text-xs mb-2" style={{ color: muted }}>
+              Logo do escritório
+            </p>
+            {podeEditar && office ? (
+              <LogoDropField
+                mode="office"
+                supabase={supabase}
+                officeId={office.id}
+                value={form.logo_url || null}
+                onChange={(url) => setForm((f) => ({ ...f, logo_url: url || '' }))}
+                autoPersist={false}
+                isLight={isLight}
+                compact
+              />
+            ) : form.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={form.logo_url} alt="" className="w-14 h-14 object-contain rounded-xl" />
+            ) : (
+              <Building2 size={22} color="#D4AF37" />
             )}
           </div>
           <label className="block space-y-1">

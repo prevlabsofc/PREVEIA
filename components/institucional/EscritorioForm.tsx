@@ -1,16 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Building2, Check, Loader2, Upload } from 'lucide-react'
+import { Building2, Check, Loader2 } from 'lucide-react'
 import { createBrowserClient } from '@supabase/ssr'
 import { GlassCard } from '@/components/GlassCard'
+import { CnpjPrimeiroSection } from '@/components/escritorio/CnpjPrimeiroSection'
+import { LogoDropField } from '@/components/media/LogoDropField'
 import { mascaraCEP } from '@/lib/formatar-endereco'
-import {
-  buscarCnpjBrasilApi,
-  cnpjSomenteDigitos,
-  mascaraCNPJ,
-} from '@/lib/escritorio'
-import { validarCnpj } from '@/lib/pagamentos/validacao'
+import { cnpjSomenteDigitos } from '@/lib/escritorio'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import {
   FORM_ERROR_BORDER,
@@ -61,6 +58,23 @@ type Props = {
   onBindValidar?: (fn: () => boolean) => void
   /** Texto para membro de equipe (campo travado). */
   avisoEquipe?: string | null
+  /** ID do escritório (para upload em offices.logo_url). */
+  officeId?: string | null
+  /** Campo de logo — oculto no modo autônomo (logo fica na aba Advogado). Default true. */
+  showLogo?: boolean
+}
+
+function temDadosEscritorio(form: EscritorioFormState): boolean {
+  return Boolean(
+    form.nome.trim() ||
+      cnpjSomenteDigitos(form.cnpj) ||
+      form.cep ||
+      form.logradouro ||
+      form.telefone ||
+      form.email_intimacao ||
+      form.logo_url ||
+      form.oab_sociedade,
+  )
 }
 
 export function EscritorioForm({
@@ -79,40 +93,14 @@ export function EscritorioForm({
   highlightCampo,
   onBindValidar,
   avisoEquipe,
+  officeId,
+  showLogo = true,
 }: Props) {
-  const [cnpjBuscando, setCnpjBuscando] = useState(false)
-  const [cnpjMsg, setCnpjMsg] = useState('')
   const [cepBuscando, setCepBuscando] = useState(false)
-  const [logoUploading, setLogoUploading] = useState(false)
-  const logoRef = useRef<HTMLInputElement>(null)
+  const [cnpjSubmitted, setCnpjSubmitted] = useState(false)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
+  const cnpjValidarRef = useRef<(() => boolean) | null>(null)
   const { fieldRefs, trySubmit, hasError, asteriskColor } = useSubmitValidation()
-
-  async function onLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file || readOnly) return
-    setLogoUploading(true)
-    try {
-      const {
-        data: { user },
-      } = await supabaseBrowser.auth.getUser()
-      if (!user) return
-      const ext = file.name.split('.').pop() || 'png'
-      const path = `offices/${user.id}/${Date.now()}.${ext}`
-      const { error } = await supabaseBrowser.storage
-        .from('logos')
-        .upload(path, file, { upsert: true })
-      if (error) {
-        console.error('[escritorio] upload logo', error)
-        return
-      }
-      const { data: pub } = supabaseBrowser.storage.from('logos').getPublicUrl(path)
-      setField('logo_url', pub.publicUrl)
-    } finally {
-      setLogoUploading(false)
-    }
-  }
 
   useEffect(() => {
     if (!highlightCampo) return
@@ -125,9 +113,10 @@ export function EscritorioForm({
     const t = setTimeout(() => el.classList.remove('ring-2', 'ring-[#D4AF37]'), 2500)
     return () => clearTimeout(t)
   }, [highlightCampo])
-  const lastCnpjBuscado = useRef('')
 
   const validarObrigatorios = useCallback((): boolean => {
+    setCnpjSubmitted(true)
+    if (cnpjValidarRef.current && !cnpjValidarRef.current()) return false
     fieldRefs.current.nome = campoRefs.current.nome
     return trySubmit({ nome: form.nome })
   }, [form.nome, trySubmit, fieldRefs])
@@ -151,51 +140,6 @@ export function EscritorioForm({
     color: title,
   }
   const labelCls = 'block text-xs font-medium mb-1.5'
-
-  async function onCnpjChange(raw: string) {
-    const masked = mascaraCNPJ(raw)
-    setField('cnpj', masked)
-    setCnpjMsg('')
-    const digits = cnpjSomenteDigitos(masked)
-    if (digits.length === 0) return
-    if (digits.length < 14) return
-    if (!validarCnpj(digits)) {
-      setCnpjMsg('CNPJ inválido.')
-      return
-    }
-    if (digits === lastCnpjBuscado.current) return
-    lastCnpjBuscado.current = digits
-    setCnpjBuscando(true)
-    try {
-      const data = await buscarCnpjBrasilApi(digits)
-      if (!data) {
-        setCnpjMsg('CNPJ válido, mas não encontrado na BrasilAPI.')
-        return
-      }
-      setForm((f) => ({
-        ...f,
-        cnpj: mascaraCNPJ(digits),
-        nome: data.razao_social || data.nome_fantasia || f.nome,
-        cep: data.cep ? mascaraCEP(data.cep) : f.cep,
-        logradouro: data.logradouro || f.logradouro,
-        numero: data.numero || f.numero,
-        complemento: data.complemento || f.complemento,
-        bairro: data.bairro || f.bairro,
-        cidade: data.municipio || f.cidade,
-        uf: (data.uf || f.uf).toUpperCase(),
-        telefone: data.ddd_telefone_1 || f.telefone,
-        email_intimacao: data.email || f.email_intimacao,
-        email_comercial: mesmoEmail
-          ? data.email || f.email_comercial
-          : f.email_comercial || data.email || '',
-      }))
-      setCnpjMsg('Dados preenchidos pela BrasilAPI.')
-    } catch {
-      setCnpjMsg('Falha ao consultar o CNPJ.')
-    } finally {
-      setCnpjBuscando(false)
-    }
-  }
 
   async function onCepChange(raw: string) {
     const masked = mascaraCEP(raw)
@@ -236,7 +180,36 @@ export function EscritorioForm({
         </p>
       ) : null}
 
-      <div className="space-y-4">
+      <CnpjPrimeiroSection
+        cnpj={form.cnpj}
+        onCnpjChange={(v) => setField('cnpj', v)}
+        onAplicarDados={(dados) => {
+          setForm((f) => ({
+            ...f,
+            nome: dados.nome || f.nome,
+            telefone: dados.telefone || f.telefone,
+            email_intimacao: dados.email || f.email_intimacao,
+            email_comercial: mesmoEmail
+              ? dados.email || f.email_comercial
+              : f.email_comercial || dados.email || '',
+            cep: dados.cep || f.cep,
+            logradouro: dados.logradouro || f.logradouro,
+            numero: dados.numero || f.numero,
+            complemento: dados.complemento || f.complemento,
+            bairro: dados.bairro || f.bairro,
+            cidade: dados.cidade || f.cidade,
+            uf: dados.uf || f.uf,
+          }))
+        }}
+        initiallyExpanded={temDadosEscritorio(form)}
+        submitted={cnpjSubmitted}
+        readOnly={readOnly}
+        isLight={isLight}
+        inputCls={inputCls}
+        inputStyle={inputStyle}
+        labelCls={labelCls}
+        validarRef={cnpjValidarRef}
+      >
         <div ref={(el) => { campoRefs.current.nome = el; fieldRefs.current.nome = el }}>
           <label className={labelCls} style={{ color: muted }}>
             Nome do escritório{' '}
@@ -259,65 +232,39 @@ export function EscritorioForm({
           )}
         </div>
 
-        <div>
-          <label className={labelCls} style={{ color: muted }}>
-            Logo do escritório
-          </label>
-          <div className="flex items-center gap-4">
-            <div
-              className="w-16 h-16 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0"
-              style={{
-                background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)',
-                border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.08)',
-              }}
-            >
-              {form.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={form.logo_url} alt="" className="w-full h-full object-contain" />
-              ) : (
-                <Building2 size={22} color="#D4AF37" />
-              )}
-            </div>
-            {!readOnly && (
-              <div>
-                <input
-                  ref={logoRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => void onLogoChange(e)}
-                />
-                <button
-                  type="button"
-                  onClick={() => logoRef.current?.click()}
-                  disabled={logoUploading}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold"
-                  style={{
-                    border: '1px solid rgba(212,175,55,0.35)',
-                    color: '#D4AF37',
-                  }}
-                >
-                  {logoUploading ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Upload size={14} />
-                  )}
-                  Enviar logo
-                </button>
-                {form.logo_url && (
-                  <button
-                    type="button"
-                    className="block mt-1.5 text-[11px]"
-                    style={{ color: muted }}
-                    onClick={() => setField('logo_url', '')}
-                  >
-                    Remover
-                  </button>
-                )}
-              </div>
+        {showLogo ? (
+          <div>
+            <label className={labelCls} style={{ color: muted }}>
+              Logo do escritório
+            </label>
+            <p className="text-[11px] mb-2" style={{ color: muted }}>
+              Opcional. Arraste, clique ou cole em qualquer lugar do bloco.
+            </p>
+            {officeId && !readOnly ? (
+              <LogoDropField
+                mode="office"
+                supabase={supabaseBrowser}
+                officeId={officeId}
+                value={form.logo_url || null}
+                onChange={(url) => setField('logo_url', url || '')}
+                autoPersist={false}
+                isLight={isLight}
+                compact
+              />
+            ) : form.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={form.logo_url}
+                alt=""
+                className="w-16 h-16 object-contain rounded-xl"
+              />
+            ) : (
+              <p className="text-xs" style={{ color: muted }}>
+                {readOnly ? 'Sem logo.' : 'Salve o escritório para enviar a logo.'}
+              </p>
             )}
           </div>
-        </div>
+        ) : null}
 
         <div>
           <label className={labelCls} style={{ color: muted }}>
@@ -339,38 +286,18 @@ export function EscritorioForm({
           </p>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-4">
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              CNPJ {cnpjBuscando && <Loader2 size={12} className="inline animate-spin ml-1" />}
-            </label>
-            <input
-              className={inputCls}
-              style={inputStyle}
-              value={form.cnpj}
-              disabled={readOnly}
-              placeholder="00.000.000/0000-00"
-              onChange={(e) => void onCnpjChange(e.target.value)}
-            />
-            {cnpjMsg && (
-              <p className="text-[11px] mt-1" style={{ color: '#D4AF37' }}>
-                {cnpjMsg}
-              </p>
-            )}
-          </div>
-          <div>
-            <label className={labelCls} style={{ color: muted }}>
-              OAB da sociedade (opcional)
-            </label>
-            <input
-              className={inputCls}
-              style={inputStyle}
-              value={form.oab_sociedade}
-              disabled={readOnly}
-              placeholder="Ex.: 12345/SP"
-              onChange={(e) => setField('oab_sociedade', e.target.value)}
-            />
-          </div>
+        <div>
+          <label className={labelCls} style={{ color: muted }}>
+            OAB da sociedade (opcional)
+          </label>
+          <input
+            className={inputCls}
+            style={inputStyle}
+            value={form.oab_sociedade}
+            disabled={readOnly}
+            placeholder="Ex.: 12345/SP"
+            onChange={(e) => setField('oab_sociedade', e.target.value)}
+          />
         </div>
 
         <div className="grid md:grid-cols-3 gap-4">
@@ -547,7 +474,7 @@ export function EscritorioForm({
             )}
           </button>
         )}
-      </div>
+      </CnpjPrimeiroSection>
     </GlassCard>
   )
 }

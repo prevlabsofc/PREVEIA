@@ -11,6 +11,7 @@ import {
 } from '@floating-ui/react'
 import { MessageSquare, Shield, ShieldOff, Trash2, User, X } from 'lucide-react'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { formatarNome } from '@/lib/texto'
 
 export type ContactCardMember = {
   id: string
@@ -150,7 +151,7 @@ export function ContactCard({
     <>
       <div className="flex items-start gap-3">
         <AvatarGrande
-          nome={member.name}
+          nome={formatarNome(member.name) || member.name}
           logo={member.logo_url}
           cor={member.roleCor}
           roleNome={member.roleNome || member.cargo}
@@ -159,7 +160,7 @@ export function ContactCard({
         />
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="text-[15px] font-semibold truncate" style={{ color: text }}>
-            {member.name}
+            {formatarNome(member.name) || member.name}
             {isSelf ? ' (você)' : ''}
           </div>
           {member.cargo && (

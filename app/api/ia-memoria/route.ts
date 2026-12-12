@@ -6,6 +6,7 @@
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
+import { isGestaoRole } from '@/lib/escritorio'
 import {
   apagarItemMemoria,
   atualizarItemMemoria,
@@ -15,13 +16,62 @@ import {
   esquecerTudoMemoria,
   listarMemoria,
   carregarPreferenciasMemoria,
+  carregarPreferenciasMemoriaStatus,
   salvarPreferenciasMemoria,
   upsertItemMemoria,
+  type PreferenciasMemoria,
   type TipoMemoria,
 } from '@/lib/ia/memoria'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+async function resolverPodePadraoEscritorio(
+  supabase: Parameters<typeof carregarPermissoesUsuario>[0],
+  userId: string,
+  officeId: string | null,
+): Promise<{
+  pode: boolean
+  isSuperAdmin: boolean
+  isDono: boolean
+}> {
+  if (!officeId) {
+    const { data: me } = await supabase
+      .from('lawyers')
+      .select('is_super_admin')
+      .eq('id', userId)
+      .maybeSingle()
+    return {
+      pode: false,
+      isSuperAdmin: me?.is_super_admin === true,
+      isDono: false,
+    }
+  }
+
+  const [perms, memRes, meRes] = await Promise.all([
+    carregarPermissoesUsuario(supabase, userId, officeId),
+    supabase
+      .from('office_members')
+      .select('role')
+      .eq('office_id', officeId)
+      .eq('lawyer_id', userId)
+      .maybeSingle(),
+    supabase
+      .from('lawyers')
+      .select('is_super_admin')
+      .eq('id', userId)
+      .maybeSingle(),
+  ])
+
+  const isSuperAdmin = meRes.data?.is_super_admin === true
+  const pode =
+    perms.isDono ||
+    Boolean(perms.context?.isSystemCeo) ||
+    isGestaoRole(memRes.data?.role as string) ||
+    isSuperAdmin
+
+  return { pode, isSuperAdmin, isDono: perms.isDono }
+}
 
 export async function GET(req: Request) {
   const contexto = await sessaoComAcesso(req)
@@ -33,29 +83,29 @@ export async function GET(req: Request) {
   const tipoPeca = url.searchParams.get('tipo_peca')
   const beneficio = url.searchParams.get('beneficio')
 
-  const prefs = await carregarPreferenciasMemoria(sessao.supabase, sessao.user.id)
-  const { data, error } = await listarMemoria(sessao.supabase, {
-    tipo: ehTipoMemoria(tipo) ? tipo : null,
-    tipoPeca: tipoPeca || null,
-    beneficio: beneficio || null,
-    limite: 300,
-  })
-  if (error) return Response.json({ error }, { status: 500 })
+  const [{ preferencias, migrationPendente }, listagem, authz] = await Promise.all([
+    carregarPreferenciasMemoriaStatus(sessao.supabase, sessao.user.id),
+    listarMemoria(sessao.supabase, {
+      tipo: ehTipoMemoria(tipo) ? tipo : null,
+      tipoPeca: tipoPeca || null,
+      beneficio: beneficio || null,
+      limite: 300,
+    }),
+    resolverPodePadraoEscritorio(sessao.supabase, sessao.user.id, acesso.officeId),
+  ])
 
-  const perms = await carregarPermissoesUsuario(
-    sessao.supabase,
-    sessao.user.id,
-    acesso.officeId,
-  )
+  if (listagem.error) return Response.json({ error: listagem.error }, { status: 500 })
 
   return Response.json({
-    preferencias: prefs,
-    itens: data.map((it) => ({
+    preferencias,
+    migrationPendente,
+    isSuperAdmin: authz.isSuperAdmin,
+    itens: listagem.data.map((it) => ({
       ...it,
       rotulo: descricaoSimplesItem(it),
       proprio: it.lawyer_id === sessao.user.id,
     })),
-    podeCompartilharEscritorio: Boolean(perms.isDono && acesso.officeId),
+    podeCompartilharEscritorio: Boolean(authz.pode && acesso.officeId),
     officeId: acesso.officeId,
   })
 }
@@ -86,51 +136,93 @@ export async function POST(req: Request) {
     const acao = String(body.acao || 'criar')
 
     if (acao === 'preferencias') {
-      const res = await salvarPreferenciasMemoria(sessao.supabase, sessao.user.id, {
-        ia_aprender: body.ia_aprender,
-        ia_compartilhar_memoria_escritorio: body.ia_compartilhar_memoria_escritorio,
-      })
-      if (!res.ok) {
+      const atuais = await carregarPreferenciasMemoria(sessao.supabase, sessao.user.id)
+      const authz = await resolverPodePadraoEscritorio(
+        sessao.supabase,
+        sessao.user.id,
+        acesso.officeId,
+      )
+
+      const querMudarShare =
+        body.ia_compartilhar_memoria_escritorio !== undefined &&
+        Boolean(body.ia_compartilhar_memoria_escritorio) !==
+          atuais.ia_compartilhar_memoria_escritorio
+
+      if (querMudarShare && !authz.pode) {
         return Response.json(
           {
-            preferencias: await carregarPreferenciasMemoria(
-              sessao.supabase,
-              sessao.user.id,
-            ),
-            warning: res.error || 'migration_pendente',
+            error: 'Só o dono ou administrador pode ativar',
+            preferencias: atuais,
+          },
+          { status: 403 },
+        )
+      }
+
+      const patch: Partial<PreferenciasMemoria> = {}
+      if (body.ia_aprender !== undefined) {
+        patch.ia_aprender = Boolean(body.ia_aprender)
+      }
+      if (
+        body.ia_compartilhar_memoria_escritorio !== undefined &&
+        authz.pode
+      ) {
+        patch.ia_compartilhar_memoria_escritorio = Boolean(
+          body.ia_compartilhar_memoria_escritorio,
+        )
+      }
+
+      const res = await salvarPreferenciasMemoria(
+        sessao.supabase,
+        sessao.user.id,
+        patch,
+      )
+
+      if (!res.ok) {
+        // Mantém o valor enviado pelo cliente na resposta para não resetar a UI.
+        const preferenciasLocais: PreferenciasMemoria = {
+          ia_aprender:
+            patch.ia_aprender !== undefined ? patch.ia_aprender : atuais.ia_aprender,
+          ia_compartilhar_memoria_escritorio:
+            patch.ia_compartilhar_memoria_escritorio !== undefined
+              ? patch.ia_compartilhar_memoria_escritorio
+              : atuais.ia_compartilhar_memoria_escritorio,
+        }
+        return Response.json(
+          {
+            preferencias: preferenciasLocais,
+            migrationPendente: Boolean(res.migrationPendente),
+            isSuperAdmin: authz.isSuperAdmin,
+            warning: res.migrationPendente
+              ? 'migration_pendente'
+              : res.error || 'falha_ao_salvar',
+            error: res.error,
           },
           { status: 200 },
         )
       }
-      // Se ligou compartilhamento geral e é dono, espelha nos itens
-      if (body.ia_compartilhar_memoria_escritorio === true && acesso.officeId) {
-        const perms = await carregarPermissoesUsuario(
-          sessao.supabase,
-          sessao.user.id,
-          acesso.officeId,
-        )
-        if (perms.isDono) {
-          await compartilharTodosComEscritorio(
-            sessao.supabase,
-            sessao.user.id,
-            acesso.officeId,
-            true,
-          )
-        }
-      }
-      if (body.ia_compartilhar_memoria_escritorio === false && acesso.officeId) {
+
+      const shareFinal =
+        patch.ia_compartilhar_memoria_escritorio !== undefined
+          ? patch.ia_compartilhar_memoria_escritorio
+          : atuais.ia_compartilhar_memoria_escritorio
+
+      if (authz.pode && acesso.officeId && querMudarShare) {
         await compartilharTodosComEscritorio(
           sessao.supabase,
           sessao.user.id,
           acesso.officeId,
-          false,
+          shareFinal,
         )
       }
-      const preferencias = await carregarPreferenciasMemoria(
-        sessao.supabase,
-        sessao.user.id,
-      )
-      return Response.json({ preferencias })
+
+      const { preferencias, migrationPendente } =
+        await carregarPreferenciasMemoriaStatus(sessao.supabase, sessao.user.id)
+
+      return Response.json({
+        preferencias,
+        migrationPendente,
+        isSuperAdmin: authz.isSuperAdmin,
+      })
     }
 
     if (acao === 'esquecer_tudo') {
@@ -143,14 +235,14 @@ export async function POST(req: Request) {
       if (!acesso.officeId) {
         return Response.json({ error: 'Sem escritório vinculado.' }, { status: 400 })
       }
-      const perms = await carregarPermissoesUsuario(
+      const authz = await resolverPodePadraoEscritorio(
         sessao.supabase,
         sessao.user.id,
         acesso.officeId,
       )
-      if (!perms.isDono) {
+      if (!authz.pode) {
         return Response.json(
-          { error: 'Só o dono/admin pode definir o padrão do escritório.' },
+          { error: 'Só o dono ou administrador pode ativar' },
           { status: 403 },
         )
       }

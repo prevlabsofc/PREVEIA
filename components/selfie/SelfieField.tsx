@@ -1,35 +1,38 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Camera, FolderOpen, Loader2, Upload } from 'lucide-react'
+import { Camera } from 'lucide-react'
 import { showToast } from '@/lib/ui/toast'
 import { isDispositivoMovel } from '@/lib/selfie/dispositivo'
 import {
   removerSelfieAdvogado,
   salvarSelfieAdvogado,
 } from '@/lib/selfie/upload'
+import { comprimirSelfie } from '@/lib/selfie/comprimir'
+import {
+  isImageFile,
+  recorteCircularCentralizado,
+  SELFIE_INPUT_MAX_BYTES,
+} from '@/lib/media/image-process'
 import { CircularCropModal } from '@/components/selfie/CircularCropModal'
 import { SelfieCaptureModal } from '@/components/selfie/SelfieCaptureModal'
+import { MediaActionButton, MediaDropCard } from '@/components/media/MediaDropCard'
 
 type Props = {
   lawyerId: string
   supabase: SupabaseClient
   value?: string | null
   isLight?: boolean
-  /** Compacto para pop-ups. */
   compact?: boolean
   onChange: (url: string | null) => void
-  /** Se false, só devolve o arquivo processado via onFileReady (sem upload). Default true. */
   autoUpload?: boolean
   onFileReady?: (file: File) => void | Promise<void>
 }
 
 /**
- * Campo de foto de perfil do advogado:
- * Arrastar · Escolher arquivo · Tirar selfie
- * (mobile: câmera frontal; desktop: webcam + crop circular).
- * Logo do escritório NÃO usa este componente.
+ * Foto de perfil: card inteiro solta arquivo, Ctrl+V, clique e "Tirar selfie".
+ * Recorte circular automático ao soltar; [Recortar] para ajustar.
  */
 export function SelfieField({
   lawyerId,
@@ -41,31 +44,91 @@ export function SelfieField({
   autoUpload = true,
   onFileReady,
 }: Props) {
-  const [drag, setDrag] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [cropSrc, setCropSrc] = useState<string | null>(null)
   const [webcamOpen, setWebcamOpen] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const sourceForRecropRef = useRef<string | null>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
 
-  const muted = isLight ? '#6B7280' : '#888'
-  const title = isLight ? '#1E1E1E' : '#fff'
+  const keepSource = useCallback((url: string | null) => {
+    const prev = sourceForRecropRef.current
+    if (prev && prev.startsWith('blob:') && prev !== url) URL.revokeObjectURL(prev)
+    sourceForRecropRef.current = url
+  }, [])
 
-  function abrirArquivoLocal(file: File | undefined | null) {
-    if (!file) return
-    if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) {
-      showToast('Envie uma imagem (JPG, PNG ou WEBP).')
-      return
-    }
-    if (file.size > 12 * 1024 * 1024) {
-      showToast('Arquivo muito grande (máximo 12 MB antes do recorte).')
-      return
-    }
-    const url = URL.createObjectURL(file)
-    setCropSrc(url)
-  }
+  const finalizarArquivo = useCallback(
+    async (file: File) => {
+      if (onFileReady) await onFileReady(file)
 
-  function onTirarSelfie() {
+      if (!autoUpload) {
+        onChange(URL.createObjectURL(file))
+        return
+      }
+
+      if (!lawyerId) {
+        setError('Faça login para salvar a foto.')
+        return
+      }
+
+      setUploading(true)
+      setProgress(25)
+      const tick = window.setInterval(() => {
+        setProgress((p) => (p == null || p >= 90 ? p : p + 10))
+      }, 180)
+      try {
+        const result = await salvarSelfieAdvogado(supabase, lawyerId, file)
+        if ('error' in result) {
+          setError(result.error)
+          return
+        }
+        onChange(result.url)
+        showToast('Foto atualizada', 'ok')
+        setProgress(100)
+      } finally {
+        window.clearInterval(tick)
+        setUploading(false)
+        setProgress(null)
+      }
+    },
+    [autoUpload, lawyerId, onChange, onFileReady, supabase],
+  )
+
+  const acceptFile = useCallback((file: File) => {
+    if (!isImageFile(file) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) {
+      setError('Envie JPG, PNG, WEBP ou HEIC.')
+      return false
+    }
+    if (file.size > SELFIE_INPUT_MAX_BYTES) {
+      setError('Arquivo muito grande (máximo 10 MB).')
+      return false
+    }
+    setError(null)
+    return true
+  }, [])
+
+  const handleFile = useCallback(
+    async (file: File) => {
+      setError(null)
+      setUploading(true)
+      setProgress(12)
+      try {
+        keepSource(URL.createObjectURL(file))
+        const cropped = await recorteCircularCentralizado(file)
+        const comprimido = await comprimirSelfie(cropped, { nome: 'selfie' })
+        await finalizarArquivo(comprimido)
+      } catch {
+        setError('Não foi possível ler a imagem. Tente JPG ou PNG.')
+        setUploading(false)
+        setProgress(null)
+      }
+    },
+    [finalizarArquivo, keepSource],
+  )
+
+  function onTirarSelfie(e?: React.MouseEvent) {
+    e?.stopPropagation()
     if (isDispositivoMovel()) {
       cameraRef.current?.click()
       return
@@ -73,103 +136,58 @@ export function SelfieField({
     setWebcamOpen(true)
   }
 
-  async function finalizarArquivo(file: File) {
-    if (cropSrc?.startsWith('blob:')) URL.revokeObjectURL(cropSrc)
-    setCropSrc(null)
-
-    if (onFileReady) await onFileReady(file)
-
-    if (!autoUpload) {
-      const local = URL.createObjectURL(file)
-      onChange(local)
-      return
-    }
-
-    if (!lawyerId) {
-      showToast('Faça login para salvar a selfie.')
-      return
-    }
-
-    setUploading(true)
-    const result = await salvarSelfieAdvogado(supabase, lawyerId, file)
-    setUploading(false)
-    if ('error' in result) {
-      showToast('Erro ao enviar selfie: ' + result.error)
-      return
-    }
-    onChange(result.url)
-  }
-
   async function remover() {
     if (!confirm('Remover a foto de perfil?')) return
     setUploading(true)
+    setError(null)
     const res = await removerSelfieAdvogado(supabase, lawyerId, value)
     setUploading(false)
     if (res.error) {
-      showToast('Erro ao remover: ' + res.error)
+      setError(res.error)
       return
     }
+    keepSource(null)
     onChange(null)
+    showToast('Foto removida', 'ok')
+  }
+
+  function abrirRecorte() {
+    const src = sourceForRecropRef.current || value
+    if (src) setCropSrc(src)
   }
 
   return (
-    <div className="space-y-3">
-      <div
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDrag(true)
-        }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault()
-          setDrag(false)
-          abrirArquivoLocal(e.dataTransfer.files?.[0])
-        }}
-        className="flex flex-col items-center justify-center rounded-2xl transition-all"
-        style={{
-          border: `1px dashed ${drag ? 'rgba(212,175,55,0.7)' : 'rgba(212,175,55,0.3)'}`,
-          background: drag ? 'rgba(212,175,55,0.08)' : 'rgba(212,175,55,0.03)',
-          minHeight: compact ? 120 : 140,
-          padding: compact ? 12 : 16,
-        }}
-      >
-        {value ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={value}
-            alt="Foto de perfil"
-            className="rounded-full object-cover mb-3"
-            style={{ width: compact ? 72 : 96, height: compact ? 72 : 96 }}
-          />
-        ) : (
-          <Upload size={compact ? 20 : 22} color="rgba(212,175,55,0.45)" className="mb-2" />
-        )}
-
-        <p className="text-xs mb-3 text-center" style={{ color: muted }}>
-          {uploading
-            ? 'Enviando…'
-            : 'Arraste uma foto ou use uma das opções abaixo'}
-        </p>
-
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors"
-            style={{
-              color: title,
-              border: '1px solid rgba(212,175,55,0.35)',
-              background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
-            }}
-          >
-            {uploading ? (
-              <Loader2 size={13} className="animate-spin" />
-            ) : (
-              <FolderOpen size={13} color="#D4AF37" />
-            )}
-            Escolher arquivo
-          </button>
+    <div className="space-y-2">
+      <MediaDropCard
+        labelSoltar="Solte para enviar a foto"
+        hint="JPG, PNG, WEBP ou HEIC · até 10 MB · recorte circular automático"
+        acceptAttr="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
+        acceptFile={acceptFile}
+        onFile={handleFile}
+        previewUrl={value}
+        previewAlt="Foto de perfil"
+        circularPreview
+        uploading={uploading}
+        progress={progress}
+        error={error}
+        isLight={isLight}
+        compact={compact}
+        actions={(open) =>
+          value ? (
+            <>
+              <MediaActionButton disabled={uploading} onClick={open}>
+                Trocar
+              </MediaActionButton>
+              <MediaActionButton disabled={uploading} onClick={abrirRecorte}>
+                Recortar
+              </MediaActionButton>
+              <MediaActionButton danger disabled={uploading} onClick={() => void remover()}>
+                Remover
+              </MediaActionButton>
+            </>
+          ) : null
+        }
+        footer={
           <button
             type="button"
             disabled={uploading}
@@ -178,45 +196,21 @@ export function SelfieField({
           >
             <Camera size={13} /> Tirar selfie
           </button>
-        </div>
+        }
+      />
 
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            abrirArquivoLocal(f)
-          }}
-        />
-        {/* Mobile: câmera frontal nativa */}
-        <input
-          ref={cameraRef}
-          type="file"
-          accept="image/*"
-          capture="user"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            abrirArquivoLocal(f)
-          }}
-        />
-      </div>
-
-      {value ? (
-        <button
-          type="button"
-          className="text-xs"
-          style={{ color: muted }}
-          disabled={uploading}
-          onClick={() => void remover()}
-        >
-          Remover foto
-        </button>
-      ) : null}
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="user"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f && acceptFile(f)) void handleFile(f)
+        }}
+      />
 
       <SelfieCaptureModal
         open={webcamOpen}
@@ -224,6 +218,7 @@ export function SelfieField({
         onCancel={() => setWebcamOpen(false)}
         onCaptured={(src) => {
           setWebcamOpen(false)
+          keepSource(src)
           setCropSrc(src)
         }}
       />
@@ -233,11 +228,11 @@ export function SelfieField({
           open={Boolean(cropSrc)}
           imageSrc={cropSrc}
           isLight={isLight}
-          onCancel={() => {
-            if (cropSrc.startsWith('blob:')) URL.revokeObjectURL(cropSrc)
+          onCancel={() => setCropSrc(null)}
+          onConfirm={async (file) => {
             setCropSrc(null)
+            await finalizarArquivo(file)
           }}
-          onConfirm={(file) => void finalizarArquivo(file)}
         />
       ) : null}
     </div>

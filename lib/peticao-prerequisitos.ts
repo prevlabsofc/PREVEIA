@@ -245,8 +245,8 @@ export function montarFormPrerequisitos(opts: {
     nome_escritorio: str(office?.nome || lawyer.office_name),
     atuo_sem_sociedade: isTipoAutonomo(office, lawyer.atuo_sem_sociedade === true),
     selfie_url: str(lawyer.selfie_url),
-    // Prioridade na petição: lawyers.logo_url → offices.logo_url
-    logo_url: str(lawyer.logo_url || office?.logo_url),
+    // Prioridade: offices.logo_url → lawyers.logo_url → (UI/Marple)
+    logo_url: str(office?.logo_url || lawyer.logo_url),
     telefone: str(office?.telefone || lawyer.whatsapp || lawyer.phone),
     cnpj: str(office?.cnpj),
     oab_sociedade: str(office?.oab_sociedade),
