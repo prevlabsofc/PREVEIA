@@ -94,9 +94,15 @@ export async function requireSuperAdmin(
 }
 
 /**
- * Após login: super admin escolhe painel em /escolha; demais vão à IA Geral.
+ * Após login: super admin → /escolha; onboarding pendente → chat 1º uso; senão /dashboard.
  * Nunca retorna `/admin` — admin só após escolha explícita do super admin.
+ * Prefira `resolvePostLoginPath` quando houver `?next=` ou `onboarding_done`.
  */
-export function postLoginPath(lawyer: SuperAdminFields): '/escolha' | '/ia' {
-  return isSuperAdmin(lawyer) ? '/escolha' : '/ia'
+export function postLoginPath(
+  lawyer: SuperAdminFields & { onboarding_done?: boolean | null },
+): string {
+  // Import dinâmico evitado: espelha resolvePostLoginPath sem next.
+  if (isSuperAdmin(lawyer)) return '/escolha'
+  if (lawyer?.onboarding_done === false) return '/onboarding'
+  return '/dashboard'
 }

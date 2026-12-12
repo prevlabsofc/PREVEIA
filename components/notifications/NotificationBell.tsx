@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClientComponentClient } from '@/lib/supabase/client'
-import { useChannel } from '@/lib/realtime/useChannel'
-import { subscribeBrowserAuth } from '@/lib/auth/browser-auth'
+import { useNotificationsChannel } from '@/lib/realtime/useChannel'
+import { useAuth } from '@/components/auth/AuthProvider'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
@@ -102,7 +102,8 @@ export function NotificationBell({
 }: Props) {
   const router = useRouter()
   const supabase = createClientComponentClient()
-  const [userId, setUserId] = useState<string | null>(null)
+  const { user, ready: authReady } = useAuth()
+  const userId = authReady ? user?.id ?? null : null
   const [items, setItems] = useState<NotificationRow[]>([])
   const [unread, setUnread] = useState(0)
   const [aba, setAba] = useState<NotifAba>('todas')
@@ -195,12 +196,6 @@ export function NotificationBell({
     },
     [aba, enrichAtores]
   )
-
-  useEffect(() => {
-    return subscribeBrowserAuth((user) => {
-      setUserId(user?.id ?? null)
-    })
-  }, [])
 
   useEffect(() => {
     void fetchUnread()
@@ -317,8 +312,8 @@ export function NotificationBell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, open])
 
-  useChannel(
-    userId ? `notifications_bell_${userId}` : null,
+  useNotificationsChannel(
+    userId,
     (channel) =>
       channel.on(
         'postgres_changes',

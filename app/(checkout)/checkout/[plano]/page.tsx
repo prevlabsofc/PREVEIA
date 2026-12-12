@@ -48,6 +48,7 @@ import {
   FORM_ERROR_MSG,
   useSubmitValidation,
 } from '@/lib/ui/form-validation'
+import type { Database } from '@/lib/supabase/database.types'
 
 /** Tokens Marple (Hotmart orange → gold) */
 const GOLD = '#D9A21B'
@@ -59,7 +60,7 @@ const BG = '#FBF7EE'
 const CARD = '#FFFFFF'
 const FIELD_H = 44
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )

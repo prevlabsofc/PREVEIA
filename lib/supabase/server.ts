@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
-import { createServerClient } from "@supabase/auth-helpers-nextjs";
+import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
 
 /**
  * Server-side Supabase client for use in Server Components, Server Actions
@@ -13,7 +14,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * In Next.js 16, `cookies()` from `next/headers` is async, so this helper
  * is async as well.
  */
-export async function createServerComponentClient(): Promise<SupabaseClient> {
+export async function createServerComponentClient(): Promise<
+  SupabaseClient<Database>
+> {
   const cookieStore = await cookies();
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -25,7 +28,7 @@ export async function createServerComponentClient(): Promise<SupabaseClient> {
     );
   }
 
-  return createServerClient(url, anonKey, {
+  return createServerClient<Database>(url, anonKey, {
     cookies: {
       getAll() {
         return cookieStore.getAll();

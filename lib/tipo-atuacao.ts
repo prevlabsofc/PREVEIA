@@ -4,9 +4,11 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { logoEscritorioUsuario, type TipoAtuacao } from '@/lib/escritorio'
+import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 
 export async function aplicarTipoAtuacao(
-  supabase: SupabaseClient,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, 'public', any>,
   opts: {
     officeId: string
     lawyerId: string
@@ -54,17 +56,8 @@ export async function aplicarTipoAtuacao(
     }
   }
 
-  let { error } = await supabase.from('offices').update(patch).eq('id', officeId)
-  if (error && /tipo_atuacao|onboarding_escritorio_concluido/i.test(error.message || '')) {
-    const {
-      tipo_atuacao: _t,
-      onboarding_escritorio_concluido: _o,
-      ...legacy
-    } = patch
-    const retry = await supabase.from('offices').update(legacy).eq('id', officeId)
-    error = retry.error
-  }
-  if (error) return { error: error.message }
+  const { error } = await salvarEscritorioRpc(supabase, patch)
+  if (error) return { error }
 
   const lawyerPatch: Record<string, unknown> = {
     atuo_sem_sociedade: tipo === 'autonomo',
@@ -84,14 +77,15 @@ export async function aplicarTipoAtuacao(
   if (upd.error && /atuo_sem_sociedade/i.test(upd.error.message || '')) {
     delete lawyerPatch.atuo_sem_sociedade
     const retry = await supabase.from('lawyers').update(lawyerPatch).eq('id', lawyerId)
-    return { error: retry.error?.message || null }
+    return { error: retry.error ? 'Não foi possível atualizar seus dados.' : null }
   }
-  return { error: upd.error?.message || null }
+  return { error: upd.error ? 'Não foi possível atualizar seus dados.' : null }
 }
 
 /** Conta membros ativos além do próprio usuário (para bloquear troca → autônomo). */
 export async function contarOutrosMembrosAtivos(
-  supabase: SupabaseClient,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, 'public', any>,
   officeId: string,
   meId: string,
 ): Promise<number> {

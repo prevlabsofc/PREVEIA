@@ -16,8 +16,9 @@ import {
 } from '@/lib/modelos-pessoais/client'
 import { CLIENTS_SELECT_SAFE } from '@/lib/clients-schema'
 import type { IaToolCard } from '@/lib/ia-message'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -142,8 +143,8 @@ export function PreencherModeloPessoalCard({
           .eq('id', c.id)
           .maybeSingle()
         if (data) {
-          const row = data as Record<string, unknown>
-          const nasc = String(row.data_nascimento || row.birth_date || '')
+          const row = data as unknown as Record<string, unknown>
+          const nasc = String(row.birth_date || row.birth_date || '')
           const nascBr = nasc
             ? nasc.slice(0, 10).split('-').reverse().join('/')
             : ''
@@ -161,7 +162,7 @@ export function PreencherModeloPessoalCard({
             telefone: String(row.phone || row.whatsapp || ''),
             email_cliente: String(row.email || ''),
             profissao: String(row.profession || ''),
-            data_nascimento: nascBr,
+            birth_date: nascBr,
           }
           mapa = {}
           for (const v of campos) {

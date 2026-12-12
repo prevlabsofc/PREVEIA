@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       await supabaseAdmin
         .from('office_invites')
         .update({ status: 'expirado' })
-        .eq('id', invite.id)
+        .eq('code', invite.code)
       return Response.json({ valido: false, motivo: 'expirado' })
     }
 

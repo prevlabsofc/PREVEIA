@@ -1,6 +1,7 @@
 import { createClient, type User } from '@supabase/supabase-js'
 import { createServerComponentClient } from '@/lib/supabase/server'
 import { requireSuperAdmin, resolveIsSuperAdmin } from '@/lib/auth/super-admin'
+import type { Database } from '@/lib/supabase/database.types'
 
 /**
  * Gate para Route Handlers: cookies (SSR) OU Authorization Bearer.
@@ -39,7 +40,7 @@ export async function requireSuperAdminRequest(
     }
   }
 
-  const supabase = createClient(url, anon, {
+  const supabase = createClient<Database>(url, anon, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   })

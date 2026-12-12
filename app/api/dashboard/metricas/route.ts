@@ -27,11 +27,11 @@ async function resolverOfficeIds(
     .select('office_id, role')
     .eq('lawyer_id', userId)
 
-  const memList = memberships || []
-  const directIds = memList.map((m: { office_id: string }) => m.office_id as string)
+  const memList = (memberships || []) as { office_id: string; role: string | null }[]
+  const directIds = memList.map((m) => m.office_id)
   const matrizIds = memList
-    .filter((m: { role: string }) => isGestaoRole(m.role as string))
-    .map((m: { office_id: string }) => m.office_id as string)
+    .filter((m) => isGestaoRole(m.role || ''))
+    .map((m) => m.office_id)
 
   let childIds: string[] = []
   if (matrizIds.length > 0) {

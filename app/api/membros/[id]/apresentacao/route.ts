@@ -239,11 +239,11 @@ export async function GET(req: Request, ctx: RouteContext<'/api/membros/[id]/apr
       dayEnd.setHours(23, 59, 59, 999)
       const labelD = dayStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
       const p = peticoesDocs.filter((d) => {
-        const c = new Date(d.created_at)
+        const c = new Date(d.created_at || 0)
         return c >= dayStart && c <= dayEnd
       }).length
       const ta = allTasks.filter((t) => {
-        const c = new Date(t.created_at)
+        const c = new Date(t.created_at || 0)
         return c >= dayStart && c <= dayEnd
       }).length
       producaoPorPeriodo.push({ label: labelD, peticoes: p, tarefas: ta })
@@ -258,11 +258,11 @@ export async function GET(req: Request, ctx: RouteContext<'/api/membros/[id]/apr
       weekEnd.setHours(23, 59, 59, 999)
       const labelW = weekStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
       const p = peticoesDocs.filter((d) => {
-        const c = new Date(d.created_at)
+        const c = new Date(d.created_at || 0)
         return c >= weekStart && c <= weekEnd
       }).length
       const ta = allTasks.filter((t) => {
-        const c = new Date(t.created_at)
+        const c = new Date(t.created_at || 0)
         return c >= weekStart && c <= weekEnd
       }).length
       producaoPorPeriodo.push({ label: labelW, peticoes: p, tarefas: ta })
@@ -297,16 +297,16 @@ export async function GET(req: Request, ctx: RouteContext<'/api/membros/[id]/apr
   const atividades: Ativ[] = []
   for (const d of peticoesDocs) {
     const tipo = AGENTE_NOME.get(String(d.agent_type || '')) || String(d.agent_type || 'petição')
-    atividades.push({ em: d.created_at, texto: `Gerou petição de ${tipo}`, tipo: 'peticao' })
+    atividades.push({ em: d.created_at || '', texto: `Gerou petição de ${tipo}`, tipo: 'peticao' })
   }
   for (const t of concluidas) {
     const tipo = isTaskTipo(t.tipo_tarefa)
       ? TIPO_TAREFA_ROTULO[t.tipo_tarefa as TaskTipo]
       : 'tarefa'
-    atividades.push({ em: t.concluida_em || t.created_at, texto: `Concluiu ${tipo}`, tipo: 'tarefa' })
+    atividades.push({ em: t.concluida_em || t.created_at || '', texto: `Concluiu ${tipo}`, tipo: 'tarefa' })
   }
   for (const c of contracts) {
-    atividades.push({ em: c.created_at, texto: 'Gerou contrato/procuração', tipo: 'contrato' })
+    atividades.push({ em: c.created_at || '', texto: 'Gerou contrato/procuração', tipo: 'contrato' })
   }
   atividades.sort((a, b) => new Date(b.em).getTime() - new Date(a.em).getTime())
 

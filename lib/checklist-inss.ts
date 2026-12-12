@@ -158,7 +158,7 @@ export type DocChecklist = {
   form_data?: Record<string, unknown> | null
   /** Nome original do arquivo, se houver. */
   file_name?: string | null
-  /** true se a imagem foi salva com aviso de baixa qualidade. */
+  /** true se form_data.qualidade_pendente (coluna de banco NÃO existe em produção). */
   qualidade_pendente?: boolean | null
 }
 
@@ -169,7 +169,6 @@ export function metaDocs(
     type?: string | null
     agent_type?: string | null
     form_data?: Record<string, unknown> | null
-    qualidade_pendente?: boolean | null
   }>
 ): DocChecklist[] {
   return (docs || []).map((d) => {
@@ -180,9 +179,7 @@ export function metaDocs(
         : fd && typeof fd.fileName === 'string'
           ? fd.fileName
           : null
-    const qualidade =
-      Boolean(d.qualidade_pendente) ||
-      Boolean(fd && fd.qualidade_pendente === true)
+    const qualidade = Boolean(fd && fd.qualidade_pendente === true)
     return {
       title: d.title,
       type: d.type,

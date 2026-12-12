@@ -39,7 +39,6 @@ import {
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { podeAcessarFinanceiro } from '@/lib/permissions/financeiro'
 import { carregarPermissoesUsuario, type CanContext } from '@/lib/permissions/office-roles'
-import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { SupportChat } from '@/components/SupportChat'
 import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
@@ -51,11 +50,16 @@ import {
   normalizarConfig,
   type ModulosAtivos,
 } from '@/lib/modulos-escritorio'
-import { ensureLawyerProfileForOAuth } from '@/lib/auth/google-oauth'
 import { getIsSuperAdmin } from '@/lib/auth/super-admin'
+import { AuthProvider } from '@/components/providers/AuthProvider'
+import {
+  ProfileProvider,
+  useProfile,
+} from '@/components/providers/ProfileProvider'
 import { TourProvider } from '@/components/tutorial/TourProvider'
-import { OfficeProvider } from '@/components/office/OfficeProvider'
-import { CadastroIncompletoProvider } from '@/components/cadastro/CadastroIncompletoProvider'
+import { OfficeProvider, useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
+import { CadastroIncompletoProvider, useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { QueryProvider } from '@/components/providers/QueryProvider'
 import { TopNavLinks } from '@/components/layout/TopNavLinks'
 import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
@@ -64,7 +68,6 @@ import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
-import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import {
   buildCadastroNotice,
   buildLegalNotice,
@@ -74,6 +77,7 @@ import {
   marcarLegalNoticeVisto,
   type SystemNotice,
 } from '@/lib/system-notices'
+import type { SessionLawyer } from '@/lib/perfil/session-lawyer-select'
 import {
   dispatchNovaConversaIa,
   hasBlockingOverlay,
@@ -96,29 +100,7 @@ import {
   type ThemePreference,
 } from '@/lib/theme-preference'
 
-interface Lawyer {
-  id: string
-  name: string
-  email: string
-  oab_number: string
-  oab_uf: string
-  plan: string
-  role: string
-  is_super_admin?: boolean | null
-  trial_expires_at: string
-  docs_limit: number
-  docs_trial_used: number
-  logo_url?: string
-  selfie_url?: string | null
-  office_id?: string | null
-  office_role?: string | null
-  cargo?: string | null
-  tutorial_concluido?: boolean | null
-  tutorial_passo?: number | null
-  tutorial_minis?: unknown
-  atuo_sem_sociedade?: boolean | null
-  theme_preference?: string | null
-}
+type Lawyer = SessionLawyer
 
 // Recorta um trecho do conteúdo em torno do termo buscado, para mostrar
 // por que um documento apareceu no resultado da busca.
@@ -132,10 +114,34 @@ function trechoComTermo(conteudo: string | null | undefined, termo: string) {
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <QueryProvider>
+        <ProfileProvider>
+          <OfficeProvider>
+            <CadastroIncompletoProvider>
+              <DashboardLayoutInner>{children}</DashboardLayoutInner>
+            </CadastroIncompletoProvider>
+          </OfficeProvider>
+        </ProfileProvider>
+      </QueryProvider>
+    </AuthProvider>
+  )
+}
+
+function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const [lawyer, setLawyer] = useState<Lawyer | null>(null)
-  const [loading, setLoading] = useState(true)
+  const {
+    lawyer,
+    loading: profileLoading,
+    patchLawyer,
+    ready: profileReady,
+  } = useProfile()
+  const officeScope = useOfficeScopeOptional()
+  const { progresso: progressoCadastro } = useCadastroIncompleto()
+  const loading = profileLoading || !profileReady
+  const [bootDone, setBootDone] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showNotif, setShowNotif] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
@@ -160,7 +166,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     limite: number
     ilimitado: boolean
   } | null>(null)
-  const [progressoCadastro, setProgressoCadastro] = useState<ProgressoCadastro | null>(null)
   const [systemNotices, setSystemNotices] = useState<SystemNotice[]>([])
   const [supportOpen, setSupportOpen] = useState(false)
   const { tarefasAbertas, chatNaoLidas } = useMobileNavBadges()
@@ -225,73 +230,39 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => mq.removeEventListener('change', onChange)
   }, [themePref])
 
+  // Boot leve: perfil vem do ProfileProvider (1×). Só onboarding + notices.
   useEffect(() => {
-    async function init() {
-      // Após OAuth Google, o cliente troca o ?code= pela sessão (PKCE).
-      const { data: { session } } = await supabase.auth.getSession()
-      let user = session?.user ?? null
-      if (!user) {
-        const { data: { user: u } } = await supabase.auth.getUser()
-        user = u
-      }
-      if (!user) { router.push('/login'); return }
+    if (!profileReady) return
+    if (!lawyer) {
+      setBootDone(true)
+      router.push('/login')
+      return
+    }
 
-      const { lawyer } = await ensureLawyerProfileForOAuth(supabase, user)
-      if (!lawyer) { router.push('/login'); return }
-
-      // Sincroniza email confirmado (auth) → tabela lawyers após troca de email
-      if (user.email && user.email !== lawyer.email) {
-        await supabase.from('lawyers').update({ email: user.email }).eq('id', user.id)
-        lawyer.email = user.email
-      }
-
-      // super_admin pode usar /dashboard normalmente; /admin e /escolha ficam separados
-      setLawyer(lawyer as Lawyer)
-
+    let cancelled = false
+    async function boot() {
       const fromProfile = normalizeThemePreference(
-        (lawyer as Lawyer).theme_preference ?? readStoredThemePreference(),
+        lawyer!.theme_preference ?? readStoredThemePreference(),
       )
-      // Perfil vence se tiver valor; senão mantém localStorage / system
-      if ((lawyer as Lawyer).theme_preference) {
+      if (lawyer!.theme_preference) {
         setThemePref(fromProfile)
         writeStoredThemePreference(fromProfile)
         applyThemePreference(fromProfile)
       }
 
       try {
-        let office: Record<string, unknown> | null = null
-        const officeId = (lawyer as Lawyer).office_id
-        if (officeId) {
-          const { data: of } = await supabase.from('offices').select('*').eq('id', officeId).maybeSingle()
-          office = (of as Record<string, unknown>) || null
-        }
+        if (cancelled) return
 
-        // Dono com etapa "Como você atua?" pendente → onboarding (convidados não entram).
-        // Só redireciona quando a flag é explicitamente false (após migration + create).
-        const precisaOnboardingAtuacao =
-          Boolean((lawyer as Record<string, unknown>)._needs_onboarding_atuacao) ||
-          (office &&
-            office.owner_id === user.id &&
-            office.onboarding_escritorio_concluido === false)
-        if (precisaOnboardingAtuacao) {
+        // Coluna onboarding_escritorio_concluido pode não existir — usa flag do perfil.
+        if (Boolean(lawyer!._needs_onboarding_atuacao)) {
           router.replace('/onboarding')
           return
         }
 
-        const { data: oabs } = await supabase
-          .from('lawyer_oabs')
-          .select('numero, uf, is_principal, tipo')
-          .eq('lawyer_id', user.id)
-        const prog = calcularProgressoCadastro({
-          lawyer: lawyer as Record<string, unknown>,
-          office,
-          oabs: oabs || [],
-        })
-        setProgressoCadastro(prog)
-
         const notices: SystemNotice[] = []
         if (legalNoticePendente()) notices.push(buildLegalNotice())
-        if (!prog.completo && !cadastroNoticeDismissed(user.id)) {
+        const prog = progressoCadastro
+        if (prog && !prog.completo && !cadastroNoticeDismissed(lawyer!.id)) {
           notices.push(
             buildCadastroNotice(
               prog.pendentes.map((p) => p.label),
@@ -301,33 +272,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }
         setSystemNotices(notices)
       } catch {
-        /* avisos de sistema são best-effort */
+        /* avisos best-effort */
+      } finally {
+        if (!cancelled) setBootDone(true)
       }
-
-      setLoading(false)
     }
 
-    init()
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
-        const { lawyer } = await ensureLawyerProfileForOAuth(supabase, session.user)
-        if (lawyer) {
-          if (session.user.email && session.user.email !== lawyer.email) {
-            await supabase.from('lawyers').update({ email: session.user.email }).eq('id', session.user.id)
-            lawyer.email = session.user.email
-          }
-          setLawyer(lawyer as Lawyer)
-          setLoading(false)
-        }
-      }
-      if (event === 'SIGNED_OUT') {
-        router.push('/login')
-      }
-    })
-
-    return () => subscription.unsubscribe()
-  }, [])
+    void boot()
+    return () => {
+      cancelled = true
+    }
+  }, [profileReady, lawyer?.id, lawyer?.office_id, progressoCadastro, router, supabase])
 
   useEffect(() => {
     async function loadPerms() {
@@ -355,23 +310,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         setModulosCarregados(true)
         return
       }
-      let targetId = lawyer.id
-      if (lawyer.office_id) {
-        const { data: owner } = await supabase
-          .from('lawyers')
-          .select('id')
-          .eq('office_id', lawyer.office_id)
-          .eq('office_role', 'owner')
-          .maybeSingle()
-        if (owner?.id) targetId = owner.id
-        else targetId = lawyer.office_id
+      // Fallback: módulos do próprio perfil em cache (sem SELECT lawyers extra).
+      if (lawyer.modulos_ativos != null) {
+        setModulosAtivos(normalizarConfig(lawyer.modulos_ativos))
+        setModulosCarregados(true)
+        return
       }
-      const { data } = await supabase
-        .from('lawyers')
-        .select('modulos_ativos')
-        .eq('id', targetId)
-        .maybeSingle()
-      setModulosAtivos(normalizarConfig(data?.modulos_ativos ?? null))
+      setModulosAtivos(normalizarConfig(null))
       setModulosCarregados(true)
     }
     loadModulos()
@@ -506,14 +451,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setCategoriaTop(undefined)
       return
     }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) return
-    // Mesmo escopo de escritório usado em /documentos: busca também os
-    // documentos dos colegas do mesmo escritório, nunca de outros escritórios.
-    const membros = await carregarMembrosEscritorio(supabase, user.id)
-    const memberIds = membros.map((m) => m.id)
+    if (!lawyer?.id) return
+    // Membros via OfficeProvider — sem SELECT office_members na busca.
+    let memberIds = officeScope?.memberIdsOfScope?.length
+      ? officeScope.memberIdsOfScope
+      : null
+    if (!memberIds?.length && officeScope?.loadMemberIdsOfScope) {
+      memberIds = await officeScope.loadMemberIdsOfScope()
+    }
+    if (!memberIds?.length) memberIds = [lawyer.id]
     const [docsTitulo, docsConteudo, clients, juris] = await Promise.all([
       supabase
         .from('documents')
@@ -532,7 +478,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       supabase
         .from('clients')
         .select('id, name, status')
-        .eq('lawyer_id', user.id)
+        .eq('lawyer_id', lawyer.id)
         .ilike('name', `%${term}%`)
         .limit(4),
       supabase
@@ -586,7 +532,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     setSearchResults(results)
   }
 
-  if (loading)
+  if (loading || !bootDone)
     return (
       <div
         className="min-h-screen flex items-center justify-center"
@@ -740,15 +686,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const mainMarginLg = sidebarCollapsed ? 'lg:ml-[5.5rem]' : 'lg:ml-64'
 
   return (
-    <OfficeProvider>
-    <CadastroIncompletoProvider>
     <TourProvider
       isLight={isLight}
       lawyer={lawyer}
       loading={loading}
-      onLawyerPatch={(patch) => {
-        setLawyer((prev) => (prev ? { ...prev, ...patch } : prev))
-      }}
+      onLawyerPatch={patchLawyer}
     >
     <PeticaoGateProvider>
     <MembroPerfilProvider>
@@ -1174,7 +1116,5 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     </MembroPerfilProvider>
     </PeticaoGateProvider>
     </TourProvider>
-    </CadastroIncompletoProvider>
-    </OfficeProvider>
   )
 }

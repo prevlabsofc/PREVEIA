@@ -10,7 +10,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
 import {
   CHECKLIST_ANEXO_AGENT_TYPE,
   TIPOS_BENEFICIO_CHECKLIST,
@@ -33,10 +33,7 @@ import { FileDropZone } from '@/components/anexos/FileDropZone'
 import { ACCEPT_ATTR } from '@/lib/anexos/types'
 import { filtrarArquivosValidos } from '@/lib/anexos/validate'
 
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-)
+const supabase = createClientComponentClient()
 
 type PendenteQualidade = {
   file: File
@@ -145,7 +142,9 @@ export function ResumoDocumentosCliente({
       qualidade_pendente: qualidadePendente,
     }
 
-    const row: Record<string, unknown> = {
+    // qualidade_pendente / mime_type / file_url NÃO existem como colunas em produção —
+    // o flag de qualidade fica só em form_data.
+    const row = {
       lawyer_id: userId,
       client_id: clientId,
       client_name: clientName || null,
@@ -153,31 +152,14 @@ export function ResumoDocumentosCliente({
       title: titulo,
       content: `Anexo de checklist: ${file.name}`,
       status: 'uploaded',
-      qualidade_pendente: qualidadePendente,
-      mime_type: file.type || null,
       form_data: formData,
     }
 
-    let { data, error } = await supabase
+    const { data, error } = await supabase
       .from('documents')
       .insert(row)
-      .select('id, title, agent_type, form_data, status, created_at, qualidade_pendente')
+      .select('id, title, agent_type, form_data, status, created_at')
       .single()
-
-    // Migração ainda não aplicada: grava só form_data.
-    if (error && /qualidade_pendente|mime_type|file_url/i.test(error.message)) {
-      const fallback = { ...row }
-      delete fallback.qualidade_pendente
-      delete fallback.mime_type
-      delete fallback.file_url
-      const retry = await supabase
-        .from('documents')
-        .insert(fallback)
-        .select('id, title, agent_type, form_data, status, created_at')
-        .single()
-      data = retry.data as typeof data
-      error = retry.error
-    }
 
     if (error) {
       setErro(`Falha ao registrar "${file.name}". ${error.message}`)
@@ -444,9 +426,7 @@ export function ResumoDocumentosCliente({
                       d.title === item
                     )
                   })
-                  const qualidade =
-                    Boolean(docMatch?.qualidade_pendente) ||
-                    Boolean(docMatch?.form_data?.qualidade_pendente)
+                  const qualidade = Boolean(docMatch?.form_data?.qualidade_pendente)
                   return (
                     <li
                       key={item}

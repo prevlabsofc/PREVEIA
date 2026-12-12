@@ -9,7 +9,7 @@ import { GlassCard } from '@/components/GlassCard'
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
 import { logAudit } from '@/lib/audit'
 import { MSG_CREDENCIAIS, mensagemErroAuth } from '@/lib/auth/auth-errors'
-import { postLoginPath } from '@/lib/auth/super-admin'
+import { resolvePostLoginPath } from '@/lib/auth/post-login'
 import { clearPanelPreference } from '@/lib/auth/panel-preference'
 
 export default function LoginPage() {
@@ -20,6 +20,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [isLight, setIsLight] = useState(false)
+  const [nextPath, setNextPath] = useState<string | undefined>(undefined)
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -31,6 +32,8 @@ export default function LoginPage() {
   useEffect(() => {
     // Erros retornados pelo redirect OAuth (provider desabilitado, acesso negado, etc.)
     const params = new URLSearchParams(window.location.search)
+    const n = params.get('next')
+    if (n && n.startsWith('/') && !n.startsWith('//')) setNextPath(n)
     const oauthErr = params.get('error_description') || params.get('error')
     if (oauthErr) {
       const decoded = decodeURIComponent(oauthErr.replace(/\+/g, ' '))
@@ -71,8 +74,9 @@ export default function LoginPage() {
     await logAudit('LOGIN', 'auth', { email: email.trim() })
     // Novo login: limpa preferência anterior para o seletor /escolha funcionar de novo.
     clearPanelPreference()
-    // Super admin → /escolha. Demais → /ia — nunca /admin.
-    window.location.href = postLoginPath(lawyer)
+    const nextParam = new URLSearchParams(window.location.search).get('next')
+    // ?next= interno respeitado; senão /dashboard (ou chat 1º uso se onboarding_done=false).
+    window.location.href = resolvePostLoginPath({ lawyer, next: nextParam })
   }
 
   const title = isLight ? '#18213A' : '#F5F0E6'
@@ -225,6 +229,7 @@ export default function LoginPage() {
             supabase={supabase}
             onError={setError}
             isLight={isLight}
+            next={nextPath}
           />
 
           <AnimatePresence>

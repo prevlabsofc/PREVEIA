@@ -10,10 +10,12 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
 import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { useProfile } from '@/components/providers/ProfileProvider'
 import { avaliarFazParteDeEquipe } from '@/lib/equipe'
+import { emitProfileUpdated } from '@/lib/perfil/profile-events'
 import {
   filtrarPassos,
   MINI_TOURS,
@@ -27,10 +29,51 @@ import {
   type TutorialStep,
 } from '@/lib/tutorial'
 
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
+const PASSO_LS_PREFIX = 'marple:tutorial_passo:'
+const SHOWN_SESSION_PREFIX = 'marple:tutorial_shown_session:'
+
+function passoStorageKey(lawyerId: string) {
+  return `${PASSO_LS_PREFIX}${lawyerId}`
+}
+
+function shownSessionKey(lawyerId: string) {
+  return `${SHOWN_SESSION_PREFIX}${lawyerId}`
+}
+
+function readPassoLocal(lawyerId: string): number | null {
+  try {
+    const raw = localStorage.getItem(passoStorageKey(lawyerId))
+    if (raw == null || raw === '') return null
+    const n = Number(raw)
+    return Number.isFinite(n) ? n : null
+  } catch {
+    return null
+  }
+}
+
+function writePassoLocal(lawyerId: string, index: number) {
+  try {
+    localStorage.setItem(passoStorageKey(lawyerId), String(index))
+  } catch {
+    /* localStorage indisponível */
+  }
+}
+
+function readShownThisSession(lawyerId: string): boolean {
+  try {
+    return sessionStorage.getItem(shownSessionKey(lawyerId)) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markShownThisSession(lawyerId: string) {
+  try {
+    sessionStorage.setItem(shownSessionKey(lawyerId), '1')
+  } catch {
+    /* sessionStorage indisponível */
+  }
+}
 
 type TourMode = 'main' | MiniTourId
 
@@ -63,27 +106,37 @@ type LawyerTourFields = {
   tutorial_concluido?: boolean | null
   tutorial_passo?: number | null
   tutorial_minis?: unknown
+  onboarding_done?: boolean | null
   office_role?: string | null
   atuo_sem_sociedade?: boolean | null
   is_super_admin?: boolean | null
+  docs_used_total?: number | null
+  docs_count?: number | null
 }
 
 type Props = {
   children: ReactNode
   isLight: boolean
-  lawyer: LawyerTourFields | null
-  loading: boolean
-  onLawyerPatch: (patch: Partial<LawyerTourFields>) => void
+  /** @deprecated Preferir useProfile(); mantido por compat com layout. */
+  lawyer?: LawyerTourFields | null
+  loading?: boolean
+  onLawyerPatch?: (patch: Partial<LawyerTourFields>) => void
 }
 
 export function TourProvider({
   children,
   isLight,
-  lawyer,
-  loading,
-  onLawyerPatch,
+  lawyer: lawyerProp,
+  loading: loadingProp,
+  onLawyerPatch: onLawyerPatchProp,
 }: Props) {
   const cadastro = useCadastroIncompleto()
+  const profileCtx = useProfile()
+  const supabase = createClientComponentClient()
+
+  const lawyer = (profileCtx.lawyer as LawyerTourFields | null) ?? lawyerProp ?? null
+  const loading = Boolean(profileCtx.loading || loadingProp)
+
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<TourMode>('main')
   const [steps, setSteps] = useState<TutorialStep[]>([])
@@ -94,9 +147,28 @@ export function TourProvider({
     temEquipe: false,
     autonomo: false,
   })
+  const [peticoesUsadas, setPeticoesUsadas] = useState<number | null>(null)
+  /** Passo só em estado local (+ localStorage). Nunca grava no banco a cada passo. */
+  const [localPasso, setLocalPasso] = useState<number | null>(null)
   const autoStarted = useRef(false)
   const sawCadastroModal = useRef(false)
   const saving = useRef(false)
+  const shownSessionRef = useRef(false)
+
+  const patchProfile = useCallback(
+    (patch: Partial<LawyerTourFields>) => {
+      profileCtx.patchLawyer(patch)
+      onLawyerPatchProp?.(patch)
+    },
+    [profileCtx, onLawyerPatchProp],
+  )
+
+  useEffect(() => {
+    if (!lawyer?.id) return
+    const fromLs = readPassoLocal(lawyer.id)
+    setLocalPasso(fromLs)
+    shownSessionRef.current = readShownThisSession(lawyer.id)
+  }, [lawyer?.id])
 
   useEffect(() => {
     if (!lawyer) return
@@ -132,38 +204,84 @@ export function TourProvider({
     lawyer?.atuo_sem_sociedade,
     lawyer?.office_role,
     lawyer?.is_super_admin,
+    supabase,
   ])
 
+  // Consumo real (petições) para o card do passo — best-effort, sem loop.
+  useEffect(() => {
+    if (!lawyer?.id) return
+    let cancelled = false
+    const fromDocs =
+      typeof lawyer.docs_used_total === 'number'
+        ? lawyer.docs_used_total
+        : typeof lawyer.docs_count === 'number'
+          ? lawyer.docs_count
+          : null
+    if (fromDocs != null) {
+      setPeticoesUsadas(fromDocs)
+      return
+    }
+    void (async () => {
+      try {
+        const res = await fetch('/api/consumo', { credentials: 'same-origin' })
+        if (!res.ok || cancelled) return
+        const data = (await res.json()) as {
+          peticoes?: { usado?: number }
+          indisponivel?: boolean
+        }
+        if (cancelled || data.indisponivel) return
+        if (typeof data.peticoes?.usado === 'number') {
+          setPeticoesUsadas(data.peticoes.usado)
+        }
+      } catch {
+        /* best-effort */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [lawyer?.id, lawyer?.docs_used_total, lawyer?.docs_count])
+
+  /** Só tutorial_concluido / tutorial_minis — NUNCA tutorial_passo. */
   const persist = useCallback(
     async (patch: {
       tutorial_concluido?: boolean
-      tutorial_passo?: number | null
       tutorial_minis?: TutorialMinisMap
     }) => {
       if (!lawyer?.id || saving.current) return
+
+      if (
+        patch.tutorial_concluido === true &&
+        lawyer.tutorial_concluido === true &&
+        patch.tutorial_minis === undefined
+      ) {
+        return
+      }
+
       saving.current = true
       try {
-        const body: Record<string, unknown> = {}
+        const body: {
+          tutorial_concluido?: boolean
+          tutorial_minis?: TutorialMinisMap
+        } = {}
         if (patch.tutorial_concluido !== undefined) {
           body.tutorial_concluido = patch.tutorial_concluido
-        }
-        if (patch.tutorial_passo !== undefined) {
-          body.tutorial_passo = patch.tutorial_passo
         }
         if (patch.tutorial_minis !== undefined) {
           body.tutorial_minis = patch.tutorial_minis
         }
-        // tutorial_passo / tutorial_minis podem não existir até migration.
-        let { error } = await supabase.from('lawyers').update(body).eq('id', lawyer.id)
-        if (error && (body.tutorial_passo !== undefined || body.tutorial_minis !== undefined)) {
-          const soConcluido: Record<string, unknown> = {}
+        if (Object.keys(body).length === 0) return
+
+        // Cast: tutorial_minis pode não existir no tipagem gerada até a migration.
+        let { error } = await supabase
+          .from('lawyers')
+          .update(body as never)
+          .eq('id', lawyer.id)
+        if (error && body.tutorial_minis !== undefined) {
           if (patch.tutorial_concluido !== undefined) {
-            soConcluido.tutorial_concluido = patch.tutorial_concluido
-          }
-          if (Object.keys(soConcluido).length) {
             ;({ error } = await supabase
               .from('lawyers')
-              .update(soConcluido)
+              .update({ tutorial_concluido: patch.tutorial_concluido } as never)
               .eq('id', lawyer.id))
           } else {
             error = null
@@ -171,29 +289,62 @@ export function TourProvider({
         }
         if (error) {
           console.warn('Falha ao salvar progresso do tutorial:', error.message)
+        } else {
+          patchProfile(patch)
+          emitProfileUpdated()
         }
-        onLawyerPatch(patch)
       } finally {
         saving.current = false
       }
     },
-    [lawyer?.id, onLawyerPatch],
+    [lawyer?.id, lawyer?.tutorial_concluido, supabase, patchProfile],
+  )
+
+  const enrichSteps = useCallback(
+    (list: TutorialStep[]): TutorialStep[] => {
+      return list.map((s) => {
+        if (s.id !== 'consumo') return s
+        const zeroPet =
+          peticoesUsadas == null ? true : peticoesUsadas <= 0
+        const base =
+          peticoesUsadas == null
+            ? 'Aqui você acompanha o uso do plano (ilustração se a cota ainda não carregou).'
+            : `Uso atual: ${peticoesUsadas} petição${peticoesUsadas === 1 ? '' : 'ões'} neste ciclo.`
+        return {
+          ...s,
+          description: zeroPet
+            ? `${base} Pronto! Gere sua primeira petição.`
+            : `${base} Acompanhe limites e upgrade quando precisar.`,
+          ctaPrimary: zeroPet
+            ? s.ctaPrimary
+            : { label: 'Ver planos', href: '/assinatura' },
+          ctaSecondary: zeroPet
+            ? s.ctaSecondary
+            : { label: 'Fechar' },
+        }
+      })
+    },
+    [peticoesUsadas],
   )
 
   const startMain = useCallback(
     (opts?: { fromStart?: boolean }) => {
-      const list = filtrarPassos(TUTORIAL_STEPS, profile)
+      const list = enrichSteps(filtrarPassos(TUTORIAL_STEPS, profile))
       if (list.length === 0) return
       let idx = 0
-      if (!opts?.fromStart && lawyer?.tutorial_passo != null) {
-        idx = Math.min(Math.max(0, lawyer.tutorial_passo), list.length - 1)
+      if (!opts?.fromStart && localPasso != null) {
+        idx = Math.min(Math.max(0, localPasso), list.length - 1)
       }
       setMode('main')
       setSteps(list)
       setInitialIndex(idx)
       setOpen(true)
+      if (lawyer?.id) {
+        markShownThisSession(lawyer.id)
+        shownSessionRef.current = true
+      }
     },
-    [profile, lawyer?.tutorial_passo],
+    [profile, localPasso, enrichSteps, lawyer?.id],
   )
 
   const startMini = useCallback(
@@ -223,21 +374,32 @@ export function TourProvider({
     if (cadastro.modalAberto) sawCadastroModal.current = true
   }, [cadastro.modalAberto])
 
-  // Auto-start: depois do cadastro mínimo (nunca junto com o modal)
+  // Auto-start: só se tutorial_concluido=false E onboarding_done=true.
+  // Nunca junto com o chat de primeiro uso (onboarding_done=false) nem com cadastro modal.
   useEffect(() => {
     if (autoStarted.current) return
     if (!lawyer?.id || loading || cadastro.loading) return
+
     if (lawyer.tutorial_concluido === true) {
       autoStarted.current = true
       return
     }
-    // Espera o pop-up de cadastro fechar (um de cada vez)
+
+    // Ainda no onboarding/chat de 1º uso — não abrir tutorial.
+    if (lawyer.onboarding_done === false) return
+
+    // Já mostrado nesta sessão (ex.: navegou antes do update terminar).
+    if (shownSessionRef.current || readShownThisSession(lawyer.id)) {
+      autoStarted.current = true
+      return
+    }
+
     if (cadastro.modalAberto) return
 
-    // Cadastro incompleto: espera o modal aparecer e fechar; se snooze impedir abertura, libera após delay
     if (!cadastro.completo && !sawCadastroModal.current) {
       const t = window.setTimeout(() => {
         if (autoStarted.current || cadastro.modalAberto) return
+        if (lawyer.onboarding_done === false) return
         autoStarted.current = true
         startMain()
       }, 2800)
@@ -250,6 +412,7 @@ export function TourProvider({
   }, [
     lawyer?.id,
     lawyer?.tutorial_concluido,
+    lawyer?.onboarding_done,
     loading,
     cadastro.loading,
     cadastro.completo,
@@ -259,6 +422,7 @@ export function TourProvider({
 
   useEffect(() => {
     function onReplay() {
+      // Manual: abre sem mexer no flag tutorial_concluido.
       startMain({ fromStart: true })
     }
     function onMini(e: Event) {
@@ -273,27 +437,33 @@ export function TourProvider({
     }
   }, [startMain, startMini])
 
+  // Só estado local + localStorage — NUNCA UPDATE no banco a cada passo/render.
   const onStepChange = useCallback(
     (index: number) => {
-      if (mode !== 'main') return
-      void persist({ tutorial_passo: index })
+      if (mode !== 'main' || !lawyer?.id) return
+      setLocalPasso(index)
+      writePassoLocal(lawyer.id, index)
     },
-    [mode, persist],
+    [mode, lawyer?.id],
   )
 
   const onFinish = useCallback(
     async ({ skipped, lastIndex }: { skipped: boolean; lastIndex: number }) => {
       setOpen(false)
       if (mode === 'main') {
-        await persist({
-          tutorial_concluido: true,
-          tutorial_passo: skipped ? lastIndex : null,
-        })
+        if (lawyer?.id) {
+          writePassoLocal(lawyer.id, skipped ? lastIndex : lastIndex)
+          markShownThisSession(lawyer.id)
+          shownSessionRef.current = true
+        }
+        setLocalPasso(skipped ? lastIndex : lastIndex)
+        // 1 gravação: só tutorial_concluido (nunca tutorial_passo).
+        await persist({ tutorial_concluido: true })
         return
       }
       await markMiniSeen(mode)
     },
-    [mode, persist, markMiniSeen],
+    [mode, persist, markMiniSeen, lawyer?.id],
   )
 
   const value = useMemo<TourContextValue>(
@@ -317,6 +487,7 @@ export function TourProvider({
         initialIndex={initialIndex}
         onFinish={onFinish}
         onStepChange={onStepChange}
+        peticoesUsadas={peticoesUsadas}
       />
     </TourContext.Provider>
   )

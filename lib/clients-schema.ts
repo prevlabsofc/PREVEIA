@@ -11,8 +11,9 @@
  * `etapa_funil` / `arquivado` / `stage` — não selecionar até confirmados em schema-producao.
  */
 
+/** Só colunas tipadas em database.types (clients). Aliases legados ficam no normalize. */
 export const CLIENTS_COLUMNS =
-  'id, lawyer_id, name, cpf, rg, birth_date, data_nascimento, estado_civil, cpf_crianca, phone, whatsapp, email, profession, zone, cep, address, rua, numero, bairro, city, state, notes, observacoes_relevantes, sexo, status, tipo_beneficio, created_at, ultimo_contato, lembrete_enviado_em' as const
+  'id, lawyer_id, office_id, assigned_lawyer_id, name, cpf, rg, birth_date, email, phone, whatsapp, profession, status, zone, sexo, cep, address, rua, numero, bairro, city, state, notes, observacoes_relevantes, created_at, updated_at' as const
 
 export const CLIENTS_SELECT_SAFE = CLIENTS_COLUMNS
 

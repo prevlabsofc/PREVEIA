@@ -13,6 +13,7 @@ import {
   type ClientNote,
 } from '@/lib/client-notes'
 import type { MembroEquipe } from '@/lib/equipe'
+import type { Database } from '@/lib/supabase/database.types'
 
 interface Props {
   clientId: string
@@ -59,7 +60,7 @@ export function ObservacoesHistoricoCliente({
     async function carregar() {
       setLoading(true)
       setErro('')
-      const supabase = createBrowserClient(
+      const supabase = createBrowserClient<Database>(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
       )

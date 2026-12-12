@@ -3,8 +3,9 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { Scale, Mail, Phone, MapPin, FileText, Users } from 'lucide-react'
 import { slugifyNomeAdvogado } from '@/lib/slug-advogado'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createClient(
+const supabase = createClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
@@ -60,8 +61,16 @@ export default async function PerfilAdvogadoPage({
     .order('created_at', { ascending: false })
     .limit(20)
 
-  const artigosPortal = (artigos || []).filter(a => {
-    const d = (a as { destino_publicacao?: string | null }).destino_publicacao
+  type ArtigoPortal = {
+    id: string
+    titulo: string | null
+    categoria: string | null
+    created_at: string | null
+    conteudo: string | null
+    destino_publicacao?: string | null
+  }
+  const artigosPortal = ((artigos || []) as ArtigoPortal[]).filter((a) => {
+    const d = a.destino_publicacao
     return !d || d === 'portal_cliente'
   }).slice(0, 12)
 
@@ -90,8 +99,8 @@ export default async function PerfilAdvogadoPage({
               {lawyer.selfie_url || lawyer.logo_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={lawyer.selfie_url || lawyer.logo_url}
-                  alt={lawyer.name}
+                  src={lawyer.selfie_url || lawyer.logo_url || ''}
+                  alt={lawyer.name || ''}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
               ) : (
@@ -146,10 +155,10 @@ export default async function PerfilAdvogadoPage({
                 <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(34,197,94,0.12)', color: '#22C55E' }}>WhatsApp</span>
               </a>
             )}
-            {(lawyer.city || lawyer.state) && (
+            {(lawyer.city || lawyer.estado) && (
               <div className="flex items-center gap-3 p-3 rounded-xl" style={{ border: '1px solid rgba(255,255,255,0.06)' }}>
                 <MapPin size={18} color="#D4AF37"/>
-                <span className="text-sm text-gray-300">{[lawyer.city, lawyer.state].filter(Boolean).join(' — ')}</span>
+                <span className="text-sm text-gray-300">{[lawyer.city, lawyer.estado].filter(Boolean).join(' — ')}</span>
               </div>
             )}
           </div>
@@ -163,7 +172,7 @@ export default async function PerfilAdvogadoPage({
                 <article key={a.id} className="p-4 rounded-2xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>{a.categoria}</span>
-                    <span className="text-[10px] text-gray-600">{new Date(a.created_at).toLocaleDateString('pt-BR')}</span>
+                    <span className="text-[10px] text-gray-600">{a.created_at ? new Date(a.created_at).toLocaleDateString('pt-BR') : ''}</span>
                   </div>
                   <h3 className="text-sm font-bold text-white mb-1">{a.titulo}</h3>
                   <p className="text-xs text-gray-500 line-clamp-2">{(a.conteudo || '').slice(0, 160)}{(a.conteudo || '').length > 160 ? '…' : ''}</p>

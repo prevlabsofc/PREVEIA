@@ -115,7 +115,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'consumo',
     title: 'Consumo e plano',
     description:
-      'Aqui você vê o uso do mês. Pronto! Gere sua primeira petição.',
+      'Aqui você acompanha o uso do plano. O texto do CTA depende se você já gerou petições.',
     target: '[data-tour="consumo"]',
     targetMobile: '[data-tour="mobile-mais"]',
     ctaPrimary: { label: 'Gerar petição', href: '/agentes' },

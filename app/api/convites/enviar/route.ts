@@ -90,7 +90,7 @@ export async function POST(req: Request) {
       const { error: revErr } = await admin
         .from('office_invites')
         .update({ status: 'revogado', revoked_at: new Date().toISOString() })
-        .eq('id', revogarId)
+        .eq('code', revogarId)
         .eq('office_id', officeId)
       if (revErr) {
         console.error('[convites/enviar] falha ao revogar anterior:', revErr.message)
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
         used: false,
         expires_at: expiresAt,
       })
-      .select('id, code, expires_at, email, invite_type')
+      .select('code, expires_at, email, invite_type')
       .single()
 
     if (error || !invite) {
@@ -150,9 +150,9 @@ export async function POST(req: Request) {
             link: invitePublicPath(invite.code),
             officeId,
             atorId: sessao.user.id,
-            refId: invite.id,
+            refId: invite.code,
             categoria: 'sistema',
-            meta: { invite_id: invite.id, code: invite.code },
+            meta: { invite_code: invite.code, code: invite.code },
           })
           notificadoUsuarioExistente = true
         } catch (e) {
@@ -221,7 +221,7 @@ export async function POST(req: Request) {
         : ''
       return Response.json({
         ok: true,
-        id: invite.id,
+        id: invite.code,
         code: invite.code,
         link,
         expires_at: invite.expires_at,
@@ -232,7 +232,7 @@ export async function POST(req: Request) {
 
     return Response.json({
       ok: true,
-      id: invite.id,
+      id: invite.code,
       code: invite.code,
       link,
       expires_at: invite.expires_at,

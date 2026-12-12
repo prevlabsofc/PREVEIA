@@ -8,13 +8,13 @@ import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 
 type Adv = {
   id: string
-  name: string
-  oab_number: string
-  oab_uf: string
+  name: string | null
+  oab_number: string | null
+  oab_uf: string | null
   specialty?: string | null
   office_name?: string | null
   city?: string | null
-  state?: string | null
+  estado?: string | null
   logo_url?: string | null
   selfie_url?: string | null
 }
@@ -27,7 +27,7 @@ export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
         return (
         <FadeUp key={adv.id} index={Math.min(i, MOTION_STAGGER_MAX - 1)}>
           <Link
-            href={pathPerfilAdvogado(adv.name, adv.oab_number)}
+            href={pathPerfilAdvogado(adv.name || 'advogado', adv.oab_number || '')}
             className="block p-5 rounded-2xl transition-all hover:scale-[1.02]"
             style={{
               background: 'rgba(255,255,255,0.03)',
@@ -48,13 +48,13 @@ export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={foto}
-                    alt={adv.name}
+                    alt={adv.name || ''}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
                   <span className="text-black font-black text-sm">
-                    {adv.name
-                      ?.split(' ')
+                    {(adv.name || '')
+                      .split(' ')
                       .map((w: string) => w[0])
                       .slice(0, 2)
                       .join('')}
@@ -77,9 +77,9 @@ export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
             {adv.office_name && (
               <p className="text-xs text-gray-500 mb-1">🏛 {adv.office_name}</p>
             )}
-            {(adv.city || adv.state) && (
+            {(adv.city || adv.estado) && (
               <div className="flex items-center gap-1 text-[10px] text-gray-600">
-                <MapPin size={10} /> {[adv.city, adv.state].filter(Boolean).join(' — ')}
+                <MapPin size={10} /> {[adv.city, adv.estado].filter(Boolean).join(' — ')}
               </div>
             )}
             <div

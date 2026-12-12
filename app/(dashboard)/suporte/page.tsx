@@ -4,8 +4,9 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { LifeBuoy, Plus, X, Send, Loader2, CheckCircle, Clock, AlertCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const statusConfig: Record<string, { label: string; color: string; icon: any }> = {
   open: { label: 'Aberto', color: '#3B82F6', icon: Clock },

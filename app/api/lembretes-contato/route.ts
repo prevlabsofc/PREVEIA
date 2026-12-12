@@ -48,7 +48,7 @@ async function gerarLembretesSemContato(opts?: {
 
   let lawyersQuery = db
     .from('lawyers')
-    .select('id, name, dias_alerta_sem_contato')
+    .select('id, name, dias_sem_contato_alerta')
   if (opts?.lawyerIds?.length) {
     lawyersQuery = lawyersQuery.in('id', opts.lawyerIds)
   }
@@ -59,19 +59,24 @@ async function gerarLembretesSemContato(opts?: {
 
   for (const law of lawyers) {
     const limiar =
-      typeof law.dias_alerta_sem_contato === 'number' && law.dias_alerta_sem_contato > 0
-        ? law.dias_alerta_sem_contato
+      typeof law.dias_sem_contato_alerta === 'number' && law.dias_sem_contato_alerta > 0
+        ? law.dias_sem_contato_alerta
         : DIAS_ALERTA_SEM_CONTATO_PADRAO
 
+    // Select tipado; ultimo_contato (se existir no banco) vem via cast soft.
     const { data: clients } = await db
       .from('clients')
-      .select(`id, name, lawyer_id, created_at, ${COLUNA_ULTIMO_CONTATO}`)
+      .select('id, name, lawyer_id, created_at, updated_at')
       .eq('lawyer_id', law.id)
       .eq('status', 'active')
 
     for (const cli of clients || []) {
       verificados++
-      const ref = (cli as Record<string, string | null>)[COLUNA_ULTIMO_CONTATO] || cli.created_at
+      const extra = cli as unknown as Record<string, string | null>
+      const ref =
+        extra[COLUNA_ULTIMO_CONTATO] ||
+        cli.updated_at ||
+        cli.created_at
       const dias = diasDesde(ref, agora)
       if (dias === null || dias < limiar) {
         pulados++

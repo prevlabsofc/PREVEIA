@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import {
   isTaskPrioridade,
   isTaskStatus,
@@ -415,7 +416,7 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
   if (Object.keys(patch).length > 0) {
     let upd = await sessao.supabase
       .from('tasks')
-      .update(patch)
+      .update(asDbPatch<'tasks'>(patch as Record<string, unknown>) as never)
       .eq('id', id)
       .select('*')
       .maybeSingle()
@@ -428,7 +429,7 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
       delete retryPatch.beneficio
       upd = await sessao.supabase
         .from('tasks')
-        .update(retryPatch)
+        .update(asDbPatch<'tasks'>(retryPatch as Record<string, unknown>) as never)
         .eq('id', id)
         .select('*')
         .maybeSingle()

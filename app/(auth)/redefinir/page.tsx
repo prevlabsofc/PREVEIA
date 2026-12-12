@@ -6,8 +6,9 @@ import { motion } from 'framer-motion'
 import { Lock, Loader2, CheckCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 export default function RedefinirPage() {
   const router = useRouter()

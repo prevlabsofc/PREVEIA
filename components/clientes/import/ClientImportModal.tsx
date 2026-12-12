@@ -20,8 +20,9 @@ import { cpfDigitos } from '@/lib/clientes-cpf'
 import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { ACCEPT_ATTR } from '@/lib/anexos/types'
 import * as XLSX from 'xlsx'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )

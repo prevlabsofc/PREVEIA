@@ -1,5 +1,6 @@
 import { type SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import {
   gerarTokenDocumento,
@@ -119,7 +120,7 @@ export async function POST(req: Request) {
       updates.access_token = accessTokenUuid
     }
 
-    const { error } = await supabase.from('documents').update(updates).eq('id', docId)
+    const { error } = await supabase.from('documents').update(asDbPatch<'documents'>(updates as Record<string, unknown>) as never).eq('id', docId)
     if (error) {
       console.error('[documento-acesso] update', error.message)
       return Response.json(

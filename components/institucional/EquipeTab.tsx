@@ -34,6 +34,7 @@ import {
   inviteIsExpired,
   OFFICE_INVITE_LINK_TTL_MINUTES,
 } from '@/lib/office-invites'
+import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 
 type LimiteUsuariosAviso = {
   message: string
@@ -66,7 +67,7 @@ export type EquipeMember = {
 }
 
 export type InviteRow = {
-  id: string
+  /** Chave real de office_invites (não há coluna `id` em produção). */
   code: string
   email: string | null
   role_id: string | null
@@ -242,10 +243,10 @@ export function EquipeTab({
     if (!isDono) return
     setSavingName(true)
     const nome = nameDraft.trim() || 'Equipe'
-    const { error } = await supabase.from('offices').update({ team_name: nome }).eq('id', officeId)
+    const { error } = await salvarEscritorioRpc(supabase, { team_name: nome })
     setSavingName(false)
     if (error) {
-      showToast(error.message)
+      showToast(error)
       return
     }
     onTeamNameSaved(nome)
@@ -375,7 +376,7 @@ export function EquipeTab({
       if (typeof data.link === 'string') {
         setUltimoLink(data.link)
         await navigator.clipboard.writeText(data.link)
-        setCopiedId(String(data.id || 'new'))
+        setCopiedId(String(data.code || data.id || 'new'))
         setTimeout(() => setCopiedId(null), 2000)
         toastEquipe('Link gerado e copiado. Válido por 10 minutos.')
       }
@@ -402,17 +403,17 @@ export function EquipeTab({
   async function copiarInvite(inv: InviteRow) {
     const link = linkDoConvite(inv)
     await navigator.clipboard.writeText(link)
-    setCopiedId(inv.id)
+    setCopiedId(inv.code)
     setTimeout(() => setCopiedId(null), 2000)
   }
 
   async function revogar(inv: InviteRow) {
     if (!podeConvidar) return
-    setBusyInviteId(inv.id)
+    setBusyInviteId(inv.code)
     const { error } = await supabase
       .from('office_invites')
       .update({ status: 'revogado', revoked_at: new Date().toISOString() })
-      .eq('id', inv.id)
+      .eq('code', inv.code)
     setBusyInviteId(null)
     if (error) showToast(error.message)
     else onReload()
@@ -420,7 +421,7 @@ export function EquipeTab({
 
   async function reenviar(inv: InviteRow) {
     if (!podeConvidar || !inv.email) return
-    setBusyInviteId(inv.id)
+    setBusyInviteId(inv.code)
     try {
       const result = await fetchJson<Record<string, unknown>>('/api/convites/enviar', {
         method: 'POST',
@@ -430,7 +431,7 @@ export function EquipeTab({
           email: inv.email,
           roleId: inv.role_id,
           tipo: 'email',
-          reenviarDe: inv.id,
+          reenviarDe: inv.code,
         }),
         friendlyError: 'Não foi possível reenviar o convite. Tente novamente.',
       })
@@ -456,14 +457,14 @@ export function EquipeTab({
     if (!podeConvidar) return
     const ids = historico
       .filter((inv) => statusLabel(inv.status, inv.expires_at, nowMs) === 'Expirado')
-      .map((inv) => inv.id)
+      .map((inv) => inv.code)
     if (!ids.length) {
       toastEquipe('Nenhum convite expirado para limpar.', 'aviso')
       return
     }
     if (!confirm(`Remover ${ids.length} convite(s) expirado(s) da lista?`)) return
     setLimpandoExpirados(true)
-    const { error } = await supabase.from('office_invites').delete().in('id', ids).eq('office_id', officeId)
+    const { error } = await supabase.from('office_invites').delete().in('code', ids).eq('office_id', officeId)
     setLimpandoExpirados(false)
     if (error) toastEquipe(error.message, 'aviso')
     else {
@@ -488,7 +489,7 @@ export function EquipeTab({
 
     return (
       <div
-        key={inv.id}
+        key={inv.code}
         className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-xs"
         style={{
           background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
@@ -526,7 +527,7 @@ export function EquipeTab({
                 className="px-2.5 py-1.5 rounded-lg flex items-center gap-1"
                 style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
               >
-                {copiedId === inv.id ? <Check size={12} /> : <Copy size={12} />}
+                {copiedId === inv.code ? <Check size={12} /> : <Copy size={12} />}
                 Copiar
               </button>
               {isLink && (
@@ -542,7 +543,7 @@ export function EquipeTab({
               )}
               <button
                 type="button"
-                disabled={busyInviteId === inv.id}
+                disabled={busyInviteId === inv.code}
                 onClick={() => void revogar(inv)}
                 className="px-2.5 py-1.5 rounded-lg"
                 style={{ color: '#ef4444' }}
@@ -554,11 +555,11 @@ export function EquipeTab({
           {isLink && st === 'Expirado' && (
             <button
               type="button"
-              disabled={busyInviteId === inv.id || generating}
-              onClick={() => void gerarLink({ regenerarDe: inv.id, roleId: inv.role_id })}
+              disabled={busyInviteId === inv.code || generating}
+              onClick={() => void gerarLink({ regenerarDe: inv.code, roleId: inv.role_id })}
               className="btn-gold px-2.5 py-1.5 rounded-lg flex items-center gap-1"
             >
-              {busyInviteId === inv.id ? (
+              {busyInviteId === inv.code ? (
                 <Loader2 size={12} className="animate-spin" />
               ) : (
                 <RefreshCw size={12} />
@@ -569,7 +570,7 @@ export function EquipeTab({
           {inv.email && (st === 'Pendente' || st === 'Expirado') && (
             <button
               type="button"
-              disabled={busyInviteId === inv.id}
+              disabled={busyInviteId === inv.code}
               onClick={() => void reenviar(inv)}
               className="px-2.5 py-1.5 rounded-lg flex items-center gap-1"
               style={{ color: muted }}

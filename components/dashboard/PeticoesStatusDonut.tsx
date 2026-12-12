@@ -104,17 +104,36 @@ export function PeticoesStatusDonut({ data, isLight, className }: Props) {
   )
 }
 
-/** Agrupa petições em status simples a partir dos docs do dashboard. */
+/** Agrupa petições em status simples a partir dos docs do dashboard.
+ *  Coluna `qualidade_pendente` NÃO existe em produção — usa form_data/status/content. */
 export function agruparPeticoesPorStatus(
-  docs: Array<{ content?: string | null; qualidade_pendente?: boolean | null }>,
+  docs: Array<{
+    content?: string | null
+    status?: string | null
+    form_data?: Record<string, unknown> | null
+  }>,
 ): StatusSlice[] {
   let prontas = 0
   let revisao = 0
   let rascunhos = 0
   for (const d of docs) {
-    if (d.qualidade_pendente) revisao += 1
-    else if (!d.content || String(d.content).trim().length < 40) rascunhos += 1
-    else prontas += 1
+    const qualidadeForm =
+      d.form_data != null &&
+      typeof d.form_data === 'object' &&
+      d.form_data.qualidade_pendente === true
+    if (qualidadeForm) {
+      revisao += 1
+      continue
+    }
+    const hasContent =
+      d.content != null && String(d.content).trim().length >= 40
+    const parecePronto =
+      hasContent ||
+      d.status === 'generated' ||
+      d.status === 'uploaded' ||
+      d.status === 'extracted'
+    if (parecePronto) prontas += 1
+    else rascunhos += 1
   }
   return [
     { nome: 'Prontas', qtd: prontas },

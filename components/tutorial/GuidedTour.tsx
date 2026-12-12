@@ -111,20 +111,28 @@ function placeCard(
   const spaceLeft = spotlight.left
 
   const fits = (space: number) => space >= h + GAP + 8
+  // Alvos na sidebar: preferir card à direita para não cortar o menu.
+  const inSidebar = spotlight.left < 260
 
   let placement: Placement = 'below'
-  if (fits(spaceBelow)) placement = 'below'
+  if (inSidebar && fits(spaceRight)) placement = 'right'
+  else if (fits(spaceBelow)) placement = 'below'
   else if (fits(spaceAbove)) placement = 'above'
   else if (fits(spaceRight)) placement = 'right'
-  else if (fits(spaceLeft)) placement = 'left'
+  else if (fits(spaceLeft) && !inSidebar) placement = 'left'
   else {
-    // flip para o lado com mais espaço
-    const ranked: { p: Placement; space: number }[] = [
-      { p: 'below', space: spaceBelow },
-      { p: 'above', space: spaceAbove },
-      { p: 'right', space: spaceRight },
-      { p: 'left', space: spaceLeft },
-    ]
+    const ranked: { p: Placement; space: number }[] = inSidebar
+      ? [
+          { p: 'right', space: spaceRight },
+          { p: 'below', space: spaceBelow },
+          { p: 'above', space: spaceAbove },
+        ]
+      : [
+          { p: 'below', space: spaceBelow },
+          { p: 'above', space: spaceAbove },
+          { p: 'right', space: spaceRight },
+          { p: 'left', space: spaceLeft },
+        ]
     ranked.sort((a, b) => b.space - a.space)
     placement = ranked[0]!.p
   }
@@ -159,6 +167,8 @@ type Props = {
   initialIndex?: number
   onFinish: (opts: { skipped: boolean; lastIndex: number }) => void
   onStepChange?: (index: number) => void
+  /** Consumo real de petições (null = ainda carregando / ilustração). */
+  peticoesUsadas?: number | null
 }
 
 export function GuidedTour({
@@ -168,6 +178,7 @@ export function GuidedTour({
   initialIndex = 0,
   onFinish,
   onStepChange,
+  peticoesUsadas = null,
 }: Props) {
   const router = useRouter()
   const reduce = useReducedMotion()
@@ -227,7 +238,8 @@ export function GuidedTour({
   useEffect(() => {
     if (!open || !step) return
     onStepChange?.(stepIndex)
-  }, [open, stepIndex, step, onStepChange])
+    // step?.id: evita re-disparo quando a referência do objeto step muda sem mudar o passo
+  }, [open, stepIndex, step?.id, onStepChange])
 
   const sameRect = (a: Rect | null, b: Rect | null) => {
     if (a === b) return true
@@ -678,7 +690,11 @@ export function GuidedTour({
             className="flex flex-col min-h-0"
           >
             <div className="mb-4">
-              <StepDemo kind={demoKind} isLight={isLight} />
+              <StepDemo
+                kind={demoKind}
+                isLight={isLight}
+                peticoesUsadas={peticoesUsadas}
+              />
             </div>
 
             <h2

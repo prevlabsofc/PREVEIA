@@ -28,8 +28,9 @@ import {
   listarCargosEscritorio,
 } from '@/lib/permissions/office-roles'
 import { showToast } from '@/lib/ui/toast'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -191,7 +192,7 @@ export default function EscritorioUnidadePage() {
           supabase
             .from('office_invites')
             .select(
-              'id, code, email, role_id, invite_type, status, expires_at, created_at, used',
+              'code, email, role_id, invite_type, status, expires_at, created_at, used',
             )
             .eq('office_id', officeId)
             .order('created_at', { ascending: false }),
@@ -204,7 +205,7 @@ export default function EscritorioUnidadePage() {
         ])
 
       setRoles(rolesList)
-      setInvites((inviteRows || []) as InviteRow[])
+      setInvites((inviteRows || []) as unknown as InviteRow[])
       setClientes((cliRows || []) as ClienteRow[])
 
       const rolesById = new Map(rolesList.map((r) => [r.id, r]))

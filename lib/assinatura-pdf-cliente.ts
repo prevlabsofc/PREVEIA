@@ -3,6 +3,7 @@
 import { createBrowserClient } from '@supabase/ssr'
 import { carregarAssinaturaEscritorio } from '@/lib/assinatura-escritorio'
 import type { DadosAdvogadoPeticao } from '@/lib/peticao-export'
+import type { Database } from '@/lib/supabase/database.types'
 
 /**
  * Preenche `adv.assinatura` (data-URL dimensionada) para o HTML/PDF no navegador.
@@ -12,7 +13,7 @@ import type { DadosAdvogadoPeticao } from '@/lib/peticao-export'
 export async function comAssinaturaEscritorio(adv: DadosAdvogadoPeticao): Promise<DadosAdvogadoPeticao> {
   if (adv.assinatura !== undefined) return adv
   try {
-    const supabase = createBrowserClient(
+    const supabase = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     )

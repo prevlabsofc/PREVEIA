@@ -69,7 +69,6 @@ function ensureChannel(userId: string, officeId: string) {
   setChatUnreadMeId(userId)
   wireVisibilityIfNeeded()
 
-  const supabase = getBrowserSupabase()
   const name = chatOfficeChannelName(officeId)
 
   const { release } = acquireChannel(name, (channel) =>
@@ -103,17 +102,20 @@ function maybeStop() {
 
 /**
  * Escuta mudanças de unread (broadcast + sync ao focar). Retorna unsubscribe do listener.
+ * @param officeIdHint — se vier do useLawyerProfile, evita SELECT em lawyers.
  */
 export function subscribeChatUnreadBadge(
   userId: string,
   onChange: Listener,
+  officeIdHint?: string | null,
 ): () => void {
   listeners.add(onChange)
 
   void (async () => {
     await syncChatUnreadFromRpc(true)
     onChange()
-    const officeId = await resolveOfficeId(userId)
+    const officeId =
+      (officeIdHint && officeIdHint.trim()) || (await resolveOfficeId(userId))
     if (officeId) ensureChannel(userId, officeId)
   })()
 

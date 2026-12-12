@@ -1,6 +1,7 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
 import { LargeModal } from '@/components/ui/LargeModal'
+import type { Database } from '@/lib/supabase/database.types'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -61,7 +62,7 @@ import {
 import { digitosParaCentavos, formatarCentavosBRL, centavosParaReais } from '@/lib/formatar-moeda'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

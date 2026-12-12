@@ -38,8 +38,13 @@ import {
 } from '@/lib/office-scope'
 import { filtrarPorEscritoriosSelecionados } from '@/lib/clients-scope'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
+import type { Database } from '@/lib/supabase/database.types'
+import {
+  isUndefinedColumnError,
+  logUndefinedColumnOnce,
+} from '@/lib/supabase/query-errors'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 interface Client {
   id: string
@@ -61,7 +66,6 @@ interface Doc {
   processo_id?: string | null
   numero_processo?: string | null
   protocolo?: string | null
-  file_url?: string | null
   extracao_json?: ExtracaoDocumentoPdf | null
   office_id?: string | null
   lawyer_id?: string | null
@@ -167,8 +171,9 @@ export default function DocumentosPage() {
         clientList = []
       }
 
+      // Sem type/file_url/mime_type/qualidade_pendente (colunas inexistentes em produção).
       const DOCS_LIST_COLS =
-        'id, title, type, agent_type, client_id, client_name, created_at, form_data, processo_id, numero_processo, protocolo, file_url, extracao_json, office_id, lawyer_id'
+        'id, title, agent_type, client_id, client_name, created_at, form_data, processo_id, numero_processo, protocolo, extracao_json, office_id, lawyer_id, status, content'
 
       let docsQuery = supabase
         .from('documents')
@@ -198,13 +203,12 @@ export default function DocumentosPage() {
 
       let docsData = (data as Doc[]) || []
       if (docsError) {
-        console.error('[documentos] order by created_at:', docsError.message)
-        const { data: fallback } = await supabase
-          .from('documents')
-          .select(DOCS_LIST_COLS)
-          .in('lawyer_id', memberIds.length ? memberIds : [user.id])
-          .limit(200)
-        docsData = (fallback as Doc[]) || []
+        if (isUndefinedColumnError(docsError)) {
+          logUndefinedColumnOnce('documentos.documents', docsError)
+        } else {
+          console.error('[documentos] documents:', docsError.message)
+        }
+        // Sem retry automático — evita loop de GET 400 em coluna inexistente.
       }
 
       if (scope.includePersonal && scope.officeIds.length > 0) {

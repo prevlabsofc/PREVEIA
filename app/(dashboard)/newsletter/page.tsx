@@ -12,8 +12,9 @@ import { FiltroTagsEnvio } from '@/components/newsletter/FiltroTagsEnvio'
 import { validarEmail, normalizarEmail } from '@/lib/validar-email'
 import { inscritoCasaComTags, mesclarTags, tagDeTipoBeneficio } from '@/lib/newsletter-tags'
 import { consumirContextoNewsletter } from '@/lib/extracao-documento-pdf'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 type Segmento = 'cliente' | 'lead'
 type SegmentoEnvio = Segmento | 'todos'

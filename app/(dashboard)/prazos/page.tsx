@@ -15,8 +15,9 @@ import {
   type MembroEquipe,
 } from '@/lib/equipe'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const TIPOS_PRAZO = [
   'Prazo para contestação', 'Prazo para recurso', 'Prazo para réplica',

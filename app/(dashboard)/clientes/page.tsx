@@ -49,8 +49,9 @@ import {
 } from '@/lib/office-scope'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { ClientImportModal } from '@/components/clientes/import/ClientImportModal'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 function validarCPF(cpf: string) {
   const n = cpf.replace(/\D/g, '')

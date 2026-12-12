@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import {
   usuarioPodeGerenciarGrupo,
@@ -131,7 +132,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 
   if (Object.keys(patch).length > 0) {
-    const { error } = await sessao.supabase.from('offices').update(patch).eq('id', id)
+    const { error } = await sessao.supabase.from('offices').update(asDbPatch<'offices'>(patch as Record<string, unknown>) as never).eq('id', id)
     if (error) return Response.json({ error: error.message }, { status: 500 })
   }
 

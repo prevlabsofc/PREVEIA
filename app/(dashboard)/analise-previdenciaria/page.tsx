@@ -7,8 +7,9 @@ import { GlassCard } from '@/components/GlassCard'
 import { ParecerAccordion } from '@/components/ParecerAccordion'
 import { ScrollFade } from '@/components/ScrollFade'
 import { ConsultaProcessoDatajud } from '@/components/ConsultaProcessoDatajud'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const TIPOS_BENEFICIO = [
   'Aposentadoria por Idade (Rural)',

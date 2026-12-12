@@ -386,7 +386,7 @@ async function buscarDocumentos(ctx: ToolCtx, input: Record<string, unknown>) {
   let q = ctx.supabase
     .from('documents')
     .select(
-      'id, title, agent_type, client_id, client_name, created_at, lawyer_id, file_url, content',
+      'id, title, agent_type, client_id, client_name, created_at, lawyer_id, content, form_data',
     )
     .in('lawyer_id', ids)
     .order('created_at', { ascending: false })
@@ -420,18 +420,28 @@ async function buscarDocumentos(ctx: ToolCtx, input: Record<string, unknown>) {
 
   rows = rows.slice(0, limite)
 
-  const documentos: DocumentoToolCard[] = rows.map((d) => ({
-    id: String(d.id),
-    title: String(d.title || d.agent_type || 'Documento'),
-    agentType: d.agent_type ? String(d.agent_type) : null,
-    tipoLabel: String(d.agent_type || 'Petição'),
-    createdAt: String(d.created_at),
-    autorNome: lawyers.get(String(d.lawyer_id)) || null,
-    clientId: d.client_id ? String(d.client_id) : null,
-    clientName: d.client_name ? String(d.client_name) : null,
-    temPdf: Boolean(d.file_url),
-    temContent: Boolean(d.content),
-  }))
+  const documentos: DocumentoToolCard[] = rows.map((d) => {
+    const fd =
+      d.form_data && typeof d.form_data === 'object'
+        ? (d.form_data as Record<string, unknown>)
+        : null
+    const temPdf = Boolean(
+      (fd && typeof fd.file_url === 'string' && fd.file_url) ||
+        (fd && typeof fd.storage_path === 'string' && fd.storage_path),
+    )
+    return {
+      id: String(d.id),
+      title: String(d.title || d.agent_type || 'Documento'),
+      agentType: d.agent_type ? String(d.agent_type) : null,
+      tipoLabel: String(d.agent_type || 'Petição'),
+      createdAt: String(d.created_at),
+      autorNome: lawyers.get(String(d.lawyer_id)) || null,
+      clientId: d.client_id ? String(d.client_id) : null,
+      clientName: d.client_name ? String(d.client_name) : null,
+      temPdf,
+      temContent: Boolean(d.content),
+    }
+  })
 
   const nomeResolvido =
     clienteNome ||
@@ -456,7 +466,7 @@ async function abrirDocumento(ctx: ToolCtx, id: string) {
   const { data, error } = await ctx.supabase
     .from('documents')
     .select(
-      'id, title, agent_type, client_id, client_name, created_at, lawyer_id, file_url, content, form_data',
+      'id, title, agent_type, client_id, client_name, created_at, lawyer_id, content, form_data',
     )
     .eq('id', id)
     .in('lawyer_id', ids)
@@ -466,6 +476,12 @@ async function abrirDocumento(ctx: ToolCtx, id: string) {
   if (!data) return { error: 'Documento não encontrado ou sem permissão' }
 
   const content = String(data.content || '')
+  const fd =
+    data.form_data && typeof data.form_data === 'object'
+      ? (data.form_data as Record<string, unknown>)
+      : null
+  const fileUrl =
+    fd && typeof fd.file_url === 'string' ? fd.file_url : null
   return {
     ui: 'documento_aberto',
     documento: {
@@ -475,7 +491,7 @@ async function abrirDocumento(ctx: ToolCtx, id: string) {
       clientId: data.client_id,
       clientName: data.client_name,
       createdAt: data.created_at,
-      fileUrl: data.file_url,
+      fileUrl,
       trecho: content.slice(0, 2500),
       tamanhoConteudo: content.length,
       temContent: content.length > 0,

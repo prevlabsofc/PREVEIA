@@ -19,6 +19,7 @@ import {
   type HonorarioBlocoForm,
   type TipoHonorarioFee,
 } from '@/lib/contract-fees'
+import type { Database } from '@/lib/supabase/database.types'
 
 interface Props {
   clientId: string
@@ -44,7 +45,7 @@ export function DadosContratoCliente({ clientId, isLight = false }: Props) {
     let cancelado = false
     async function carregar() {
       setCarregando(true)
-      const supabase = createBrowserClient(
+      const supabase = createBrowserClient<Database>(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
       )
@@ -86,7 +87,7 @@ export function DadosContratoCliente({ clientId, isLight = false }: Props) {
     }
     setStatus('salvando')
     setErro('')
-    const supabase = createBrowserClient(
+    const supabase = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )

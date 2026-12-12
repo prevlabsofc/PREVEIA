@@ -8,8 +8,9 @@ import { FadeUp } from '@/components/motion/Stagger'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
 import { clearPanelPreference, setPanelPreference } from '@/lib/auth/panel-preference'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 export default function EscolhaPage() {
   const router = useRouter()

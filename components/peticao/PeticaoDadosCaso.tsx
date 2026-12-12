@@ -23,8 +23,10 @@ import {
   type DadosCasoPeticao,
 } from '@/lib/peticao-substituir-dados'
 import { tentarValorCausaSalarioMaternidade } from '@/lib/salario-minimo'
+import type { Database } from '@/lib/supabase/database.types'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -207,7 +209,7 @@ export function PeticaoDadosCaso({
     setFichaMsg(null)
     try {
       const patch = dadosCasoParaCliente(dados)
-      const { error } = await supabase.from('clients').update(patch).eq('id', clientId)
+      const { error } = await supabase.from('clients').update(asDbPatch<'clients'>(patch as Record<string, unknown>) as never).eq('id', clientId)
       if (error) {
         setFichaMsg(`Erro ao salvar: ${error.message}`)
         return

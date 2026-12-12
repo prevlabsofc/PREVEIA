@@ -164,7 +164,6 @@ export async function POST(
           title: titulo,
           content: textoPreenchido,
           agent_type: 'modelo-pessoal',
-          type: 'peticao',
         })
         .select('id')
         .single()

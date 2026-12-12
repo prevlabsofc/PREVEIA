@@ -10,6 +10,7 @@ import {
   type TipoAtuacao,
 } from '@/lib/escritorio'
 import { ensureDefaultRoles } from '@/lib/permissions/office-roles'
+import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 
 type LawyerSeed = {
   id: string
@@ -32,7 +33,8 @@ export type CriarEscritorioOpts = {
 }
 
 async function roleIdPorNome(
-  supabase: SupabaseClient,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, 'public', any>,
   officeId: string,
   nome: string,
 ): Promise<string | null> {
@@ -46,7 +48,8 @@ async function roleIdPorNome(
 }
 
 export async function criarEscritorioParaDono(
-  supabase: SupabaseClient,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, 'public', any>,
   lawyer: LawyerSeed,
   opts?: CriarEscritorioOpts,
 ): Promise<{ officeId: string | null; error: string | null }> {
@@ -57,7 +60,7 @@ export async function criarEscritorioParaDono(
     String(lawyer.name || '').trim() ||
     (tipo === 'autonomo' ? 'Advogado' : 'Escritório')
 
-  const insertBase: Record<string, unknown> = {
+  const { data: office, error: officeErr } = await salvarEscritorioRpc(supabase, {
     nome,
     logo_url: lawyer.logo_url || null,
     cep: lawyer.cep || null,
@@ -67,47 +70,24 @@ export async function criarEscritorioParaDono(
     email_comercial: lawyer.email || null,
     telefone: lawyer.phone || lawyer.whatsapp || null,
     logradouro: lawyer.endereco || null,
-    owner_id: lawyer.id,
     team_name: 'Equipe',
     tipo_atuacao: tipo,
     onboarding_escritorio_concluido: onboardingConcluido,
-  }
-
-  let office: { id: string } | null = null
-  let officeErr: { message: string } | null = null
-
-  {
-    const first = await supabase.from('offices').insert(insertBase).select('id').single()
-    office = first.data
-    officeErr = first.error
-  }
-
-  // Colunas novas podem ainda não existir no remoto — retenta sem elas.
-  if (
-    officeErr &&
-    /tipo_atuacao|onboarding_escritorio_concluido/i.test(officeErr.message || '')
-  ) {
-    const { tipo_atuacao: _t, onboarding_escritorio_concluido: _o, ...legacy } = insertBase
-    const retry = await supabase.from('offices').insert(legacy).select('id').single()
-    office = retry.data
-    officeErr = retry.error
-  }
+  })
 
   if (officeErr || !office?.id) {
-    return { officeId: null, error: officeErr?.message || 'Falha ao criar escritório' }
+    return { officeId: null, error: officeErr || 'Não foi possível criar o escritório.' }
   }
 
+  // Idempotente — a RPC já chama ensure_office_default_roles quando disponível
   await ensureDefaultRoles(supabase, office.id)
   const ceoId = await roleIdPorNome(supabase, office.id, 'CEO / Dono')
-
-  const { error: memErr } = await supabase.from('office_members').insert({
-    office_id: office.id,
-    lawyer_id: lawyer.id,
-    role: 'dono' satisfies OfficeMemberRole,
-    role_id: ceoId,
-  })
-  if (memErr) {
-    return { officeId: office.id, error: memErr.message }
+  if (ceoId) {
+    await supabase
+      .from('office_members')
+      .update({ role_id: ceoId, role: 'dono' satisfies OfficeMemberRole })
+      .eq('office_id', office.id)
+      .eq('lawyer_id', lawyer.id)
   }
 
   const lawyerPatch: Record<string, unknown> = {
@@ -117,6 +97,8 @@ export async function criarEscritorioParaDono(
   }
   if (tipo === 'autonomo' && String(lawyer.name || '').trim()) {
     lawyerPatch.office_name = String(lawyer.name).trim()
+  } else {
+    lawyerPatch.office_name = nome
   }
 
   const { error: updErr } = await supabase
@@ -127,14 +109,18 @@ export async function criarEscritorioParaDono(
   if (updErr && /atuo_sem_sociedade/i.test(updErr.message || '')) {
     delete lawyerPatch.atuo_sem_sociedade
     const retry = await supabase.from('lawyers').update(lawyerPatch).eq('id', lawyer.id)
-    return { officeId: office.id, error: retry.error?.message || null }
+    return { officeId: office.id, error: retry.error ? 'Não foi possível vincular o escritório.' : null }
   }
 
-  return { officeId: office.id, error: updErr?.message || null }
+  return {
+    officeId: office.id,
+    error: updErr ? 'Não foi possível vincular o escritório.' : null,
+  }
 }
 
 export async function vincularAoEscritorio(
-  supabase: SupabaseClient,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, 'public', any>,
   lawyerId: string,
   officeId: string,
   role: OfficeMemberRole = 'advogado',
@@ -163,7 +149,7 @@ export async function vincularAoEscritorio(
     },
     { onConflict: 'office_id,lawyer_id' },
   )
-  if (memErr) return { error: memErr.message }
+  if (memErr) return { error: 'Não foi possível vincular ao escritório.' }
 
   const { error: updErr } = await supabase
     .from('lawyers')
@@ -173,5 +159,5 @@ export async function vincularAoEscritorio(
     })
     .eq('id', lawyerId)
 
-  return { error: updErr?.message || null }
+  return { error: updErr ? 'Não foi possível vincular ao escritório.' : null }
 }

@@ -7,8 +7,9 @@ import { BookOpen, Plus, Edit2, Trash2, Eye, X, Save, Loader2 } from 'lucide-rea
 import { GlassCard } from '@/components/GlassCard'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { DestinoPublicacao, type DestinoPublicacaoId } from '@/components/blog/DestinoPublicacao'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const CATEGORIAS = ['Previdenciário', 'Aposentadoria', 'BPC/LOAS', 'Jurisprudência', 'INSS', 'Processo', 'Geral']
 

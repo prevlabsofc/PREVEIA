@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { createBrowserClient } from '@supabase/ssr'
 import {
   Building2,
   CreditCard,
@@ -16,7 +15,8 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useOfficeScope } from '@/components/office/OfficeProvider'
+import { useAuth } from '@/components/providers/AuthProvider'
+import { useOfficeScope } from '@/components/providers/OfficeProvider'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { pedirTutorialNovamente } from '@/lib/tutorial'
 import {
@@ -29,11 +29,7 @@ import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
 import { isAllOfficesSelection } from '@/lib/office-scope'
 import { NOME_CARGO_DONO, resolverAparenciaCargo } from '@/lib/role-color'
 import { formatarNome } from '@/lib/texto'
-
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
+import { createClientComponentClient } from '@/lib/supabase/client'
 
 type Props = {
   isLight: boolean
@@ -91,7 +87,13 @@ export function UserAvatarMenu({
   const reduce = useReducedMotion()
   const nomeExibido = formatarNome(name) || name || null
   const isMobile = useIsMobileMd()
+  const { user } = useAuth()
+  const userId = user?.id ?? null
   const { currentOffice, accessible, selectedOfficeId } = useOfficeScope()
+  const officeIdForPerms =
+    selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
+      ? selectedOfficeId
+      : currentOffice?.id || null
   const [cargoAtivo, setCargoAtivo] = useState<{
     cor: string | null
     nome: string | null
@@ -107,16 +109,10 @@ export function UserAvatarMenu({
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user || cancelled) return
-      const officeOverride =
-        selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
-          ? selectedOfficeId
-          : currentOffice?.id || null
+      if (!userId) return
+      const supabase = createClientComponentClient()
       try {
-        const perms = await carregarPermissoesUsuario(supabase, user.id, officeOverride)
+        const perms = await carregarPermissoesUsuario(supabase, userId, officeIdForPerms)
         if (cancelled) return
         const aparencia = resolverAparenciaCargo({
           isOwner: perms.isOwner,
@@ -139,7 +135,7 @@ export function UserAvatarMenu({
     return () => {
       cancelled = true
     }
-  }, [selectedOfficeId, currentOffice?.id, roleCor, roleNome, isOwner])
+  }, [userId, officeIdForPerms, roleCor, roleNome, isOwner])
 
   const effectiveRoleCor = cargoAtivo.cor ?? roleCor
   const effectiveRoleNome = cargoAtivo.nome || roleNome || roleLabel
@@ -310,7 +306,7 @@ export function UserAvatarMenu({
           style={{ color: itemColor }}
           role="menuitem"
         >
-          <Sparkles size={14} /> Ver tutorial
+          <Sparkles size={14} /> Rever tutorial
         </button>
 
         <button

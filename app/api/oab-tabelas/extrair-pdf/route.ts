@@ -9,6 +9,7 @@ import {
 } from '@/lib/contratos/oab-tabelas'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { MODELO_RAPIDO } from '@/lib/ia/models'
+import type { Database } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,7 +19,7 @@ const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 async function supabaseFromCookies() {
   const cookieStore = await cookies()
-  return createServerClient(
+  return createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {

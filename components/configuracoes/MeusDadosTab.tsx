@@ -18,6 +18,8 @@ import {
   useSubmitValidation,
 } from '@/lib/ui/form-validation'
 import { carregarAssinaturaEscritorio } from '@/lib/assinatura-escritorio'
+import { useLawyerProfile } from '@/components/providers/ProfileProvider'
+import { emitProfileUpdated } from '@/lib/perfil/profile-events'
 
 type Props = {
   me: Record<string, any>
@@ -60,6 +62,7 @@ export function MeusDadosTab({
   showLogo = false,
   mirrorOfficeId,
 }: Props) {
+  const { patchLawyer, refreshLawyer } = useLawyerProfile()
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [cpfErro, setCpfErro] = useState<string | null>(null)
@@ -258,10 +261,24 @@ export function MeusDadosTab({
       showToast('Erro ao salvar: ' + error.message)
       return false
     }
+    patchLawyer(payload as Record<string, unknown>)
+    emitProfileUpdated()
+    void refreshLawyer(true)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
     return true
-  }, [form, officeAddr, me.id, supabase, fieldRefs, trySubmit, setSubmitted, focusField])
+  }, [
+    form,
+    officeAddr,
+    me.id,
+    supabase,
+    fieldRefs,
+    trySubmit,
+    setSubmitted,
+    focusField,
+    patchLawyer,
+    refreshLawyer,
+  ])
 
   useEffect(() => {
     onBindSalvar?.(salvar)

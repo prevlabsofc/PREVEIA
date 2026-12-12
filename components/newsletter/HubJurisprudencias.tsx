@@ -8,8 +8,9 @@ import { InserirNaPeticao } from '@/components/jurisprudencia/InserirNaPeticao'
 import { OrigemBadge } from '@/components/jurisprudencia/OrigemBadge'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import type { Feedback } from '@/components/clientes/clientes-shared'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

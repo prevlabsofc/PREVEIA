@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Loader2, Link2, Trash2 } from 'lucide-react'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

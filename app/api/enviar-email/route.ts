@@ -4,6 +4,7 @@ import { createServerComponentClient } from '@/lib/supabase/server'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
 import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
+import type { Database } from '@/lib/supabase/database.types'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
         if (!token) return Response.json({ error: 'unauthorized' }, { status: 401 })
         const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
         const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        const bearerClient = createClient(url, anon, {
+        const bearerClient = createClient<Database>(url, anon, {
           auth: { persistSession: false, autoRefreshToken: false },
         })
         const {

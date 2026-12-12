@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 /**
  * Ativa plano / credita pacotes após confirmação de pagamento.
  * Idempotente via provedor_payment_id / payment_ref.
@@ -72,7 +73,7 @@ export async function registrarPagamentoEAtivar(opts: {
   }
 
   if (existente?.id) {
-    await admin.from('checkout_pagamentos').update(row).eq('id', existente.id)
+    await admin.from('checkout_pagamentos').update(row as never).eq('id', existente.id)
   } else {
     const { error } = await admin.from('checkout_pagamentos').insert(row)
     if (error) return { ok: false, error: error.message }
@@ -93,7 +94,7 @@ export async function registrarPagamentoEAtivar(opts: {
     }
     if (opts.customerId) patch.asaas_customer_id = opts.customerId
     if (opts.subscriptionId) patch.asaas_subscription_id = opts.subscriptionId
-    await admin.from('lawyers').update(patch).eq('id', opts.meta.lawyerId)
+    await admin.from('lawyers').update(asDbPatch<'lawyers'>(patch as Record<string, unknown>) as never).eq('id', opts.meta.lawyerId)
 
     await admin.from('payments').insert({
       lawyer_id: opts.meta.lawyerId,
@@ -114,7 +115,7 @@ export async function registrarPagamentoEAtivar(opts: {
         provedor_subscription_id: opts.subscriptionId || null,
         valor_centavos: opts.valorCentavos,
         updated_at: new Date().toISOString(),
-      },
+      } as never,
       { onConflict: 'lawyer_id' },
     )
 

@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import {
   createAdminClient,
   tryCreateAdminClient,
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
 
     const { error } = await admin()
       .from('lawyers')
-      .update({ receber_lembretes: false })
+      .update(asDbPatch<'lawyers'>({ receber_lembretes: false }))
       .eq('id', check.userId)
 
     if (error) {

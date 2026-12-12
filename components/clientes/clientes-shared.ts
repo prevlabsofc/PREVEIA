@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { STAGES } from '@/lib/client-stages'
 import { formatarNome } from '@/lib/texto'
+import type { Database } from '@/lib/supabase/database.types'
 
 export type Cliente = Record<string, any>
 
@@ -20,7 +21,7 @@ export type PermissoesClientes = {
   camposBloqueados?: string[]
 }
 
-export const supabaseBrowser = createBrowserClient(
+export const supabaseBrowser = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

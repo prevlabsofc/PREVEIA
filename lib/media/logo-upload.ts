@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { processarLogo } from '@/lib/media/image-process'
+import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 
 export const LOGOS_BUCKET = 'logos'
 
@@ -39,10 +40,8 @@ export async function salvarLogoAdvogado(
     if (dbErr) return { error: dbErr.message }
     const officeId = String(opts?.mirrorOfficeId || '').trim()
     if (officeId) {
-      await supabase.from('offices').update({ logo_url: url }).eq('id', officeId)
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
-      }
+      const { error: officeErr } = await salvarEscritorioRpc(supabase, { logo_url: url })
+      if (officeErr) return { error: officeErr }
     }
     return { url }
   } catch (e) {
@@ -59,10 +58,8 @@ export async function removerLogoAdvogado(
   if (error) return { error: error.message }
   const officeId = String(opts?.mirrorOfficeId || '').trim()
   if (officeId) {
-    await supabase.from('offices').update({ logo_url: null }).eq('id', officeId)
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
-    }
+    const { error: officeErr } = await salvarEscritorioRpc(supabase, { logo_url: null })
+    if (officeErr) return { error: officeErr }
   }
   return {}
 }
@@ -93,11 +90,8 @@ export async function salvarLogoEscritorio(
     const { data: pub } = supabase.storage.from(LOGOS_BUCKET).getPublicUrl(path)
     const url = `${pub.publicUrl}?t=${Date.now()}`
     if (opts?.persist !== false) {
-      const { error: dbErr } = await supabase
-        .from('offices')
-        .update({ logo_url: url })
-        .eq('id', officeId)
-      if (dbErr) return { error: dbErr.message }
+      const { error: officeErr } = await salvarEscritorioRpc(supabase, { logo_url: url })
+      if (officeErr) return { error: officeErr }
     }
     return { url }
   } catch (e) {

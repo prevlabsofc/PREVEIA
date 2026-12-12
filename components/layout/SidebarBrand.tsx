@@ -1,14 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { createBrowserClient } from '@supabase/ssr'
-import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
+import { useEffect, useMemo, useState } from 'react'
+import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import {
   inicialEscritorio,
   montarLinhaResumoEscritorio,
   resolverLogoMarca,
 } from '@/lib/escritorio-resumo-topo'
 import { logoEscritorioUsuario } from '@/lib/escritorio'
+import { OFFICE_UPDATED_EVENT } from '@/lib/perfil/profile-events'
 
 type Props = {
   collapsed: boolean
@@ -19,14 +19,9 @@ type Props = {
   onClickLogo?: () => void
 }
 
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
-
 /**
  * Logo + nome + resumo do escritório no topo da sidebar / cabeçalho.
- * Prioridade da logo: offices.logo_url → lawyers.logo_url → Marple.
+ * Dados vêm do OfficeProvider — sem SELECT offices/office_members próprio.
  */
 export function SidebarBrand({
   collapsed,
@@ -37,87 +32,43 @@ export function SidebarBrand({
 }: Props) {
   const officeScope = useOfficeScopeOptional()
   const office = officeScope?.currentOffice ?? null
-  const [membrosCount, setMembrosCount] = useState<number | null>(null)
-  const [parentNome, setParentNome] = useState<string | null>(null)
-  const [officeExtra, setOfficeExtra] = useState<{
-    logo_url?: string | null
-    descricao_curta?: string | null
-    cidade?: string | null
-    uf?: string | null
-    nome?: string | null
-    parent_office_id?: string | null
-  } | null>(null)
-
-  const carregar = useCallback(async () => {
-    const officeId = office?.id
-    if (!officeId) {
-      setOfficeExtra(null)
-      setMembrosCount(null)
-      setParentNome(null)
-      return
-    }
-
-    const { data: of, error: ofErr } = await supabase
-      .from('offices')
-      .select('id, nome, logo_url, descricao_curta, cidade, uf, parent_office_id')
-      .eq('id', officeId)
-      .maybeSingle()
-
-    if (ofErr) {
-      // Coluna descricao_curta pode ainda não existir — fallback sem ela
-      const { data: of2 } = await supabase
-        .from('offices')
-        .select('id, nome, logo_url, cidade, uf, parent_office_id')
-        .eq('id', officeId)
-        .maybeSingle()
-      setOfficeExtra(of2 || office)
-    } else {
-      setOfficeExtra(of || office)
-    }
-
-    const { count } = await supabase
-      .from('office_members')
-      .select('lawyer_id', { count: 'exact', head: true })
-      .eq('office_id', officeId)
-    setMembrosCount(typeof count === 'number' ? count : null)
-
-    const parentId = (of as { parent_office_id?: string | null } | null)?.parent_office_id
-    if (parentId) {
-      const { data: parent } = await supabase
-        .from('offices')
-        .select('nome')
-        .eq('id', parentId)
-        .maybeSingle()
-      setParentNome((parent?.nome as string) || null)
-    } else {
-      setParentNome(null)
-    }
-  }, [office])
+  const membersCount =
+    officeScope?.memberIdsOfScope?.length ||
+    officeScope?.members?.length ||
+    null
+  const [tick, setTick] = useState(0)
 
   useEffect(() => {
-    void carregar()
     function onRefresh() {
-      void carregar()
+      setTick((n) => n + 1)
     }
+    window.addEventListener(OFFICE_UPDATED_EVENT, onRefresh)
     window.addEventListener('marple:escritorio-refresh', onRefresh)
-    return () => window.removeEventListener('marple:escritorio-refresh', onRefresh)
-  }, [carregar])
+    return () => {
+      window.removeEventListener(OFFICE_UPDATED_EVENT, onRefresh)
+      window.removeEventListener('marple:escritorio-refresh', onRefresh)
+    }
+  }, [])
 
-  const nome =
-    officeExtra?.nome ||
-    office?.nome ||
-    (variant === 'header' ? 'Marple' : 'Marple')
+  const parentNome = useMemo(() => {
+    void tick
+    const parentId = office?.parent_office_id
+    if (!parentId || !officeScope?.accessible) return null
+    return officeScope.accessible.find((o) => o.id === parentId)?.nome || null
+  }, [office?.parent_office_id, officeScope?.accessible, tick])
+
+  const nome = office?.nome || (variant === 'header' ? 'Marple' : 'Marple')
   const { url: logoUrl, logoCliente } = resolverLogoMarca({
-    officeLogoUrl: officeExtra?.logo_url || office?.logo_url,
+    officeLogoUrl: office?.logo_url,
     lawyerLogoUrl,
   })
   const linha = montarLinhaResumoEscritorio({
-    descricaoCurta: officeExtra?.descricao_curta,
-    cidade: officeExtra?.cidade || office?.cidade,
-    uf: officeExtra?.uf || office?.uf,
-    membrosCount,
+    descricaoCurta: null,
+    cidade: office?.cidade,
+    uf: office?.uf,
+    membrosCount: membersCount,
     parentNome,
-    isFilial: Boolean(officeExtra?.parent_office_id || office?.parent_office_id),
+    isFilial: Boolean(office?.parent_office_id),
   })
   const inicial = inicialEscritorio(nome)
   const isHeader = variant === 'header'
@@ -353,5 +304,6 @@ function LogoBox({
 
 export function emitirEscritorioRefresh() {
   if (typeof window === 'undefined') return
+  window.dispatchEvent(new Event(OFFICE_UPDATED_EVENT))
   window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
 }

@@ -24,6 +24,7 @@ import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
 import { formatCountdown, OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
 import { OFFICE_STORAGE_KEY } from '@/lib/office-scope'
+import type { Database } from '@/lib/supabase/database.types'
 
 type ConviteInfo = {
   valido: boolean
@@ -49,7 +50,7 @@ export default function ConvitePage() {
 
   const supabase = useMemo(
     () =>
-      createBrowserClient(
+      createBrowserClient<Database>(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       ),

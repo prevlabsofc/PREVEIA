@@ -1,5 +1,6 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
+import type { Database } from '@/lib/supabase/database.types'
 
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -81,7 +82,7 @@ import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const GRUPOS = GRUPOS_AGENTES.map(g => ({
   ...g,

@@ -46,9 +46,10 @@ async function ehEscritorioIndividual(
   officeId: string,
   userId: string,
 ): Promise<boolean> {
+  // offices.tipo_atuacao pode não existir — usa owner + tamanho da equipe.
   const { data: office } = await admin
     .from('offices')
-    .select('id, owner_id, tipo_atuacao')
+    .select('id, owner_id')
     .eq('id', officeId)
     .maybeSingle()
   if (!office) return true
@@ -57,9 +58,7 @@ async function ehEscritorioIndividual(
     .from('office_members')
     .select('lawyer_id', { count: 'exact', head: true })
     .eq('office_id', officeId)
-  if ((count || 0) <= 1) return true
-  const tipo = String((office as { tipo_atuacao?: string | null }).tipo_atuacao || '')
-  return tipo === 'autonomo'
+  return (count || 0) <= 1
 }
 
 /**
@@ -130,7 +129,7 @@ export async function aceitarConviteEscritorio(
     return { ok: false, erro: 'Convite já utilizado', codigo: 'usado' }
   }
   if (invite.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
-    await admin.from('office_invites').update({ status: 'expirado' }).eq('id', invite.id)
+    await admin.from('office_invites').update({ status: 'expirado' }).eq('code', invite.code)
     return { ok: false, erro: 'Convite expirado', codigo: 'expirado' }
   }
 
@@ -173,7 +172,7 @@ export async function aceitarConviteEscritorio(
         accepted_at: new Date().toISOString(),
         accepted_by: opts.userId,
       })
-      .eq('id', invite.id)
+      .eq('code', invite.code)
     return {
       ok: true,
       office_id: invite.office_id,
@@ -302,7 +301,7 @@ export async function aceitarConviteEscritorio(
       accepted_at: new Date().toISOString(),
       accepted_by: opts.userId,
     })
-    .eq('id', invite.id)
+    .eq('code', invite.code)
 
   const { data: me } = await admin
     .from('lawyers')
@@ -342,9 +341,9 @@ export async function aceitarConviteEscritorio(
         link: '/equipe',
         officeId: invite.office_id,
         atorId: opts.userId,
-        refId: invite.id,
+        refId: invite.code,
         categoria: 'sistema',
-        meta: { event: 'invite_accepted', invite_id: invite.id },
+        meta: { event: 'invite_accepted', invite_code: invite.code },
       })
     } catch (e) {
       console.error('[aceitarConvite] notificação:', e)
@@ -397,7 +396,7 @@ export async function recusarConviteEscritorio(
       status: 'revogado',
       revoked_at: new Date().toISOString(),
     })
-    .eq('id', invite.id)
+    .eq('code', invite.code)
 
   return { ok: true }
 }

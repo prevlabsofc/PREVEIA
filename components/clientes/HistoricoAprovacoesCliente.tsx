@@ -5,6 +5,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { CheckCircle2, ChevronDown, ChevronRight, Clock, ShieldCheck, XCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { formatarDataHoraBR } from '@/lib/formatar-data'
+import type { Database } from '@/lib/supabase/database.types'
 
 type StatusAprovacao = 'pendente' | 'aceito' | 'recusado' | 'expirado' | 'revogado'
 
@@ -113,7 +114,7 @@ export default function HistoricoAprovacoesCliente({ clientId, isLight = false }
     let cancelado = false
     async function carregar() {
       setLoading(true)
-      const supabase = createBrowserClient(
+      const supabase = createBrowserClient<Database>(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
       )

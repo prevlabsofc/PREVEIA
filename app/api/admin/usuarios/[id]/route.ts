@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { requireSuperAdminRequest } from '@/lib/auth/require-super-admin-request'
 import { docsLimitDoPlano, normalizarPlano } from '@/lib/planos/limites'
@@ -51,7 +52,7 @@ export async function PATCH(
 
   const { data, error } = await admin
     .from('lawyers')
-    .update(patch)
+    .update(asDbPatch<'lawyers'>(patch as Record<string, unknown>) as never)
     .eq('id', id)
     .select('id, status, plan, docs_limit, office_id')
     .maybeSingle()
@@ -69,7 +70,7 @@ export async function PATCH(
         plano: planoNormalizado,
         status: 'ativa',
         updated_at: new Date().toISOString(),
-      },
+      } as never,
       { onConflict: 'lawyer_id' },
     )
   }

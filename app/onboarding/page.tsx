@@ -24,8 +24,9 @@ import { aplicarTipoAtuacao } from '@/lib/tipo-atuacao'
 import { avaliarSituacaoEquipe } from '@/lib/equipe'
 import { OFFICE_STORAGE_KEY } from '@/lib/office-scope'
 import { showToast } from '@/lib/ui/toast'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -70,7 +71,7 @@ export default function OnboardingPage() {
   }, [])
 
   const irParaApp = useCallback(() => {
-    router.replace('/ia')
+    router.replace('/dashboard')
   }, [router])
 
   const irParaEquipe = useCallback(() => {
@@ -105,7 +106,7 @@ export default function OnboardingPage() {
         return
       }
 
-      await supabase.from('lawyers').update({ onboarding_done: true }).eq('id', user.id)
+      // onboarding_done só ao concluir/pular (ver concluir) — 1 gravação, não no load.
 
       const situacao = await avaliarSituacaoEquipe(supabase, user.id)
 
@@ -167,11 +168,19 @@ export default function OnboardingPage() {
           .maybeSingle()
         office = (of as Record<string, unknown>) || null
         if (office && office.owner_id !== user.id) {
+          await supabase
+            .from('lawyers')
+            .update({ onboarding_done: true })
+            .eq('id', user.id)
           irParaApp()
           return
         }
         // Já concluiu (true) ou escritório legado sem a coluna → não força de novo.
         if (office && office.onboarding_escritorio_concluido !== false) {
+          await supabase
+            .from('lawyers')
+            .update({ onboarding_done: true })
+            .eq('id', user.id)
           irParaApp()
           return
         }
@@ -252,6 +261,16 @@ export default function OnboardingPage() {
     setForm((f) => ({ ...f, [k]: v }))
   }
 
+  async function marcarOnboardingDone(lawyerId: string) {
+    await supabase
+      .from('lawyers')
+      .update({ onboarding_done: true })
+      .eq('id', lawyerId)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('marple:profile-updated'))
+    }
+  }
+
   async function concluir(tipo: TipoAtuacao, preencherDepois: boolean) {
     if (lockedEquipe) {
       // Já vinculado à equipe: só marca onboarding concluído (sem trocar tipo).
@@ -266,6 +285,7 @@ export default function OnboardingPage() {
             ? { nome: nomeEscritorioEquipe }
             : undefined,
         })
+        await marcarOnboardingDone(meId)
         setSaving(false)
       }
       irParaApp()
@@ -318,6 +338,10 @@ export default function OnboardingPage() {
       officePatch,
       nomeAdvogado: meName,
     })
+
+    if (!err) {
+      await marcarOnboardingDone(meId)
+    }
 
     setSaving(false)
     if (err) {

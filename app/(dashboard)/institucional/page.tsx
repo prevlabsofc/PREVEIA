@@ -1,5 +1,6 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
+import type { Database } from '@/lib/supabase/database.types'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -70,7 +71,7 @@ import {
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -237,13 +238,13 @@ export default function InstitucionalPage() {
       cpf: me.cpf ? mascaraCPF(String(me.cpf)) : '',
       whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
       endereco_mesmo_escritorio: me.endereco_mesmo_escritorio !== false,
-      endereco_cep: me.endereco_cep || '',
-      endereco_logradouro: me.endereco_logradouro || '',
-      endereco_numero: me.endereco_numero || '',
-      endereco_complemento: me.endereco_complemento || '',
-      endereco_bairro: me.endereco_bairro || '',
-      endereco_cidade: me.endereco_cidade || '',
-      endereco_uf: me.endereco_uf || me.estado || '',
+      endereco_cep: (me as Record<string, unknown>).endereco_cep as string | null | undefined || '',
+      endereco_logradouro: (me as Record<string, unknown>).endereco_logradouro as string | null | undefined || '',
+      endereco_numero: (me as Record<string, unknown>).endereco_numero as string | null | undefined || '',
+      endereco_complemento: (me as Record<string, unknown>).endereco_complemento as string | null | undefined || '',
+      endereco_bairro: (me as Record<string, unknown>).endereco_bairro as string | null | undefined || '',
+      endereco_cidade: (me as Record<string, unknown>).endereco_cidade as string | null | undefined || '',
+      endereco_uf: (me as Record<string, unknown>).endereco_uf as string | null | undefined || me.estado || '',
     })
 
     let oid = me.office_id as string | null
@@ -264,7 +265,7 @@ export default function InstitucionalPage() {
         supabase,
         me,
         {
-          tipo_atuacao: me.atuo_sem_sociedade ? 'autonomo' : 'escritorio',
+          tipo_atuacao: (me as Record<string, unknown>).atuo_sem_sociedade as boolean | null | undefined ? 'autonomo' : 'escritorio',
           onboarding_escritorio_concluido: true,
         },
       )
@@ -309,7 +310,7 @@ export default function InstitucionalPage() {
       supabase
         .from('office_invites')
         .select(
-          'id, code, email, role_id, invite_type, status, expires_at, created_at, used',
+          'code, email, role_id, invite_type, status, expires_at, created_at, used',
         )
         .eq('office_id', oid)
         .order('created_at', { ascending: false }),
@@ -317,7 +318,7 @@ export default function InstitucionalPage() {
     ])
 
     setRoles(rolesList)
-    setInvites((inviteRows || []) as InviteRow[])
+    setInvites((inviteRows || []) as unknown as InviteRow[])
 
     if (office) {
       const of = office as Office
@@ -337,7 +338,7 @@ export default function InstitucionalPage() {
           ? 'escritorio'
           : normalizarTipoAtuacao(
               of.tipo_atuacao ||
-                (me.atuo_sem_sociedade ? 'autonomo' : 'escritorio'),
+                ((me as Record<string, unknown>).atuo_sem_sociedade as boolean | null | undefined ? 'autonomo' : 'escritorio'),
             ),
       )
       setMesmoEmail(
@@ -531,7 +532,7 @@ export default function InstitucionalPage() {
 
     setSaving(false)
     if (error) {
-      showToast('Erro ao salvar: ' + error)
+      showToast(error)
       return false
     }
     setOfficeNome(
@@ -548,7 +549,8 @@ export default function InstitucionalPage() {
         : prev,
     )
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
+      // salvarEscritorioRpc já emite office/profile-updated; refresh legado + scope
+      window.dispatchEvent(new Event('marple:escritorio-refresh'))
     }
     void officeScope?.refreshOffices?.()
     setSaved(true)
@@ -612,7 +614,7 @@ export default function InstitucionalPage() {
     })
     setTrocandoTipo(false)
     if (error) {
-      showToast('Erro ao alterar tipo: ' + error)
+      showToast(error)
       return
     }
     setTipoAtuacao(next)

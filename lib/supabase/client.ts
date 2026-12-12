@@ -2,6 +2,8 @@
 
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
+import { wrapSupabaseWithQueryCounter } from "@/lib/dev/db-query-counter";
 
 /**
  * Singleton browser-side Supabase client.
@@ -10,9 +12,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * (crítico em compute Nano). Todos os Client Components devem usar
  * este helper em vez de `createBrowserClient` direto.
  */
-let cached: SupabaseClient | null = null;
+let cached: SupabaseClient<Database> | null = null;
 
-export function createClientComponentClient(): SupabaseClient {
+export function createClientComponentClient(): SupabaseClient<Database> {
   if (cached) return cached;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -24,11 +26,15 @@ export function createClientComponentClient(): SupabaseClient {
     );
   }
 
-  cached = createBrowserClient(url, anonKey);
+  const client = createBrowserClient<Database>(url, anonKey);
+  wrapSupabaseWithQueryCounter(
+    client as unknown as { from: (table: string) => unknown },
+  );
+  cached = client;
   return cached;
 }
 
 /** Alias explícito do singleton (mesmo retorno). */
-export function getBrowserSupabase(): SupabaseClient {
+export function getBrowserSupabase(): SupabaseClient<Database> {
   return createClientComponentClient();
 }

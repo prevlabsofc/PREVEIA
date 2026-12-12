@@ -10,6 +10,7 @@ import {
   salvarLogoAdvogado,
   salvarLogoEscritorio,
 } from '@/lib/media/logo-upload'
+import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 import { MediaActionButton, MediaDropCard } from '@/components/media/MediaDropCard'
 
 type Props = {
@@ -149,8 +150,12 @@ export function LogoDropField({
       }
     } else if (mode === 'office' && officeId && autoPersist) {
       setUploading(true)
-      await supabase.from('offices').update({ logo_url: null }).eq('id', officeId)
+      const { error: officeErr } = await salvarEscritorioRpc(supabase, { logo_url: null })
       setUploading(false)
+      if (officeErr) {
+        setError(officeErr)
+        return
+      }
     }
     onChange(null)
     showToast('Logo removida', 'ok')

@@ -74,6 +74,8 @@ import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
 import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
+import { useLawyerOabs } from '@/components/perfil/LawyerOabsProvider'
 import {
   ehErroLimiteCota,
   ehErroTecnicoCota,
@@ -106,8 +108,9 @@ import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { parseListaTextoLivre } from '@/lib/clientes-import/parse'
 import { validarLinhasImport } from '@/lib/clientes-import/validate'
 import type { LinhaImportCliente, MapeamentoColunas } from '@/lib/clientes-import/tipos'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 interface Conversa {
   id: string
@@ -182,6 +185,8 @@ export default function IAPage() {
     abrirModal: abrirModalCadastro,
     refresh: refreshCadastro,
   } = useCadastroIncompleto()
+  const { lawyer: profileLawyer } = useLawyerProfile()
+  const { oabs: profileOabs } = useLawyerOabs()
   const { selectedOfficeId, currentOffice } = useOfficeScope()
   const anexos = useFileAttachments()
   const [sairConfirmOpen, setSairConfirmOpen] = useState(false)
@@ -226,11 +231,11 @@ export default function IAPage() {
   const [imagensNomes, setImagensNomes] = useState<string[]>([])
   const [cepLoading, setCepLoading] = useState(false)
   const [subsecaoManual, setSubsecaoManual] = useState(false)
-  const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
-  const [lawyerOabLegado, setLawyerOabLegado] = useState<{
-    oab_number?: string
-    oab_uf?: string
-  }>({})
+  const lawyerOabs = profileOabs
+  const lawyerOabLegado = {
+    oab_number: profileLawyer?.oab_number ?? undefined,
+    oab_uf: profileLawyer?.oab_uf ?? undefined,
+  }
   const [petStreaming, setPetStreaming] = useState(false)
   const [agentMeta, setAgentMeta] = useState<{ key: string; nome: string; grupoId: number; grupoLabel: string } | null>(null)
   const [voltarAoResumo, setVoltarAoResumo] = useState(false)
@@ -431,24 +436,41 @@ export default function IAPage() {
     if (atBottom) scrollToBottom()
   }, [messages, loading, petStreaming, atBottom, scrollToBottom])
 
+  // Dados do advogado/OAB vêm do cache de sessão — sem SELECT lawyers/lawyer_oabs aqui.
+  useEffect(() => {
+    if (!profileLawyer) return
+    setAutorNomeIa(profileLawyer.name || null)
+    setPetCor(profileLawyer.cor_peticao || '#1d4ed8')
+    setPetEstilo(normalizarEstiloPeticao(undefined))
+    setAdvPeticao({
+      name: profileLawyer.name || undefined,
+      office_name: currentOffice?.nome || profileLawyer.office_name || null,
+      oab_number: profileLawyer.oab_number || undefined,
+      oab_uf: profileLawyer.oab_uf || undefined,
+      logo_url: currentOffice?.logo_url || profileLawyer.logo_url || null,
+    })
+    const oabIni = escolherOabParaPeticao(lawyerOabs, null, {
+      oab_number: profileLawyer.oab_number,
+      oab_uf: profileLawyer.oab_uf,
+    })
+    if (oabIni) {
+      setPetForm((prev) => ({
+        ...prev,
+        oab_number: prev.oab_number || oabIni.numero,
+        oab_uf: prev.oab_uf || oabIni.uf,
+        ...(oabIni.id ? { oab_id: prev.oab_id || oabIni.id } : {}),
+      }))
+    }
+  }, [profileLawyer, lawyerOabs, currentOffice?.nome, currentOffice?.logo_url])
+
   useEffect(() => {
     async function loadConversas() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
       setUserId(user.id)
-      const [{ data }, { data: cli }, { data: lawyer }, { data: oabsRaw }] = await Promise.all([
+      const [{ data }, { data: cli }] = await Promise.all([
         supabase.from('ia_conversations').select('*').eq('lawyer_id', user.id).order('updated_at', { ascending: false }),
         supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
-        supabase
-          .from('lawyers')
-          .select('name, cor_peticao, oab_number, oab_uf, logo_url, office_id')
-          .eq('id', user.id)
-          .maybeSingle(),
-        supabase
-          .from('lawyer_oabs')
-          .select('*')
-          .eq('lawyer_id', user.id)
-          .order('is_principal', { ascending: false }),
       ])
       const lista = ((data as Conversa[]) || []).slice().sort((a, b) => {
         const ap = a.pinned ? 1 : 0
@@ -463,54 +485,6 @@ export default function IAPage() {
       })
       setConversas(lista)
       setClientes((cli as Cliente[]) || [])
-      const oabs = (oabsRaw || []) as LawyerOab[]
-      setLawyerOabs(oabs)
-      if (lawyer) {
-        const lw = lawyer as {
-          name?: string
-          cor_peticao?: string
-          estilo_peticao?: string
-          oab_number?: string
-          oab_uf?: string
-          logo_url?: string | null
-          office_id?: string | null
-        }
-        setAutorNomeIa(lw.name || null)
-        setPetCor(lw.cor_peticao || '#1d4ed8')
-        // estilo_peticao pendente de migration — default moderno
-        setPetEstilo(normalizarEstiloPeticao(undefined))
-        setLawyerOabLegado({ oab_number: lw.oab_number, oab_uf: lw.oab_uf })
-        let officeNome: string | null = null
-        let officeLogo: string | null = null
-        if (lw.office_id) {
-          const { data: office } = await supabase
-            .from('offices')
-            .select('nome, logo_url')
-            .eq('id', lw.office_id)
-            .maybeSingle()
-          officeNome = office?.nome || null
-          officeLogo = office?.logo_url || null
-        }
-        setAdvPeticao({
-          name: lw.name,
-          office_name: officeNome,
-          oab_number: lw.oab_number,
-          oab_uf: lw.oab_uf,
-          logo_url: officeLogo || lw.logo_url || null,
-        })
-        const oabIni = escolherOabParaPeticao(oabs, null, {
-          oab_number: lw.oab_number,
-          oab_uf: lw.oab_uf,
-        })
-        if (oabIni) {
-          setPetForm((prev) => ({
-            ...prev,
-            oab_number: prev.oab_number || oabIni.numero,
-            oab_uf: prev.oab_uf || oabIni.uf,
-            ...(oabIni.id ? { oab_id: prev.oab_id || oabIni.id } : {}),
-          }))
-        }
-      }
       setLoadingConversas(false)
     }
     loadConversas()
@@ -1160,7 +1134,7 @@ export default function IAPage() {
   const LABELS_CAMPO_PETICAO: Record<string, string> = {
     nome: 'Nome completo',
     cpf: 'CPF',
-    data_nascimento: 'Data de nascimento',
+    birth_date: 'Data de nascimento',
     estado_civil: 'Estado civil',
     profissao: 'Profissão',
     sexo_parte_autora: 'Sexo',
@@ -1170,7 +1144,7 @@ export default function IAPage() {
     subsecao_judiciaria: 'Subseção judiciária',
     periodo_segurado: 'Período de atividade rural',
     nome_crianca: 'Nome da criança',
-    data_nascimento_crianca: 'Nascimento da criança',
+    birth_date_crianca: 'Nascimento da criança',
     data_requerimento: 'Data do requerimento',
     data_indeferimento: 'Data do indeferimento',
     nb: 'NB',
@@ -1597,7 +1571,7 @@ export default function IAPage() {
       })
 
       if (!res.ok || !res.body) {
-        const err = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        const err = (await res.json().catch(() => ({}))) as unknown as Record<string, unknown>
         await tratarErroGeracao(
           String(err.message || err.erro || err.error || 'Erro ao gerar petição'),
           err,
@@ -2661,8 +2635,8 @@ export default function IAPage() {
         .eq('id', clienteId)
         .maybeSingle()
       if (!data) return null
-      const row = data as Record<string, unknown>
-      const nasc = String(row.data_nascimento || row.birth_date || '')
+      const row = data as unknown as Record<string, unknown>
+      const nasc = String(row.birth_date || row.birth_date || '')
       const nascBr = nasc ? nasc.slice(0, 10).split('-').reverse().join('/') : ''
       return {
         nome_cliente: String(row.name || ''),
@@ -2678,7 +2652,7 @@ export default function IAPage() {
         telefone: String(row.phone || row.whatsapp || ''),
         email_cliente: String(row.email || ''),
         profissao: String(row.profession || ''),
-        data_nascimento: nascBr,
+        birth_date: nascBr,
         rg: String(row.rg || ''),
       }
     } catch {

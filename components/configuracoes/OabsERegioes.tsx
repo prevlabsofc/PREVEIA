@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
 import { Loader2, Plus, Star, Trash2 } from 'lucide-react'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import {
@@ -19,11 +19,13 @@ import {
   FORM_ERROR_MSG,
   useSubmitValidation,
 } from '@/lib/ui/form-validation'
+import { useLawyerOabsOptional } from '@/components/providers/ProfileProvider'
+import { emitProfileUpdated } from '@/lib/perfil/profile-events'
 
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
+const OAB_SELECT =
+  'id, lawyer_id, numero, uf, tipo, is_principal, created_at'
+
+const supabase = createClientComponentClient()
 
 type Props = {
   lawyerId: string
@@ -38,6 +40,7 @@ export function OabsERegioes({
   labelCls = 'block text-xs font-medium mb-1.5',
   inputCls = 'input-glass w-full px-4 text-sm',
 }: Props) {
+  const oabsCtx = useLawyerOabsOptional()
   const [oabs, setOabs] = useState<LawyerOab[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -49,10 +52,16 @@ export function OabsERegioes({
     useSubmitValidation()
 
   const carregar = useCallback(async () => {
+    if (oabsCtx) {
+      const list = await oabsCtx.refreshOabs()
+      setOabs(list)
+      setLoading(false)
+      return
+    }
     setLoading(true)
     const { data, error } = await supabase
       .from('lawyer_oabs')
-      .select('*')
+      .select(OAB_SELECT)
       .eq('lawyer_id', lawyerId)
       .order('is_principal', { ascending: false })
       .order('created_at', { ascending: true })
@@ -63,11 +72,20 @@ export function OabsERegioes({
       setOabs((data || []) as LawyerOab[])
     }
     setLoading(false)
-  }, [lawyerId])
+  }, [lawyerId, oabsCtx])
+
+  function afterOabMutation() {
+    emitProfileUpdated()
+  }
 
   useEffect(() => {
-    void carregar()
-  }, [carregar])
+    if (oabsCtx && !oabsCtx.loading) {
+      setOabs(oabsCtx.oabs)
+      setLoading(false)
+      return
+    }
+    if (!oabsCtx) void carregar()
+  }, [oabsCtx, oabsCtx?.loading, oabsCtx?.oabs, carregar])
 
   async function sincronizarPrincipalNoLawyer(oab: LawyerOab) {
     await supabase
@@ -111,6 +129,7 @@ export function OabsERegioes({
     setNovoNumero('')
     setShowAdd(false)
     setBusy(false)
+    afterOabMutation()
     await carregar()
   }
 
@@ -136,6 +155,7 @@ export function OabsERegioes({
     }
     await sincronizarPrincipalNoLawyer(oab)
     setBusy(false)
+    afterOabMutation()
     await carregar()
   }
 
@@ -154,6 +174,7 @@ export function OabsERegioes({
       return
     }
     setBusy(false)
+    afterOabMutation()
     await carregar()
   }
 

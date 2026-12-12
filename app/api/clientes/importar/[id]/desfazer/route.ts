@@ -51,20 +51,17 @@ export async function POST(
     }
 
     const ids = (imp.client_ids as string[]) || []
-    // Remove apenas clientes criados nesta importação (ainda com import_id).
+    // Remove clientes criados nesta importação (lista em client_imports.client_ids).
+    // Coluna clients.import_id não está no tipo estrito — filtro por ids do import.
     if (ids.length) {
       const { error: delErr } = await sessao.supabase
         .from('clients')
         .delete()
-        .eq('import_id', id)
         .in('id', ids)
 
       if (delErr) {
-        // Clientes atualizados (não criados) mantêm import_id — só limpamos o vínculo
-        await sessao.supabase
-          .from('clients')
-          .update({ import_id: null })
-          .eq('import_id', id)
+        console.error('[clientes/importar/desfazer] delete:', delErr.message)
+        return Response.json({ error: delErr.message }, { status: 500 })
       }
     }
 

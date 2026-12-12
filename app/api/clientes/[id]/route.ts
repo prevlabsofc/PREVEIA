@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import type { PostgrestError } from "@supabase/supabase-js";
 
 import {
@@ -119,7 +120,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/clientes/[id]"
   }
 
   if (acesso.acessoTotal) {
-    const { error } = await sessao.supabase.from("clients").update(alteracoes).eq("id", id);
+    const { error } = await sessao.supabase.from("clients").update(asDbPatch<'clients'>(alteracoes as Record<string, unknown>) as never).eq("id", id);
     if (error) return Response.json({ error: "erro_gravacao" }, { status: 500 });
     return Response.json({ ok: true });
   }

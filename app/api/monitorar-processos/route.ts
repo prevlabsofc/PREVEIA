@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { monitorarProcessos } from '@/lib/monitorar-processos'
+import type { Database } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  const supabase = createClient(url, anon, {
+  const supabase = createClient<Database>(url, anon, {
     global: { headers: { Authorization: `Bearer ${token}` } },
   })
 

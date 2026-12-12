@@ -4,13 +4,15 @@ import { cookies } from 'next/headers'
 import { requireSuperAdmin } from '@/lib/auth/super-admin'
 import { parseItensJson, rowParaOabTabela, UFS_BRASIL } from '@/lib/contratos/oab-tabelas'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import type { Database } from '@/lib/supabase/database.types'
+import type { Json } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 async function supabaseFromCookies() {
   const cookieStore = await cookies()
-  return createServerClient(
+  return createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -104,13 +106,13 @@ export async function PUT(req: NextRequest) {
     consultado_em: body.consultado_em ? String(body.consultado_em) : now,
     verificado_por: gate.user.id,
     atualizado_em: now,
-    meta: (body.meta as Record<string, unknown>) || {},
+    meta: ((body.meta as Record<string, unknown>) || {}) as import('@/lib/supabase/database.types').Json,
   }
 
   try {
     const { data, error } = await supabaseAdmin
       .from('oab_tabelas')
-      .upsert(row, { onConflict: 'uf' })
+      .upsert(row as never, { onConflict: 'uf' })
       .select('*')
       .single()
     if (error) {

@@ -9,8 +9,9 @@ import type {
   ModoAvaliacao,
   SugestaoMelhoria,
 } from '@/lib/ia/avaliacao-peca'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabaseBrowser = createBrowserClient(
+const supabaseBrowser = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )

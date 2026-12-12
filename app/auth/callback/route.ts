@@ -1,10 +1,18 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import type { Database } from '@/lib/supabase/database.types'
+import {
+  resolvePostLoginPath,
+  safeInternalPath,
+} from '@/lib/auth/post-login'
 
 /**
  * Callback OAuth (Google etc.).
  * Ex.: /auth/callback?code=...&next=/convite/CODIGO
+ *
+ * Destino padrão: /dashboard (não /ia).
+ * Chat de primeiro uso só se lawyers.onboarding_done = false.
  *
  * URLs a autorizar no Supabase Auth → Redirect URLs:
  * - https://marple.com.br/auth/callback
@@ -13,28 +21,27 @@ import { cookies } from 'next/headers'
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const code = url.searchParams.get('code')
-  const nextRaw = url.searchParams.get('next') || '/ia'
+  const nextParam = safeInternalPath(url.searchParams.get('next'), null)
   const origin = url.origin
-
-  // Só caminhos relativos internos (anti open-redirect).
-  let next = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/ia'
 
   const cookieStore = await cookies()
   const inviteCookie = cookieStore.get('marple_invite_code')?.value
-  if (inviteCookie && !next.startsWith('/convite/')) {
+
+  let next: string | null = nextParam
+  if (inviteCookie && !(next && next.startsWith('/convite/'))) {
     next = `/convite/${encodeURIComponent(inviteCookie)}`
   }
 
   if (!code) {
-    const res = NextResponse.redirect(new URL(next, origin))
+    const dest = next || '/dashboard'
+    const res = NextResponse.redirect(new URL(dest, origin))
     clearInviteCookie(res)
     return res
   }
 
-  const redirectUrl = new URL(next, origin)
-  let response = NextResponse.redirect(redirectUrl)
+  let response = NextResponse.redirect(new URL(next || '/dashboard', origin))
 
-  const supabase = createServerClient(
+  const supabase = createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -62,8 +69,37 @@ export async function GET(request: Request) {
     console.error('[auth/callback] exchangeCodeForSession:', error.message)
     const login = new URL('/login', origin)
     login.searchParams.set('error', error.message)
-    response = NextResponse.redirect(login)
-    return response
+    const loginRes = NextResponse.redirect(login)
+    for (const c of response.cookies.getAll()) {
+      loginRes.cookies.set(c.name, c.value)
+    }
+    return loginRes
+  }
+
+  // Sem ?next= explícito (nem convite): resolve por flags do lawyer.
+  if (!next) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    let lawyer: {
+      role?: string | null
+      is_super_admin?: boolean | null
+      onboarding_done?: boolean | null
+    } | null = null
+    if (user) {
+      const { data } = await supabase
+        .from('lawyers')
+        .select('role, is_super_admin, onboarding_done')
+        .eq('id', user.id)
+        .maybeSingle()
+      lawyer = data
+    }
+    const dest = resolvePostLoginPath({ lawyer, next: null })
+    const destRes = NextResponse.redirect(new URL(dest, origin))
+    for (const c of response.cookies.getAll()) {
+      destRes.cookies.set(c.name, c.value)
+    }
+    response = destRes
   }
 
   clearInviteCookie(response)

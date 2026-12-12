@@ -11,6 +11,7 @@ import {
   type ModuloId,
   type ModulosAtivos,
 } from '@/lib/modulos-escritorio'
+import type { Database } from '@/lib/supabase/database.types'
 
 type LawyerMini = {
   id: string
@@ -21,7 +22,7 @@ type LawyerMini = {
 }
 
 export function ModulosEscritorio({ me, isLight }: { me: LawyerMini; isLight: boolean }) {
-  const supabase = createBrowserClient(
+  const supabase = createBrowserClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )

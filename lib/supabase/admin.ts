@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '@/lib/supabase/database.types'
 
 export class SupabaseAdminConfigError extends Error {
   readonly codigo = 'supabase_admin_config' as const
@@ -116,19 +117,19 @@ function adminFetch(
 /**
  * Cliente admin (service role / secret). Lança se a chave ou URL estiverem ausentes.
  */
-export function createAdminClient(): SupabaseClient {
+export function createAdminClient(): SupabaseClient<Database> {
   const url = getSupabaseUrl()
   const key = getSupabaseServiceRoleKey()
-  return createClient(url, key, {
+  return createClient<Database>(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: adminFetch },
   })
 }
 
-let cached: SupabaseClient | null = null
+let cached: SupabaseClient<Database> | null = null
 
 /** Singleton lazy — preferível em handlers/webhooks. */
-export function getAdminClient(): SupabaseClient {
+export function getAdminClient(): SupabaseClient<Database> {
   if (!cached) cached = createAdminClient()
   return cached
 }
@@ -137,7 +138,7 @@ export function getAdminClient(): SupabaseClient {
  * Proxy lazy para `const supabaseAdmin = …` em módulo sem validar env no import
  * (evita quebrar o build quando a service role ainda não foi lida).
  */
-export const supabaseAdmin: SupabaseClient = new Proxy({} as SupabaseClient, {
+export const supabaseAdmin: SupabaseClient<Database> = new Proxy({} as SupabaseClient<Database>, {
   get(_target, prop, receiver) {
     const client = getAdminClient()
     const value = Reflect.get(client as object, prop, receiver)
@@ -151,7 +152,7 @@ export const supabaseAdmin: SupabaseClient = new Proxy({} as SupabaseClient, {
  * Igual a getAdminClient (singleton), mas retorna null se a config estiver ausente
  * (útil em caminhos soft-fail como telemetria).
  */
-export function tryCreateAdminClient(): SupabaseClient | null {
+export function tryCreateAdminClient(): SupabaseClient<Database> | null {
   try {
     return getAdminClient()
   } catch (e) {

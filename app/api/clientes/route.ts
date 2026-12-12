@@ -29,17 +29,17 @@ export async function GET(req: Request) {
     const legado = await sessao.supabase
       .from("clients")
       .select(
-        "id, lawyer_id, name, cpf, phone, whatsapp, email, profession, zone, cep, address, city, state, status, created_at, office_id, import_id"
+        "id, lawyer_id, name, cpf, phone, whatsapp, email, profession, zone, cep, address, city, state, status, created_at, office_id"
       )
       .eq("lawyer_id", sessao.user.id)
       .order("created_at", { ascending: false })
       .limit(500);
     if (legado.error) return Response.json({ error: "erro_consulta" }, { status: 500 });
-    linhas = (legado.data as Record<string, unknown>[]) ?? [];
+    linhas = (legado.data as unknown as Record<string, unknown>[]) ?? [];
   } else if (error) {
     return Response.json({ error: "erro_consulta" }, { status: 500 });
   } else {
-    linhas = (data as Record<string, unknown>[]) ?? [];
+    linhas = (data as unknown as Record<string, unknown>[]) ?? [];
   }
 
   const clientes = linhas.map((linha) =>

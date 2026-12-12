@@ -222,7 +222,7 @@ export async function POST(req: Request) {
 
     const { data: doc, error: docErr } = await supabaseAdmin
       .from('documents')
-      .select('id, lawyer_id, client_id, file_url, mime_type, agent_type, title, form_data')
+      .select('id, lawyer_id, client_id, agent_type, title, form_data')
       .eq('id', documentId)
       .maybeSingle()
 
@@ -243,6 +243,8 @@ export async function POST(req: Request) {
     const storagePathRaw =
       storagePathBody ||
       (typeof formData.storage_path === 'string' ? formData.storage_path : null)
+    const fileUrlForm =
+      typeof formData.file_url === 'string' ? formData.file_url : null
 
     // Path deve começar com id de membro do escritório (mesmo padrão do bucket provas).
     let storagePath: string | null = storagePathRaw
@@ -253,7 +255,7 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!doc.file_url && !storagePath) {
+    if (!fileUrlForm && !storagePath) {
       return Response.json(
         { error: 'Este documento não tem arquivo PDF vinculado. Reenvie o upload.' },
         { status: 400 }
@@ -261,7 +263,7 @@ export async function POST(req: Request) {
     }
 
     const download = await baixarPdfBytes({
-      fileUrl: (doc.file_url as string) || null,
+      fileUrl: fileUrlForm,
       storagePath,
     })
     if ('error' in download) {

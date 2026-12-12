@@ -9,20 +9,19 @@ import {
   syncChatUnreadFromRpc,
 } from '@/lib/chat-unread-counter'
 import { subscribeChatUnreadBadge } from '@/lib/chat-unread-realtime'
-import { subscribeBrowserAuth } from '@/lib/auth/browser-auth'
+import { useAuth } from '@/components/auth/AuthProvider'
+import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
 
 /**
  * Badge de mensagens não lidas para o item "Chat Interno" no menu lateral.
+ * RPC 1× ao montar; depois broadcast + re-sync ao foco (máx. 1×/60s).
  */
 export function ChatUnreadBadge() {
+  const { user, ready: authReady } = useAuth()
+  const { lawyer } = useLawyerProfile()
   const [count, setCount] = useState(0)
-  const [meId, setMeId] = useState<string | null>(null)
-
-  useEffect(() => {
-    return subscribeBrowserAuth((user) => {
-      setMeId(user?.id ?? null)
-    })
-  }, [])
+  const meId = user?.id ?? null
+  const officeId = lawyer?.office_id ?? null
 
   useEffect(() => {
     const bump = () => setCount(getChatUnreadTotal())
@@ -31,10 +30,10 @@ export function ChatUnreadBadge() {
   }, [])
 
   useEffect(() => {
-    if (!meId) return
+    if (!authReady || !meId) return
     const unsub = subscribeChatUnreadBadge(meId, () => {
       setCount(getChatUnreadTotal())
-    })
+    }, officeId)
 
     function onLocalRefresh() {
       onChatConversationOpened()
@@ -53,7 +52,7 @@ export function ChatUnreadBadge() {
       window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [meId])
+  }, [authReady, meId, officeId])
 
   if (count === 0) return null
 

@@ -39,6 +39,15 @@ import {
 } from '@/lib/escritorio'
 import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
 import { can } from '@/lib/permissions/can'
+import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
+import { LAWYERS_COLUNAS_REAIS } from '@/lib/perfil/colunas-lawyers'
+import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
+import type { Database } from '@/lib/supabase/database.types'
+import type { Tables, TablesUpdate } from '@/lib/supabase/database.types'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
+
+type LawyerRow = Tables<'lawyers'> & Record<string, unknown>
+const CONFIG_LAWYER_SELECT = LAWYERS_COLUNAS_REAIS.join(', ')
 
 const PLANO_NOMES: Record<string, string> = {
   trial: 'Trial',
@@ -48,13 +57,14 @@ const PLANO_NOMES: Record<string, string> = {
   enterprise: 'Enterprise',
 }
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 // Lista canônica reaproveitada de lib/estados-brasil.ts (também usada nos
 // seletores de UF do formulário de clientes).
 const UFS = UFS_BRASIL
 
 export default function ConfiguracoesPage() {
+  const { refreshLawyer, patchLawyer } = useLawyerProfile()
   const [me, setMe] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('pessoal')
@@ -101,7 +111,12 @@ export default function ConfiguracoesPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
-      const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
+      const { data: rawLawyer } = await supabase
+        .from('lawyers')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle()
+      const data = rawLawyer as LawyerRow | null
 
       // Sync email auth → lawyers após confirmação de troca
       if (user.email && data && data.email !== user.email) {
@@ -147,20 +162,19 @@ export default function ConfiguracoesPage() {
       if (data?.office_id) {
         const { data: of } = await supabase
           .from('offices')
-          .select('id, nome, logo_url, descricao_curta, cidade, uf, tipo_atuacao, owner_id')
+          .select('id, nome, logo_url, cidade, uf, owner_id')
           .eq('id', data.office_id)
           .maybeSingle()
         if (of) {
           const tipo = normalizarTipoAtuacao(
-            (of as { tipo_atuacao?: string | null }).tipo_atuacao ||
-              (data.atuo_sem_sociedade ? 'autonomo' : 'escritorio'),
+            data.atuo_sem_sociedade ? 'autonomo' : 'escritorio',
           )
           setTipoAtuacao(tipo)
           setForm((f: Record<string, unknown>) => ({
             ...f,
             office_name: of.nome || f.office_name,
             office_logo_url: of.logo_url || '',
-            office_descricao_curta: String(of.descricao_curta || '').slice(0, 60),
+            office_descricao_curta: '',
             office_cidade: of.cidade || '',
             office_uf: of.uf || '',
           }))
@@ -259,7 +273,9 @@ export default function ConfiguracoesPage() {
     delete payload.endereco_bairro
     delete payload.endereco_cidade
     delete payload.endereco_uf
-    await supabase.from('lawyers').update(payload).eq('id', me.id)
+    await supabase.from('lawyers').update(asDbPatch<'lawyers'>(payload as Record<string, unknown>)).eq('id', me.id)
+    patchLawyer(payload as Record<string, unknown>)
+    void refreshLawyer(true)
 
     const ehAutonomoSave =
       !lockedEquipe &&
@@ -279,10 +295,13 @@ export default function ConfiguracoesPage() {
         officePatch.logo_url = form.office_logo_url || null
       }
       if (Object.keys(officePatch).length > 0) {
-        await supabase.from('offices').update(officePatch).eq('id', me.office_id)
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
+        const { error: officeErr } = await salvarEscritorioRpc(supabase, officePatch)
+        if (officeErr) {
+          showToast(officeErr)
+          setSaving(false)
+          return
         }
+        // Eventos marple:office-updated / profile-updated já saem de salvarEscritorioRpc
       }
     }
 
@@ -302,7 +321,7 @@ export default function ConfiguracoesPage() {
     const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path)
     const url = `${pub.publicUrl}?t=${Date.now()}`
     set(field, url)
-    await supabase.from('lawyers').update({ [field]: url }).eq('id', me.id)
+    await supabase.from('lawyers').update({ [field]: url } as TablesUpdate<'lawyers'>).eq('id', me.id)
     setUploading(false)
   }
 
@@ -376,7 +395,7 @@ export default function ConfiguracoesPage() {
       secondaryActions={[
         {
           id: 'tutorial',
-          label: 'Ver tutorial novamente',
+          label: 'Rever tutorial',
           icon: <Compass size={15} />,
           onClick: () => pedirTutorialNovamente(),
         },

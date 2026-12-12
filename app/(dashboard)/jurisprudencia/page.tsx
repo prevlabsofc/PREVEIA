@@ -15,8 +15,9 @@ import { JurisprudenciaLista } from '@/components/jurisprudencia/JurisprudenciaL
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import { PageContainer } from '@/components/layout/PageContainer'
 import type { Feedback } from '@/components/clientes/clientes-shared'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const TRIBUNAIS = ['Todos', 'STF', 'STJ', 'TRF', 'TNU', 'CF/88', 'Lei 8.213/91']
 

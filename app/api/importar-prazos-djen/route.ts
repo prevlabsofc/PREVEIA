@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { consultarComunicacoesPorOab, RESULTADO_CPF_INDISPONIVEL, type ComunicacaoDjen } from '@/lib/djen'
 import { rateLimit } from '@/lib/rateLimit'
+import type { Database } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
     return Response.json({ ok: false, erro: 'nao_autenticado', mensagem: 'Faça login novamente.' }, { status: 401 })
   }
 
-  const supabase = createClient(
+  const supabase = createClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     { global: { headers: { Authorization: `Bearer ${token}` } } },

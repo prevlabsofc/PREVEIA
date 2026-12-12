@@ -50,8 +50,9 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -181,7 +182,7 @@ export default function ContratosPage() {
           .maybeSingle()
         setOffice(ofc)
       }
-      const lista = (modelos || []) as ModeloMini[]
+      const lista = (modelos || []) as unknown as ModeloMini[]
       setModelosContrato(
         lista.filter((m) => {
           const t = `${m.tipo || ''} ${m.categoria || ''} ${m.nome || ''} ${m.titulo || ''}`.toLowerCase()

@@ -17,7 +17,7 @@ type PropsModal = {
 
 /**
  * Modal de aviso: a imagem falhou na análise de qualidade, mas o save
- * permanece permitido (marca `qualidade_pendente` no banco).
+ * permanece permitido (marca `qualidade_pendente` em form_data; coluna de banco inexistente).
  */
 export function ModalQualidadeImagem({
   aberto,

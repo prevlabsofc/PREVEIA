@@ -15,6 +15,7 @@ import {
   linkWhatsAppAceite,
   telefoneParaWaMe,
 } from '@/lib/aprovacao-cliente-shared'
+import type { Database } from '@/lib/supabase/database.types'
 
 type Props = {
   clientId: string
@@ -81,7 +82,7 @@ export default function LinkAceiteCliente({ clientId, isLight = false }: Props) 
   }, [aberto, clientId])
 
   async function authHeaders(): Promise<HeadersInit> {
-    const supabase = createBrowserClient(
+    const supabase = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )

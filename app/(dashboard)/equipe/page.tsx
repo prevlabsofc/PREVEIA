@@ -25,8 +25,9 @@ import {
   listarCargosEscritorio,
 } from '@/lib/permissions/office-roles'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -163,14 +164,14 @@ export default function EquipePage() {
         supabase
           .from('office_invites')
           .select(
-            'id, code, email, role_id, invite_type, status, expires_at, created_at, used',
+            'code, email, role_id, invite_type, status, expires_at, created_at, used',
           )
           .eq('office_id', oid)
           .order('created_at', { ascending: false }),
       ])
 
     setRoles(rolesList)
-    setInvites((inviteRows || []) as InviteRow[])
+    setInvites((inviteRows || []) as unknown as InviteRow[])
 
     if (office) {
       setOfficeNome((office as Office).nome || '')

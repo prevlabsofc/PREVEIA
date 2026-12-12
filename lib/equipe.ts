@@ -41,12 +41,73 @@ export async function officeIdsComFiliais(
   return Array.from(new Set([...base, ...childIds]))
 }
 
+const EQUIPE_CACHE_TTL_MS = 5 * 60 * 1000
+
+/** Resultado da regra “faz parte de equipe” (esconde opção autônomo). */
+export type FazParteDeEquipeInfo = {
+  fazParte: boolean
+  officeId: string | null
+  officeNome: string | null
+}
+
+type CacheEntry<T> = { at: number; value: T }
+const membrosCache = new Map<string, CacheEntry<MembroEquipe[]>>()
+const fazParteCache = new Map<string, CacheEntry<FazParteDeEquipeInfo>>()
+
+function cacheKeyMembros(userId: string, officeIds: string[]): string {
+  return `${userId}:${officeIds.slice().sort().join(',')}`
+}
+
+/** Invalida caches de equipe (após convite, editar membros, trocar escritório). */
+export function invalidateEquipeCache(userId?: string) {
+  if (!userId) {
+    membrosCache.clear()
+    fazParteCache.clear()
+    return
+  }
+  for (const key of Array.from(membrosCache.keys())) {
+    if (key.startsWith(`${userId}:`)) membrosCache.delete(key)
+  }
+  fazParteCache.delete(userId)
+}
+
 /**
  * Membros do(s) escritório(s) do escopo atual (e sub-escritórios se incluídos nos IDs).
  * Fonte: office_members → lawyers (name, email, selfie_url) + office_roles (cargo).
  * Não usa lawyers.cargo / lawyers.nome / lawyers.avatar.
+ * Cache em memória 5 min (invalidateEquipeCache para forçar).
  */
 export async function carregarMembrosEscritorio(
+  db: Db,
+  userId: string,
+  officeIds?: string[] | null,
+): Promise<MembroEquipe[]> {
+  const idsHint = Array.from(new Set((officeIds || []).filter(Boolean))).sort()
+  const hintKey = cacheKeyMembros(userId, idsHint)
+  const hit = membrosCache.get(hintKey)
+  if (hit && Date.now() - hit.at < EQUIPE_CACHE_TTL_MS) {
+    return hit.value
+  }
+
+  const result = await carregarMembrosEscritorioUncached(db, userId, officeIds)
+  const resolvedIds =
+    idsHint.length > 0
+      ? idsHint
+      : result[0]
+        ? [] /* solo sem office — chave hint */
+        : idsHint
+  // Guarda sob a chave pedida (consumidores tipicamente passam officeIds do scope)
+  membrosCache.set(hintKey, { at: Date.now(), value: result })
+  if (resolvedIds.length && resolvedIds.join(',') !== idsHint.join(',')) {
+    membrosCache.set(cacheKeyMembros(userId, resolvedIds), {
+      at: Date.now(),
+      value: result,
+    })
+  }
+  return result
+}
+
+async function carregarMembrosEscritorioUncached(
   db: Db,
   userId: string,
   officeIds?: string[] | null,
@@ -259,13 +320,6 @@ export function rotuloResponsavel(
   }
 }
 
-/** Resultado da regra “faz parte de equipe” (esconde opção autônomo). */
-export type FazParteDeEquipeInfo = {
-  fazParte: boolean
-  officeId: string | null
-  officeNome: string | null
-}
-
 /**
  * Escritório “de equipe” se o usuário não é o owner (entrou por convite)
  * ou se há outros membros além dele.
@@ -290,6 +344,7 @@ export function textoFazParteDoEscritorio(nome: string | null | undefined): stri
  * que NÃO é só dele (outros membros, ou não é owner / entrou por convite).
  * Sem vínculo ou sozinho no próprio escritório individual → não faz parte
  * (opção “Advogado autônomo” continua disponível).
+ * Cache 5 min — chame invalidateEquipeCache após mudanças de membership.
  */
 export async function avaliarFazParteDeEquipe(
   db: Db,
@@ -302,6 +357,11 @@ export async function avaliarFazParteDeEquipe(
   }
   if (!lawyerId) return vazio
 
+  const cached = fazParteCache.get(lawyerId)
+  if (cached && Date.now() - cached.at < EQUIPE_CACHE_TTL_MS) {
+    return cached.value
+  }
+
   const { data: mems } = await db
     .from('office_members')
     .select('office_id')
@@ -310,7 +370,10 @@ export async function avaliarFazParteDeEquipe(
   const officeIds = Array.from(
     new Set((mems || []).map((m) => m.office_id as string).filter(Boolean)),
   )
-  if (officeIds.length === 0) return vazio
+  if (officeIds.length === 0) {
+    fazParteCache.set(lawyerId, { at: Date.now(), value: vazio })
+    return vazio
+  }
 
   const [{ data: offices }, { data: allMems }] = await Promise.all([
     db.from('offices').select('id, nome, owner_id').in('id', officeIds),
@@ -333,21 +396,25 @@ export async function avaliarFazParteDeEquipe(
         memberCount: count,
       })
     ) {
-      return {
+      const value = {
         fazParte: true,
         officeId: oid,
         officeNome: String(of.nome || '').trim() || null,
       }
+      fazParteCache.set(lawyerId, { at: Date.now(), value })
+      return value
     }
   }
 
   // Só vínculos solo no próprio escritório — usa o primeiro para nome se útil.
   const primeiro = (offices || [])[0]
-  return {
+  const value = {
     fazParte: false,
     officeId: (primeiro?.id as string) || officeIds[0] || null,
     officeNome: String(primeiro?.nome || '').trim() || null,
   }
+  fazParteCache.set(lawyerId, { at: Date.now(), value })
+  return value
 }
 
 /**

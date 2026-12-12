@@ -31,9 +31,11 @@ export function demoKindForStepId(id: string): StepDemoKind {
 type Props = {
   kind: StepDemoKind
   isLight: boolean
+  /** null = ilustração; número = consumo real de petições. */
+  peticoesUsadas?: number | null
 }
 
-export function StepDemo({ kind, isLight }: Props) {
+export function StepDemo({ kind, isLight, peticoesUsadas = null }: Props) {
   const reduce = useReducedMotion()
   const c = useMemo(
     () =>
@@ -83,7 +85,9 @@ export function StepDemo({ kind, isLight }: Props) {
       {kind === 'tarefas' && <TarefasDemo c={c} reduce={!!reduce} />}
       {kind === 'chat' && <ChatDemo c={c} reduce={!!reduce} />}
       {kind === 'escritorio' && <EscritorioDemo c={c} reduce={!!reduce} />}
-      {kind === 'consumo' && <ConsumoDemo c={c} reduce={!!reduce} />}
+      {kind === 'consumo' && (
+        <ConsumoDemo c={c} reduce={!!reduce} peticoesUsadas={peticoesUsadas} />
+      )}
       {kind === 'generic' && <GenericDemo c={c} reduce={!!reduce} />}
     </div>
   )
@@ -194,18 +198,10 @@ function PeticaoDemo({ c, reduce }: { c: Palette; reduce: boolean }) {
           type="button"
           className="relative shrink-0 rounded-lg px-3 py-2 text-[10px] font-bold"
           style={{ background: c.gold, color: '#1A1508' }}
-          animate={reduce ? undefined : { scale: [1, 0.94, 1] }}
-          transition={{ duration: 1.4, repeat: Infinity, repeatDelay: 0.8 }}
+          animate={reduce ? undefined : { scale: [1, 1.03, 1] }}
+          transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
         >
           Gerar
-          {!reduce && (
-            <motion.span
-              className="absolute -right-1 -bottom-1 h-3 w-3 rounded-full"
-              style={{ background: 'rgba(212,175,55,0.35)', border: `1px solid ${c.gold}` }}
-              animate={{ scale: [0.6, 1.2, 0.6], opacity: [0.8, 0.2, 0.8] }}
-              transition={{ duration: 1.4, repeat: Infinity }}
-            />
-          )}
         </motion.button>
         <div
           className="flex-1 h-[92px] rounded-lg p-2 overflow-hidden"
@@ -413,28 +409,48 @@ function EscritorioDemo({ c, reduce }: { c: Palette; reduce: boolean }) {
   )
 }
 
-function ConsumoDemo({ c, reduce }: { c: Palette; reduce: boolean }) {
+function ConsumoDemo({
+  c,
+  reduce,
+  peticoesUsadas,
+}: {
+  c: Palette
+  reduce: boolean
+  peticoesUsadas?: number | null
+}) {
+  const real = typeof peticoesUsadas === 'number'
+  const usado = real ? peticoesUsadas : 0
+  const limiteIlustrativo = 5
+  const pct = real
+    ? Math.min(100, (usado / Math.max(limiteIlustrativo, usado || 1)) * 100)
+    : 40
   return (
     <div className="h-full flex flex-col">
       <MiniChrome c={c} title="Consumo e plano" />
       <div className="flex-1 px-4 py-4 flex flex-col justify-center gap-3">
         <div className="flex justify-between text-[10px]">
-          <span style={{ color: c.muted }}>Uso do mês</span>
+          <span style={{ color: c.muted }}>
+            {real ? 'Uso do plano' : 'Ilustração — uso do plano'}
+          </span>
           <span style={{ color: c.gold }} className="font-bold">
-            62%
+            {real ? `${usado} petições` : '—'}
           </span>
         </div>
         <div className="h-2 rounded-full overflow-hidden" style={{ background: c.line }}>
           <motion.div
             className="h-full rounded-full"
             style={{ background: `linear-gradient(90deg, ${c.gold}, #F0D060)` }}
-            initial={reduce ? { width: '62%' } : { width: '8%' }}
-            animate={{ width: '62%' }}
-            transition={{ duration: 1.2, ease: 'easeOut', repeat: Infinity, repeatDelay: 1.6 }}
+            initial={reduce ? { width: `${pct}%` } : { width: '8%' }}
+            animate={{ width: `${pct}%` }}
+            transition={{ duration: 1.2, ease: 'easeOut' }}
           />
         </div>
         <p className="text-[10px]" style={{ color: c.muted }}>
-          Petições e créditos restantes
+          {real
+            ? usado <= 0
+              ? 'Nenhuma petição ainda neste ciclo'
+              : `${usado} petição${usado === 1 ? '' : 'ões'} gerada${usado === 1 ? '' : 's'}`
+            : 'Dados reais aparecem no card Consumo da sidebar'}
         </p>
       </div>
     </div>

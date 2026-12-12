@@ -18,8 +18,9 @@ import {
   type TipoAlertaMovimentoId,
 } from '@/lib/alertas-movimentos'
 import { TRIBUNAIS_PRINCIPAIS } from '@/lib/tribunais'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const TRIBUNAIS = [
   { nome: 'STF', url: 'https://portal.stf.jus.br/processos/detalhe.asp?incidente=', prefixo: 'STF', dica: 'Supremo Tribunal Federal' },

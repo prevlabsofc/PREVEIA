@@ -5,6 +5,8 @@ import { createBrowserClient } from '@supabase/ssr'
 import { Check, Info, Loader2, StickyNote } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { registrarContato } from '@/lib/registrar-contato'
+import type { Database } from '@/lib/supabase/database.types'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 
 interface Props {
   clientId: string
@@ -67,13 +69,13 @@ export function ObservacoesRelevantesCliente({
     }
     setStatus('salvando')
     setErro('')
-    const supabase = createBrowserClient(
+    const supabase = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )
     const { error } = await supabase
       .from('clients')
-      .update({ observacoes_relevantes: valor })
+      .update(asDbPatch<'clients'>({ observacoes_relevantes: valor }))
       .eq('id', clientId)
 
     if (error) {

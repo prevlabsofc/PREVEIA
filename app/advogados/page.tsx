@@ -2,8 +2,9 @@ import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { Scale } from 'lucide-react'
 import { AdvogadosGrid } from '@/components/motion/AdvogadosGrid'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createClient(
+const supabase = createClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
@@ -11,7 +12,7 @@ const supabase = createClient(
 export default async function DiretorioAdvogadosPage() {
   const { data: advogados } = await supabase
     .from('lawyers')
-    .select('id, name, oab_number, oab_uf, specialty, office_name, city, state, logo_url, selfie_url, email, phone')
+    .select('id, name, oab_number, oab_uf, specialty, office_name, city, estado, logo_url, selfie_url, email, phone')
     .eq('status', 'active')
     .neq('role', 'super_admin')
     .order('name')

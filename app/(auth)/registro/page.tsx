@@ -159,14 +159,17 @@ export default function RegistroPage() {
           .eq('code', conviteCode)
           .eq('used', false)
           .maybeSingle()
+        const expiresAt =
+          typeof invite?.expires_at === 'string' ? invite.expires_at : null
         if (
           invite &&
           invite.status !== 'revogado' &&
           !invite.revoked_at &&
-          !(invite.expires_at && new Date(invite.expires_at).getTime() < Date.now())
+          !(expiresAt && new Date(expiresAt).getTime() < Date.now())
         ) {
-          inviteOfficeId = invite.office_id
-          inviteRoleId = invite.role_id || revalidar.role_id || null
+          inviteOfficeId = invite.office_id as string
+          inviteRoleId =
+            (invite.role_id as string | null) || revalidar.role_id || null
           officeRole = 'member'
           await supabase
             .from('office_invites')
@@ -176,8 +179,8 @@ export default function RegistroPage() {
               accepted_at: new Date().toISOString(),
               accepted_by: data.user.id,
             })
-            .eq('id', invite.id)
-        } else if (invite?.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
+            .eq('code', invite.code)
+        } else if (expiresAt && new Date(expiresAt).getTime() < Date.now()) {
           setError('Este link de convite expirou. Peça um novo ao dono do escritório.')
           setLoading(false)
           setConviteStatus('invalido')

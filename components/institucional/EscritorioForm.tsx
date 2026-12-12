@@ -14,8 +14,9 @@ import {
   FORM_ERROR_MSG,
   useSubmitValidation,
 } from '@/lib/ui/form-validation'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabaseBrowser = createBrowserClient(
+const supabaseBrowser = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )

@@ -11,6 +11,7 @@ import { precoPlanoBrl } from '@/lib/ia/usage'
 import {
   FLAG_PETICAO_HIBRIDA_SM_RURAL,
 } from '@/lib/peticoes/hibrida/blocos-sm-rural'
+import type { Database } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,7 +22,7 @@ function admin() {
 
 async function gate() {
   const cookieStore = await cookies()
-  const supabase = createServerClient(
+  const supabase = createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {

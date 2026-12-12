@@ -6,10 +6,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
+import { waitForBrowserAuth } from '@/lib/auth/browser-auth'
 import type { Office, OfficeMemberRole } from '@/lib/escritorio'
 import { isGestaoRole, legacyToOfficeRole } from '@/lib/escritorio'
 import {
@@ -19,11 +21,39 @@ import {
   officeIdsForFilter,
   type AccessibleOffice,
 } from '@/lib/office-scope'
+import {
+  carregarMembrosEscritorio,
+  invalidateEquipeCache,
+  type MembroEquipe,
+} from '@/lib/equipe'
+import { useLawyerProfileOptional } from '@/components/providers/ProfileProvider'
+import { OFFICES_SELECT_SAFE } from '@/lib/offices-select'
+import { OFFICE_UPDATED_EVENT } from '@/lib/perfil/profile-events'
 
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
+const MEMBERS_STALE_MS = 5 * 60 * 1000
+const OFFICES_STALE_MS = 5 * 60 * 1000
+const MAX_FETCH_ATTEMPTS = 2
+
+function devCount(table: string) {
+  if (process.env.NODE_ENV === 'development') {
+    // eslint-disable-next-line no-console
+    console.count(`[office] ${table}`)
+  }
+}
+
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastErr = err
+      if (attempt >= MAX_FETCH_ATTEMPTS) break
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt))
+    }
+  }
+  throw lastErr
+}
 
 type OfficeContextValue = {
   loading: boolean
@@ -37,9 +67,16 @@ type OfficeContextValue = {
   officeIds: string[]
   setSelectedOfficeId: (id: string) => void
   refreshOffices: () => Promise<void>
+  /** Membros do escopo atual (cache 5 min) — use isto em vez de query própria */
+  members: MembroEquipe[]
+  membersLoading: boolean
   /** Membros (lawyer ids) do escopo atual — para queries legadas por lawyer_id */
   memberIdsOfScope: string[]
   loadMemberIdsOfScope: () => Promise<string[]>
+  /** Revalida membros após aceitar convite / editar equipe / trocar escritório */
+  refreshMembers: () => Promise<void>
+  /** Erro após esgotar retries (não fica em loop) */
+  error: string | null
 }
 
 const OfficeContext = createContext<OfficeContextValue | null>(null)
@@ -57,145 +94,326 @@ export function useOfficeScopeOptional(): OfficeContextValue | null {
   return useContext(OfficeContext)
 }
 
+/** API canônica F0: { office, members, role, loading, refresh } */
+export function useOffice() {
+  const ctx = useOfficeScope()
+  return {
+    office: ctx.currentOffice,
+    members: ctx.members,
+    role: ctx.currentOffice?.role ?? null,
+    loading: ctx.loading || ctx.membersLoading,
+    refresh: ctx.refreshOffices,
+    error: ctx.error,
+    /** extras úteis */
+    accessible: ctx.accessible,
+    selectedOfficeId: ctx.selectedOfficeId,
+    setSelectedOfficeId: ctx.setSelectedOfficeId,
+    memberIdsOfScope: ctx.memberIdsOfScope,
+  }
+}
+
 export function OfficeProvider({ children }: { children: ReactNode }) {
+  const supabase = createClientComponentClient()
+  const profile = useLawyerProfileOptional()
+  const profileRef = useRef(profile)
+  profileRef.current = profile
+
   const [loading, setLoading] = useState(true)
   const [accessible, setAccessible] = useState<AccessibleOffice[]>([])
   const [selectedOfficeId, setSelectedOfficeIdState] = useState<string | null>(null)
   const [memberIdsOfScope, setMemberIdsOfScope] = useState<string[]>([])
+  const [members, setMembers] = useState<MembroEquipe[]>([])
+  const [membersLoading, setMembersLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const membersFetchedAt = useRef(0)
+  const membersScopeKey = useRef('')
+  const membersInflight = useRef<Promise<string[]> | null>(null)
+  const officesFetchedAt = useRef(0)
+  const officesUserId = useRef<string | null>(null)
+  const officesInflight = useRef<Promise<void> | null>(null)
+  const accessibleRef = useRef(accessible)
+  const selectedRef = useRef(selectedOfficeId)
+  const memberIdsRef = useRef(memberIdsOfScope)
+  accessibleRef.current = accessible
+  selectedRef.current = selectedOfficeId
+  memberIdsRef.current = memberIdsOfScope
 
-  const refreshOffices = useCallback(async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      setAccessible([])
-      setLoading(false)
-      return
-    }
-
-    const { data: memberships } = await supabase
-      .from('office_members')
-      .select('office_id, role')
-      .eq('lawyer_id', user.id)
-
-    const memList = memberships || []
-    const directIds = memList.map((m) => m.office_id as string)
-
-    // Filiais sob matrizes onde sou dono/gestor
-    const matrizIds = memList
-      .filter((m) => isGestaoRole(m.role as string))
-      .map((m) => m.office_id as string)
-
-    let childOffices: Office[] = []
-    if (matrizIds.length > 0) {
-      const { data: children, error: childErr } = await supabase
-        .from('offices')
-        .select('*')
-        .in('parent_office_id', matrizIds)
-      if (childErr) {
-        console.warn('[office-scope] filiais:', childErr.message)
+  const refreshOfficesOnly = useCallback(
+    async (force = false) => {
+      const { user } = await waitForBrowserAuth()
+      if (!user) {
+        setAccessible([])
+        setLoading(false)
+        setError(null)
+        officesFetchedAt.current = 0
+        officesUserId.current = null
+        return
       }
-      childOffices = ((children as Office[]) || []).filter((c) => c.is_active !== false)
-    }
 
-    const allIds = Array.from(
-      new Set([...directIds, ...childOffices.map((c) => c.id)]),
-    )
-    if (allIds.length === 0) {
-      setAccessible([])
-      setLoading(false)
-      return
-    }
-
-    const { data: offices } = await supabase.from('offices').select('*').in('id', allIds)
-    const byId = new Map(((offices as Office[]) || []).map((o) => [o.id, o]))
-    const roleByOffice = new Map(
-      memList.map((m) => [m.office_id as string, legacyToOfficeRole(m.role as string)]),
-    )
-
-    const list: AccessibleOffice[] = []
-    for (const id of allIds) {
-      const o = byId.get(id)
-      if (!o) continue
-      if (o.is_active === false && !roleByOffice.has(id)) continue
-      const role = roleByOffice.get(id) || ('advogado' as OfficeMemberRole)
-      const isMatriz = !o.parent_office_id
-      list.push({
-        ...o,
-        role,
-        is_matriz: isMatriz,
-        is_matriz_gestor: isMatriz && isGestaoRole(role),
-      })
-    }
-
-    // Filiais acessíveis só via hierarquia: role efetivo = visão matriz
-    for (const child of childOffices) {
-      if (list.some((x) => x.id === child.id)) continue
-      if (child.is_active === false) continue
-      list.push({
-        ...child,
-        role: 'advogado',
-        is_matriz: false,
-        is_matriz_gestor: false,
-      })
-    }
-
-    list.sort((a, b) => {
-      if (a.is_matriz !== b.is_matriz) return a.is_matriz ? -1 : 1
-      return (a.nome || '').localeCompare(b.nome || '', 'pt-BR')
-    })
-
-    setAccessible(list)
-
-    const saved =
-      typeof window !== 'undefined' ? localStorage.getItem(OFFICE_STORAGE_KEY) : null
-    let next = saved
-    if (next === ALL_OFFICES_ID) {
-      // Qualquer usuário com acesso a ≥1 escritório (ou CEO matriz) pode usar "Todos"
-      const podeTodos = list.length >= 1 || list.some((o) => o.is_matriz_gestor)
-      if (!podeTodos) next = list[0]?.id || null
-    } else if (!next || !list.some((o) => o.id === next)) {
-      next = list.find((o) => o.id)?.id || null
-      // Preferência: office do perfil
-      const { data: me } = await supabase
-        .from('lawyers')
-        .select('office_id')
-        .eq('id', user.id)
-        .maybeSingle()
-      if (me?.office_id && list.some((o) => o.id === me.office_id)) {
-        next = me.office_id
+      const now = Date.now()
+      if (
+        !force &&
+        officesUserId.current === user.id &&
+        officesFetchedAt.current > 0 &&
+        now - officesFetchedAt.current < OFFICES_STALE_MS &&
+        accessibleRef.current.length > 0
+      ) {
+        setLoading(false)
+        return
       }
-    }
-    setSelectedOfficeIdState(next)
 
-    // Sync silencioso: se há membership e lawyers.office_id está vazio/inválido,
-    // grava o primeiro escritório ativo sem mostrar UI.
-    if (next && !isAllOfficesSelection(next) && list.some((o) => o.id === next)) {
-      void (async () => {
-        const { data: me } = await supabase
-          .from('lawyers')
-          .select('office_id')
-          .eq('id', user.id)
-          .maybeSingle()
-        const atual = (me?.office_id as string | null) || null
-        const atualOk = atual && list.some((o) => o.id === atual)
-        if (!atualOk) {
-          const office = list.find((o) => o.id === next)
-          const patch: { office_id: string; office_name?: string } = { office_id: next }
-          if (office?.nome) patch.office_name = office.nome
-          const { error } = await supabase.from('lawyers').update(patch).eq('id', user.id)
-          if (error) {
-            console.warn('[office-scope] auto office_id:', error.message)
-          }
+      if (officesInflight.current) {
+        await officesInflight.current
+        if (
+          !force &&
+          officesUserId.current === user.id &&
+          officesFetchedAt.current > 0
+        ) {
+          return
+        }
+      }
+
+      const run = (async () => {
+        try {
+          await withRetry(async () => {
+            const { data: memberships, error: memErr } = await supabase
+              .from('office_members')
+              .select('office_id, role')
+              .eq('lawyer_id', user.id)
+            devCount('office_members')
+            if (memErr) throw new Error(memErr.message)
+
+            const memList = memberships || []
+            const directIds = memList.map((m) => m.office_id as string)
+
+            const matrizIds = memList
+              .filter((m) => isGestaoRole(m.role as string))
+              .map((m) => m.office_id as string)
+
+            let childOffices: Office[] = []
+            if (matrizIds.length > 0) {
+              const { data: children, error: childErr } = await supabase
+                .from('offices')
+                .select(OFFICES_SELECT_SAFE)
+                .in('parent_office_id', matrizIds)
+              devCount('offices')
+              if (childErr) {
+                console.warn('[office-scope] filiais:', childErr.message)
+              }
+              childOffices = (((children as unknown) as Office[]) || []).filter(
+                (c) => c.is_active !== false,
+              )
+            }
+
+            const allIds = Array.from(
+              new Set([...directIds, ...childOffices.map((c) => c.id)]),
+            )
+            if (allIds.length === 0) {
+              setAccessible([])
+              setLoading(false)
+              setError(null)
+              officesUserId.current = user.id
+              officesFetchedAt.current = Date.now()
+              return
+            }
+
+            const { data: offices, error: offErr } = await supabase
+              .from('offices')
+              .select(OFFICES_SELECT_SAFE)
+              .in('id', allIds)
+            devCount('offices')
+            if (offErr) throw new Error(offErr.message)
+
+            const byId = new Map(
+              (((offices as unknown) as Office[]) || []).map((o) => [o.id, o]),
+            )
+            const roleByOffice = new Map(
+              memList.map((m) => [m.office_id as string, legacyToOfficeRole(m.role as string)]),
+            )
+
+            const list: AccessibleOffice[] = []
+            for (const id of allIds) {
+              const o = byId.get(id)
+              if (!o) continue
+              if (o.is_active === false && !roleByOffice.has(id)) continue
+              const role = roleByOffice.get(id) || ('advogado' as OfficeMemberRole)
+              const isMatriz = !o.parent_office_id
+              list.push({
+                ...o,
+                role,
+                is_matriz: isMatriz,
+                is_matriz_gestor: isMatriz && isGestaoRole(role),
+              })
+            }
+
+            for (const child of childOffices) {
+              if (list.some((x) => x.id === child.id)) continue
+              if (child.is_active === false) continue
+              list.push({
+                ...child,
+                role: 'advogado',
+                is_matriz: false,
+                is_matriz_gestor: false,
+              })
+            }
+
+            list.sort((a, b) => {
+              if (a.is_matriz !== b.is_matriz) return a.is_matriz ? -1 : 1
+              return (a.nome || '').localeCompare(b.nome || '', 'pt-BR')
+            })
+
+            setAccessible(list)
+
+            const saved =
+              typeof window !== 'undefined' ? localStorage.getItem(OFFICE_STORAGE_KEY) : null
+            let next = saved
+            if (next === ALL_OFFICES_ID) {
+              const podeTodos = list.length >= 1 || list.some((o) => o.is_matriz_gestor)
+              if (!podeTodos) next = list[0]?.id || null
+            } else if (!next || !list.some((o) => o.id === next)) {
+              next = list.find((o) => o.id)?.id || null
+              // Preferência do perfil em cache — sem SELECT lawyers.
+              const profileOfficeId = profileRef.current?.lawyer?.office_id || null
+              if (profileOfficeId && list.some((o) => o.id === profileOfficeId)) {
+                next = profileOfficeId
+              }
+            }
+            setSelectedOfficeIdState(next)
+
+            if (next && !isAllOfficesSelection(next) && list.some((o) => o.id === next)) {
+              const atual = profileRef.current?.lawyer?.office_id || null
+              const atualOk = atual && list.some((o) => o.id === atual)
+              if (!atualOk) {
+                const office = list.find((o) => o.id === next)
+                const patch: { office_id: string; office_name?: string } = { office_id: next }
+                if (office?.nome) patch.office_name = office.nome
+                const { error: updErr } = await supabase
+                  .from('lawyers')
+                  .update(patch)
+                  .eq('id', user.id)
+                if (updErr) {
+                  console.warn('[office-scope] auto office_id:', updErr.message)
+                } else {
+                  // Patch local — não refreshLawyer (quebra cascata).
+                  profileRef.current?.patchLawyer(patch)
+                }
+              }
+            }
+
+            officesUserId.current = user.id
+            officesFetchedAt.current = Date.now()
+            setError(null)
+            setLoading(false)
+          })
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Falha ao carregar escritórios'
+          console.warn('[office-scope]', msg)
+          setError(msg)
+          setLoading(false)
         }
       })()
-    }
 
-    setLoading(false)
-  }, [])
+      officesInflight.current = run
+      try {
+        await run
+      } finally {
+        officesInflight.current = null
+      }
+    },
+    [supabase],
+  )
+
+  const loadMembersInternal = useCallback(
+    async (force: boolean): Promise<string[]> => {
+      const { user } = await waitForBrowserAuth()
+      if (!user) {
+        setMembers([])
+        setMemberIdsOfScope([])
+        return []
+      }
+
+      const ids = officeIdsForFilter(selectedRef.current, accessibleRef.current)
+      const scopeKey = `${user.id}:${ids.slice().sort().join(',')}`
+      const now = Date.now()
+      if (
+        !force &&
+        membersScopeKey.current === scopeKey &&
+        membersFetchedAt.current > 0 &&
+        now - membersFetchedAt.current < MEMBERS_STALE_MS
+      ) {
+        return memberIdsRef.current.length ? memberIdsRef.current : [user.id]
+      }
+
+      if (membersInflight.current) {
+        const pending = await membersInflight.current
+        if (
+          !force &&
+          membersScopeKey.current === scopeKey &&
+          membersFetchedAt.current > 0
+        ) {
+          return pending
+        }
+      }
+
+      const run = (async (): Promise<string[]> => {
+        setMembersLoading(true)
+        try {
+          if (ids.length === 0) {
+            const solo = [user.id]
+            setMemberIdsOfScope(solo)
+            setMembers([])
+            membersScopeKey.current = scopeKey
+            membersFetchedAt.current = Date.now()
+            return solo
+          }
+
+          const list = await carregarMembrosEscritorio(supabase, user.id, ids)
+          devCount('office_members')
+          const arr = list.map((m) => m.id)
+          if (arr.length === 0) arr.push(user.id)
+          setMembers(list)
+          setMemberIdsOfScope(arr)
+          membersScopeKey.current = scopeKey
+          membersFetchedAt.current = Date.now()
+          return arr
+        } finally {
+          setMembersLoading(false)
+        }
+      })()
+
+      membersInflight.current = run
+      try {
+        return await run
+      } finally {
+        membersInflight.current = null
+      }
+    },
+    [supabase],
+  )
+
+  const refreshOffices = useCallback(async () => {
+    invalidateEquipeCache()
+    membersFetchedAt.current = 0
+    officesFetchedAt.current = 0
+    await refreshOfficesOnly(true)
+    await loadMembersInternal(true)
+  }, [refreshOfficesOnly, loadMembersInternal])
 
   useEffect(() => {
-    void refreshOffices()
+    void refreshOfficesOnly(false)
+  }, [refreshOfficesOnly])
+
+  useEffect(() => {
+    function onOfficeUpdated() {
+      void refreshOffices()
+    }
+    window.addEventListener(OFFICE_UPDATED_EVENT, onOfficeUpdated)
+    // Compat com evento legado da sidebar
+    window.addEventListener('marple:escritorio-refresh', onOfficeUpdated)
+    return () => {
+      window.removeEventListener(OFFICE_UPDATED_EVENT, onOfficeUpdated)
+      window.removeEventListener('marple:escritorio-refresh', onOfficeUpdated)
+    }
   }, [refreshOffices])
 
   const setSelectedOfficeId = useCallback(
@@ -207,24 +425,28 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
         /* ignore */
       }
 
-      // Persiste escritório ativo no perfil (lawyers.office_id) e recarrega dados
-      // via officeIds nos consumidores. Modo "Todos" não altera lawyers.office_id.
+      membersFetchedAt.current = 0
+      invalidateEquipeCache()
+
       if (isAllOfficesSelection(id)) return
       void (async () => {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser()
+        const { user } = await waitForBrowserAuth()
         if (!user) return
-        const office = accessible.find((o) => o.id === id)
+        const office = accessibleRef.current.find((o) => o.id === id)
         const patch: { office_id: string; office_name?: string } = { office_id: id }
         if (office?.nome) patch.office_name = office.nome
-        const { error } = await supabase.from('lawyers').update(patch).eq('id', user.id)
-        if (error) {
-          console.warn('[office-scope] update lawyers.office_id:', error.message)
+        const { error: updErr } = await supabase.from('lawyers').update(patch).eq('id', user.id)
+        if (updErr) {
+          console.warn('[office-scope] update lawyers.office_id:', updErr.message)
+        } else {
+          profileRef.current?.patchLawyer(patch)
         }
+        // Revalida membros do novo escopo (sem refetch de offices completo).
+        membersFetchedAt.current = 0
+        await loadMembersInternal(true)
       })()
     },
-    [accessible],
+    [supabase, loadMembersInternal],
   )
 
   const isMatrizGestor = useMemo(
@@ -243,52 +465,60 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
     [selectedOfficeId, accessible],
   )
 
-  const loadMemberIdsOfScope = useCallback(async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) return []
+  const loadMemberIdsOfScope = useCallback(
+    () => loadMembersInternal(false),
+    [loadMembersInternal],
+  )
 
-    const ids = officeIdsForFilter(selectedOfficeId, accessible)
-    if (ids.length === 0) return [user.id]
+  const refreshMembers = useCallback(async () => {
+    invalidateEquipeCache()
+    membersFetchedAt.current = 0
+    await loadMembersInternal(true)
+  }, [loadMembersInternal])
 
-    const { data: members } = await supabase
-      .from('office_members')
-      .select('lawyer_id')
-      .in('office_id', ids)
-
-    const set = new Set((members || []).map((m) => m.lawyer_id as string))
-    // Fallback legado: lawyers.office_id
-    const { data: lawyers } = await supabase
-      .from('lawyers')
-      .select('id')
-      .in('office_id', ids)
-    for (const l of lawyers || []) set.add(l.id as string)
-
-    if (set.size === 0) set.add(user.id)
-    const arr = Array.from(set)
-    setMemberIdsOfScope(arr)
-    return arr
-  }, [accessible, selectedOfficeId])
-
+  // officeIdsKey estável — evita re-fetch quando accessible recria array com mesmos ids
+  const officeIdsKey = officeIds.join(',')
   useEffect(() => {
     if (loading) return
-    void loadMemberIdsOfScope()
-  }, [loading, loadMemberIdsOfScope, selectedOfficeId])
+    void loadMembersInternal(false)
+  }, [loading, selectedOfficeId, officeIdsKey, loadMembersInternal])
 
-  const value: OfficeContextValue = {
-    loading,
-    accessible,
-    selectedOfficeId,
-    currentOffice,
-    isAllMode,
-    isMatrizGestor,
-    officeIds,
-    setSelectedOfficeId,
-    refreshOffices,
-    memberIdsOfScope,
-    loadMemberIdsOfScope,
-  }
+  const value = useMemo<OfficeContextValue>(
+    () => ({
+      loading,
+      accessible,
+      selectedOfficeId,
+      currentOffice,
+      isAllMode,
+      isMatrizGestor,
+      officeIds,
+      setSelectedOfficeId,
+      refreshOffices,
+      members,
+      membersLoading,
+      memberIdsOfScope,
+      loadMemberIdsOfScope,
+      refreshMembers,
+      error,
+    }),
+    [
+      loading,
+      accessible,
+      selectedOfficeId,
+      currentOffice,
+      isAllMode,
+      isMatrizGestor,
+      officeIds,
+      setSelectedOfficeId,
+      refreshOffices,
+      members,
+      membersLoading,
+      memberIdsOfScope,
+      loadMemberIdsOfScope,
+      refreshMembers,
+      error,
+    ],
+  )
 
   return <OfficeContext.Provider value={value}>{children}</OfficeContext.Provider>
 }

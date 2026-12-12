@@ -247,3 +247,118 @@ Auditoria linha a linha de **todas** as policies antigas para trocar `auth.uid()
 | Listas com limit + colunas | Menos I/O e work_mem por request |
 | Índices (após colar SQL) | Seq scans → index scans nas listagens |
 | RLS helpers | Menos reavaliações de `auth.uid()` |
+
+---
+
+## F0-02 — Tipagem Database e colunas inexistentes (2026-12-12)
+
+### Colunas removidas (tipos / selects)
+
+| Coluna / tabela | Ação |
+|-----------------|------|
+| `documents.qualidade_pendente` | Fora dos tipos; flag só em `form_data` |
+| `documents.type` | Fora dos tipos (usar `agent_type`) |
+| `documents.mime_type` / `documents.file_url` | Fora dos tipos (ficar em `form_data`) |
+| `profiles` | Tabela inexistente — não tipada |
+| `lawyers.nome` / `lawyers.user_id` / `lawyers.sexo` | Fora dos tipos (`name` / `id` / sexo em `clients`) |
+| `lawyers.state` | Select trocado por `estado` no diretório público |
+| `offices.descricao_curta` / `tipo_atuacao` / `onboarding_escritorio_*` | Fora do tipo `offices` e de `OFFICES_SELECT_SAFE` |
+| `offices` incompleto | Tipo alinhado às colunas reais: `id, nome, cnpj, oab_sociedade, logo_url, cep, logradouro, numero, complemento, bairro, cidade, uf, email_intimacao, email_comercial, telefone, created_at, owner_id, team_name, parent_office_id, is_active` |
+| `contract_fees` | Tipo expandido com `client_id`, `valor`, `descricao`, timestamps |
+
+### Arquivos corrigidos (escopo F0-02)
+
+| Arquivo | Mudança |
+|---------|---------|
+| `lib/supabase/database.types.ts` | Schema tipado (sem colunas fantasma); `offices` e `contract_fees` alinhados |
+| `lib/supabase/client.ts` | `createBrowserClient<Database>` + retorno `SupabaseClient<Database>` |
+| `lib/supabase/server.ts` | Já tipado `createServerClient<Database>` |
+| `lib/supabase/admin.ts` | Já tipado `createClient<Database>` |
+| `lib/offices-select.ts` | Select canônico seguro (já existia) |
+| `lib/supabase/query-errors.ts` | Helper 42703 (já existia) |
+| `scripts/gen-database-types.mjs` | Gerador alinhado (sem `documents.type`; offices/contract_fees corretos) |
+| `lib/office-invites-accept.ts` | Removido select `offices.tipo_atuacao` |
+| `app/api/gerar-documento/route.ts` | Removido `tipo_atuacao` do select de `offices` |
+| `app/advogados/page.tsx` | `lawyers.state` → `estado` |
+| `app/advogado/[slug]/page.tsx` | UI usa `estado` |
+| `components/motion/AdvogadosGrid.tsx` | Prop `estado` |
+| `components/clientes/ResumoDocumentosCliente.tsx` | Singleton tipado; qualidade só em `form_data` |
+| `components/documentos/ExtracaoPdfDocumento.tsx` | Singleton tipado; URL só em `form_data` |
+| `package.json` (`@supabase/ssr`) | **0.6.1 → 0.8.0** — corrige `Insert/Select = never` com supabase-js 2.108 |
+
+### tsc do escopo F0-02
+
+`lib/supabase/*`, `offices-select`, `query-errors`, `ResumoDocumentosCliente`, `ExtracaoPdfDocumento`, `checklist-inss` (uso de form_data): **sem erros**.
+
+Erros restantes (~240) estão em dashboard/auth/chat/APIs de outros agentes — listados abaixo.
+
+### Pendências para outros agentes
+
+| Arquivo | Linha (aprox.) | Coluna / problema | Agente |
+|---------|----------------|-------------------|--------|
+| `app/(dashboard)/configuracoes/page.tsx` | ~113 (`CONFIG_LAWYER_SELECT`) | Select com colunas pendentes (`estilo_peticao`, `endereco_cep`…, `receber_lembretes`, `atuo_sem_sociedade`) → `GenericStringError` | 1 / 4 |
+| `app/(dashboard)/configuracoes/page.tsx` | ~283 | Patch `offices.descricao_curta` (fora do select safe) | 1 / 4 |
+| `app/(dashboard)/institucional/page.tsx` | 241–247, 268, 341, 499–508 | `lawyers.endereco_*` / `atuo_sem_sociedade`; `offices.tipo_atuacao` / `descricao_curta` / `onboarding_*` | 1 / 4 |
+| `app/(dashboard)/escritorio/[id]/page.tsx` | 140, 375, 656 | `offices.descricao_curta` | 1 |
+| `app/(dashboard)/contratos/page.tsx` | 185, 486 | `modelos_pessoais.tipo`, `preview_clone` | 4 |
+| `app/(dashboard)/ia/page.tsx` | 2638 | `clients.data_nascimento` (usar `birth_date`) | 4 |
+| `app/(dashboard)/layout.tsx` | 256+ | Comentário/`onboarding_escritorio_concluido` | 1 / 4 |
+| `app/(dashboard)/clientes/[id]/page.tsx` | — | Já usa `form_data.qualidade_pendente` (ok); outros TS (ParamValue) | 4 |
+| `components/layout/SidebarBrand.tsx` | — | Pode ler `descricao_curta` fora do select safe | 1 |
+| `components/office/OfficeProvider.tsx` | — | Provider escritório (escopo Agente 1) | 1 |
+| `components/cadastro/CadastroIncompletoProvider.tsx` | 353+ | Insert `tipo_atuacao` / `onboarding_escritorio_concluido` via RPC | 1 |
+| `components/chat/ChatInternoApp.tsx` | 481, 633 | `chat_conversations.last_message_content`, `chat_messages.sender_name` | 3 |
+| `lib/chat-presence.ts` / `lib/notifications.ts` | — | Escopo chat/notificações | 3 |
+| `app/onboarding/page.tsx` | 179–250 | `tipo_atuacao` / `onboarding_escritorio_concluido` | 5 |
+| `app/(auth)/registro/page.tsx` | 231–232 | Idem no create de escritório | 5 |
+| `lib/auth/google-oauth.ts` | 186–187 | Idem | 1 / 5 |
+| `lib/tipo-atuacao.ts` / `lib/criar-escritorio.ts` | — | Enviam `tipo_atuacao`/`onboarding_*` na RPC (soft-fail se coluna ausente) | 1 |
+| `app/api/escritorio/filiais/route.ts` | 91–110 | Insert com `tipo_atuacao` / soft-fail | 1 |
+| `app/api/escritorio/filiais/[id]/route.ts` | 121–123 | Patch `descricao_curta` | 1 |
+| `app/api/lembretes-contato/route.ts` | 62–101 | `lawyers.dias_alerta_sem_contato` (existe `dias_sem_contato_alerta`); `clients.ultimo_contato` | — |
+| `app/api/clientes/route.ts` | 38 | `clients.import_id` | — |
+| `app/api/tarefas/checklist-modelo/route.ts` | 64–135 | Select `office_checklist_templates.id` (PK real é composta) | — |
+| `app/api/modelos-pessoais/**` | várias | Colunas `arquivo_*` / `preview_*` / `aviso_pdf` / `versao` faltando no tipo strict (ou select indevido) | — |
+| `components/equipe/EspacoIndividual.tsx` | 296, 306 | `modelos_pessoais.tipo` | — |
+| `components/ia/PreencherModeloPessoalCard.tsx` | 146 | `clients.data_nascimento` → `birth_date` | — |
+| `components/dashboard/PeticoesStatusDonut.tsx` | 108–123 | Já em `form_data` (ok); escopo dashboard | 4 / 5 |
+
+**Não criar migrations / não inventar colunas.** Preferir colunas reais de `docs/schema-producao.md` ou soft-fail + fallback.
+
+---
+
+## Integração (PROMPT 6 — Fase 0)
+
+Data: 2026-12-12  
+Resultado: `npx tsc --noEmit` **OK** · `npm run build` **OK**
+
+### Convites (`office_invites`)
+
+- Tipagem estrita em `lib/supabase/database.types.ts` (chave real: **`code`**; sem coluna `id` no tipo de produção).
+- Updates/aceite/revogação/expiração usam `.eq('code', …)` em:
+  - `app/(auth)/registro/page.tsx`
+  - `lib/office-invites-accept.ts`
+  - `app/api/validar-convite/route.ts`
+  - `app/api/convites/enviar/route.ts` / `pendentes`
+  - `components/institucional/EquipeTab.tsx` (+ selects em equipe/escritório/institucional)
+- Fluxo mantido: `status` / `accepted_at` / `accepted_by` / `revoked_at` / expirado.
+
+### Tipagem / build (demais)
+
+| Área | Correção |
+|------|----------|
+| Tabelas satélite | `Record` aberto compatível com supabase-js (evita `RejectExcessProperties` quebrado) |
+| `modelos_pessoais` / chat | Colunas reais (`arquivo_*`, `preview_*`, `tipo`, `last_message_content`, `sender_name`, …) |
+| `clients` select | `CLIENTS_SELECT_SAFE` só colunas tipadas; UI usa `birth_date` (não `data_nascimento`) |
+| Updates dinâmicos | Helper `lib/supabase/as-db-patch.ts` (`asDbPatch` / `asRows`) — sem `as any` / `@ts-ignore` |
+| Configurações | `select('*')` + cast `LawyerRow` (select string dinâmico → `GenericStringError`) |
+| Lembretes | `dias_sem_contato_alerta`; select clients sem `ultimo_contato` tipado |
+| Checklist escritório | PK composta → id sintético `categoria:beneficio` |
+| Import desfazer | Delete por `client_ids` (sem filtrar `import_id` tipado) |
+
+### Pendências que **não** exigem migration para o build
+
+Colunas ainda soft-fail / RPC (podem falhar em runtime se a migration `_COPIAR_NO_SUPABASE_*` não foi colada):  
+`estilo_peticao`, `endereco_*` detalhado, `atuo_sem_sociedade`, `receber_lembretes`, `offices.descricao_curta` / `tipo_atuacao` / `onboarding_*`, `clients.import_id` / `ultimo_contato`.
+
+**Não foram criadas colunas nem rodadas migrations.**

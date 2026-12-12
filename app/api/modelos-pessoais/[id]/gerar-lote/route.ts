@@ -112,8 +112,8 @@ export async function POST(
         mapaClienteAdvogado: mapaCanonico,
       })
       const docxBuf = gerarDocxDeTemplate(templateBuf, dados)
-      const titulo = `${modelo.nome} — ${cliente.name || 'Cliente'}`
-      zip.file(`${slugNome(cliente.name)}.docx`, docxBuf)
+          const titulo = `${modelo.nome} — ${cliente.name || 'Cliente'}`
+      zip.file(`${slugNome(String(cliente.name || 'cliente'))}.docx`, docxBuf)
       gerados++
 
       let documentId: string | null = null
@@ -126,7 +126,6 @@ export async function POST(
             title: titulo,
             content: modelo.preview_clone || '',
             agent_type: 'modelo-pessoal',
-            type: 'peticao',
           })
           .select('id')
           .single()

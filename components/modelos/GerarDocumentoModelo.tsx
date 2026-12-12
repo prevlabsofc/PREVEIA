@@ -1,6 +1,7 @@
 'use client'
 
 import { useEscapeKey } from '@/lib/use-escape-key'
+import type { Database } from '@/lib/supabase/database.types'
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -36,7 +37,7 @@ function botaoDoTipoModelo(tipo: TipoModeloDocumento): BotaoClienteDocumento {
   return 'peticao'
 }
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

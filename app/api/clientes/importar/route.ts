@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { cpfDigitos } from '@/lib/clientes-cpf'
 import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { juntarEnderecoLegado } from '@/lib/formatar-endereco'
@@ -155,7 +156,7 @@ export async function POST(req: Request) {
             delete payload.cpf
             const { error } = await sessao.supabase
               .from('clients')
-              .update(payload)
+              .update(asDbPatch<'clients'>(payload as Record<string, unknown>) as never)
               .eq('id', existente.id)
             if (error) {
               errors++
@@ -170,7 +171,7 @@ export async function POST(req: Request) {
             const payload = payloadDeLinha(linha, userId, officeId, importId)
             delete payload.lawyer_id
             delete payload.cpf
-            await sessao.supabase.from('clients').update(payload).eq('id', existente.id)
+            await sessao.supabase.from('clients').update(asDbPatch<'clients'>(payload as Record<string, unknown>) as never).eq('id', existente.id)
             updated++
             clientIds.push(existente.id)
             continue

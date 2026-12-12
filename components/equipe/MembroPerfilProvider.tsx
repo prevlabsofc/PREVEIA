@@ -16,8 +16,9 @@ import {
 } from '@/components/institucional/MembroPerfilPanel'
 import { listarCargosEscritorio, type OfficeRoleRow } from '@/lib/permissions/office-roles'
 import { carregarMembroPerfil, capsDoViewer } from '@/lib/membro-perfil'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

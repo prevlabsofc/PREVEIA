@@ -4,8 +4,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Headphones, X, Send, Loader2 } from 'lucide-react'
 import { createBrowserClient } from '@supabase/ssr'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 interface Msg { role: 'user' | 'assistant'; content: string }
 

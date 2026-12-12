@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Check, Copy, Link2, Loader2, Mail, QrCode, RefreshCw } from 'lucide-react'
 import { QRCodeSVG as QRCode } from 'qrcode.react'
+import type { Database } from '@/lib/supabase/database.types'
 
 type Props = {
   text: string
@@ -50,7 +51,7 @@ export function SalvarAcessoPeticao({
   const texto = isLight ? '#1E1E1E' : '#eee'
 
   const authHeaders = useCallback(async (): Promise<HeadersInit> => {
-    const supabase = createBrowserClient(
+    const supabase = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     )

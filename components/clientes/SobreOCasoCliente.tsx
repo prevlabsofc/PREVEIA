@@ -5,6 +5,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { Check, Info, Loader2, NotebookPen } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { registrarContato } from '@/lib/registrar-contato'
+import type { Database } from '@/lib/supabase/database.types'
 
 interface Props {
   clientId: string
@@ -67,7 +68,7 @@ export function SobreOCasoCliente({
     }
     setStatus('salvando')
     setErro('')
-    const supabase = createBrowserClient(
+    const supabase = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )

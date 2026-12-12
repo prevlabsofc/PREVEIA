@@ -3,7 +3,8 @@
  * O trigger de notificações consulta chat_active_views — sem heartbeat em intervalo.
  */
 
-import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { acquireChannel } from '@/lib/realtime/channel-manager'
 import { chatResult } from '@/lib/chat-rls'
 
 async function gravarViewAtiva(
@@ -41,43 +42,53 @@ async function removerViewAtiva(
   )
 }
 
+/**
+ * Presence via canal gerenciado + 1 gravação em chat_active_views ao entrar/sair.
+ * Sem setInterval / heartbeat.
+ */
 export function iniciarPresencaConversa(
   db: SupabaseClient,
   userId: string,
   conversationId: string,
 ): () => void {
   let cancelled = false
-  let channel: RealtimeChannel | null = null
 
   void gravarViewAtiva(db, userId, conversationId)
 
   const channelName = `chat_presence_${conversationId}`
-  channel = db.channel(channelName, {
-    config: { presence: { key: userId } },
-  })
 
-  channel.subscribe(async (status) => {
-    if (cancelled || status !== 'SUBSCRIBED' || !channel) return
-    try {
-      await channel.track({
+  const onStatus = (status: string, ch: { track: (p: Record<string, unknown>) => Promise<unknown> }) => {
+    if (cancelled || status !== 'SUBSCRIBED') return
+    void ch
+      .track({
         user_id: userId,
         conversation_id: conversationId,
         online_at: new Date().toISOString(),
       })
-    } catch {
-      // best-effort
-    }
-  })
+      .catch(() => {
+        // best-effort
+      })
+  }
+
+  const { channel, release } = acquireChannel(
+    channelName,
+    (ch) => ch,
+    {
+      supabase: db,
+      options: { config: { presence: { key: userId } } },
+      onStatus,
+    },
+  )
 
   return () => {
     cancelled = true
     void (async () => {
       try {
-        await channel?.untrack()
+        await channel.untrack()
       } catch {
         // ignore
       }
-      if (channel) void db.removeChannel(channel)
+      release()
       await removerViewAtiva(db, userId, conversationId)
     })()
   }

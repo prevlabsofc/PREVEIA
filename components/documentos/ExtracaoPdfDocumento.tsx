@@ -2,7 +2,6 @@
 
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createBrowserClient } from '@supabase/ssr'
 import {
   FileSearch,
   Loader2,
@@ -27,11 +26,9 @@ import {
   salvarContextoPeticao,
   type ExtracaoDocumentoPdf,
 } from '@/lib/extracao-documento-pdf'
+import { createClientComponentClient } from '@/lib/supabase/client'
 
-const supabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-)
+const supabase = createClientComponentClient()
 
 type Fase = 'idle' | 'upload' | 'extracao' | 'ok' | 'erro'
 
@@ -221,7 +218,8 @@ export function ExtracaoPdfDocumento({
     const fileUrl = pub.publicUrl
     const titulo = file.name.replace(/\.pdf$/i, '') || 'Documento PDF'
 
-    const row: Record<string, unknown> = {
+    // file_url / mime_type não existem como colunas em produção — URL fica em form_data.
+    const row = {
       lawyer_id: userId,
       client_id: clientId || null,
       client_name: clientName || null,
@@ -229,34 +227,22 @@ export function ExtracaoPdfDocumento({
       title: titulo,
       content: `PDF para extração: ${file.name}`,
       status: 'uploaded',
-      file_url: fileUrl,
-      mime_type: 'application/pdf',
       form_data: {
         file_name: file.name,
         size: file.size,
         origem: 'extracao-pdf',
         storage_bucket: 'provas',
         storage_path: path,
+        file_url: fileUrl,
+        mime: 'application/pdf',
       },
     }
 
-    let { data: doc, error: insErr } = await supabase
+    const { data: doc, error: insErr } = await supabase
       .from('documents')
       .insert(row)
       .select('id')
       .single()
-
-    if (insErr && /file_url|mime_type/i.test(insErr.message)) {
-      const fallback = { ...row }
-      delete fallback.file_url
-      delete fallback.mime_type
-      const retry = await supabase.from('documents').insert(fallback).select('id').single()
-      doc = retry.data
-      insErr = retry.error
-      if (!insErr) {
-        setAviso('Arquivo no Storage, mas file_url não pôde ser gravado (migration pendente). A extração pode falhar.')
-      }
-    }
 
     if (insErr || !doc?.id) {
       setFase('erro')

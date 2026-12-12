@@ -44,7 +44,7 @@ export async function GET(req: Request) {
 
   const { data, error } = await sessao.supabase
     .from('office_checklist_templates')
-    .select('id, categoria, beneficio, itens, updated_at')
+    .select('categoria, beneficio, itens, updated_at')
     .eq('office_id', perms.officeId)
     .eq('categoria', categoria)
     .eq('beneficio', beneficio)
@@ -61,7 +61,7 @@ export async function GET(req: Request) {
   return Response.json({
     modelo: data
       ? {
-          id: data.id,
+          id: `${data.categoria}:${data.beneficio}`,
           categoria: data.categoria,
           beneficio: data.beneficio,
           itens: parseChecklist(data.itens),
@@ -111,7 +111,7 @@ export async function POST(req: Request) {
   const { data, error } = await sessao.supabase
     .from('office_checklist_templates')
     .upsert(row, { onConflict: 'office_id,categoria,beneficio' })
-    .select('id, categoria, beneficio, itens, updated_at')
+    .select('categoria, beneficio, itens, updated_at')
     .maybeSingle()
 
   if (error) {
@@ -128,7 +128,7 @@ export async function POST(req: Request) {
   return Response.json({
     modelo: data
       ? {
-          id: data.id,
+          id: `${data.categoria}:${data.beneficio}`,
           categoria: data.categoria,
           beneficio: data.beneficio,
           itens: parseChecklist(data.itens),

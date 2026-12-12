@@ -21,6 +21,7 @@ import {
   type CampoPeticaoMeta,
   type PeticaoPrerequisitosForm,
 } from '@/lib/peticao-prerequisitos'
+import type { Database } from '@/lib/supabase/database.types'
 
 type Props = {
   open: boolean
@@ -36,7 +37,7 @@ type Props = {
   onSalvar: (form: PeticaoPrerequisitosForm) => void | Promise<void>
 }
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )

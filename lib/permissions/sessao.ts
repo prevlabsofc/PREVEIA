@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
 
 import { CARGO_FALLBACK, type Cargo } from "./cargos";
 
@@ -15,7 +16,7 @@ function credenciais() {
   return { url, anonKey };
 }
 
-export type SessaoSupabase = { supabase: SupabaseClient; user: User };
+export type SessaoSupabase = { supabase: SupabaseClient<Database>; user: User };
 
 /**
  * Cliente Supabase ligado ao usuário que fez a requisição — nunca à service
@@ -29,7 +30,7 @@ export async function sessaoDaRequisicao(req: Request): Promise<SessaoSupabase |
 
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (token) {
-    const supabase = createClient(url, anonKey, {
+    const supabase = createClient<Database>(url, anonKey, {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -38,7 +39,7 @@ export async function sessaoDaRequisicao(req: Request): Promise<SessaoSupabase |
   }
 
   const cookieStore = await cookies();
-  const supabase = createServerClient(url, anonKey, {
+  const supabase = createServerClient<Database>(url, anonKey, {
     cookies: {
       getAll() {
         return cookieStore.getAll();

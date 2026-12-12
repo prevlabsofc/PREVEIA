@@ -26,7 +26,7 @@ type Props = {
   isLight?: boolean
   label?: string
   className?: string
-  /** Caminho relativo pós-OAuth (ex.: /convite/ABC). Default: /ia */
+  /** Caminho relativo pós-OAuth (ex.: /convite/ABC). Sem next → callback resolve /dashboard. */
   next?: string
   /** Código de convite a guardar em cookie httpOnly antes do redirect. */
   inviteCode?: string

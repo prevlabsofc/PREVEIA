@@ -1,3 +1,4 @@
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 /**
  * GET / DELETE / PATCH de um modelo pessoal.
  */
@@ -100,7 +101,7 @@ export async function PATCH(
 
   const { data, error } = await supabase
     .from('modelos_pessoais')
-    .update(patch)
+    .update(asDbPatch<'modelos_pessoais'>(patch as Record<string, unknown>) as never)
     .eq('id', id)
     .select('*')
     .single()

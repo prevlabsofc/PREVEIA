@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 
     const { data: rows } = await supabaseAdmin
       .from('office_invites')
-      .select('id, code, email, role_id, invite_type, status, expires_at, created_at, used, office_id, created_by')
+      .select('code, email, role_id, invite_type, status, expires_at, created_at, used, office_id, created_by')
       .eq('invite_type', 'email')
       .eq('status', 'pendente')
       .eq('used', false)
@@ -59,7 +59,7 @@ export async function GET(req: Request) {
     }
 
     const convites = validos.map((r) => ({
-      id: r.id,
+      id: r.code,
       code: r.code,
       email: r.email,
       office_id: r.office_id,

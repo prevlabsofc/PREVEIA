@@ -54,8 +54,10 @@ import { OfficeBadge } from '@/components/office/OfficeBadge'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { rotuloEscritorio } from '@/lib/office-scope'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
+import type { Database } from '@/lib/supabase/database.types'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 /** Metadados para a checklist — sem `content` (texto integral da peça). */
 function metaDocs(rows: any[]): DocChecklist[] {
@@ -65,13 +67,14 @@ function metaDocs(rows: any[]): DocChecklist[] {
     agent_type: d.agent_type,
     form_data: d.form_data,
     file_name: d.form_data?.file_name ?? null,
-    qualidade_pendente:
-      Boolean(d.qualidade_pendente) || Boolean(d.form_data?.qualidade_pendente),
+    // Coluna documents.qualidade_pendente não existe — só form_data.
+    qualidade_pendente: Boolean(d.form_data?.qualidade_pendente),
   }))
 }
 
 export default function ClienteDetalhesPage() {
-  const { id } = useParams()
+  const params = useParams()
+  const id = String(params?.id ?? '')
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
   const { accessible } = useOfficeScope()
@@ -206,7 +209,7 @@ export default function ClienteDetalhesPage() {
       state: form.state,
       notes: form.notes,
     }
-    const { error } = await supabase.from('clients').update(payload).eq('id', id)
+    const { error } = await supabase.from('clients').update(asDbPatch<'clients'>(payload as Record<string, unknown>)).eq('id', id)
     if (error) {
       if (/rua|numero|bairro|sexo/i.test(error.message)) {
         const retryPayload: Record<string, unknown> = { ...payload }
@@ -216,7 +219,7 @@ export default function ClienteDetalhesPage() {
           delete retryPayload.bairro
         }
         if (/sexo/i.test(error.message)) delete retryPayload.sexo
-        const retry = await supabase.from('clients').update(retryPayload).eq('id', id)
+        const retry = await supabase.from('clients').update(asDbPatch<'clients'>(retryPayload as Record<string, unknown>)).eq('id', id)
         if (retry.error) {
           console.error('[clientes/id] salvar:', retry.error.message)
           mostrarFeedback('erro', `Erro ao salvar: ${retry.error.message}`)
@@ -270,7 +273,7 @@ export default function ClienteDetalhesPage() {
 
   function gerarPeticao() {
     const params = new URLSearchParams({
-      clienteId: id as string,
+      clienteId: id,
       clienteNome: client?.name || '',
       clienteCPF: client?.cpf || '',
     })
@@ -662,8 +665,7 @@ export default function ClienteDetalhesPage() {
               {docs
                 .filter((d: any) => d.agent_type === CHECKLIST_ANEXO_AGENT_TYPE)
                 .map((d: any, i: number) => {
-                  const qualidade =
-                    Boolean(d.qualidade_pendente) || Boolean(d.form_data?.qualidade_pendente)
+                  const qualidade = Boolean(d.form_data?.qualidade_pendente)
                   return (
                     <div
                       key={d.id || i}

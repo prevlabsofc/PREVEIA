@@ -1,5 +1,6 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
+import type { Database } from '@/lib/supabase/database.types'
 
 import { useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -19,7 +20,7 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 
-const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
+const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
 const SEM_PASTA = '__sem_pasta__'
 const PAGE_SIZE = 10

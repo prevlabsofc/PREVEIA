@@ -1,5 +1,6 @@
 import { createBrowserClient } from '@supabase/ssr'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '@/lib/supabase/database.types'
 
 /**
  * Nomes canônicos das colunas de CRM em `clients`.
@@ -19,7 +20,7 @@ let dbNavegador: Db | null = null
 
 function clienteNavegador(): Db {
   if (!dbNavegador) {
-    dbNavegador = createBrowserClient(
+    dbNavegador = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )

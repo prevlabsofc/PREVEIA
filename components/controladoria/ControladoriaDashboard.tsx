@@ -35,8 +35,9 @@ import {
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
@@ -55,10 +56,17 @@ type CacheEntry = {
 
 let controladoriaCache: CacheEntry | null = null
 
+/** Mantém rótulos compostos (ex.: Atendimento/Triagem) alinhados às barras. */
 function abreviarEtapa(label: string): string {
-  const parte = label.split('/')[0]?.trim() || label
-  if (parte.length <= 12) return parte
-  return `${parte.slice(0, 11)}…`
+  if (label.length <= 18) return label
+  // Preferir forma curta com as duas partes quando houver "/".
+  const parts = label.split('/')
+  if (parts.length === 2) {
+    const a = parts[0]!.trim().slice(0, 8)
+    const b = parts[1]!.trim().slice(0, 6)
+    return `${a}/${b}`
+  }
+  return `${label.slice(0, 16)}…`
 }
 
 function useIsLight() {
@@ -415,9 +423,9 @@ export function ControladoriaDashboard() {
   const xAxisProps = {
     dataKey: 'short' as const,
     interval: 0 as const,
-    angle: -30,
+    angle: -25,
     textAnchor: 'end' as const,
-    height: 58,
+    height: 64,
     tick: { fontSize: 10, fill: tickFill },
     axisLine: false as const,
     tickLine: false as const,

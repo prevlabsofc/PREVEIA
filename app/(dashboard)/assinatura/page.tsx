@@ -16,8 +16,9 @@ import {
   precoMensalDoPlano,
   type PlanoLimiteId,
 } from '@/lib/planos/limites'
+import type { Database } from '@/lib/supabase/database.types'
 
-const supabase = createBrowserClient(
+const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
@@ -64,14 +65,14 @@ export default function AssinaturaPage() {
         .select('*')
         .eq('id', user.id)
         .maybeSingle()
-      setLawyer(data)
+      setLawyer(data ? { plan: data.plan ?? undefined, trial_expires_at: data.trial_expires_at ?? undefined, stripe_subscription_id: data.stripe_subscription_id ?? undefined } : null)
       const { data: pays } = await supabase
         .from('payments')
         .select('*')
         .eq('lawyer_id', user.id)
         .order('created_at', { ascending: false })
         .limit(10)
-      setPagamentos(pays || [])
+      setPagamentos((pays || []) as unknown as { plan?: string; amount?: number; created_at: string }[])
 
       const consumo = await fetchJson<{
         plan?: string

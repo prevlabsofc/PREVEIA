@@ -6,11 +6,14 @@ import { useChannel } from '@/lib/realtime/useChannel'
 import {
   ChatBcEvent,
   chatOfficeChannelName,
+  emitChatDigitando,
   emitChatOfficeBroadcast,
+  type ChatBcDigitandoPayload,
   type ChatBcLeituraPayload,
   type ChatBcNovaMsgPayload,
 } from '@/lib/realtime/chat-office-channel'
-import { onChatBroadcastNovaMsg } from '@/lib/chat-unread-counter'
+import { useAuth } from '@/components/auth/AuthProvider'
+import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
 import { useSearchParams, useRouter } from 'next/navigation'
 import {
   MessageSquare,
@@ -223,6 +226,12 @@ function IconBtn({
 }
 
 export function ChatInternoApp() {
+  const { user, ready: authReady } = useAuth()
+  const {
+    lawyer: profileLawyer,
+    ready: profileReady,
+    loading: profileLoading,
+  } = useLawyerProfile()
   const { currentOffice, officeIds, refreshOffices } = useOfficeScope()
   const {
     progresso: progressoCadastro,
@@ -243,6 +252,7 @@ export function ChatInternoApp() {
   const [meId, setMeId] = useState<string | null>(null)
   const [meName, setMeName] = useState('')
   const [officeId, setOfficeId] = useState<string | null>(null)
+  const [peerTypingName, setPeerTypingName] = useState<string | null>(null)
   const [team, setTeam] = useState<OfficeMemberUI[]>([])
   /** Só offices.owner_id do escritório atual é CEO/Dono no chat. */
   const [ownerIds, setOwnerIds] = useState<Set<string>>(() => new Set())
@@ -296,6 +306,9 @@ export function ChatInternoApp() {
   const officeIdRef = useRef<string | null>(null)
   const onNovaMsgRef = useRef<(msg: ChatMessage) => void>(() => {})
   const paraProcessado = useRef<string | null>(null)
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const typingStopRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastTypingSentRef = useRef(0)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -465,7 +478,7 @@ export function ChatInternoApp() {
         return [] as ConversationWithDetails[]
       }
 
-      const lista = (convs || []) as ChatConversation[]
+      const lista = (convs || []) as unknown as ChatConversation[]
       const ids = lista.map((c) => c.id)
       const prefsPromise = ids.length
         ? supabase
@@ -617,7 +630,7 @@ export function ChatInternoApp() {
         setErro(traduzirErro(error, 'Não foi possível carregar as mensagens.'))
         return
       }
-      let lista = ((data as ChatMessage[]) || []).slice().reverse()
+      let lista = ((data as unknown as ChatMessage[]) || []).slice().reverse()
       if (ocultaEm) {
         lista = lista.filter((m) => m.created_at > ocultaEm)
       }
@@ -814,28 +827,23 @@ export function ChatInternoApp() {
     [meId, officeId, supabase, recarregarConversas, team]
   )
 
-  // Bootstrap
+  // Bootstrap — usa useAuth/useLawyerProfile (sem auth.getUser)
   useEffect(() => {
     let cancelado = false
     async function init() {
+      if (!authReady) return
+      // Espera o provider de perfil; se ausente (ready=false, loading=false), segue sem ele.
+      if (profileLoading) return
       setLoading(true)
       setErro(null)
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser()
-      if (cancelado) return
-      if (authError || !user) {
+      if (!user) {
+        if (cancelado) return
         setErro('Sua sessão expirou. Entre novamente.')
         setLoading(false)
         return
       }
 
-      const { data: lawyer } = await supabase
-        .from('lawyers')
-        .select('id, name, email, office_id, office_name, office_role, logo_url')
-        .eq('id', user.id)
-        .maybeSingle()
+      const lawyer = profileLawyer
 
       // Escritório "de chat": o atual + officeIds do escopo + sub-escritórios
       let scopeIds =
@@ -1026,7 +1034,16 @@ export function ChatInternoApp() {
       cancelado = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentOffice?.id, officeIds.join(',')])
+  }, [
+    authReady,
+    profileReady,
+    profileLoading,
+    user?.id,
+    profileLawyer?.id,
+    profileLawyer?.office_id,
+    currentOffice?.id,
+    officeIds.join(','),
+  ])
 
   useEffect(() => {
     if (!paraId || !meId || !officeId || loading) return
@@ -1106,7 +1123,7 @@ export function ChatInternoApp() {
     onNovaMsgRef.current = (msg: ChatMessage) => {
       const isSystem = isMensagemSistema(msg)
       const oid = officeIdRef.current
-      onChatBroadcastNovaMsg(msg.sender_id, msg.conversation_id)
+      // Unread local: só em lib/chat-unread-realtime (evita double-count)
 
       setConversas((prev) => {
         if (!prev.some((c) => c.id === msg.conversation_id) && meIdRef.current && oid) {
@@ -1219,6 +1236,18 @@ export function ChatInternoApp() {
           const msg = p?.msg as unknown as ChatMessage | undefined
           if (msg?.conversation_id) onNovaMsgRef.current(msg)
         })
+        .on('broadcast', { event: ChatBcEvent.DIGITANDO }, ({ payload }) => {
+          const p = payload as ChatBcDigitandoPayload
+          if (!p?.conversation_id || p.user_id === meIdRef.current) return
+          if (p.conversation_id !== activeIdRef.current) return
+          if (p.typing) {
+            setPeerTypingName(p.name?.trim() || 'Alguém')
+            if (typingStopRef.current) clearTimeout(typingStopRef.current)
+            typingStopRef.current = setTimeout(() => setPeerTypingName(null), 3000)
+          } else {
+            setPeerTypingName(null)
+          }
+        })
         .on('broadcast', { event: ChatBcEvent.LEITURA }, ({ payload }) => {
           const p = payload as ChatBcLeituraPayload
           if (
@@ -1240,6 +1269,33 @@ export function ChatInternoApp() {
         }),
     Boolean(meId && officeId),
   )
+
+  function emitirDigitando(typing: boolean) {
+    const oid = officeIdRef.current
+    const cid = activeIdRef.current
+    const uid = meIdRef.current
+    if (!oid || !cid || !uid) return
+    const now = Date.now()
+    if (typing && now - lastTypingSentRef.current < 1200) return
+    lastTypingSentRef.current = now
+    void emitChatDigitando(oid, {
+      conversation_id: cid,
+      user_id: uid,
+      name: meName || null,
+      typing,
+    })
+  }
+
+  function onInputChange(value: string) {
+    setInput(value)
+    if (!value.trim()) {
+      emitirDigitando(false)
+      return
+    }
+    emitirDigitando(true)
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current)
+    typingTimerRef.current = setTimeout(() => emitirDigitando(false), 2500)
+  }
 
   const scopeOfficeKey = scopeOfficeIds.join(',')
 
@@ -1293,6 +1349,7 @@ export function ChatInternoApp() {
     const texto = input.trim()
     const temAnexos = anexos.pending.length > 0
     if ((!texto && !temAnexos) || enviando || !meId || !activeId) return
+    emitirDigitando(false)
     if (!officeId && temAnexos) {
       setErro('Complete seu cadastro para enviar anexos.')
       return
@@ -2812,6 +2869,11 @@ export function ChatInternoApp() {
               onRemove={anexos.remove}
               isLight={isLight}
             />
+            {peerTypingName && (
+              <div className="px-2 pb-1 text-[11px]" style={{ color: muted }}>
+                {peerTypingName} está digitando…
+              </div>
+            )}
             <form onSubmit={enviar} className="flex items-end gap-1.5">
               <input
                 ref={anexos.inputRef}
@@ -2835,7 +2897,7 @@ export function ChatInternoApp() {
                 ref={inputRef}
                 data-tour="chat-input"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => onInputChange(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()

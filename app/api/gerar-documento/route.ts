@@ -54,6 +54,7 @@ import {
   corpoCotaEsgotada,
 } from '@/lib/planos/cota'
 import { resumoMemoriaParaGeracao } from '@/lib/ia/memoria'
+import type { Database } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 
@@ -241,7 +242,7 @@ export async function POST(request: Request) {
     const tAuth0 = nowMs()
     console.time('[GERAR_DOCUMENTO] auth')
     const cookieStore = await cookies()
-    const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+    const supabase = createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
       cookies: {
         getAll: () => cookieStore.getAll(),
         setAll: () => {
@@ -383,7 +384,7 @@ export async function POST(request: Request) {
             ? supabaseAdmin
                 .from('offices')
                 .select(
-                  'nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade, parent_office_id, tipo_atuacao',
+                  'nome, logo_url, email_intimacao, telefone, cidade, uf, oab_sociedade, parent_office_id',
                 )
                 .eq('id', officeId)
                 .maybeSingle()
@@ -974,7 +975,7 @@ ${JSON.stringify(formComSexo ?? {})}`
               agent_type: agentType,
               title: docTitle,
               content: fullText,
-              form_data: formComSexo,
+              form_data: formComSexo as import('@/lib/supabase/database.types').Json,
               status: 'generated',
               geracao_modo: geracaoModo,
               primeira_geracao_em: new Date().toISOString(),

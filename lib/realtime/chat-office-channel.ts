@@ -8,6 +8,7 @@ export function chatOfficeChannelName(officeId: string) {
 
 export const ChatBcEvent = {
   NOVA_MSG: 'nova_msg',
+  DIGITANDO: 'digitando',
   LEITURA: 'leitura',
   CONV_REFRESH: 'conv_refresh',
   EQUIPE_REFRESH: 'equipe_refresh',
@@ -15,6 +16,13 @@ export const ChatBcEvent = {
 
 export type ChatBcNovaMsgPayload = {
   msg: Record<string, unknown>
+}
+
+export type ChatBcDigitandoPayload = {
+  conversation_id: string
+  user_id: string
+  name?: string | null
+  typing: boolean
 }
 
 export type ChatBcLeituraPayload = {
@@ -30,4 +38,13 @@ export async function emitChatOfficeBroadcast(
 ) {
   if (!officeId) return
   await sendBroadcast(chatOfficeChannelName(officeId), event, payload)
+}
+
+export async function emitChatDigitando(
+  officeId: string,
+  payload: ChatBcDigitandoPayload,
+) {
+  await emitChatOfficeBroadcast(officeId, ChatBcEvent.DIGITANDO, {
+    ...payload,
+  })
 }

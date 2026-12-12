@@ -60,28 +60,26 @@ export function mensagemErroGoogleOAuth(error: { message?: string; code?: string
   return error?.message?.trim() || 'Não foi possível iniciar o login com Google. Tente novamente.'
 }
 
-function safeNextPath(next?: string | null): string {
-  const n = (next || '/ia').trim()
+function safeNextPath(next?: string | null): string | null {
+  if (next == null || next === '') return null
+  const n = next.trim()
   if (n.startsWith('/') && !n.startsWith('//')) return n
-  return '/ia'
+  return null
 }
 
 /**
  * Inicia OAuth Google via /auth/callback?next=...
- * Nunca usa /admin nem /escolha como redirect OAuth — usuários normais e
- * contas novas vão à IA Geral (ou ao `next` informado, ex. /convite/CODIGO).
- * O fluxo pós-login (perfil em `lawyers`) é tratado no layout do dashboard
- * ou na tela de convite.
+ * Sem `next`: o callback resolve /dashboard ou chat de 1º uso (onboarding_done).
+ * Com `next` interno (ex. /convite/CODIGO): respeitado.
  */
 export async function signInWithGoogle(
   supabase: SupabaseClient,
   opts?: GoogleOAuthOptions,
 ) {
   const next = safeNextPath(opts?.next)
-  const redirectTo =
-    window.location.origin +
-    '/auth/callback?next=' +
-    encodeURIComponent(next)
+  const redirectTo = next
+    ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`
+    : `${window.location.origin}/auth/callback`
 
   // Credenciais: Auth → Providers → Google no painel Supabase (não no .env do Next).
   return supabase.auth.signInWithOAuth({
@@ -147,14 +145,22 @@ export async function ensureLawyerProfileForOAuth(
     const first = await supabase
       .from('lawyers')
       .insert({ ...rowBase, is_super_admin: false })
-      .select('*')
+      .select(
+        'id, email, name, plan, role, trial_expires_at, docs_limit, docs_trial_used, onboarding_done, office_id, office_role, is_super_admin',
+      )
       .single()
     inserted = first.data
     error = first.error
   }
 
   if (error && /is_super_admin/i.test(error.message || '')) {
-    const retry = await supabase.from('lawyers').insert(rowBase).select('*').single()
+    const retry = await supabase
+      .from('lawyers')
+      .insert(rowBase)
+      .select(
+        'id, email, name, plan, role, trial_expires_at, docs_limit, docs_trial_used, onboarding_done, office_id, office_role',
+      )
+      .single()
     inserted = retry.data
     error = retry.error
   }

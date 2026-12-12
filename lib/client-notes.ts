@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildClientInsertPayload } from '@/lib/clients-schema'
 import { juntarEnderecoLegado } from '@/lib/formatar-endereco'
 import { registrarContato } from '@/lib/registrar-contato'
+import type { Database } from '@/lib/supabase/database.types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Db = SupabaseClient<any, any, any>
@@ -11,7 +12,7 @@ let dbNavegador: Db | null = null
 
 function clienteNavegador(): Db {
   if (!dbNavegador) {
-    dbNavegador = createBrowserClient(
+    dbNavegador = createBrowserClient<Database>(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     )

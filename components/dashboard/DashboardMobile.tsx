@@ -25,10 +25,10 @@ import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 
 type Doc = {
   id: string
-  title?: string
-  type?: string
-  agent_type?: string
-  client_name?: string
+  title?: string | null
+  type?: string | null
+  agent_type?: string | null
+  client_name?: string | null
   created_at: string
 }
 
