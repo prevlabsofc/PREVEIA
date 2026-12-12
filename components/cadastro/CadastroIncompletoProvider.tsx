@@ -36,6 +36,8 @@ type CadastroIncompletoContextValue = {
   loading: boolean
   progresso: ProgressoCadastro | null
   completo: boolean
+  /** Modal de cadastro mínimo aberto (tour não deve sobrepor). */
+  modalAberto: boolean
   refresh: () => Promise<ProgressoCadastro | null>
   /** Abre o modal (forçar=true ignora snooze/sessão — ex.: gerar petição). */
   abrirModal: (opts?: { forcar?: boolean }) => void
@@ -69,6 +71,7 @@ export function useCadastroIncompleto(): CadastroIncompletoContextValue {
       loading: false,
       progresso: null,
       completo: true,
+      modalAberto: false,
       refresh: async () => null,
       abrirModal: () => {},
       fecharModal: () => {},
@@ -312,6 +315,7 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
       loading,
       progresso,
       completo: Boolean(progresso?.completo),
+      modalAberto: modalOpen,
       refresh,
       abrirModal,
       fecharModal,
@@ -322,6 +326,7 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
     [
       loading,
       progresso,
+      modalOpen,
       refresh,
       abrirModal,
       fecharModal,

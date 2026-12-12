@@ -19,6 +19,7 @@ import {
   ClientesDuplicadosBanner,
 } from '@/components/clientes/ClientesDuplicadosBanner'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { ScrollPills } from '@/components/layout/ScrollPills'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
@@ -648,6 +649,7 @@ export default function ClientesPage() {
       primaryAction={
         <button
           type="button"
+          data-tour="clientes-novo"
           onClick={() => setShowModal(true)}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
           style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
@@ -661,10 +663,12 @@ export default function ClientesPage() {
           label: importing ? 'Importando…' : 'Importar CSV/XLSX',
           icon: <Upload size={15} />,
           disabled: importing,
+          tour: 'clientes-importar',
           onClick: () => setImportModalOpen(true),
         },
       ]}
     >
+      <MiniTourOnMount id="clientes" />
       {importMsg && (
         <div className="mb-3 space-y-1">
           <p className="text-xs" style={{ color: importMsg.includes('Erro') ? '#EF4444' : '#22C55E' }}>{importMsg}</p>
@@ -771,6 +775,7 @@ export default function ClientesPage() {
         )}
 
       {/* GRID DE CARDS */}
+      <div data-tour="clientes-lista">
       <TabTransition tabKey={viewMode}>
       {loading ? (
         <div className="flex items-center justify-center h-64">
@@ -919,6 +924,7 @@ export default function ClientesPage() {
         </div>
       )}
       </TabTransition>
+      </div>
 
       {/* Contador */}
       <div className="mt-6 text-xs" style={{ color: '#555' }}>

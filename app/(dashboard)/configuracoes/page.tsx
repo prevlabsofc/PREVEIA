@@ -71,6 +71,7 @@ export default function ConfiguracoesPage() {
   const [googleMsg, setGoogleMsg] = useState('')
   const [hasPasswordProvider, setHasPasswordProvider] = useState(true)
   const logoRef = useRef<HTMLInputElement>(null)
+  const officeLogoRef = useRef<HTMLInputElement>(null)
   const bannerRef = useRef<HTMLInputElement>(null)
   const signRef = useRef<HTMLInputElement>(null)
   const [assinaturaPreview, setAssinaturaPreview] = useState<string | null>(null)
@@ -142,6 +143,24 @@ export default function ConfiguracoesPage() {
           .then((a) => setAssinaturaPreview(a?.dataUrl ?? null))
       }
 
+      if (data?.office_id) {
+        const { data: of } = await supabase
+          .from('offices')
+          .select('id, nome, logo_url, descricao_curta, cidade, uf')
+          .eq('id', data.office_id)
+          .maybeSingle()
+        if (of) {
+          setForm((f: Record<string, unknown>) => ({
+            ...f,
+            office_name: of.nome || f.office_name,
+            office_logo_url: of.logo_url || '',
+            office_descricao_curta: String(of.descricao_curta || '').slice(0, 60),
+            office_cidade: of.cidade || '',
+            office_uf: of.uf || '',
+          }))
+        }
+      }
+
       const identities = user.identities || []
       const g = identities.find((i) => i.provider === 'google') || null
       setGoogleIdentity(g)
@@ -197,7 +216,29 @@ export default function ConfiguracoesPage() {
     delete payload.trfs_atuacao
     delete payload.trf_padrao
     delete payload.vara_padrao
+    delete payload.office_logo_url
+    delete payload.office_descricao_curta
+    delete payload.office_cidade
+    delete payload.office_uf
     await supabase.from('lawyers').update(payload).eq('id', me.id)
+
+    if (me.office_id && !lockedEquipe) {
+      const officePatch: Record<string, unknown> = {
+        nome: String(form.office_name || '').trim() || undefined,
+        descricao_curta:
+          String(form.office_descricao_curta || '')
+            .trim()
+            .slice(0, 60) || null,
+      }
+      if (form.office_logo_url !== undefined) {
+        officePatch.logo_url = form.office_logo_url || null
+      }
+      await supabase.from('offices').update(officePatch).eq('id', me.office_id)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
+      }
+    }
+
     setSaving(false)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -541,6 +582,112 @@ export default function ConfiguracoesPage() {
                 disabled={lockedEquipe}
               />
             </div>
+            {me?.office_id && (
+              <>
+                <div>
+                  <label className={labelCls} style={{ color: '#bbb' }}>
+                    Descrição curta do escritório
+                  </label>
+                  <input
+                    value={form.office_descricao_curta || ''}
+                    onChange={(e) => set('office_descricao_curta', e.target.value.slice(0, 60))}
+                    maxLength={60}
+                    placeholder="Ex.: Previdenciário · Lago da Pedra/MA"
+                    className={inputCls}
+                    style={{ height: 48 }}
+                    readOnly={lockedEquipe}
+                    disabled={lockedEquipe}
+                  />
+                  <p className="text-[11px] mt-1" style={{ color: '#666' }}>
+                    Aparece no topo do menu · até 60 caracteres ·{' '}
+                    {String(form.office_descricao_curta || '').length}/60
+                  </p>
+                </div>
+                <div>
+                  <label className={labelCls} style={{ color: '#bbb' }}>Logo do escritório</label>
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="w-16 h-16 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
+                      style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.2)' }}
+                    >
+                      {form.office_logo_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={form.office_logo_url}
+                          alt="Logo escritório"
+                          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        />
+                      ) : (
+                        <Building2 size={22} color="#D4AF37" />
+                      )}
+                    </div>
+                    {!lockedEquipe && (
+                      <div>
+                        <input
+                          ref={officeLogoRef}
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0]
+                            e.target.value = ''
+                            if (!file || !me?.office_id) return
+                            setUploading(true)
+                            try {
+                              const ext = file.name.split('.').pop() || 'png'
+                              const path = `offices/${me.office_id}/${Date.now()}.${ext}`
+                              const { error } = await supabase.storage
+                                .from('logos')
+                                .upload(path, file, { upsert: true })
+                              if (error) {
+                                showToast(error.message || 'Falha no upload')
+                                return
+                              }
+                              const { data: pub } = supabase.storage
+                                .from('logos')
+                                .getPublicUrl(path)
+                              set('office_logo_url', pub.publicUrl)
+                            } finally {
+                              setUploading(false)
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => officeLogoRef.current?.click()}
+                          disabled={uploading}
+                          className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
+                        >
+                          {uploading ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin" /> Enviando...
+                            </>
+                          ) : (
+                            <>
+                              <Upload size={15} /> Enviar logo do escritório
+                            </>
+                          )}
+                        </button>
+                        <p className="text-[11px] mt-1.5" style={{ color: '#666' }}>
+                          Prioridade no menu: logo do escritório → sua logo → Marple.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
+                  Dados completos também em{' '}
+                  <Link href="/escritorio" style={{ color: '#D4AF37' }}>
+                    Escritório
+                  </Link>
+                  {' '}e{' '}
+                  <Link href="/institucional" style={{ color: '#D4AF37' }}>
+                    Institucional
+                  </Link>
+                  .
+                </p>
+              </>
+            )}
             <div><label className={labelCls} style={{ color: '#bbb' }}>URL do site do escritório</label>
               <input value={form.site_url || ''} onChange={e => set('site_url', e.target.value)} placeholder="https://www.seuescritorio.com.br" className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
             <div><label className={labelCls} style={{ color: '#bbb' }}>URL do LinkedIn</label>

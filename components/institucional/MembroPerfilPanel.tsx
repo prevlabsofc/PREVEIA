@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { RoleTag } from '@/components/institucional/RoleTag'
 import { MembroApresentacaoView } from '@/components/institucional/MembroApresentacaoView'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import {
   PERMISSAO_KEYS,
   PERMISSOES,
@@ -24,7 +25,7 @@ import {
   type PermissionOverrides,
 } from '@/lib/permissions/can'
 import { carregarOverridesMembro } from '@/lib/permissions/office-roles'
-import { iniciaisNome, nomeExibicao } from '@/lib/nome-exibicao'
+import { nomeExibicao } from '@/lib/nome-exibicao'
 
 export type MembroPerfil = {
   lawyer_id: string
@@ -344,20 +345,15 @@ export function MembroPerfilPanel({
 
         <div className="p-5 space-y-5">
           <div className="flex items-start gap-4">
-            <div
-              className="w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center font-bold flex-shrink-0"
-              style={{
-                background: foto ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)',
-                color: '#000',
-              }}
-            >
-              {foto ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={foto} alt={nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                iniciaisNome(nome)
-              )}
-            </div>
+            <PersonAvatar
+              name={nome}
+              src={foto}
+              size={64}
+              roleCor={cargo?.cor || membro.role_cor}
+              roleNome={cargo?.nome || membro.role_nome}
+              isOwner={membro.role === 'dono'}
+              surfaceColor={isLight ? '#FFFFFF' : '#14120C'}
+            />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-bold text-lg truncate" style={{ color: title }}>

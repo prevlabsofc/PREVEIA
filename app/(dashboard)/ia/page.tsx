@@ -14,6 +14,7 @@ import type { ModeloPessoal } from '@/lib/modelos-pessoais/client'
 import { GlassCard } from '@/components/GlassCard'
 import { BackButton } from '@/components/BackButton'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
 import { IaMobileDrawer } from '@/components/ia/IaMobileDrawer'
 import { IaAssistantActions } from '@/components/ia/IaAssistantActions'
@@ -2906,8 +2907,12 @@ export default function IAPage() {
       className="marple-ia-page"
       contentClassName="flex flex-row gap-4 min-h-0 max-md:gap-0"
     >
+      <MiniTourOnMount id="ia" enabled={!loadingConversas} />
       {/* ESQUERDA ~300px — só desktop */}
-      <div className="hidden md:flex w-[300px] flex-shrink-0 flex-col min-h-0">
+      <div
+        className="hidden md:flex w-[300px] flex-shrink-0 flex-col min-h-0"
+        data-tour="ia-sidebar"
+      >
         <div className="flex items-center gap-2 mb-2 flex-shrink-0">
           <BackButton iconOnly />
           <button
@@ -3401,6 +3406,7 @@ export default function IAPage() {
               </button>
               <input
                 ref={inputRef}
+                data-tour="ia-input"
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => {
@@ -3419,6 +3425,7 @@ export default function IAPage() {
                 spellCheck={true}
               />
               <motion.button
+                data-tour="ia-enviar"
                 onClick={() => enviar()}
                 disabled={
                   loading ||
@@ -3626,6 +3633,7 @@ export default function IAPage() {
               </button>
               <textarea
                 ref={mobileInputRef}
+                data-tour="ia-input"
                 value={input}
                 rows={1}
                 onChange={(e) => {

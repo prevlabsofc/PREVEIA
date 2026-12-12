@@ -43,6 +43,7 @@ import {
 import { avaliarSituacaoEquipe, textoFazParteDoEscritorio } from '@/lib/equipe'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { nomeExibicao } from '@/lib/nome-exibicao'
+import { resolverCorCargo } from '@/lib/role-color'
 import { mascaraCPF } from '@/lib/validar-form-peticao'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { TabTransition } from '@/components/motion/TabTransition'
@@ -67,6 +68,7 @@ import {
   lerRetornoCadastro,
 } from '@/lib/cadastro-incompleto'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -80,6 +82,7 @@ const emptyForm: EscritorioFormState = {
   cnpj: '',
   oab_sociedade: '',
   logo_url: '',
+  descricao_curta: '',
   cep: '',
   logradouro: '',
   numero: '',
@@ -115,6 +118,7 @@ function officeToForm(o: Office): EscritorioFormState {
     cnpj: o.cnpj ? mascaraCNPJ(o.cnpj) : '',
     oab_sociedade: o.oab_sociedade || '',
     logo_url: logoEscritorioUsuario(o.logo_url || ''),
+    descricao_curta: String(o.descricao_curta || '').slice(0, 60),
     cep: o.cep ? mascaraCEP(o.cep) : '',
     logradouro: o.logradouro || '',
     numero: o.numero || '',
@@ -156,6 +160,7 @@ function mostrarToast(msg: string) {
 export default function InstitucionalPage() {
   const router = useRouter()
   const { refresh: refreshCadastroGlobal } = useCadastroIncompleto()
+  const officeScope = useOfficeScopeOptional()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -288,22 +293,28 @@ export default function InstitucionalPage() {
       setTipoAtuacao('escritorio')
     }
 
-    const [{ data: office }, { data: memRows }, rolesList, { data: inviteRows }] =
-      await Promise.all([
-        supabase.from('offices').select('*').eq('id', oid).maybeSingle(),
-        supabase
-          .from('office_members')
-          .select('office_id, lawyer_id, role, role_id, display_name, created_at')
-          .eq('office_id', oid),
-        listarCargosEscritorio(supabase, oid),
-        supabase
-          .from('office_invites')
-          .select(
-            'id, code, email, role_id, invite_type, status, expires_at, created_at, used',
-          )
-          .eq('office_id', oid)
-          .order('created_at', { ascending: false }),
-      ])
+    const [
+      { data: office },
+      { data: memRows },
+      rolesList,
+      { data: inviteRows },
+      { data: filiaisRows },
+    ] = await Promise.all([
+      supabase.from('offices').select('*').eq('id', oid).maybeSingle(),
+      supabase
+        .from('office_members')
+        .select('office_id, lawyer_id, role, role_id, display_name, created_at')
+        .eq('office_id', oid),
+      listarCargosEscritorio(supabase, oid),
+      supabase
+        .from('office_invites')
+        .select(
+          'id, code, email, role_id, invite_type, status, expires_at, created_at, used',
+        )
+        .eq('office_id', oid)
+        .order('created_at', { ascending: false }),
+      supabase.from('offices').select('id').eq('parent_office_id', oid).limit(1),
+    ])
 
     setRoles(rolesList)
     setInvites((inviteRows || []) as InviteRow[])
@@ -334,10 +345,20 @@ export default function InstitucionalPage() {
           !f.email_intimacao ||
           f.email_comercial.trim().toLowerCase() === f.email_intimacao.trim().toLowerCase(),
       )
-      const meuPapel = (memRows || []).find((m) => m.lawyer_id === user.id)
-      if (meuPapel) setIsDono(meuPapel.role === 'dono')
+      const ownerIdInst = (office as { owner_id?: string | null } | null)?.owner_id
+      if (ownerIdInst === user.id) setIsDono(true)
     }
 
+    const ownerIdInst =
+      (office as { owner_id?: string | null } | null)?.owner_id || null
+    const officeParentId =
+      (office as { parent_office_id?: string | null } | null)?.parent_office_id || null
+    const temFiliaisNoGrupo = Boolean(officeParentId || (filiaisRows || []).length > 0)
+    const unidadeLabel = temFiliaisNoGrupo
+      ? officeParentId
+        ? String(office?.nome || 'Filial').trim() || 'Filial'
+        : 'Matriz'
+      : null
     const rolesById = new Map(rolesList.map((r) => [r.id, r]))
     const lawyerIds = (memRows || []).map((m) => m.lawyer_id)
     const perfilMap: Record<string, MembroPerfil> = {}
@@ -377,7 +398,8 @@ export default function InstitucionalPage() {
       for (const m of memRows || []) {
         const l = byId.get(m.lawyer_id)
         const role = m.role_id ? rolesById.get(m.role_id) : undefined
-        const isDonoMem = m.role === 'dono'
+        const isDonoMem = !!ownerIdInst && m.lawyer_id === ownerIdInst
+        // Nome real: lawyers.name; se vazio, e-mail (via nomeExibicao).
         const display = nomeExibicao({
           display_name: m.display_name,
           name: l?.name,
@@ -385,28 +407,35 @@ export default function InstitucionalPage() {
           office_name: office?.nome || l?.office_name,
           full_name: m.lawyer_id === user.id ? meuFullName : null,
         })
-        // Só o dono é "CEO / Dono". Demais: cargo real (não-sistema) ou "Advogado".
+        // Só offices.owner_id é "CEO / Dono". Demais: cargo real (não-sistema) ou "Advogado".
         let roleNome: string
         if (isDonoMem) {
-          roleNome = role?.nome || 'CEO / Dono'
+          roleNome = 'CEO / Dono'
         } else if (
-          role &&
-          !role.is_system &&
-          role.nome &&
+          role?.nome &&
           role.nome.toLowerCase() !== 'ceo / dono' &&
           role.nome.toLowerCase() !== 'dono'
         ) {
           roleNome = role.nome
+        } else if (m.role === 'gestor') {
+          roleNome = 'Gestor'
         } else {
           roleNome = 'Advogado'
         }
+        const roleCor = resolverCorCargo({
+          isOwner: isDonoMem,
+          roleCor: role?.cor || null,
+        })
         memberList.push({
           lawyer_id: m.lawyer_id,
           role: isDonoMem ? 'dono' : 'advogado',
           role_id: m.role_id || null,
           role_nome: roleNome,
-          role_cor: role?.cor || null,
-          name: display,
+          role_cor: roleCor,
+          role_nivel: isDonoMem ? Number.MAX_SAFE_INTEGER : role?.nivel ?? 0,
+          selfie_url: l?.selfie_url || null,
+          unidade: unidadeLabel,
+          name: display || l?.email || '—',
           email: l?.email || '',
           oab_number: l?.oab_number || '',
           oab_uf: l?.oab_uf || '',
@@ -425,7 +454,7 @@ export default function InstitucionalPage() {
           role: isDonoMem ? 'dono' : 'advogado',
           role_id: m.role_id || null,
           role_nome: roleNome,
-          role_cor: role?.cor || null,
+          role_cor: roleCor,
           joined_at: m.created_at || null,
           office_nome: office?.nome || null,
           team_name: (office as Office | null)?.team_name || null,
@@ -474,6 +503,8 @@ export default function InstitucionalPage() {
         nome: form.nome.trim(),
         cnpj: cnpjDigits || null,
         oab_sociedade: form.oab_sociedade.trim() || null,
+        logo_url: form.logo_url.trim() || null,
+        descricao_curta: String(form.descricao_curta || '').trim().slice(0, 60) || null,
         cep: form.cep.replace(/\D/g, '') || null,
         logradouro: form.logradouro.trim() || null,
         numero: form.numero.trim() || null,
@@ -516,6 +547,10 @@ export default function InstitucionalPage() {
           }
         : prev,
     )
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
+    }
+    void officeScope?.refreshOffices?.()
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
     return true
@@ -891,7 +926,14 @@ export default function InstitucionalPage() {
         )}
 
         {tab === 'equipe' && !ehAutonomo && (
-          <EquipeResumoTab members={members} invites={invites} isLight={isLight} />
+          <EquipeResumoTab
+            members={members}
+            invites={invites}
+            isLight={isLight}
+            meId={meId}
+            officeNome={officeNome}
+            onVerPerfil={(id) => setPerfilAberto(id)}
+          />
         )}
 
         {tab === 'cargos' && isDono && !ehAutonomo && officeId && (

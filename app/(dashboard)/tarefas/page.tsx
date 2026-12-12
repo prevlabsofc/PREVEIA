@@ -24,11 +24,14 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { resolverCorCargo } from '@/lib/role-color'
 import {
   NovaTarefaModal,
   emptyTarefaForm,
@@ -127,7 +130,7 @@ function AvatarCargo({
   /** Exibe "Eu" no lugar do nome (mantém cargo real). */
   comoEu?: boolean
 }) {
-  const cor = membro?.roleCor || '#D4AF37'
+  const cor = membro?.roleCor || '#9CA3AF'
   const label =
     membro?.roleNome ||
     (membro?.cargo ? rotuloCargo(membro.cargo) : null) ||
@@ -136,23 +139,15 @@ function AvatarCargo({
   const foto = membro?.selfie_url || membro?.logo_url
   const inner = (
     <>
-      {foto ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={foto}
-          alt=""
-          className="w-8 h-8 rounded-full object-cover shrink-0"
-          title={membro?.name || ''}
-        />
-      ) : (
-        <div
-          className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-          style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
-          title={membro?.name || ''}
-        >
-          {iniciais(comoEu ? 'Eu' : membro?.name)}
-        </div>
-      )}
+      <PersonAvatar
+        name={comoEu ? 'Eu' : membro?.name}
+        src={foto}
+        size={32}
+        roleCor={membro?.roleCor}
+        roleNome={label}
+        isOwner={membro?.isOwner}
+        surfaceColor={isLight ? '#FFFFFF' : '#141410'}
+      />
       <div className="min-w-0">
         <div
           className="text-xs font-semibold truncate"
@@ -217,8 +212,6 @@ function AvataresResponsaveis({
     <div className="flex items-center gap-1">
       {list.slice(0, 4).map((id) => {
         const m = membroMap.get(id)
-        const cor = m?.roleCor || '#D4AF37'
-        const foto = m?.selfie_url || m?.logo_url
         return (
           <button
             key={id}
@@ -228,22 +221,17 @@ function AvataresResponsaveis({
               e.stopPropagation()
               onOpen(id)
             }}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold cursor-pointer hover:opacity-80 -ml-1 first:ml-0 border-2 overflow-hidden"
-            style={{
-              background: foto
-                ? undefined
-                : `linear-gradient(135deg, ${cor}, #B8941F)`,
-              color: '#000',
-              borderColor: isLight ? '#fff' : '#141410',
-              padding: 0,
-            }}
+            className="cursor-pointer hover:opacity-80 -ml-1 first:ml-0 border-0 bg-transparent p-0"
           >
-            {foto ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={foto} alt="" className="w-full h-full object-cover" />
-            ) : (
-              iniciais(m?.name)
-            )}
+            <PersonAvatar
+              name={m?.name}
+              src={m?.selfie_url || m?.logo_url}
+              size={28}
+              roleCor={m?.roleCor}
+              roleNome={m?.roleNome}
+              isOwner={m?.isOwner}
+              surfaceColor={isLight ? '#fff' : '#141410'}
+            />
           </button>
         )
       })}
@@ -404,7 +392,11 @@ function TarefasPageInner() {
         id: t.id,
         name: t.name,
         roleNome: t.role_nome || null,
-        roleCor: t.role_cor || null,
+        roleCor: resolverCorCargo({
+          isOwner: !!t.is_owner,
+          roleCor: t.role_cor || null,
+        }),
+        isOwner: !!t.is_owner,
         selfie_url: t.selfie_url || null,
       }))
 
@@ -471,7 +463,12 @@ function TarefasPageInner() {
           json.permissoes?.roleNome ||
             (json.permissoes?.isDono ? 'CEO / Dono' : null)
         )
-        setMeuRoleCor(json.permissoes?.roleCor || '#D4AF37')
+        setMeuRoleCor(
+          resolverCorCargo({
+            isOwner: !!json.permissoes?.isOwner || !!json.permissoes?.isDono,
+            roleCor: json.permissoes?.roleCor || null,
+          })
+        )
         // Atualiza cargo do usuário atual na lista de membros
         setMembros((list) =>
           list.map((m) =>
@@ -480,8 +477,14 @@ function TarefasPageInner() {
                   ...m,
                   roleNome:
                     json.permissoes?.roleNome ||
-                    (json.permissoes?.isDono ? 'CEO / Dono' : m.roleNome),
-                  roleCor: json.permissoes?.roleCor || m.roleCor || '#D4AF37',
+                    (json.permissoes?.isOwner || json.permissoes?.isDono
+                      ? 'CEO / Dono'
+                      : m.roleNome),
+                  roleCor: resolverCorCargo({
+                    isOwner: !!json.permissoes?.isOwner,
+                    roleCor: json.permissoes?.roleCor || m.roleCor,
+                  }),
+                  isOwner: !!json.permissoes?.isOwner,
                 }
               : m
           )
@@ -804,6 +807,7 @@ function TarefasPageInner() {
 
   return (
     <div className="p-6 w-full max-w-none" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
+      <MiniTourOnMount id="tarefas" />
       <FadeUp index={0} className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -830,7 +834,12 @@ function TarefasPageInner() {
               </div>
             )}
           </div>
-          <button type="button" onClick={abrirNova} className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm">
+          <button
+            type="button"
+            data-tour="tarefas-nova"
+            onClick={abrirNova}
+            className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
+          >
             <Plus size={16} /> Nova tarefa
           </button>
         </div>
@@ -937,6 +946,7 @@ function TarefasPageInner() {
         </div>
       </div>
 
+      <div data-tour="tarefas-filtros">
       <GlassCard intensity={0.4} style={{ padding: 14, marginBottom: 16 }}>
         <div className="flex items-center gap-2 mb-2">
           <Filter size={14} color="#D4AF37" />
@@ -1006,10 +1016,11 @@ function TarefasPageInner() {
           />
         </div>
       </GlassCard>
+      </div>
 
       <TabTransition tabKey={`${visao}-${modo}`}>
       {modo === 'quadro' ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4" data-tour="tarefas-quadro">
           {TASK_STATUS.map((st) => {
             const col = tarefas.filter((t) => t.status === st)
             return (
@@ -1057,7 +1068,11 @@ function TarefasPageInner() {
           })}
         </div>
       ) : (
-        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
+        <div
+          className="grid gap-3"
+          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}
+          data-tour="tarefas-quadro"
+        >
           {tarefas.map((t) => {
             const ids = t.responsavel_ids?.length ? t.responsavel_ids : [t.responsavel_id]
             return (

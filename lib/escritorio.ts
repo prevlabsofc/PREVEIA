@@ -11,6 +11,8 @@ export type Office = {
   id: string
   nome: string
   team_name?: string | null
+  /** Frase/resumo opcional no topo da sidebar (até ~60 chars). */
+  descricao_curta?: string | null
   cnpj: string | null
   oab_sociedade: string | null
   logo_url: string | null

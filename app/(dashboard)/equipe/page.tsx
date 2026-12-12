@@ -16,7 +16,7 @@ import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompleto
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { legacyToOfficeRole, type Office } from '@/lib/escritorio'
+import { type Office } from '@/lib/escritorio'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import { type CanContext, type OfficeRoleRow } from '@/lib/permissions/can'
 import {
@@ -78,7 +78,42 @@ export default function EquipePage() {
     }
 
     let oid = me.office_id as string | null
-    setIsDono(legacyToOfficeRole(me.office_role) === 'dono')
+    setIsDono(false)
+
+    // Preferir membership existente (convite) antes de criar escritório individual
+    const { data: memsMe } = await supabase
+      .from('office_members')
+      .select('office_id')
+      .eq('lawyer_id', user.id)
+      .order('created_at', { ascending: true })
+    const memOfficeIds = (memsMe || []).map((m) => m.office_id as string).filter(Boolean)
+
+    // Se há vários offices, preferir o que NÃO é individual (owner ≠ eu)
+    let preferredTeamId: string | null = null
+    if (memOfficeIds.length > 0) {
+      const { data: offs } = await supabase
+        .from('offices')
+        .select('id, owner_id')
+        .in('id', memOfficeIds)
+      preferredTeamId =
+        (offs || []).find((o) => o.owner_id !== user.id)?.id ||
+        memOfficeIds[0] ||
+        null
+    }
+
+    if (oid && !memOfficeIds.includes(oid)) {
+      oid = preferredTeamId
+    }
+    if (!oid) oid = preferredTeamId
+    // office_id aponta para individual mas há escritório de equipe
+    if (oid && preferredTeamId && oid !== preferredTeamId) {
+      const { data: curOff } = await supabase
+        .from('offices')
+        .select('owner_id')
+        .eq('id', oid)
+        .maybeSingle()
+      if (curOff?.owner_id === user.id) oid = preferredTeamId
+    }
 
     let precisaCriarOffice = !oid || oid === me.id
     if (oid && oid !== me.id) {
@@ -89,11 +124,20 @@ export default function EquipePage() {
         .maybeSingle()
       if (!officeExiste) precisaCriarOffice = true
     }
+    // Já tem vínculo de equipe → nunca cria escritório solo por cima
+    if (memOfficeIds.length > 0 && oid && memOfficeIds.includes(oid)) {
+      precisaCriarOffice = false
+    }
 
     if (precisaCriarOffice) {
       const { officeId: created } = await criarEscritorioParaDono(supabase, me)
       oid = created
       if (created) setIsDono(true)
+    } else if (oid && oid !== me.office_id) {
+      await supabase
+        .from('lawyers')
+        .update({ office_id: oid, office_role: me.office_role || 'member' })
+        .eq('id', user.id)
     }
 
     if (!oid) {
@@ -132,12 +176,11 @@ export default function EquipePage() {
       setOfficeNome((office as Office).nome || '')
       setTeamName((office as Office).team_name || 'Equipe')
       const isOwner = (office as { owner_id?: string | null }).owner_id === user.id
-      const meuPapel = (memRows || []).find((m) => m.lawyer_id === user.id)
-      if (isOwner || meuPapel?.role === 'dono' || perms.isDono) setIsDono(true)
+      setIsDono(isOwner)
     }
 
-    // Owner = offices.owner_id (fonte da verdade) — marca membership localmente na UI.
-    const ownerId = (office as { owner_id?: string | null } | null)?.owner_id
+    // Owner = offices.owner_id (fonte da verdade) — único CEO / Dono.
+    const ownerId = (office as { owner_id?: string | null } | null)?.owner_id || null
 
     const rolesById = new Map(rolesList.map((r) => [r.id, r]))
     const lawyerIds = (memRows || []).map((m) => m.lawyer_id)
@@ -181,7 +224,7 @@ export default function EquipePage() {
       for (const m of memRows || []) {
         const l = byId.get(m.lawyer_id)
         const role = m.role_id ? rolesById.get(m.role_id) : undefined
-        const isDonoMem = m.role === 'dono' || (!!ownerId && m.lawyer_id === ownerId)
+        const isDonoMem = !!ownerId && m.lawyer_id === ownerId
         // Nome real: lawyers.name; se vazio, e-mail (via nomeExibicao).
         const display = nomeExibicao({
           display_name: m.display_name,
@@ -192,15 +235,15 @@ export default function EquipePage() {
         })
         let roleNome: string
         if (isDonoMem) {
-          roleNome = role?.nome || 'CEO / Dono'
+          roleNome = 'CEO / Dono'
         } else if (
-          role &&
-          !role.is_system &&
-          role.nome &&
+          role?.nome &&
           role.nome.toLowerCase() !== 'ceo / dono' &&
           role.nome.toLowerCase() !== 'dono'
         ) {
           roleNome = role.nome
+        } else if (m.role === 'gestor') {
+          roleNome = 'Gestor'
         } else {
           roleNome = 'Advogado'
         }
@@ -209,7 +252,9 @@ export default function EquipePage() {
           role: isDonoMem ? 'dono' : 'advogado',
           role_id: m.role_id || null,
           role_nome: roleNome,
-          role_cor: role?.cor || null,
+          role_cor: isDonoMem ? '#D9A21B' : role?.cor || null,
+          role_nivel: isDonoMem ? Number.MAX_SAFE_INTEGER : role?.nivel ?? 0,
+          selfie_url: l?.selfie_url || null,
           name: display || l?.email || '—',
           email: l?.email || '',
           oab_number: l?.oab_number || '',
@@ -229,7 +274,7 @@ export default function EquipePage() {
           role: isDonoMem ? 'dono' : 'advogado',
           role_id: m.role_id || null,
           role_nome: roleNome,
-          role_cor: role?.cor || null,
+          role_cor: isDonoMem ? '#D9A21B' : role?.cor || null,
           joined_at: m.created_at || null,
           office_nome: office?.nome || null,
           team_name: (office as Office | null)?.team_name || null,

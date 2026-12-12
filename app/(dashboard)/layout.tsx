@@ -53,8 +53,7 @@ import {
 } from '@/lib/modulos-escritorio'
 import { ensureLawyerProfileForOAuth } from '@/lib/auth/google-oauth'
 import { getIsSuperAdmin } from '@/lib/auth/super-admin'
-import { GuidedTour } from '@/components/tutorial/GuidedTour'
-import { TUTORIAL_EVENT } from '@/lib/tutorial'
+import { TourProvider } from '@/components/tutorial/TourProvider'
 import { OfficeProvider } from '@/components/office/OfficeProvider'
 import { CadastroIncompletoProvider } from '@/components/cadastro/CadastroIncompletoProvider'
 import { TopNavLinks } from '@/components/layout/TopNavLinks'
@@ -64,6 +63,7 @@ import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
+import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
 import { calcularProgressoCadastro, type ProgressoCadastro } from '@/lib/cadastro-progresso'
 import {
   buildCadastroNotice,
@@ -114,6 +114,9 @@ interface Lawyer {
   office_role?: string | null
   cargo?: string | null
   tutorial_concluido?: boolean | null
+  tutorial_passo?: number | null
+  tutorial_minis?: unknown
+  atuo_sem_sociedade?: boolean | null
   theme_preference?: string | null
 }
 
@@ -150,8 +153,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
   const [modulosCarregados, setModulosCarregados] = useState(false)
   const [toastModulo, setToastModulo] = useState(false)
-  const [tourOpen, setTourOpen] = useState(false)
-  const [tourChecked, setTourChecked] = useState(false)
   const [showAtalhos, setShowAtalhos] = useState(false)
   const [canContext, setCanContext] = useState<CanContext>(null)
   const [cotaResumo, setCotaResumo] = useState<{
@@ -169,7 +170,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     showNotif ||
     showSobre ||
     menuOpen ||
-    tourOpen ||
     showAtalhos
 
   useEffect(() => {
@@ -446,23 +446,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   }, [lawyer?.id])
 
-  // Tour guiado: inicia no primeiro acesso (tutorial_concluido = false)
-  useEffect(() => {
-    if (!lawyer?.id || loading || tourChecked) return
-    setTourChecked(true)
-    if (lawyer.tutorial_concluido === true) return
-    const t = window.setTimeout(() => setTourOpen(true), 600)
-    return () => window.clearTimeout(t)
-  }, [lawyer?.id, lawyer?.tutorial_concluido, loading, tourChecked])
-
-  useEffect(() => {
-    function onReplay() {
-      setTourOpen(true)
-    }
-    window.addEventListener(TUTORIAL_EVENT, onReplay)
-    return () => window.removeEventListener(TUTORIAL_EVENT, onReplay)
-  }, [])
-
   useEffect(() => {
     function onAbrirNotificacoes() { setShowNotif(true) }
     window.addEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
@@ -474,19 +457,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const t = window.setTimeout(() => setSupportOpen(false), 400)
     return () => window.clearTimeout(t)
   }, [supportOpen])
-
-  async function concluirTutorial() {
-    setTourOpen(false)
-    if (!lawyer?.id) return
-    setLawyer((prev) => (prev ? { ...prev, tutorial_concluido: true } : prev))
-    const { error } = await supabase
-      .from('lawyers')
-      .update({ tutorial_concluido: true })
-      .eq('id', lawyer.id)
-    if (error) {
-      console.warn('Falha ao salvar tutorial_concluido:', error.message)
-    }
-  }
 
   useEscapeKey(showSobre, () => setShowSobre(false))
   useEscapeKey(showAtalhos, () => setShowAtalhos(false))
@@ -749,8 +719,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const topNavMais = filtrarPorModulos(
     [
       { href: '/equipe', label: 'Minha Equipe' },
-      { href: '/tarefas', label: 'Tarefas' },
-      { href: '/chat', label: 'Chat Interno' },
+      { href: '/tarefas', label: 'Tarefas', tour: 'tarefas' },
+      { href: '/chat', label: 'Chat Interno', tour: 'chat' },
       ...(verControladoria
         ? [{ href: '/controladoria', label: 'Controladoria' }]
         : []),
@@ -758,7 +728,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         ? [{ href: '/financeiro', label: 'Financeiro' }]
         : []),
       { href: '/documentos', label: 'Documentos' },
-      { href: '/modelos', label: 'Modelos' },
+      { href: '/modelos', label: 'Modelos', tour: 'modelos' },
       { href: '/processos', label: 'Processos' },
       { href: '/prazos', label: 'Prazos' },
       { href: '/contratos', label: 'Contratos' },
@@ -768,12 +738,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     modulosAtivos
   )
 
+  const tourAttrPorHref: Record<string, string> = {
+    '/dashboard': 'dashboard',
+    '/institucional': 'institucional',
+    '/ia': 'ia-geral',
+    '/agentes': 'peticao',
+    '/escritorio': 'escritorio',
+    '/clientes': 'clientes',
+    '/configuracoes': 'ajustes',
+    '/tarefas': 'tarefas',
+    '/chat': 'chat',
+    '/modelos': 'modelos',
+  }
+
   const sidebarWidth = sidebarCollapsed ? 72 : 240
   const mainMarginLg = sidebarCollapsed ? 'lg:ml-[5.5rem]' : 'lg:ml-64'
 
   return (
     <OfficeProvider>
     <CadastroIncompletoProvider>
+    <TourProvider
+      isLight={isLight}
+      lawyer={lawyer}
+      loading={loading}
+      onLawyerPatch={(patch) => {
+        setLawyer((prev) => (prev ? { ...prev, ...patch } : prev))
+      }}
+    >
     <PeticaoGateProvider>
     <MembroPerfilProvider>
     <div className="flex min-h-screen min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
@@ -792,45 +783,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       >
         {/* Logo + fechar (mobile) + toggle collapse (desktop) */}
         <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2 px-2 py-4' : 'gap-2.5 px-4 py-4'}`}>
-          <div
-            className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1"
-            onClick={() => setShowSobre(true)}
-          >
-            <div
-              style={{
-                width: sidebarCollapsed ? 36 : 42,
-                height: sidebarCollapsed ? 36 : 42,
-                borderRadius: 10,
-                overflow: 'hidden',
-                flexShrink: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'rgba(212,175,55,0.1)',
-              }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/logo.png"
-                alt="Logo"
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                }}
-              />
-            </div>
-            {!sidebarCollapsed && (
-              <div>
-                <div className="font-black text-lg leading-none">
-                  <span className="text-white">Mar</span>
-                  <span className="text-gradient-gold">ple</span>
-                </div>
-                <div className="text-[7px] tracking-[0.25em] text-gray-500 mt-0.5">
-                  INTELIGÊNCIA JURÍDICA
-                </div>
-              </div>
-            )}
-          </div>
+          <SidebarBrand
+            collapsed={sidebarCollapsed}
+            isLight={isLight}
+            lawyerLogoUrl={lawyer?.logo_url}
+            onClickLogo={() => setShowSobre(true)}
+          />
           <button
             type="button"
             className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
@@ -888,6 +846,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
                       title={sidebarCollapsed ? item.label : undefined}
+                      data-tour={tourAttrPorHref[item.href]}
                       className={`marple-sidebar-item relative flex items-center rounded-xl text-sm font-medium transition-all duration-200 ${
                         active ? 'marple-sidebar-item--active' : ''
                       } ${
@@ -918,6 +877,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Consumo (cotas unificadas) */}
         <ConsumoSidebar collapsed={sidebarCollapsed} isLight={isLight} />
+
+        <SidebarPoweredBy
+          collapsed={sidebarCollapsed}
+          isLight={isLight}
+          lawyerLogoUrl={lawyer?.logo_url}
+        />
 
         {/* Usuário */}
         <UserAvatarMenu
@@ -968,29 +933,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             >
               <Menu size={18}/>
             </button>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 8,
-                overflow: 'hidden',
-                flexShrink: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'transparent',
-              }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/logo.png"
-                alt="Logo"
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                }}
-              />
-            </div>
+            <SidebarBrand
+              variant="header"
+              collapsed={false}
+              isLight={isLight}
+              lawyerLogoUrl={lawyer?.logo_url}
+              onClickLogo={() => setShowSobre(true)}
+            />
             <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
             <TopNavLinks
               primary={topNavPrimary}
@@ -1236,11 +1185,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       )}
 
       <AtalhosTecladoModal open={showAtalhos} isLight={isLight} onClose={() => setShowAtalhos(false)} />
-
-      <GuidedTour open={tourOpen} isLight={isLight} onFinish={concluirTutorial} />
     </div>
     </MembroPerfilProvider>
     </PeticaoGateProvider>
+    </TourProvider>
     </CadastroIncompletoProvider>
     </OfficeProvider>
   )

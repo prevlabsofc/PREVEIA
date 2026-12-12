@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { GlassCard } from '@/components/GlassCard'
+import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 import { FilialModal, type MembroOpcao } from '@/components/escritorio/FilialModal'
 import { logoEscritorioUsuario, mascaraCNPJ, type Office } from '@/lib/escritorio'
@@ -196,7 +197,9 @@ export default function EscritorioPage() {
         ) : undefined
       }
     >
+      <MiniTourOnMount id="escritorio" />
       {/* Resumo da matriz */}
+      <div data-tour="escritorio-estrutura">
       <GlassCard className="p-4 md:p-5 mb-5">
         <div className="flex flex-col md:flex-row md:items-center gap-4">
           <div
@@ -234,9 +237,20 @@ export default function EscritorioPage() {
               )}
               <span>Plano {data.plano.nome}</span>
             </div>
+            {data.podeGerenciarGrupo && (
+              <Link
+                href={`/escritorio/${matriz.id}?tab=equipe`}
+                data-tour="escritorio-convites"
+                className="inline-flex items-center gap-1.5 mt-3 text-xs font-bold"
+                style={{ color: '#D4AF37' }}
+              >
+                <Users size={13} /> Convites e equipe
+              </Link>
+            )}
           </div>
         </div>
       </GlassCard>
+      </div>
 
       {/* Filtro + cards */}
       <div className="flex flex-wrap gap-2 mb-3">
@@ -272,7 +286,7 @@ export default function EscritorioPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6" data-tour="escritorio-membros">
         {stats.map((s) => (
           <GlassCard key={s.label} className="p-3 md:p-4">
             <div className="text-[11px] mb-1" style={{ color: muted }}>

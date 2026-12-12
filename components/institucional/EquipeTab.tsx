@@ -25,7 +25,8 @@ import {
 import { GlassCard } from '@/components/GlassCard'
 import { RoleTag } from '@/components/institucional/RoleTag'
 import { LargeModal } from '@/components/ui/LargeModal'
-import { iniciaisNome } from '@/lib/nome-exibicao'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { RoleColorLegend } from '@/components/avatar/RoleColorLegend'
 import type { OfficeRoleRow } from '@/lib/permissions/can'
 import { can, type CanContext } from '@/lib/permissions/can'
 import {
@@ -57,6 +58,11 @@ export type EquipeMember = {
   role_id: string | null
   role_nome?: string | null
   role_cor?: string | null
+  /** office_roles.nivel — usado para ordenar a lista (maior = mais alto). */
+  role_nivel?: number | null
+  selfie_url?: string | null
+  /** Nome da unidade (matriz/filial), quando o grupo tem filiais. */
+  unidade?: string | null
 }
 
 export type InviteRow = {
@@ -829,6 +835,12 @@ export function EquipeTab({
           )}
         </div>
 
+        <RoleColorLegend
+          className="mb-4"
+          isLight={isLight}
+          roles={roles.map((r) => ({ id: r.id, nome: r.nome, cor: r.cor }))}
+        />
+
         <div className="space-y-3">
           {members.map((m) => (
             <div
@@ -848,15 +860,15 @@ export function EquipeTab({
                 border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.05)',
               }}
             >
-              <div
-                className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0"
-                style={{
-                  background: 'linear-gradient(135deg, #D4AF37, #B8941F)',
-                  color: '#000',
-                }}
-              >
-                {iniciaisNome(m.name)}
-              </div>
+              <PersonAvatar
+                name={m.name}
+                src={m.selfie_url}
+                size={44}
+                roleCor={m.role_cor}
+                roleNome={m.role_nome}
+                isOwner={m.role === 'dono'}
+                surfaceColor={isLight ? '#FFFFFF' : '#14120C'}
+              />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span

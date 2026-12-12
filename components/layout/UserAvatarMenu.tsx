@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { createBrowserClient } from '@supabase/ssr'
 import {
   Building2,
   CreditCard,
@@ -23,6 +24,15 @@ import {
   themeMenuLabel,
   type ThemePreference,
 } from '@/lib/theme-preference'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
+import { isAllOfficesSelection } from '@/lib/office-scope'
+import { NOME_CARGO_DONO, resolverAparenciaCargo } from '@/lib/role-color'
+
+const supabase = createBrowserClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+)
 
 type Props = {
   isLight: boolean
@@ -30,6 +40,7 @@ type Props = {
   name?: string | null
   email?: string | null
   logoUrl?: string | null
+  /** Cadastro incompleto: "!" vermelho (não usa bolinha amarela). */
   showCadastroDot?: boolean
   themePref: ThemePreference
   onThemeChange: (pref: ThemePreference) => void
@@ -39,6 +50,9 @@ type Props = {
   variant?: 'header' | 'sidebar'
   collapsed?: boolean
   roleLabel?: string
+  roleCor?: string | null
+  roleNome?: string | null
+  isOwner?: boolean
 }
 
 function useIsMobileMd() {
@@ -67,18 +81,67 @@ export function UserAvatarMenu({
   variant = 'header',
   collapsed = false,
   roleLabel = 'Advogado',
+  roleCor = null,
+  roleNome = null,
+  isOwner = false,
 }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
   const isMobile = useIsMobileMd()
   const { currentOffice, accessible, selectedOfficeId } = useOfficeScope()
+  const [cargoAtivo, setCargoAtivo] = useState<{
+    cor: string | null
+    nome: string | null
+    isOwner: boolean
+  }>({ cor: roleCor, nome: roleNome, isOwner })
 
   const escritorioAtual =
     currentOffice?.nome ||
     accessible.find((o) => o.id === selectedOfficeId)?.nome ||
     accessible[0]?.nome ||
     'Pessoal'
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user || cancelled) return
+      const officeOverride =
+        selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
+          ? selectedOfficeId
+          : currentOffice?.id || null
+      try {
+        const perms = await carregarPermissoesUsuario(supabase, user.id, officeOverride)
+        if (cancelled) return
+        const aparencia = resolverAparenciaCargo({
+          isOwner: perms.isOwner,
+          roleCor: perms.role?.cor || null,
+          roleNome: perms.isOwner
+            ? NOME_CARGO_DONO
+            : perms.role?.nome || null,
+        })
+        setCargoAtivo({
+          cor: aparencia.cor,
+          nome: aparencia.nome,
+          isOwner: perms.isOwner,
+        })
+      } catch {
+        if (!cancelled) {
+          setCargoAtivo({ cor: roleCor, nome: roleNome, isOwner })
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [selectedOfficeId, currentOffice?.id, roleCor, roleNome, isOwner])
+
+  const effectiveRoleCor = cargoAtivo.cor ?? roleCor
+  const effectiveRoleNome = cargoAtivo.nome || roleNome || roleLabel
+  const effectiveIsOwner = cargoAtivo.isOwner || isOwner
 
   const useSheet = variant === 'header' && isMobile
 
@@ -104,39 +167,26 @@ export function UserAvatarMenu({
 
   const close = () => setOpen(false)
 
+  const surfaceAvatar = isLight ? '#FFFFFF' : '#14120C'
   const avatarBtn = (
     <button
       type="button"
       aria-label="Perfil"
       aria-expanded={open}
       onClick={() => setOpen((s) => !s)}
-      className={
-        variant === 'header'
-          ? 'relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs transition-all hover:scale-105 overflow-hidden'
-          : 'relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden transition-all hover:scale-105'
-      }
-      style={{
-        background: logoUrl ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)',
-        color: '#000',
-        border: logoUrl ? '1px solid rgba(212,175,55,0.3)' : 'none',
-      }}
+      className="relative flex items-center justify-center transition-all hover:scale-105 rounded-full"
     >
-      {logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-      ) : (
-        initials
-      )}
-      {showCadastroDot && (
-        <span
-          className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full"
-          style={{
-            background: '#D9A21B',
-            boxShadow: `0 0 0 2px ${isLight ? '#FFFFFF' : '#14120C'}`,
-          }}
-          aria-label="Cadastro incompleto"
-        />
-      )}
+      <PersonAvatar
+        name={name}
+        src={logoUrl}
+        size={36}
+        roleCor={effectiveRoleCor}
+        roleNome={effectiveRoleNome}
+        isOwner={effectiveIsOwner}
+        showCadastroIncompleto={!!showCadastroDot}
+        surfaceColor={surfaceAvatar}
+        initialsFallback={initials}
+      />
     </button>
   )
 
@@ -154,21 +204,17 @@ export function UserAvatarMenu({
         className="flex items-center gap-3 mb-3 pb-3"
         style={{ borderBottom: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
       >
-        <div
-          className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 overflow-hidden"
-          style={{
-            background: logoUrl ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)',
-            color: '#000',
-            border: logoUrl ? '1px solid rgba(212,175,55,0.3)' : 'none',
-          }}
-        >
-          {logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          ) : (
-            initials
-          )}
-        </div>
+        <PersonAvatar
+          name={name}
+          src={logoUrl}
+          size={44}
+          roleCor={effectiveRoleCor}
+          roleNome={effectiveRoleNome}
+          isOwner={effectiveIsOwner}
+          showCadastroIncompleto={!!showCadastroDot}
+          surfaceColor={isLight ? '#FFFFFF' : '#141410'}
+          initialsFallback={initials}
+        />
         <div className="min-w-0">
           <div className="text-sm font-bold truncate" style={{ color: title }}>
             {name || 'Advogado'}
@@ -405,7 +451,7 @@ export function UserAvatarMenu({
           >
             <div className="text-xs font-bold text-white truncate">{name}</div>
             <div className="text-[9px] truncate" style={{ color: '#666' }}>
-              {roleLabel}
+              {effectiveRoleNome || roleLabel}
             </div>
           </button>
         )}

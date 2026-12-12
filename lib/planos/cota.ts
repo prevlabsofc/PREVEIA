@@ -305,14 +305,7 @@ async function garantirUsoMensal(
         periodo,
         officeIdCota: ctx.officeIdCota,
       })
-      if (throwOnError) {
-        throw Object.assign(new Error(selErr.message || 'Falha ao ler cota_uso'), {
-          code: selErr.code || 'cota_indisponivel',
-          codigo: 'consumo_indisponivel',
-          details: selErr.details,
-          hint: selErr.hint,
-        })
-      }
+      // Continua tentando criar a linha zerada; só propaga se for erro estrutural após insert
     }
 
     if (existing) {
@@ -365,14 +358,14 @@ async function garantirUsoMensal(
           contratos_ia: Number(again.contratos_ia) || 0,
         }
       }
-      if (throwOnError) {
-        throw Object.assign(new Error(error.message || 'Falha ao criar cota_uso'), {
-          code: error.code || 'cota_indisponivel',
-          codigo: 'consumo_indisponivel',
-          details: error.details,
-          hint: error.hint,
-        })
-      }
+      // Sem linha e insert falhou: devolve zero (não 503) — consumo do mês ainda não gravado
+      console.error('[cota] cota_uso office ausente; usando zero', {
+        periodo,
+        officeIdCota: ctx.officeIdCota,
+        error: error.message,
+        code: error.code,
+      })
+      return zero
     }
 
     return {
@@ -447,14 +440,13 @@ async function garantirUsoMensal(
         contratos_ia: Number(again.contratos_ia) || 0,
       }
     }
-    if (throwOnError) {
-      throw Object.assign(new Error(error.message || 'Falha ao criar cota_uso'), {
-        code: error.code || 'cota_indisponivel',
-        codigo: 'consumo_indisponivel',
-        details: error.details,
-        hint: error.hint,
-      })
-    }
+    console.error('[cota] cota_uso user ausente; usando zero', {
+      periodo,
+      userId,
+      error: error.message,
+      code: error.code,
+    })
+    return zero
   }
 
   return {

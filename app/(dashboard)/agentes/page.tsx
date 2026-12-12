@@ -79,6 +79,7 @@ import {
 } from '@/lib/agentes/catalogo'
 import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -1201,6 +1202,7 @@ function AgentesPageContent() {
       primaryAction={
         <button
           type="button"
+          data-tour="peticao-gerar"
           onClick={() => setShowCustomForm(true)}
           className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all hover:opacity-90"
           style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
@@ -1209,6 +1211,7 @@ function AgentesPageContent() {
         </button>
       }
     >
+      <MiniTourOnMount id="peticao" />
 
       {clienteLinkErro && (
         <div className="mb-6">
@@ -1271,7 +1274,10 @@ function AgentesPageContent() {
       </div>
 
       {/* BUSCA + FILTRO DE CATEGORIA */}
-      <div className="flex flex-col gap-3 mb-8 sm:flex-row sm:items-center sm:gap-4">
+      <div
+        className="flex flex-col gap-3 mb-8 sm:flex-row sm:items-center sm:gap-4"
+        data-tour="peticao-atalhos"
+      >
         <div className="flex-1 min-w-48 relative">
           <Search size={15} color={isLight ? '#9CA3AF' : '#555'} className="absolute left-3 top-1/2 -translate-y-1/2"/>
           <input value={search} onChange={e => setSearch(e.target.value)}
@@ -1466,7 +1472,7 @@ function AgentesPageContent() {
         </div>
 
       {/* GRUPOS ACCORDION */}
-      <div className="space-y-3">
+      <div className="space-y-3" data-tour="peticao-lista">
         {categoriaFiltro !== 'Todos' && (
           <p className="text-xs mb-4" style={{ color: '#666' }}>
             Exibindo apenas <span style={{ color: '#D4AF37' }}>{rotuloDoFiltro(categoriaFiltro)}</span>

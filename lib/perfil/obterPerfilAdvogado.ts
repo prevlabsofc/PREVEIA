@@ -291,14 +291,23 @@ export async function obterPerfilAdvogado(
     }
   }
 
+  // office_id do perfil só vale se o usuário ainda for membro desse escritório
   if (!officeId && lawyer.office_id) {
-    officeId = lawyer.office_id
+    const { data: memAtivo } = await db
+      .from('office_members')
+      .select('office_id')
+      .eq('lawyer_id', lawyer.id)
+      .eq('office_id', lawyer.office_id)
+      .maybeSingle()
+    if (memAtivo?.office_id) {
+      officeId = lawyer.office_id
+    }
   }
 
   if (!officeId) {
     officeId = await primeiroOfficeDoMembro(db, lawyer.id)
-    // Sincroniza office_id no perfil se veio só do membership (convite)
-    if (officeId && !lawyer.office_id) {
+    // Sincroniza quando nulo ou apontava para office sem membership
+    if (officeId && officeId !== lawyer.office_id) {
       const { error: syncErr } = await db
         .from('lawyers')
         .update({ office_id: officeId, office_role: lawyer.office_role || 'member' })

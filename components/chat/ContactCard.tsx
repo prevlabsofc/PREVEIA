@@ -10,7 +10,7 @@ import {
   useFloating,
 } from '@floating-ui/react'
 import { MessageSquare, Shield, ShieldOff, Trash2, User, X } from 'lucide-react'
-import { iniciaisNome } from '@/lib/nome-exibicao'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 
 export type ContactCardMember = {
   id: string
@@ -19,6 +19,8 @@ export type ContactCardMember = {
   email?: string | null
   logo_url?: string | null
   roleCor?: string | null
+  roleNome?: string | null
+  isOwner?: boolean
   /** Unidade / escritório do membro */
   unidade?: string | null
 }
@@ -48,32 +50,27 @@ function AvatarGrande({
   nome,
   logo,
   cor,
+  roleNome,
+  isOwner,
+  surfaceColor,
 }: {
   nome: string
   logo?: string | null
   cor?: string | null
+  roleNome?: string | null
+  isOwner?: boolean
+  surfaceColor: string
 }) {
-  const bg = cor || '#D4AF37'
-  const size = 80
   return (
-    <div
-      className="rounded-full flex items-center justify-center font-bold flex-shrink-0 overflow-hidden"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.32,
-        background: logo ? '#fff' : `linear-gradient(135deg, ${bg}, #B8941F)`,
-        color: '#000',
-        border: logo ? '1px solid rgba(212,175,55,0.25)' : 'none',
-      }}
-    >
-      {logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logo} alt={nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-      ) : (
-        iniciaisNome(nome) || '?'
-      )}
-    </div>
+    <PersonAvatar
+      name={nome}
+      src={logo}
+      size={80}
+      roleCor={cor}
+      roleNome={roleNome}
+      isOwner={isOwner}
+      surfaceColor={surfaceColor}
+    />
   )
 }
 
@@ -152,7 +149,14 @@ export function ContactCard({
   const body = (
     <>
       <div className="flex items-start gap-3">
-        <AvatarGrande nome={member.name} logo={member.logo_url} cor={member.roleCor} />
+        <AvatarGrande
+          nome={member.name}
+          logo={member.logo_url}
+          cor={member.roleCor}
+          roleNome={member.roleNome || member.cargo}
+          isOwner={member.isOwner}
+          surfaceColor={surface}
+        />
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="text-[15px] font-semibold truncate" style={{ color: text }}>
             {member.name}

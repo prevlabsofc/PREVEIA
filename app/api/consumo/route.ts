@@ -6,7 +6,12 @@
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { obterResumoCota } from '@/lib/planos/cota'
-import { PACOTES_AVULSOS, normalizarPlano } from '@/lib/planos/limites'
+import {
+  LIMITES_POR_PLANO,
+  PACOTES_AVULSOS,
+  normalizarPlano,
+  obterPlanoEfetivo,
+} from '@/lib/planos/limites'
 import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
 import {
   SupabaseAdminConfigError,
@@ -60,7 +65,6 @@ function logErroConsumo(contexto: string, err: unknown) {
     name?: string
     cause?: unknown
   }
-  // Log completo do erro Supabase/PostgREST para diagnóstico de 503
   console.error('[api/consumo] erro exato do Supabase:', {
     contexto,
     name: e?.name,
@@ -70,9 +74,53 @@ function logErroConsumo(contexto: string, err: unknown) {
     details: e?.details,
     hint: e?.hint,
     cause: e?.cause,
-    raw: typeof err === 'object' && err ? JSON.stringify(err, Object.getOwnPropertyNames(err as object)).slice(0, 2000) : String(err),
+    raw:
+      typeof err === 'object' && err
+        ? JSON.stringify(err, Object.getOwnPropertyNames(err as object)).slice(0, 2000)
+        : String(err),
     stack: e?.stack?.split('\n').slice(0, 8).join('\n'),
   })
+}
+
+function resumoFallbackZerado(opts: {
+  plan: string
+  planNome: string
+  officeId: string | null
+  officeNome: string | null
+  isSuperAdmin: boolean
+  ilimitado: boolean
+}) {
+  const plan = normalizarPlano(opts.plan)
+  const limites = LIMITES_POR_PLANO[plan]
+  const ilimitado = opts.ilimitado || plan === 'enterprise' || opts.isSuperAdmin
+  const zero = { usado: 0, limite: limites.peticoes, pacoteExtra: 0 }
+  const zeroMsg = { usado: 0, limite: limites.mensagens, pacoteExtra: 0 }
+  return {
+    peticoes: zero,
+    mensagens: zeroMsg,
+    anexos: { usado: 0, limite: limites.anexos, pacoteExtra: 0 },
+    contratos_ia: { usado: 0, limite: limites.contratosIa, pacoteExtra: 0 },
+    plan,
+    planNome: ilimitado ? 'Enterprise' : opts.planNome,
+    escopoCota: limites.escopoCota,
+    officeIdCota: opts.officeId,
+    trialExpiresAt: null,
+    trialDiasRestantes: null,
+    trialExpirado: false,
+    pctPeticoes: 0,
+    pctMensagens: 0,
+    aviso80: [] as string[],
+    aviso100: [] as string[],
+    usado: 0,
+    limite: limites.peticoes,
+    ilimitado,
+    isSuperAdmin: opts.isSuperAdmin,
+    podeComprarPacote: plan !== 'trial' && !ilimitado,
+    pacotes: plan !== 'trial' && !ilimitado ? PACOTES_AVULSOS : null,
+    officeId: opts.officeId,
+    officeNome: opts.officeNome,
+    rotuloUso: ilimitado ? 'Uso ilimitado' : undefined,
+  }
 }
 
 export async function GET(req: Request) {
@@ -93,7 +141,6 @@ export async function GET(req: Request) {
   let isSuperAdmin = false
 
   try {
-    // Valida admin client (URL/chave) — falha explícita
     const admin = createAdminClient()
 
     const perfil = await obterPerfilAdvogado(userId, {
@@ -107,28 +154,49 @@ export async function GET(req: Request) {
     })
 
     isSuperAdmin = Boolean(perfil.lawyer.is_super_admin)
+    const officeId = perfil.officeId
 
-    const resumo = await obterResumoCota(userId, perfil.officeId, {
-      throwOnError: true,
-    })
+    let resumo = null as Awaited<ReturnType<typeof obterResumoCota>>
+    try {
+      resumo = await obterResumoCota(userId, officeId, {
+        throwOnError: true,
+      })
+    } catch (e) {
+      logErroConsumo('obterResumoCota throw', e)
+      // Fallback sem throw: tenta montar com zeros
+      resumo = await obterResumoCota(userId, officeId, {
+        throwOnError: false,
+      })
+    }
 
     if (!resumo) {
-      console.error('[api/consumo] resumo null após obterResumoCota', {
+      console.error('[api/consumo] resumo null — fallback plano+zero', {
         userId,
-        officeId: perfil.officeId,
-        temOffice: Boolean(perfil.officeId),
+        officeId,
+        temOffice: Boolean(officeId),
         created: perfil.created,
         planFallback: perfil.lawyer.plan,
       })
-      const motivo = 'Plano não encontrado'
+      let plan = normalizarPlano(perfil.lawyer.plan)
+      let planNome = LIMITES_POR_PLANO[plan].nome
+      if (officeId) {
+        try {
+          const efetivo = await obterPlanoEfetivo(officeId, admin)
+          plan = efetivo.planId
+          planNome = efetivo.planNome
+        } catch (e) {
+          logErroConsumo('obterPlanoEfetivo fallback', e)
+        }
+      }
       return Response.json(
-        {
-          erro: isSuperAdmin ? motivo : 'Consumo indisponível',
-          codigo: 'consumo_indisponivel',
-          motivoCurto: motivo,
+        resumoFallbackZerado({
+          plan,
+          planNome,
+          officeId,
+          officeNome: perfil.office?.nome || null,
           isSuperAdmin,
-        },
-        { status: 503 },
+          ilimitado: isSuperAdmin || plan === 'enterprise',
+        }),
       )
     }
 
@@ -148,7 +216,6 @@ export async function GET(req: Request) {
       pacotes: podeComprarPacote ? PACOTES_AVULSOS : null,
       officeId: perfil.officeId,
       officeNome: perfil.office?.nome || null,
-      // UI: "Uso ilimitado" quando enterprise / super admin
       rotuloUso: ilimitado ? 'Uso ilimitado' : undefined,
     })
   } catch (e: unknown) {

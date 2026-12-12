@@ -28,7 +28,7 @@ import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompleto
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
-import { nomeExibicao, iniciaisNome } from '@/lib/nome-exibicao'
+import { nomeExibicao } from '@/lib/nome-exibicao'
 import {
   agruparMensagens,
   cargoExibicaoMembro,
@@ -80,6 +80,8 @@ import {
   type ContactCardAdminActions,
   type ContactCardMember,
 } from '@/components/chat/ContactCard'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { resolverCorCargo } from '@/lib/role-color'
 
 type OfficeMemberUI = {
   id: string
@@ -87,6 +89,7 @@ type OfficeMemberUI = {
   cargo: string | null
   roleNome: string | null
   roleCor: string | null
+  isOwner?: boolean
   logo_url: string | null
   email?: string | null
   display_name?: string | null
@@ -132,32 +135,37 @@ function Avatar({
   logo,
   size = 36,
   cor,
+  roleCor,
+  roleNome,
+  isOwner,
+  accentColor,
+  showRoleDot = true,
+  surfaceColor = '#14120C',
 }: {
   nome: string | null | undefined
   logo?: string | null
   size?: number
+  /** Alias legado → roleCor */
   cor?: string | null
+  roleCor?: string | null
+  roleNome?: string | null
+  isOwner?: boolean | null
+  accentColor?: string | null
+  showRoleDot?: boolean
+  surfaceColor?: string
 }) {
-  const bg = cor || '#D4AF37'
   return (
-    <div
-      className="rounded-full flex items-center justify-center font-bold flex-shrink-0 overflow-hidden"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.32,
-        background: logo ? '#fff' : `linear-gradient(135deg, ${bg}, #B8941F)`,
-        color: '#000',
-        border: logo ? '1px solid rgba(212,175,55,0.25)' : 'none',
-      }}
-    >
-      {logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logo} alt={nome || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-      ) : (
-        iniciaisNome(nome || '') || iniciais(nome)
-      )}
-    </div>
+    <PersonAvatar
+      name={nome}
+      src={logo}
+      size={size}
+      roleCor={roleCor ?? cor}
+      roleNome={roleNome}
+      isOwner={isOwner}
+      accentColor={accentColor}
+      showRoleDot={showRoleDot}
+      surfaceColor={surfaceColor}
+    />
   )
 }
 
@@ -523,24 +531,33 @@ export function ChatInternoApp() {
   )
 
   const marcarLida = useCallback(
-    async (conversationId: string, userId: string) => {
+    async (conversationId: string, userId: string, lastMessageAt?: string | null) => {
       const agora = new Date().toISOString()
+      // Cobre a última mensagem mesmo com leve skew de relógio servidor/cliente
+      const last_read_at =
+        lastMessageAt && lastMessageAt > agora ? lastMessageAt : agora
       // Status ✓/✓✓ via chat_reads do próprio usuário — nunca UPDATE em chat_messages
-      chatResult(
+      const result = chatResult(
         await supabase.from('chat_reads').upsert(
           {
             conversation_id: conversationId,
             user_id: userId,
-            last_read_at: agora,
+            last_read_at,
           },
           { onConflict: 'conversation_id,user_id' }
         ),
         'chat_reads',
         'upsert'
       )
+      if (result.error) {
+        console.error('[chat] falha ao gravar chat_reads', result.error)
+        return
+      }
       setConversas((prev) =>
         prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
       )
+      const { emitirChatUnreadRefresh } = await import('@/lib/chat-unread-events')
+      emitirChatUnreadRefresh()
     },
     [supabase]
   )
@@ -933,7 +950,11 @@ export function ChatInternoApp() {
               ? 'advogado'
               : mem?.role || m.office_role || null,
           roleNome: roleNome || null,
-          roleCor: role?.cor || m.role_cor || null,
+          roleCor: resolverCorCargo({
+            isOwner: isDono,
+            roleCor: role?.cor || m.role_cor || null,
+          }),
+          isOwner: isDono,
           logo_url: extra?.selfie_url || extra?.logo_url || null,
           email: extra?.email || null,
           display_name: mem?.display_name || m.display_name || null,
@@ -1002,16 +1023,33 @@ export function ChatInternoApp() {
     const conv = conversas.find((c) => c.id === activeId)
     void carregarMensagens(activeId, ocultaEmDe(conv))
     void carregarLeituras(activeId)
-    void marcarLida(activeId, meId)
+    void marcarLida(activeId, meId, conv?.last_message_at)
     void supabase.rpc('notifications_mark_chat_read', {
       p_conversation_id: activeId,
+    }).then(() => {
+      void import('@/lib/chat-unread-events').then(({ emitirChatUnreadRefresh }) => {
+        emitirChatUnreadRefresh()
+      })
     })
     setConversaAtivaAtual(activeId)
     setNovasAbaixo(0)
     const stop = iniciarPresencaConversa(supabase, meId, activeId)
+
+    function onVisibility() {
+      if (document.visibilityState !== 'visible') return
+      if (!activeIdRef.current || !meIdRef.current) return
+      const c = conversasRef.current.find((x) => x.id === activeIdRef.current)
+      void marcarLida(activeIdRef.current, meIdRef.current, c?.last_message_at)
+      void supabase.rpc('notifications_mark_chat_read', {
+        p_conversation_id: activeIdRef.current,
+      })
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
     return () => {
       stop()
       setConversaAtivaAtual(null)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
     // conversas omitido de deps de propósito: só recarrega msgs ao trocar activeId
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1058,9 +1096,12 @@ export function ChatInternoApp() {
               return mesclarMensagens(prev, [msg])
             })
             if (!isSystem && msg.sender_id !== meIdRef.current && meIdRef.current) {
-              if (atBottomRef.current) {
-                void marcarLida(msg.conversation_id, meIdRef.current)
-              } else {
+              const abaVisivel =
+                typeof document === 'undefined' || document.visibilityState === 'visible'
+              if (abaVisivel) {
+                void marcarLida(msg.conversation_id, meIdRef.current, msg.created_at)
+                if (!atBottomRef.current) setNovasAbaixo((n) => n + 1)
+              } else if (!atBottomRef.current) {
                 setNovasAbaixo((n) => n + 1)
               }
             }
@@ -1189,7 +1230,8 @@ export function ChatInternoApp() {
       if (nearBottom) {
         setNovasAbaixo(0)
         if (activeIdRef.current && meIdRef.current) {
-          void marcarLida(activeIdRef.current, meIdRef.current)
+          const c = conversasRef.current.find((x) => x.id === activeIdRef.current)
+          void marcarLida(activeIdRef.current, meIdRef.current, c?.last_message_at)
         }
       }
     }
@@ -1365,6 +1407,8 @@ export function ChatInternoApp() {
       email: t?.email || null,
       logo_url: t?.logo_url || convM?.logo_url || null,
       roleCor: t?.roleCor || null,
+      roleNome: t?.roleNome || null,
+      isOwner: !!t?.isOwner,
       unidade: officeNome,
     }
   }
@@ -1597,16 +1641,35 @@ export function ChatInternoApp() {
   })()
 
   const activeAvatar = (() => {
-    if (!active) return { nome: '', logo: null as string | null, cor: '#D4AF37' }
+    if (!active) {
+      return {
+        nome: '',
+        logo: null as string | null,
+        cor: null as string | null,
+        roleNome: null as string | null,
+        isOwner: false,
+        showRoleDot: false,
+      }
+    }
     if (active.type === 'private') {
       const outro = active.members.find((m) => m.user_id !== meId)
       const t = team.find((x) => x.id === outro?.user_id)
-      return { nome: activeNome, logo: t?.logo_url || outro?.logo_url || null, cor: t?.roleCor || '#D4AF37' }
+      return {
+        nome: activeNome,
+        logo: t?.logo_url || outro?.logo_url || null,
+        cor: t?.roleCor || null,
+        roleNome: t?.roleNome || null,
+        isOwner: !!t?.isOwner,
+        showRoleDot: true,
+      }
     }
     return {
       nome: activeNome,
       logo: active.photo_url || null,
-      cor: '#D4AF37',
+      cor: null,
+      roleNome: null,
+      isOwner: false,
+      showRoleDot: false,
     }
   })()
 
@@ -1669,6 +1732,7 @@ export function ChatInternoApp() {
 
   const listaColuna = (
     <div
+      data-tour="chat-lista"
       className={[
         'flex flex-col min-h-0 h-full',
         'w-full md:w-[380px] md:flex-shrink-0 md:border-r',
@@ -1691,7 +1755,7 @@ export function ChatInternoApp() {
         <h2 className="flex-1 text-[17px] font-semibold truncate" style={{ color: text }}>
           Conversas
         </h2>
-        <div className="relative">
+        <div className="relative" data-tour="chat-nova">
           <IconBtn
             label="Nova conversa ou grupo"
             muted={muted}
@@ -1872,7 +1936,15 @@ export function ChatInternoApp() {
                             if (erroGrupo) setErroGrupo(null)
                           }}
                         />
-                        <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
+                        <Avatar
+                          nome={m.name}
+                          logo={m.logo_url}
+                          size={28}
+                          roleCor={m.roleCor}
+                          roleNome={m.roleNome}
+                          isOwner={m.isOwner}
+                          surfaceColor={isLight ? '#FFFFFF' : '#14120C'}
+                        />
                         <span className="text-xs truncate" style={{ color: text }}>
                           {m.name}
                         </span>
@@ -2013,7 +2085,15 @@ export function ChatInternoApp() {
                     }}
                     className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-black/5"
                   >
-                    <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
+                    <Avatar
+                      nome={m.name}
+                      logo={m.logo_url}
+                      size={28}
+                      roleCor={m.roleCor}
+                      roleNome={m.roleNome}
+                      isOwner={m.isOwner}
+                      surfaceColor={isLight ? '#FFFFFF' : '#14120C'}
+                    />
                     <div className="min-w-0">
                       <div className="text-xs font-medium truncate" style={{ color: text }}>
                         {m.name}
@@ -2068,7 +2148,15 @@ export function ChatInternoApp() {
                   e.currentTarget.style.background = 'transparent'
                 }}
               >
-                <Avatar nome={m.name} logo={m.logo_url} size={48} cor={m.roleCor} />
+                <Avatar
+                  nome={m.name}
+                  logo={m.logo_url}
+                  size={48}
+                  roleCor={m.roleCor}
+                  roleNome={m.roleNome}
+                  isOwner={m.isOwner}
+                  surfaceColor={isLight ? '#FFFFFF' : '#0F0F0F'}
+                />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-[15px] font-semibold truncate flex-1" style={{ color: text }}>
@@ -2147,11 +2235,24 @@ export function ChatInternoApp() {
                 nome={c.type === 'general' ? c.name || 'Geral' : nome}
                 logo={logo}
                 size={48}
-                cor={
-                  c.type === 'general'
-                    ? '#D4AF37'
-                    : membroOutro?.roleCor || team.find((t) => t.id === outro?.user_id)?.roleCor
+                roleCor={
+                  c.type === 'private'
+                    ? membroOutro?.roleCor || team.find((t) => t.id === outro?.user_id)?.roleCor
+                    : null
                 }
+                roleNome={
+                  c.type === 'private'
+                    ? membroOutro?.roleNome || team.find((t) => t.id === outro?.user_id)?.roleNome
+                    : null
+                }
+                isOwner={
+                  c.type === 'private'
+                    ? membroOutro?.isOwner || team.find((t) => t.id === outro?.user_id)?.isOwner
+                    : false
+                }
+                accentColor={c.type === 'general' || c.type === 'group' ? '#D4AF37' : undefined}
+                showRoleDot={c.type === 'private'}
+                surfaceColor={isLight ? '#FFFFFF' : '#0F0F0F'}
               />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -2310,7 +2411,17 @@ export function ChatInternoApp() {
             >
               <ArrowLeft size={18} />
             </button>
-            <Avatar nome={activeAvatar.nome} logo={activeAvatar.logo} size={40} cor={activeAvatar.cor} />
+            <Avatar
+              nome={activeAvatar.nome}
+              logo={activeAvatar.logo}
+              size={40}
+              roleCor={activeAvatar.cor}
+              roleNome={activeAvatar.roleNome}
+              isOwner={activeAvatar.isOwner}
+              accentColor={activeAvatar.showRoleDot ? undefined : '#D4AF37'}
+              showRoleDot={activeAvatar.showRoleDot}
+              surfaceColor={isLight ? '#FFFFFF' : '#0F0F0F'}
+            />
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-semibold truncate" style={{ color: text }}>
                 {activeNome}
@@ -2503,7 +2614,11 @@ export function ChatInternoApp() {
                             nome={nome}
                             logo={membro?.logo_url}
                             size={28}
-                            cor={authorColor}
+                            roleCor={membro?.roleCor}
+                            roleNome={membro?.roleNome}
+                            isOwner={membro?.isOwner}
+                            accentColor={authorColor}
+                            surfaceColor={isLight ? '#EDEDED' : '#0A0A0A'}
                           />
                         </button>
                       )}
@@ -2677,6 +2792,7 @@ export function ChatInternoApp() {
               </IconBtn>
               <textarea
                 ref={inputRef}
+                data-tour="chat-input"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {

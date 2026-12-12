@@ -161,10 +161,21 @@ export function MobileBottomNav({
           {PRIMARY.map((item) => {
             const Icon = item.icon
             const active = activePrimary === item.id
+            const tourMobile =
+              item.id === 'inicio'
+                ? 'mobile-inicio'
+                : item.id === 'ia'
+                  ? 'mobile-ia'
+                  : item.id === 'peticao'
+                    ? 'mobile-peticao'
+                    : item.id === 'clientes'
+                      ? 'mobile-clientes'
+                      : undefined
             return (
               <Link
                 key={item.id}
                 href={item.href}
+                data-tour={tourMobile}
                 className="flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-2xl transition-colors"
                 style={{
                   background: active ? activeBg : 'transparent',
@@ -182,6 +193,7 @@ export function MobileBottomNav({
           <button
             type="button"
             onClick={() => setMaisOpen(true)}
+            data-tour="mobile-mais"
             className="relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-2xl transition-colors"
             style={{
               background: activePrimary === 'mais' || maisOpen ? activeBg : 'transparent',
@@ -405,11 +417,20 @@ export function useMobileNavBadges() {
 
   useEffect(() => {
     let cancelled = false
+    let channel: ReturnType<typeof badgesSupabase.channel> | null = null
+    let meId: string | null = null
+
+    async function loadChat() {
+      const { data: chatTotal } = await badgesSupabase.rpc('chat_unread_total')
+      if (!cancelled) setChatNaoLidas(typeof chatTotal === 'number' ? chatTotal : 0)
+    }
+
     async function load() {
       const {
         data: { user },
       } = await badgesSupabase.auth.getUser()
       if (!user || cancelled) return
+      meId = user.id
 
       const [{ data: asgn }, { data: chatTotal }] = await Promise.all([
         badgesSupabase
@@ -435,12 +456,48 @@ export function useMobileNavBadges() {
       if (cancelled) return
       setTarefasAbertas(abertas)
       setChatNaoLidas(typeof chatTotal === 'number' ? chatTotal : 0)
+
+      if (!channel) {
+        channel = badgesSupabase
+          .channel(`mobile_chat_badge_${user.id}`)
+          .on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+            (payload) => {
+              if ((payload.new as { sender_id?: string })?.sender_id !== meId) {
+                void loadChat()
+              }
+            },
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'chat_reads' },
+            (payload) => {
+              const row = payload.new as { user_id?: string } | undefined
+              if (!row?.user_id || row.user_id === meId) void loadChat()
+            },
+          )
+          .subscribe()
+      }
     }
+
     void load()
     const t = window.setInterval(() => void load(), 60_000)
+
+    function onLocalRefresh() {
+      void loadChat()
+    }
+    void import('@/lib/chat-unread-events').then(({ CHAT_UNREAD_REFRESH_EVENT }) => {
+      window.addEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
+    })
+
     return () => {
       cancelled = true
       window.clearInterval(t)
+      if (channel) badgesSupabase.removeChannel(channel)
+      void import('@/lib/chat-unread-events').then(({ CHAT_UNREAD_REFRESH_EVENT }) => {
+        window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
+      })
     }
   }, [])
 

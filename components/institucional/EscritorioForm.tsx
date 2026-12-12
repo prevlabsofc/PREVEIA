@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Building2, Check, Loader2 } from 'lucide-react'
+import { Building2, Check, Loader2, Upload } from 'lucide-react'
+import { createBrowserClient } from '@supabase/ssr'
 import { GlassCard } from '@/components/GlassCard'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
@@ -17,12 +18,18 @@ import {
   useSubmitValidation,
 } from '@/lib/ui/form-validation'
 
+const supabaseBrowser = createBrowserClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+)
+
 export type EscritorioFormState = {
   nome: string
   cnpj: string
   oab_sociedade: string
-  /** Mantido no estado para compat; UI de logo fica só na aba Advogado. */
   logo_url: string
+  /** Frase/resumo opcional no topo da sidebar (máx. 60). */
+  descricao_curta?: string
   cep: string
   logradouro: string
   numero: string
@@ -76,8 +83,36 @@ export function EscritorioForm({
   const [cnpjBuscando, setCnpjBuscando] = useState(false)
   const [cnpjMsg, setCnpjMsg] = useState('')
   const [cepBuscando, setCepBuscando] = useState(false)
+  const [logoUploading, setLogoUploading] = useState(false)
+  const logoRef = useRef<HTMLInputElement>(null)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
   const { fieldRefs, trySubmit, hasError, asteriskColor } = useSubmitValidation()
+
+  async function onLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || readOnly) return
+    setLogoUploading(true)
+    try {
+      const {
+        data: { user },
+      } = await supabaseBrowser.auth.getUser()
+      if (!user) return
+      const ext = file.name.split('.').pop() || 'png'
+      const path = `offices/${user.id}/${Date.now()}.${ext}`
+      const { error } = await supabaseBrowser.storage
+        .from('logos')
+        .upload(path, file, { upsert: true })
+      if (error) {
+        console.error('[escritorio] upload logo', error)
+        return
+      }
+      const { data: pub } = supabaseBrowser.storage.from('logos').getPublicUrl(path)
+      setField('logo_url', pub.publicUrl)
+    } finally {
+      setLogoUploading(false)
+    }
+  }
 
   useEffect(() => {
     if (!highlightCampo) return
@@ -222,6 +257,86 @@ export function EscritorioForm({
               {FORM_ERROR_MSG}
             </p>
           )}
+        </div>
+
+        <div>
+          <label className={labelCls} style={{ color: muted }}>
+            Logo do escritório
+          </label>
+          <div className="flex items-center gap-4">
+            <div
+              className="w-16 h-16 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0"
+              style={{
+                background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)',
+                border: isLight ? '1px solid #E0E0E0' : '1px solid rgba(255,255,255,0.08)',
+              }}
+            >
+              {form.logo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={form.logo_url} alt="" className="w-full h-full object-contain" />
+              ) : (
+                <Building2 size={22} color="#D4AF37" />
+              )}
+            </div>
+            {!readOnly && (
+              <div>
+                <input
+                  ref={logoRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => void onLogoChange(e)}
+                />
+                <button
+                  type="button"
+                  onClick={() => logoRef.current?.click()}
+                  disabled={logoUploading}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold"
+                  style={{
+                    border: '1px solid rgba(212,175,55,0.35)',
+                    color: '#D4AF37',
+                  }}
+                >
+                  {logoUploading ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Upload size={14} />
+                  )}
+                  Enviar logo
+                </button>
+                {form.logo_url && (
+                  <button
+                    type="button"
+                    className="block mt-1.5 text-[11px]"
+                    style={{ color: muted }}
+                    onClick={() => setField('logo_url', '')}
+                  >
+                    Remover
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls} style={{ color: muted }}>
+            Descrição curta do escritório
+          </label>
+          <input
+            className={inputCls}
+            style={inputStyle}
+            value={form.descricao_curta || ''}
+            disabled={readOnly}
+            maxLength={60}
+            placeholder="Ex.: Previdenciário · Lago da Pedra/MA"
+            onChange={(e) => setField('descricao_curta', e.target.value.slice(0, 60))}
+          />
+          <p className="text-[11px] mt-1" style={{ color: muted }}>
+            Opcional · até 60 caracteres. Se preenchida, substitui o resumo automático no topo.
+            {' '}
+            {String(form.descricao_curta || '').length}/60
+          </p>
         </div>
 
         <div className="grid md:grid-cols-2 gap-4">

@@ -26,6 +26,7 @@ type PatchBody = {
   email_comercial?: string | null
   logo_url?: string | null
   team_name?: string | null
+  descricao_curta?: string | null
   gestor_id?: string | null
   is_active?: boolean
   herda_modelos_matriz?: boolean
@@ -117,6 +118,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   if (body.logo_url !== undefined) patch.logo_url = body.logo_url?.trim() || null
   if (body.team_name !== undefined) patch.team_name = body.team_name?.trim() || null
+  if (body.descricao_curta !== undefined) {
+    const d = String(body.descricao_curta || '').trim().slice(0, 60)
+    patch.descricao_curta = d || null
+  }
   if (body.is_active !== undefined) patch.is_active = !!body.is_active
   if (body.herda_modelos_matriz !== undefined) {
     patch.herda_modelos_matriz = !!body.herda_modelos_matriz

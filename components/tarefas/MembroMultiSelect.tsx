@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { rotuloCargo } from '@/lib/permissions/cargos'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 
 export type MembroOpt = {
   id: string
@@ -11,6 +12,7 @@ export type MembroOpt = {
   cargo?: string | null
   roleNome?: string | null
   roleCor?: string | null
+  isOwner?: boolean
   logo_url?: string | null
   selfie_url?: string | null
 }
@@ -19,47 +21,24 @@ function AvatarMembro({
   membro,
   cor,
   size = 32,
+  isLight,
 }: {
   membro: MembroOpt
   cor: string
   size?: number
+  isLight: boolean
 }) {
-  const foto = membro.selfie_url || membro.logo_url
-  if (foto) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={foto}
-        alt=""
-        className="rounded-full object-cover shrink-0"
-        style={{ width: size, height: size }}
-      />
-    )
-  }
   return (
-    <div
-      className="rounded-full flex items-center justify-center font-bold shrink-0"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size <= 20 ? 9 : 10,
-        background: `linear-gradient(135deg, ${cor}, #B8941F)`,
-        color: '#000',
-      }}
-    >
-      {iniciais(membro.name)}
-    </div>
+    <PersonAvatar
+      name={membro.name}
+      src={membro.selfie_url || membro.logo_url}
+      size={size}
+      roleCor={membro.roleCor || cor}
+      roleNome={membro.roleNome || (membro.cargo ? rotuloCargo(membro.cargo) : null)}
+      isOwner={membro.isOwner}
+      surfaceColor={isLight ? '#FFFFFF' : '#14120C'}
+    />
   )
-}
-
-function iniciais(nome: string | null | undefined) {
-  if (!nome?.trim()) return '?'
-  return nome
-    .split(/\s+/)
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
 }
 
 type Props = {
@@ -142,7 +121,7 @@ export function MembroMultiSelect({
                 className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-full text-[11px]"
                 style={{ background: `${cor}22`, color: text }}
               >
-                <AvatarMembro membro={m} cor={cor} size={20} />
+                <AvatarMembro membro={m} cor={cor} size={20} isLight={isLight} />
                 <span className="font-medium max-w-[100px] truncate">
                   {m.id === euMesmoId ? 'Eu mesmo' : m.name}
                 </span>
@@ -213,7 +192,7 @@ export function MembroMultiSelect({
                     background: ativo ? 'rgba(212,175,55,0.12)' : 'transparent',
                   }}
                 >
-                  <AvatarMembro membro={m} cor={cor} size={32} />
+                  <AvatarMembro membro={m} cor={cor} size={32} isLight={isLight} />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold truncate" style={{ color: text }}>
                       {m.id === euMesmoId ? 'Eu mesmo' : m.name}

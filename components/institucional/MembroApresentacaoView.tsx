@@ -34,7 +34,8 @@ import {
   Legend,
 } from 'recharts'
 import { RoleTag } from '@/components/institucional/RoleTag'
-import { iniciaisNome } from '@/lib/nome-exibicao'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { COR_CARGO_DONO } from '@/lib/role-color'
 
 type Dados = {
   perfil: {
@@ -315,21 +316,19 @@ export function MembroApresentacaoView({ open, onClose, lawyerId, isLight }: Pro
       >
         {/* LEFT: member info */}
         <div className="flex items-center gap-3 min-w-0">
-          <div
-            className="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center font-bold text-sm shrink-0"
-            style={{
-              background: foto ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)',
-              color: '#000',
-              border: foto ? `1px solid ${borderColor}` : 'none',
-            }}
-          >
-            {foto ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={foto} alt={nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            ) : (
-              iniciaisNome(nome)
-            )}
-          </div>
+          <PersonAvatar
+            name={nome}
+            src={foto}
+            size={40}
+            roleCor={dados?.perfil.role_cor}
+            roleNome={dados?.perfil.role_nome}
+            isOwner={
+              String(dados?.perfil.role_cor || '').toLowerCase() ===
+                COR_CARGO_DONO.toLowerCase() ||
+              /ceo\s*\/\s*dono|^dono$/i.test(String(dados?.perfil.role_nome || ''))
+            }
+            surfaceColor={bgCard}
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-bold text-sm truncate" style={{ color: title }}>

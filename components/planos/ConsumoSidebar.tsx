@@ -11,6 +11,8 @@ import { isAllOfficesSelection } from '@/lib/office-scope'
 
 type ConsumoApi = CotaConsumoResumo & {
   podeComprarPacote?: boolean
+  ilimitado?: boolean
+  rotuloUso?: string
 }
 
 type Props = {
@@ -120,8 +122,9 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const pet = consumo?.peticoes
   const msg = consumo?.mensagens
   const ilimitado =
-    Boolean((consumo as ConsumoApi & { ilimitado?: boolean })?.ilimitado) ||
-    consumo?.plan === 'enterprise'
+    Boolean(consumo?.ilimitado) ||
+    consumo?.plan === 'enterprise' ||
+    consumo?.rotuloUso === 'Uso ilimitado'
   const isUrgent =
     !ilimitado &&
     (Boolean(consumo?.trialExpirado) ||
@@ -132,19 +135,13 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
     ((pet != null && pet.limite > 0 && pet.usado / pet.limite >= 0.8) ||
       (msg != null && msg.limite > 0 && msg.usado / msg.limite >= 0.8))
 
-  const trialLine =
-    consumo?.plan === 'trial' && consumo.trialDiasRestantes != null
-      ? consumo.trialExpirado
-        ? 'Teste encerrado'
-        : `Teste termina em ${consumo.trialDiasRestantes} dia${consumo.trialDiasRestantes === 1 ? '' : 's'}`
-      : null
-
   if (collapsed) {
     return (
       <>
         <Link
-          href={ilimitado ? '/assinatura' : '/assinatura'}
-          title={ilimitado ? 'Uso ilimitado' : 'Consumo / upgrade'}
+          href="/assinatura"
+          title={ilimitado ? 'Uso ilimitado' : 'Consumo'}
+          data-tour="consumo"
           className="mx-auto mb-3 w-9 h-9 rounded-xl flex items-center justify-center"
           style={{
             background: isUrgent
@@ -168,8 +165,10 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
 
   return (
     <>
-      <div
-        className="mx-3 mb-3 p-3 rounded-2xl"
+      <Link
+        href="/assinatura"
+        data-tour="consumo"
+        className="mx-3 mb-3 p-3 rounded-2xl block transition-opacity hover:opacity-95"
         style={{
           background: isLight
             ? isUrgent
@@ -185,7 +184,7 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
       >
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>
-            CONSUMO
+            Consumo
           </span>
           {near && !isUrgent && (
             <span className="text-[8px] font-semibold" style={{ color: '#F59E0B' }}>
@@ -194,27 +193,19 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
           )}
         </div>
 
-        <div className="text-[10px] mb-1 leading-relaxed" style={{ color: '#999' }}>
-          {consumoIndisponivel && !consumo ? (
-            consumoMotivo
-          ) : ilimitado ? (
-            <>Uso ilimitado{trialLine ? ` · ${trialLine}` : ''}</>
-          ) : (
-            <>
-              {consumo?.escopoCota === 'office' ? 'Escritório' : 'Você'}:{' '}
-              {pet?.usado ?? '—'}/{pet?.limite ?? '—'} petições
-              {' · '}
-              {msg?.usado ?? '—'}/{msg?.limite ?? '—'} mensagens
-              {trialLine ? ` · ${trialLine}` : ''}
-            </>
-          )}
-        </div>
-
-        {!ilimitado && (
+        {consumoIndisponivel && !consumo ? (
+          <div className="text-[10px] leading-relaxed" style={{ color: '#999' }}>
+            {consumoMotivo}
+          </div>
+        ) : ilimitado ? (
+          <div className="text-[11px] font-medium" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
+            Uso ilimitado
+          </div>
+        ) : (
           <>
             <div
               className="w-full h-1.5 rounded-full mb-1.5"
-              style={{ background: 'rgba(255,255,255,0.06)' }}
+              style={{ background: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)' }}
             >
               <div
                 className="h-full rounded-full"
@@ -226,45 +217,15 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
                 }}
               />
             </div>
-            <div
-              className="w-full h-1 rounded-full mb-3"
-              style={{ background: 'rgba(255,255,255,0.04)' }}
-              title="Mensagens"
-            >
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${msg && msg.limite ? Math.min((msg.usado / msg.limite) * 100, 100) : 0}%`,
-                  background: 'rgba(212,175,55,0.45)',
-                }}
-              />
+            <div className="text-[11px] font-medium" style={{ color: isLight ? '#3F3F3F' : '#ddd' }}>
+              {pet?.usado ?? '—'}/{pet?.limite ?? '—'} petições
+            </div>
+            <div className="text-[10px] mt-0.5" style={{ color: '#999' }}>
+              {msg?.usado ?? '—'}/{msg?.limite ?? '—'} mensagens
             </div>
           </>
         )}
-
-        {!ilimitado && (
-          <div className="flex flex-col gap-1.5">
-            <Link
-              href="/assinatura"
-              className="btn-gold flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-bold"
-            >
-              <Zap size={12} /> FAZER UPGRADE
-            </Link>
-            {consumo?.podeComprarPacote && (
-              <Link
-                href="/checkout/pacote?pacote=mensagens&qtd=500"
-                className="text-center py-1.5 rounded-xl text-[10px] font-semibold"
-                style={{
-                  border: '1px solid rgba(217,162,27,0.35)',
-                  color: '#D9A21B',
-                }}
-              >
-                Comprar pacote extra
-              </Link>
-            )}
-          </div>
-        )}
-      </div>
+      </Link>
 
       <LimiteCotaModal
         open={modal.open}

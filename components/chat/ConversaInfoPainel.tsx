@@ -16,13 +16,12 @@ import {
   Unlock,
   Image as ImageIcon,
 } from 'lucide-react'
-import { iniciaisNome } from '@/lib/nome-exibicao'
 import {
   conversaEstaSilenciada,
-  iniciais,
   type ConversationWithDetails,
   type ConvMember,
 } from '@/lib/chat'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import {
   erroChatGrupo,
   rpcAdicionarMembros,
@@ -44,6 +43,7 @@ type TeamMember = {
   cargo: string | null
   roleNome: string | null
   roleCor: string | null
+  isOwner?: boolean
   logo_url: string | null
 }
 
@@ -52,32 +52,31 @@ function Avatar({
   logo,
   size = 36,
   cor,
+  roleNome,
+  isOwner,
+  showRoleDot = true,
+  surfaceColor = '#14120C',
 }: {
   nome: string | null | undefined
   logo?: string | null
   size?: number
   cor?: string | null
+  roleNome?: string | null
+  isOwner?: boolean | null
+  showRoleDot?: boolean
+  surfaceColor?: string
 }) {
-  const bg = cor || '#D4AF37'
   return (
-    <div
-      className="rounded-full flex items-center justify-center font-bold flex-shrink-0 overflow-hidden"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.32,
-        background: logo ? '#fff' : `linear-gradient(135deg, ${bg}, #B8941F)`,
-        color: '#000',
-        border: logo ? '1px solid rgba(212,175,55,0.25)' : 'none',
-      }}
-    >
-      {logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logo} alt={nome || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-      ) : (
-        iniciaisNome(nome || '') || iniciais(nome)
-      )}
-    </div>
+    <PersonAvatar
+      name={nome}
+      src={logo}
+      size={size}
+      roleCor={cor}
+      roleNome={roleNome}
+      isOwner={isOwner}
+      showRoleDot={showRoleDot}
+      surfaceColor={surfaceColor}
+    />
   )
 }
 
@@ -210,6 +209,18 @@ export function ConversaInfoPainel({
                 logo={active.photo_url || (active.type === 'private' ? active.members.find((m) => m.user_id !== meId)?.logo_url : null)}
                 size={88}
                 cor="#D4AF37"
+                showRoleDot={active.type === 'private'}
+                roleNome={
+                  active.type === 'private'
+                    ? team.find((x) => x.id === active.members.find((m) => m.user_id !== meId)?.user_id)?.roleNome
+                    : null
+                }
+                isOwner={
+                  active.type === 'private'
+                    ? team.find((x) => x.id === active.members.find((m) => m.user_id !== meId)?.user_id)?.isOwner
+                    : false
+                }
+                surfaceColor={panelBg}
               />
             </div>
             {isGroup && souAdmin && (
@@ -593,7 +604,15 @@ export function ConversaInfoPainel({
                           )
                         }
                       />
-                      <Avatar nome={m.name} logo={m.logo_url} size={28} cor={m.roleCor} />
+                      <Avatar
+                        nome={m.name}
+                        logo={m.logo_url}
+                        size={28}
+                        cor={m.roleCor}
+                        roleNome={m.roleNome}
+                        isOwner={m.isOwner}
+                        surfaceColor={panelBg}
+                      />
                       <span className="text-xs truncate" style={{ color: text }}>
                         {m.name}
                       </span>
@@ -648,7 +667,15 @@ export function ConversaInfoPainel({
                         background: m.user_id === meId ? 'rgba(212,175,55,0.1)' : 'transparent',
                       }}
                     >
-                      <Avatar nome={nome} logo={t?.logo_url || m.logo_url} size={40} cor={t?.roleCor} />
+                      <Avatar
+                        nome={nome}
+                        logo={t?.logo_url || m.logo_url}
+                        size={40}
+                        cor={t?.roleCor}
+                        roleNome={t?.roleNome || cargo}
+                        isOwner={t?.isOwner}
+                        surfaceColor={panelBg}
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium truncate flex items-center gap-1.5" style={{ color: text }}>
                           <span className="truncate">

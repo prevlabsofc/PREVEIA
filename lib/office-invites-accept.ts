@@ -40,6 +40,62 @@ function mapRoleFromNome(roleNome: string | null | undefined): string {
   return 'advogado'
 }
 
+/** Escritório “individual”: o usuário é owner e está sozinho (ou autonomo). */
+async function ehEscritorioIndividual(
+  admin: SupabaseClient,
+  officeId: string,
+  userId: string,
+): Promise<boolean> {
+  const { data: office } = await admin
+    .from('offices')
+    .select('id, owner_id, tipo_atuacao')
+    .eq('id', officeId)
+    .maybeSingle()
+  if (!office) return true
+  if ((office.owner_id as string | null) !== userId) return false
+  const { count } = await admin
+    .from('office_members')
+    .select('lawyer_id', { count: 'exact', head: true })
+    .eq('office_id', officeId)
+  if ((count || 0) <= 1) return true
+  const tipo = String((office as { tipo_atuacao?: string | null }).tipo_atuacao || '')
+  return tipo === 'autonomo'
+}
+
+/**
+ * Se office_id estiver vazio ou apontar para o escritório individual do usuário,
+ * atualiza para o escritório do convite.
+ */
+async function sincronizarOfficeAtivoAposConvite(
+  admin: SupabaseClient,
+  userId: string,
+  inviteOfficeId: string,
+  officeRole: string,
+): Promise<void> {
+  const { data: lawyer } = await admin
+    .from('lawyers')
+    .select('id, office_id')
+    .eq('id', userId)
+    .maybeSingle()
+  if (!lawyer) return
+
+  const atual = (lawyer.office_id as string | null) || null
+  if (atual === inviteOfficeId) return
+  let deveAtualizar = !atual
+  if (!deveAtualizar && atual) {
+    deveAtualizar = await ehEscritorioIndividual(admin, atual, userId)
+  }
+  if (!deveAtualizar) return
+
+  await admin
+    .from('lawyers')
+    .update({
+      office_id: inviteOfficeId,
+      office_role: officeRole,
+    })
+    .eq('id', userId)
+}
+
 export async function aceitarConviteEscritorio(
   admin: SupabaseClient,
   opts: {
@@ -108,6 +164,7 @@ export async function aceitarConviteEscritorio(
     .maybeSingle()
 
   if (jaMembro) {
+    await sincronizarOfficeAtivoAposConvite(admin, opts.userId, invite.office_id, 'member')
     await admin
       .from('office_invites')
       .update({
@@ -172,12 +229,29 @@ export async function aceitarConviteEscritorio(
     roleNome = roleRow?.nome || 'Advogado'
   }
 
-  const role = mapRoleFromNome(roleNome)
+  // "CEO / Dono" só para offices.owner_id — convite nunca promove a dono.
+  let role = mapRoleFromNome(roleNome)
+  if (role === 'dono' && office?.owner_id !== opts.userId) {
+    role = 'advogado'
+    const { data: advRole } = await admin
+      .from('office_roles')
+      .select('id, nome')
+      .eq('office_id', invite.office_id)
+      .ilike('nome', 'advogado')
+      .limit(1)
+      .maybeSingle()
+    if (advRole?.id) {
+      roleId = advRole.id
+      roleNome = advRole.nome || 'Advogado'
+    }
+  }
+
+  const officeRoleLegado = role === 'gestor' ? 'owner' : 'member'
 
   // Garante perfil lawyers (ex.: 1º login Google ainda sem row).
   const { data: lawyer } = await admin
     .from('lawyers')
-    .select('id, name, email')
+    .select('id, name, email, office_id')
     .eq('id', opts.userId)
     .maybeSingle()
 
@@ -194,7 +268,7 @@ export async function aceitarConviteEscritorio(
       docs_trial_used: 0,
       onboarding_done: true,
       office_id: invite.office_id,
-      office_role: role === 'dono' || role === 'gestor' ? 'owner' : 'member',
+      office_role: officeRoleLegado,
     })
   }
 
@@ -211,13 +285,14 @@ export async function aceitarConviteEscritorio(
     return { ok: false, erro: memErr.message, codigo: 'falha' }
   }
 
-  await admin
-    .from('lawyers')
-    .update({
-      office_id: invite.office_id,
-      office_role: role === 'dono' || role === 'gestor' ? 'owner' : 'member',
-    })
-    .eq('id', opts.userId)
+  if (lawyer) {
+    await sincronizarOfficeAtivoAposConvite(
+      admin,
+      opts.userId,
+      invite.office_id,
+      officeRoleLegado,
+    )
+  }
 
   await admin
     .from('office_invites')

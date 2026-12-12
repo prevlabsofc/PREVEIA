@@ -36,7 +36,9 @@ CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em ca
 | `whatsapp`, `phone` | |
 | `is_super_admin` | |
 | `cargo` | **Pode não existir em produção.** Não selecionar. Cargo de equipe = `office_members.role_id` → `office_roles.nome`. |
-| `tutorial_concluido` | |
+| `tutorial_concluido` | Tour principal concluído ou pulado |
+| `tutorial_passo` | Índice 0-based do último passo do tour (nullable) |
+| `tutorial_minis` | jsonb — mini-tours já vistos (`{"ia":true,…}`) |
 | `asaas_customer_id`, `asaas_subscription_id` | Checkout |
 | endereço pessoal | `endereco_*`, `endereco_mesmo_escritorio` |
 
@@ -53,6 +55,7 @@ CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em ca
 | `owner_id` | → `lawyers.id` (dono/CEO) |
 | `parent_office_id` | Matriz (sub-escritórios) |
 | `logo_url`, endereço, e-mails, `cnpj`, `oab_sociedade`, `team_name`, … | Ver migrations institucionais |
+| `descricao_curta` | Frase/resumo opcional (até ~60 chars) no topo da sidebar; se preenchida, substitui a linha automática (migration 20270116) |
 
 ---
 

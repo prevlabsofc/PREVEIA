@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { nomeExibicao } from '@/lib/nome-exibicao'
+import { resolverCorCargo } from '@/lib/role-color'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Db = SupabaseClient<any, any, any>
@@ -12,6 +13,8 @@ export interface MembroEquipe {
   role_id?: string | null
   role_nome?: string | null
   role_cor?: string | null
+  /** true se lawyer_id === offices.owner_id do escritório do escopo. */
+  is_owner?: boolean
   display_name?: string | null
   /** Foto: lawyers.selfie_url (não existe lawyers.avatar / logo como cargo). */
   selfie_url?: string | null
@@ -110,7 +113,7 @@ export async function carregarMembrosEscritorio(
     }
   }
 
-  let lawyers: {
+  type LawyerTeamRow = {
     id: string
     name: string | null
     email: string | null
@@ -118,7 +121,8 @@ export async function carregarMembrosEscritorio(
     office_id: string | null
     office_name: string | null
     selfie_url: string | null
-  }[] = []
+  }
+  const lawyersById = new Map<string, LawyerTeamRow>()
 
   if (lawyerIds.length > 0) {
     const { data: time } = await db
@@ -126,26 +130,44 @@ export async function carregarMembrosEscritorio(
       .select(LAWYER_TEAM_SELECT)
       .in('id', lawyerIds)
       .order('name')
-    lawyers = (time || []) as typeof lawyers
+    for (const l of (time || []) as LawyerTeamRow[]) {
+      lawyersById.set(l.id, l)
+    }
   } else {
     const { data: time } = await db
       .from('lawyers')
       .select(LAWYER_TEAM_SELECT)
       .in('office_id', ids)
       .order('name')
-    lawyers = (time || []) as typeof lawyers
+    for (const l of (time || []) as LawyerTeamRow[]) {
+      lawyersById.set(l.id, l)
+      if (!memByLawyer.has(l.id)) {
+        memByLawyer.set(l.id, {
+          lawyer_id: l.id,
+          role: l.office_role,
+          role_id: null,
+          display_name: null,
+          office_id: l.office_id,
+        })
+      }
+    }
   }
 
-  const membros: MembroEquipe[] = lawyers.map((l) => {
-    const mem = memByLawyer.get(l.id)
+  // Itera memberships (fonte da verdade); lawyers só enriquecem nome/foto.
+  const idsParaListar =
+    lawyerIds.length > 0 ? lawyerIds : Array.from(lawyersById.keys())
+
+  const membros: MembroEquipe[] = idsParaListar.map((lid) => {
+    const l = lawyersById.get(lid)
+    const mem = memByLawyer.get(lid)
     const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
     const membershipRole = (mem?.role as string) || null
     const officeName =
       (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
-      l.office_name ||
+      l?.office_name ||
       null
     // Cargo: só offices.owner_id é CEO/Dono; demais usam office_roles.nome.
-    const isDonoMem = ownerIds.has(l.id)
+    const isDonoMem = ownerIds.has(lid)
     const roleNome = isDonoMem
       ? 'CEO / Dono'
       : role?.nome &&
@@ -162,20 +184,24 @@ export async function carregarMembrosEscritorio(
                 ? 'Sócio'
                 : 'Advogado'
     return {
-      id: l.id,
+      id: lid,
       name: nomeExibicao({
         display_name: (mem?.display_name as string) || null,
-        name: l.name,
-        email: l.email,
+        name: l?.name || null,
+        email: l?.email || null,
         office_name: officeName,
       }),
-      email: l.email,
-      office_role: membershipRole || l.office_role,
+      email: l?.email || null,
+      office_role: membershipRole || l?.office_role || null,
       role_id: (mem?.role_id as string) || null,
       role_nome: roleNome,
-      role_cor: role?.cor || (isDonoMem ? '#D4AF37' : null),
+      role_cor: resolverCorCargo({
+        isOwner: isDonoMem,
+        roleCor: role?.cor || null,
+      }),
+      is_owner: isDonoMem,
       display_name: (mem?.display_name as string) || null,
-      selfie_url: l.selfie_url || null,
+      selfie_url: l?.selfie_url || null,
     }
   })
 

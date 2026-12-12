@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import { ChatInternoApp } from '@/components/chat/ChatInternoApp'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { FadeUp } from '@/components/motion/Stagger'
+import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 
 function ChatFallback() {
   return (
@@ -21,6 +22,7 @@ function ChatFallback() {
 export default function ChatPage() {
   return (
     <FadeUp index={0} className="h-full">
+      <MiniTourOnMount id="chat" delayMs={1100} />
       <Suspense fallback={<ChatFallback />}>
         <ChatInternoApp />
       </Suspense>

@@ -11,7 +11,7 @@ import {
   type PermissaoKey,
   type PermissionOverrides,
 } from '@/lib/permissions/can'
-import { isGestaoRole, legacyToOfficeRole } from '@/lib/escritorio'
+import { isGestaoRole } from '@/lib/escritorio'
 
 export type {
   CanContext,
@@ -25,6 +25,8 @@ export { can, effectivePermissions, parsePermissions, normalizeRoleRow, ALL_PERM
 export type PermissoesUsuario = {
   officeId: string | null
   isDono: boolean
+  /** true só se offices.owner_id === userId (ignora super admin). */
+  isOwner: boolean
   roleId: string | null
   role: OfficeRoleRow | null
   rolePermissions: OfficeRolePermissions
@@ -36,6 +38,7 @@ export type PermissoesUsuario = {
 const VAZIO: PermissoesUsuario = {
   officeId: null,
   isDono: false,
+  isOwner: false,
   roleId: null,
   role: null,
   rolePermissions: {},
@@ -127,12 +130,10 @@ export async function carregarPermissoesUsuario(
     supabase.from('offices').select('owner_id').eq('id', officeId).maybeSingle(),
   ])
 
+  // Dono/CEO = apenas offices.owner_id (fonte única). Super admin da plataforma mantém acesso total.
+  // Cor do avatar usa isOwner (não super admin).
   const isOwnerByOffice = office?.owner_id === userId
-  const isDonoLegacy =
-    legacyToOfficeRole(me?.office_role) === 'dono' && me?.office_id === officeId
-  // Dono = offices.owner_id, membership role, legado owner, ou super admin da plataforma.
-  const isDono =
-    isOwnerByOffice || mem?.role === 'dono' || isDonoLegacy || isSuperAdmin
+  const isDono = isOwnerByOffice || isSuperAdmin
 
   let role: OfficeRoleRow | null = null
   if (mem?.role_id) {
@@ -144,8 +145,8 @@ export async function carregarPermissoesUsuario(
     if (roleRow) role = normalizeRoleRow(roleRow as Record<string, unknown>)
   }
 
-  // Fallback: se é dono mas sem role_id, tenta achar cargo CEO/Dono do escritório
-  if (!role && isDono) {
+  // Fallback: se é dono do office mas sem role_id, tenta achar cargo CEO/Dono
+  if (!role && isOwnerByOffice) {
     const { data: ceoRole } = await supabase
       .from('office_roles')
       .select('*')
@@ -184,6 +185,7 @@ export async function carregarPermissoesUsuario(
   return {
     officeId,
     isDono,
+    isOwner: isOwnerByOffice,
     roleId: (mem?.role_id as string) || role?.id || null,
     role,
     rolePermissions,

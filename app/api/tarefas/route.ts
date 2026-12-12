@@ -88,8 +88,13 @@ export async function GET(req: Request) {
     }
   }
 
-  if (visao === 'equipe' && !podeVerTodas) {
+  // Membros do escritório veem tarefas da equipe (RLS respeita privadas).
+  // view_all_tasks continua como flag de UI; não bloqueia mais a visão equipe.
+  if (visao === 'equipe' && !perms.officeId) {
     return Response.json({ error: 'sem_permissao' }, { status: 403 })
+  }
+  if (visao === 'equipe' && perms.officeId) {
+    podeVerTodas = true
   }
 
   let query = sessao.supabase.from('tasks').select('*').order('created_at', { ascending: false })
@@ -143,8 +148,17 @@ export async function GET(req: Request) {
             podeAtribuir,
             officeId: perms.officeId,
             isDono: perms.isDono,
-            roleNome: perms.role?.nome || (perms.isDono ? 'CEO / Dono' : null),
-            roleCor: perms.role?.cor || null,
+            roleNome: perms.isOwner
+              ? 'CEO / Dono'
+              : perms.role?.nome &&
+                  perms.role.nome.toLowerCase() !== 'ceo / dono' &&
+                  perms.role.nome.toLowerCase() !== 'dono'
+                ? perms.role.nome
+                : null,
+            roleCor: perms.isOwner
+              ? '#D9A21B'
+              : perms.role?.cor || null,
+            isOwner: perms.isOwner,
           },
         },
         { status: 200 }
@@ -219,8 +233,15 @@ export async function GET(req: Request) {
       officeId: perms.officeId,
       isDono: perms.isDono,
       role: perms.role,
-      roleNome: perms.role?.nome || (perms.isDono ? 'CEO / Dono' : null),
-      roleCor: perms.role?.cor || '#D4AF37',
+      roleNome: perms.isOwner
+        ? 'CEO / Dono'
+        : perms.role?.nome &&
+            perms.role.nome.toLowerCase() !== 'ceo / dono' &&
+            perms.role.nome.toLowerCase() !== 'dono'
+          ? perms.role.nome
+          : null,
+      roleCor: perms.isOwner ? '#D9A21B' : perms.role?.cor || null,
+      isOwner: perms.isOwner,
     },
   })
 }
@@ -251,7 +272,8 @@ export async function POST(req: Request) {
       ? String(body.beneficio).trim()
       : null
 
-  const podeAtribuir = perms.officeId ? usuarioPode(perms, 'create_assign_tasks') : false
+  // Qualquer membro do escritório pode criar e atribuir a colegas do mesmo office.
+  const podeAtribuir = Boolean(perms.officeId)
   const officeId = perms.officeId || null
 
   let responsavelIds = parseIdArray(
@@ -261,8 +283,6 @@ export async function POST(req: Request) {
   if (!responsavelIds.length) responsavelIds = [sessao.user.id]
 
   if (!officeId) {
-    responsavelIds = [sessao.user.id]
-  } else if (!podeAtribuir) {
     responsavelIds = [sessao.user.id]
   } else {
     // Aceita membros do escritório e filiais (parent_office_id)
@@ -297,14 +317,8 @@ export async function POST(req: Request) {
     }
   }
 
-  let observadorIds = officeId && podeAtribuir
-    ? parseIdArray(body.observador_ids, [])
-    : []
+  let observadorIds = officeId ? parseIdArray(body.observador_ids, []) : []
   observadorIds = observadorIds.filter((id) => !responsavelIds.includes(id))
-
-  if (responsavelIds.some((id) => id !== sessao.user.id) && !podeAtribuir) {
-    return Response.json({ error: 'sem_permissao_atribuir' }, { status: 403 })
-  }
 
   const status: TaskStatus = isTaskStatus(body.status) ? body.status : 'a_fazer'
   const prioridade = isTaskPrioridade(body.prioridade) ? body.prioridade : 'normal'

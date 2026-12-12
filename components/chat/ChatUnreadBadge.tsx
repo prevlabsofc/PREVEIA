@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
+import { CHAT_UNREAD_REFRESH_EVENT } from '@/lib/chat-unread-events'
 
 /**
  * Badge de mensagens não lidas para o item "Chat Interno" no menu lateral.
- * Carrega o total via RPC e atualiza em tempo real via Supabase Realtime.
+ * Carrega o total via RPC e atualiza em tempo real via Supabase Realtime + evento local.
  */
 export function ChatUnreadBadge() {
   const [count, setCount] = useState(0)
@@ -37,7 +38,7 @@ export function ChatUnreadBadge() {
     return () => { cancelado = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Realtime: recalcula quando chega nova mensagem ou leitura é atualizada
+  // Realtime + evento local após marcar como lida
   useEffect(() => {
     if (!meId) return
     const channel = supabase
@@ -46,7 +47,6 @@ export function ChatUnreadBadge() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'chat_messages' },
         (payload) => {
-          // Só recalcula se não foi o próprio usuário quem enviou
           if (payload.new?.sender_id !== meIdRef.current) {
             recarregar()
           }
@@ -55,11 +55,24 @@ export function ChatUnreadBadge() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'chat_reads' },
-        recarregar
+        (payload) => {
+          const row = payload.new as { user_id?: string } | undefined
+          if (!row?.user_id || row.user_id === meIdRef.current) {
+            recarregar()
+          }
+        }
       )
       .subscribe()
 
-    return () => { supabase.removeChannel(channel) }
+    function onLocalRefresh() {
+      void recarregar()
+    }
+    window.addEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
+
+    return () => {
+      supabase.removeChannel(channel)
+      window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
+    }
   }, [meId, recarregar]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (count === 0) return null

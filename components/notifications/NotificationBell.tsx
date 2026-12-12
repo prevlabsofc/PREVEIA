@@ -27,6 +27,7 @@ import {
   type NotificationRow,
 } from '@/lib/notifications'
 import { CHAT_ACTIVE_EVENT, obterConversaAtivaAtual } from '@/lib/chat-presence'
+import { CHAT_UNREAD_REFRESH_EVENT } from '@/lib/chat-unread-events'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { iniciaisNome } from '@/lib/nome-exibicao'
@@ -202,7 +203,13 @@ export function NotificationBell({
 
   useEffect(() => {
     void fetchUnread()
-  }, [fetchUnread])
+    function onChatRead() {
+      void fetchUnread()
+      if (open) void loadList({ reset: true })
+    }
+    window.addEventListener(CHAT_UNREAD_REFRESH_EVENT, onChatRead)
+    return () => window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onChatRead)
+  }, [fetchUnread, open, loadList])
 
   useEffect(() => {
     if (open) void loadList({ reset: true })

@@ -5,6 +5,7 @@ import { useState, type CSSProperties } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Check, Loader2, Plus, Trash2 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { RoleColorLegend } from '@/components/avatar/RoleColorLegend'
 import {
   PERMISSAO_KEYS,
   PERMISSOES,
@@ -12,6 +13,7 @@ import {
   type OfficeRoleRow,
   type PermissaoKey,
 } from '@/lib/permissions/can'
+import { COR_CARGO_DONO } from '@/lib/role-color'
 
 type Props = {
   supabase: SupabaseClient
@@ -144,7 +146,13 @@ export function CargosPermissoesTab({
         </h2>
         <p className="text-xs mb-4" style={{ color: muted }}>
           Nome e cor editáveis. O cargo do dono pode ser renomeado, mas não perde permissões nem pode ser apagado.
+          A bolinha no avatar usa estas cores (dono do escritório permanece dourado {COR_CARGO_DONO}).
         </p>
+        <RoleColorLegend
+          className="mb-4"
+          isLight={isLight}
+          roles={roles.map((r) => ({ id: r.id, nome: r.nome, cor: r.cor }))}
+        />
         <div className="space-y-3">
           {roles.map((role) => (
             <div

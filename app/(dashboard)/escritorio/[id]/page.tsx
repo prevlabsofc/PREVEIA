@@ -1,9 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
-import { Loader2 } from 'lucide-react'
+import { Building2, Loader2, Upload } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import {
   EquipeTab,
@@ -77,6 +77,8 @@ export default function EscritorioUnidadePage() {
     nome: '',
     cnpj: '',
     oab_sociedade: '',
+    logo_url: '',
+    descricao_curta: '',
     cep: '',
     logradouro: '',
     numero: '',
@@ -91,6 +93,8 @@ export default function EscritorioUnidadePage() {
     herda_modelos_matriz: true,
     herda_checklists_matriz: true,
   })
+  const [logoUploading, setLogoUploading] = useState(false)
+  const logoInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -133,6 +137,8 @@ export default function EscritorioUnidadePage() {
         nome: o.nome || '',
         cnpj: o.cnpj ? mascaraCNPJ(o.cnpj) : '',
         oab_sociedade: o.oab_sociedade || '',
+        logo_url: logoEscritorioUsuario(o.logo_url) || '',
+        descricao_curta: String(o.descricao_curta || '').slice(0, 60),
         cep: o.cep ? mascaraCEP(o.cep) : '',
         logradouro: o.logradouro || '',
         numero: o.numero || '',
@@ -173,14 +179,7 @@ export default function EscritorioUnidadePage() {
         ),
       )
 
-      const { data: memMatriz } = await supabase
-        .from('office_members')
-        .select('role')
-        .eq('office_id', matrizId)
-        .eq('lawyer_id', user.id)
-        .maybeSingle()
-      const donoGrupo =
-        ((mz as Office)?.owner_id === user.id) || memMatriz?.role === 'dono'
+      const donoGrupo = (mz as Office)?.owner_id === user.id
       setPodeGerenciarGrupo(donoGrupo)
       if (donoGrupo) setPodeEditar(true)
 
@@ -216,23 +215,28 @@ export default function EscritorioUnidadePage() {
       if (lawyerIds.length > 0) {
         const { data: lawyers } = await supabase
           .from('lawyers')
-          .select('id, name, email, oab_number, oab_uf')
+          .select('id, name, email, oab_number, oab_uf, selfie_url')
           .in('id', lawyerIds)
         const byId = new Map((lawyers || []).map((l) => [l.id, l]))
         for (const m of memRows || []) {
           const l = byId.get(m.lawyer_id)
           const role = m.role_id ? rolesById.get(m.role_id) : undefined
-          const isDonoMem = m.role === 'dono' || m.lawyer_id === o.owner_id
+          const isDonoMem = m.lawyer_id === o.owner_id
           memberList.push({
             lawyer_id: m.lawyer_id,
             role: isDonoMem ? 'dono' : 'advogado',
             role_id: m.role_id || null,
             role_nome: isDonoMem
-              ? role?.nome || 'CEO / Dono'
+              ? 'CEO / Dono'
               : m.role === 'gestor'
                 ? 'Gestor'
-                : role?.nome || 'Advogado',
-            role_cor: role?.cor || null,
+                : role?.nome &&
+                    role.nome.toLowerCase() !== 'ceo / dono' &&
+                    role.nome.toLowerCase() !== 'dono'
+                  ? role.nome
+                  : 'Advogado',
+            role_cor: isDonoMem ? '#D9A21B' : role?.cor || null,
+            selfie_url: (l as { selfie_url?: string | null } | undefined)?.selfie_url || null,
             name: nomeExibicao({
               display_name: m.display_name,
               name: l?.name,
@@ -368,6 +372,8 @@ export default function EscritorioUnidadePage() {
           nome: form.nome,
           cnpj: form.cnpj,
           oab_sociedade: form.oab_sociedade,
+          logo_url: form.logo_url || null,
+          descricao_curta: form.descricao_curta.trim().slice(0, 60) || null,
           cep: form.cep,
           logradouro: form.logradouro,
           numero: form.numero,
@@ -387,6 +393,10 @@ export default function EscritorioUnidadePage() {
         return
       }
       showToast('Dados salvos', 'ok')
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
+      }
+      void officeScope?.refreshOffices()
       void load()
     } finally {
       setSaving(false)
@@ -613,6 +623,79 @@ export default function EscritorioUnidadePage() {
 
       {tab === 'dados' && (
         <div className="rounded-2xl p-4 space-y-3" style={{ background: cardBg, border }}>
+          <div className="flex items-center gap-4 mb-2">
+            <div
+              className="w-14 h-14 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0"
+              style={{ background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)', border }}
+            >
+              {form.logo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={form.logo_url} alt="" className="w-full h-full object-contain" />
+              ) : (
+                <Building2 size={22} color="#D4AF37" />
+              )}
+            </div>
+            {podeEditar && (
+              <div>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file || !office) return
+                    setLogoUploading(true)
+                    try {
+                      const ext = file.name.split('.').pop() || 'png'
+                      const path = `offices/${office.id}/${Date.now()}.${ext}`
+                      const { error } = await supabase.storage
+                        .from('logos')
+                        .upload(path, file, { upsert: true })
+                      if (error) {
+                        showToast(error.message || 'Falha no upload', 'erro')
+                        return
+                      }
+                      const { data: pub } = supabase.storage.from('logos').getPublicUrl(path)
+                      setForm((f) => ({ ...f, logo_url: pub.publicUrl }))
+                    } finally {
+                      setLogoUploading(false)
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => logoInputRef.current?.click()}
+                  disabled={logoUploading}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold"
+                  style={{ border, color: '#D4AF37' }}
+                >
+                  {logoUploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                  Enviar logo
+                </button>
+              </div>
+            )}
+          </div>
+          <label className="block space-y-1">
+            <span className="text-xs" style={{ color: muted }}>
+              Descrição curta do escritório
+            </span>
+            <input
+              className={inputCls}
+              style={inputStyle}
+              disabled={!podeEditar}
+              maxLength={60}
+              value={form.descricao_curta}
+              placeholder="Ex.: Previdenciário · Lago da Pedra/MA"
+              onChange={(e) =>
+                setForm((f) => ({ ...f, descricao_curta: e.target.value.slice(0, 60) }))
+              }
+            />
+            <span className="text-[10px]" style={{ color: muted }}>
+              Opcional · até 60 caracteres · {form.descricao_curta.length}/60
+            </span>
+          </label>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {(
               [

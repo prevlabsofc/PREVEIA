@@ -11,6 +11,8 @@ export type PageHeaderSecondaryAction = {
   onClick: () => void
   icon?: ReactNode
   disabled?: boolean
+  /** Atributo estável para o tour guiado. */
+  tour?: string
 }
 
 type Props = {
@@ -115,6 +117,7 @@ export function PageHeader({
                     key={a.id}
                     type="button"
                     role="menuitem"
+                    data-tour={a.tour}
                     disabled={a.disabled}
                     onClick={() => {
                       setMenuOpen(false)
@@ -139,6 +142,7 @@ export function PageHeader({
               <button
                 key={a.id}
                 type="button"
+                data-tour={a.tour}
                 disabled={a.disabled}
                 onClick={a.onClick}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:bg-white/5 disabled:opacity-50"
