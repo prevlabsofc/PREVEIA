@@ -8,6 +8,10 @@ import { createBrowserClient } from '@supabase/ssr'
 import { Eye, Loader2 } from 'lucide-react'
 import { ModalDadosExportacao } from '@/components/peticao/ModalDadosExportacao'
 import { ModalVisualizarPeticao } from '@/components/peticao/ModalVisualizarPeticao'
+import { useProfile } from '@/components/providers/ProfileProvider'
+import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
+import { readLogoAlign } from '@/lib/documento-logo-prefs'
+import type { Database } from '@/lib/supabase/database.types'
 import {
   type DadosAdvogadoPeticao,
   type EstiloPeticao,
@@ -34,12 +38,14 @@ import {
   textoRodapeSm,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
-import type { Database } from '@/lib/supabase/database.types'
-
-const supabase = createBrowserClient<Database>(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
+import {
+  downloadBloqueadoPorRevisao,
+  downloadLiberado,
+  MSG_REVISAO_ANDAMENTO,
+  MSG_REVISAO_ERRO,
+  revisaoComErro,
+  type RevisaoStatus,
+} from '@/lib/documento-revisao'
 
 type Props = {
   text: string
@@ -57,6 +63,15 @@ type Props = {
    * e só permite download a partir dali — sem baixar direto ao clicar.
    */
   previewFirst?: boolean
+  /** ID em `documents` — enviado à API DOCX para checagem 409 no servidor. */
+  documentId?: string | null
+  /** Status de revisão; bloqueia UI até `revisado`. */
+  revisaoStatus?: RevisaoStatus | null
+  /** Callback do botão "Tentar de novo" quando status = erro. */
+  onTentarDeNovo?: () => void
+  /** Rótulos opcionais (ex.: chat: "Baixar PDF" / "Baixar .docx"). */
+  labelPdf?: string
+  labelDocx?: string
 }
 
 function asAdv(raw: Record<string, unknown> | DadosAdvogadoPeticao): DadosAdvogadoPeticao {
@@ -77,6 +92,8 @@ function asAdv(raw: Record<string, unknown> | DadosAdvogadoPeticao): DadosAdvoga
     cor_peticao: String(r.cor_peticao || '#1d4ed8'),
     estilo_peticao: String(r.estilo_peticao || 'moderno'),
     endereco_citacao_inss: String(r.endereco_citacao_inss || ''),
+    logo_align: r.logo_align === 'center' ? 'center' : 'left',
+    incluir_logo: r.incluir_logo === false ? false : true,
   }
 }
 
@@ -562,7 +579,15 @@ export function DownloadButtons({
   pedirConfirmacaoDados = true,
   agentType = null,
   previewFirst = false,
+  documentId = null,
+  revisaoStatus = null,
+  onTentarDeNovo,
+  labelPdf = '⬇ PDF',
+  labelDocx = 'Baixar em Word (.docx)',
 }: Props) {
+  const { lawyer } = useProfile()
+  const officeScope = useOfficeScopeOptional()
+  const currentOffice = officeScope?.currentOffice
   const [generating, setGenerating] = useState(false)
   const [baixando, setBaixando] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -575,7 +600,13 @@ export function DownloadButtons({
   const [estiloBase, setEstiloBase] = useState<EstiloPeticao>('moderno')
   const [advPreview, setAdvPreview] = useState<DadosAdvogadoPeticao>({})
   const [estiloPreview, setEstiloPreview] = useState<EstiloPeticao>('moderno')
+  /** Por documento: omitir logo sem reservar espaço. */
+  const [incluirLogo, setIncluirLogo] = useState(true)
   const pdfUrlRef = useRef<string | null>(null)
+
+  const bloqueadoRevisao = downloadBloqueadoPorRevisao(revisaoStatus)
+  const erroRevisao = revisaoComErro(revisaoStatus)
+  const podeBaixar = downloadLiberado(revisaoStatus) && !erroRevisao
 
   function revokePdfUrl() {
     if (pdfUrlRef.current) {
@@ -592,14 +623,38 @@ export function DownloadButtons({
     }
   }, [])
 
+  function aplicarPrefsLogo(adv: DadosAdvogadoPeticao): DadosAdvogadoPeticao {
+    const align = readLogoAlign()
+    if (!incluirLogo) {
+      return { ...adv, logo_url: null, banner_url: null, incluir_logo: false, logo_align: align }
+    }
+    return { ...adv, incluir_logo: true, logo_align: align }
+  }
+
   async function carregarAdvogado(): Promise<DadosAdvogadoPeticao> {
-    if (advOverride) return asAdv(advOverride)
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) return {}
-    const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
-    return asAdv((data || {}) as Record<string, unknown>)
+    if (advOverride) return aplicarPrefsLogo(asAdv(advOverride))
+    // Equipe: offices.logo_url; autônomo: lawyers.logo_url (fallback cruzado).
+    const officeLogo = currentOffice?.logo_url || null
+    const lawyerLogo = lawyer?.logo_url || null
+    const logoUrl = officeLogo || lawyerLogo || null
+    const base = asAdv({
+      name: lawyer?.name || '',
+      office_name: currentOffice?.nome || lawyer?.office_name || '',
+      oab_number: lawyer?.oab_number || '',
+      oab_uf: lawyer?.oab_uf || '',
+      email: lawyer?.email || currentOffice?.email_comercial || '',
+      whatsapp: lawyer?.whatsapp || lawyer?.phone || '',
+      phone: lawyer?.phone || '',
+      cidade: lawyer?.cidade || currentOffice?.cidade || '',
+      estado: lawyer?.estado || currentOffice?.uf || '',
+      logo_url: logoUrl,
+      banner_url: lawyer?.banner_url || null,
+      signature_url: lawyer?.signature_url || null,
+      cor_peticao: lawyer?.cor_peticao || '#1d4ed8',
+      estilo_peticao: (lawyer as { estilo_peticao?: string } | null)?.estilo_peticao || 'moderno',
+      endereco_citacao_inss: lawyer?.endereco_citacao_inss || '',
+    })
+    return aplicarPrefsLogo(base)
   }
 
   async function abrirPreview(advogado: DadosAdvogadoPeticao, estilo: EstiloPeticao) {
@@ -629,6 +684,7 @@ export function DownloadButtons({
   }
 
   async function iniciarFluxoPdf() {
+    if (!podeBaixar) return
     const advogado = await carregarAdvogado()
     const estilo = normalizarEstiloPeticao(estiloOverride ?? advogado.estilo_peticao)
     setAdvBase(advogado)
@@ -649,34 +705,35 @@ export function DownloadButtons({
     estilo: EstiloPeticao,
     salvarNoPerfil: boolean,
   ) {
-    if (salvarNoPerfil) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (user) {
-        // estilo_peticao só após migration — não gravar em lawyers ainda
-        await supabase
-          .from('lawyers')
-          .update({
-            name: dados.name,
-            office_name: dados.office_name,
-            oab_number: dados.oab_number,
-            oab_uf: dados.oab_uf,
-            email: dados.email,
-            phone: dados.phone || dados.whatsapp,
-            whatsapp: dados.whatsapp || dados.phone,
-            cidade: dados.cidade,
-            estado: dados.estado,
-          })
-          .eq('id', user.id)
-      }
+    if (salvarNoPerfil && lawyer?.id) {
+      // Persistência pontual do modal de exportação (não é fetch de perfil).
+      const supabase = createBrowserClient<Database>(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      )
+      // estilo_peticao só após migration — não gravar em lawyers ainda
+      await supabase
+        .from('lawyers')
+        .update({
+          name: dados.name,
+          office_name: dados.office_name,
+          oab_number: dados.oab_number,
+          oab_uf: dados.oab_uf,
+          email: dados.email,
+          phone: dados.phone || dados.whatsapp,
+          whatsapp: dados.whatsapp || dados.phone,
+          cidade: dados.cidade,
+          estado: dados.estado,
+        })
+        .eq('id', lawyer.id)
     }
+    const comPrefs = aplicarPrefsLogo(dados)
     setModalOpen(false)
     if (previewFirst) {
-      await abrirPreview(dados, estilo)
+      await abrirPreview(comPrefs, estilo)
       return
     }
-    await baixarPdfDireto(dados, estilo)
+    await baixarPdfDireto(comPrefs, estilo)
   }
 
   async function baixarPdfDireto(advogado: DadosAdvogadoPeticao, estilo: EstiloPeticao) {
@@ -708,10 +765,13 @@ export function DownloadButtons({
   }
 
   async function baixarDOCX(advogadoArg?: DadosAdvogadoPeticao, estiloArg?: EstiloPeticao) {
+    if (!podeBaixar) return
     setBaixando(true)
     setDocxErro(null)
     try {
-      const advogado = advogadoArg || (await carregarAdvogado())
+      const advogado = await prepararAdvComLogo(
+        aplicarPrefsLogo(advogadoArg || (await carregarAdvogado())),
+      )
       const estilo = normalizarEstiloPeticao(
         estiloArg ?? estiloOverride ?? advogado.estilo_peticao,
       )
@@ -732,6 +792,9 @@ export function DownloadButtons({
           estilo,
           agentType,
           fileName,
+          logo_align: advogado.logo_align || readLogoAlign(),
+          incluir_logo: advogado.incluir_logo !== false,
+          ...(documentId ? { documentId } : {}),
           ...(timelinePng || {}),
         }),
       })
@@ -771,8 +834,56 @@ export function DownloadButtons({
     revokePdfUrl()
   }
 
+  if (erroRevisao) {
+    return (
+      <div className="flex flex-col gap-1.5 w-full">
+        <p className="text-[11px]" style={{ color: '#EF4444' }} role="alert">
+          {MSG_REVISAO_ERRO}
+        </p>
+        {onTentarDeNovo ? (
+          <button
+            type="button"
+            onClick={onTentarDeNovo}
+            className="px-3 py-1.5 rounded-lg text-xs font-medium self-start"
+            style={{ border: '1px solid rgba(212,175,55,0.4)', color: '#D4AF37' }}
+          >
+            Tentar de novo
+          </button>
+        ) : null}
+      </div>
+    )
+  }
+
+  if (bloqueadoRevisao) {
+    return (
+      <button
+        type="button"
+        disabled
+        className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 opacity-70 cursor-not-allowed"
+        style={{ border: '1px solid rgba(212,175,55,0.25)', color: '#A89040' }}
+        title={MSG_REVISAO_ANDAMENTO}
+      >
+        <Loader2 size={12} className="animate-spin" />
+        {MSG_REVISAO_ANDAMENTO}
+      </button>
+    )
+  }
+
   return (
     <>
+      <label
+        className="inline-flex items-center gap-1.5 text-[11px] mr-2 cursor-pointer select-none"
+        style={{ color: '#888' }}
+        title="Incluir a logo do escritório/advogado neste documento"
+      >
+        <input
+          type="checkbox"
+          checked={incluirLogo}
+          onChange={(e) => setIncluirLogo(e.target.checked)}
+          className="rounded border-gray-500"
+        />
+        Incluir logo
+      </label>
       {previewFirst ? (
         <button
           type="button"
@@ -797,7 +908,7 @@ export function DownloadButtons({
             className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 flex items-center gap-1.5"
             style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
           >
-            {generating ? <Loader2 size={12} className="animate-spin" /> : null} ⬇ PDF
+            {generating ? <Loader2 size={12} className="animate-spin" /> : null} {labelPdf}
           </button>
           <button
             type="button"
@@ -806,7 +917,7 @@ export function DownloadButtons({
             className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5"
             style={{ border: '1px solid rgba(59,130,246,0.3)', color: '#3B82F6' }}
           >
-            {baixando ? <Loader2 size={12} className="animate-spin" /> : null} Baixar em Word (.docx)
+            {baixando ? <Loader2 size={12} className="animate-spin" /> : null} {labelDocx}
           </button>
         </>
       )}

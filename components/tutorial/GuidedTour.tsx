@@ -203,9 +203,13 @@ export function GuidedTour({
   const openRef = useRef(open)
   const stepRef = useRef(step)
   const cardSizeRef = useRef(cardSize)
+  const onStepChangeRef = useRef(onStepChange)
+  const onFinishRef = useRef(onFinish)
   openRef.current = open
   stepRef.current = step
   cardSizeRef.current = cardSize
+  onStepChangeRef.current = onStepChange
+  onFinishRef.current = onFinish
   const wasOpen = useRef(false)
 
   useEffect(() => {
@@ -237,9 +241,9 @@ export function GuidedTour({
 
   useEffect(() => {
     if (!open || !step) return
-    onStepChange?.(stepIndex)
-    // step?.id: evita re-disparo quando a referência do objeto step muda sem mudar o passo
-  }, [open, stepIndex, step?.id, onStepChange])
+    // Ref: identidade do callback NÃO re-dispara (evitava loop tutorial_passo).
+    onStepChangeRef.current?.(stepIndex)
+  }, [open, stepIndex, step?.id])
 
   const sameRect = (a: Rect | null, b: Rect | null) => {
     if (a === b) return true
@@ -374,13 +378,10 @@ export function GuidedTour({
     }
   }, [open])
 
-  const finish = useCallback(
-    (skipped: boolean) => {
-      skipGuard.current = true
-      onFinish({ skipped, lastIndex: stepIndex })
-    },
-    [onFinish, stepIndex],
-  )
+  const finish = useCallback((skipped: boolean) => {
+    skipGuard.current = true
+    onFinishRef.current({ skipped, lastIndex: stepIndex })
+  }, [stepIndex])
 
   const goNext = useCallback(() => {
     if (isLast) finish(false)

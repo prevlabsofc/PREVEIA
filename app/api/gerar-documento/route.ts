@@ -19,7 +19,7 @@ import {
   gerarPeticaoSmRural,
   gerarTituloPeticaoHaiku,
   montarSystemComCache,
-  MODELO_PRINCIPAL,
+  MODELO_PETICAO,
   type GeracaoTiming,
 } from '@/lib/gerar-documento-claude'
 import { formatarSubsecaoUf, buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
@@ -1161,7 +1161,7 @@ ${JSON.stringify(formComSexo ?? {})}`
                 geracaoModo === 'hibrida'
                   ? 'peticao_hibrida'
                   : acaoIaPorAgentType(agentType),
-              modelo: MODELO_PRINCIPAL,
+              modelo: MODELO_PETICAO,
               inputTokens: iaTiming.inputTokens,
               outputTokens: iaTiming.outputTokens,
               cacheCreationTokens: iaTiming.cacheCreationTokens,

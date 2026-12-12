@@ -22,6 +22,11 @@ import {
   type PreferenciasMemoria,
   type TipoMemoria,
 } from '@/lib/ia/memoria'
+import { checarLimiteMemoriaAntesDeCriar } from '@/lib/armazenamento/memoria-limite'
+import {
+  HREF_COMPRAR_ESPACO,
+  HREF_GERENCIAR_ARMAZENAMENTO,
+} from '@/lib/armazenamento/tipos'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -299,6 +304,24 @@ export async function POST(req: Request) {
       return Response.json({ error: 'conteudo obrigatório' }, { status: 400 })
     }
 
+    const limiteMem = await checarLimiteMemoriaAntesDeCriar(
+      sessao.supabase,
+      sessao.user.id,
+    )
+    if (!limiteMem.ok) {
+      return Response.json(
+        {
+          error: limiteMem.message,
+          codigo: limiteMem.codigo,
+          usados: limiteMem.usados,
+          limite: limiteMem.limite,
+          hrefGerenciar: HREF_GERENCIAR_ARMAZENAMENTO,
+          hrefComprar: HREF_COMPRAR_ESPACO,
+        },
+        { status: 403 },
+      )
+    }
+
     const { data, error } = await upsertItemMemoria(sessao.supabase, {
       lawyer_id: sessao.user.id,
       office_id: acesso.officeId,
@@ -314,6 +337,12 @@ export async function POST(req: Request) {
       item: data
         ? { ...data, rotulo: descricaoSimplesItem(data), proprio: true }
         : null,
+      memoria: {
+        usados: limiteMem.usados + 1,
+        limite: limiteMem.limite,
+        aviso80: limiteMem.aviso80,
+        aviso95: limiteMem.aviso95,
+      },
     })
   } catch (e) {
     return Response.json(

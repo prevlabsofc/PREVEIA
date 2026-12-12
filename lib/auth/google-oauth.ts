@@ -105,7 +105,7 @@ export async function linkGoogleAccount(supabase: SupabaseClient) {
 export async function ensureLawyerProfileForOAuth(
   supabase: SupabaseClient,
   user: User,
-): Promise<{ created: boolean; lawyer: Record<string, any> | null }> {
+): Promise<{ created: boolean; lawyer: Record<string, unknown> | null }> {
   const { data: existing, error: fetchErr } = await fetchOwnLawyerProfile(supabase, user)
 
   if (existing) {
@@ -138,7 +138,7 @@ export async function ensureLawyerProfileForOAuth(
   }
 
   // Nunca cria OAuth como super admin; tenta gravar a flag boolean se a coluna existir.
-  let inserted: Record<string, any> | null = null
+  let inserted: Record<string, unknown> | null = null
   let error: { message: string; code?: string } | null = null
 
   {
@@ -178,9 +178,9 @@ export async function ensureLawyerProfileForOAuth(
     const { officeId, error: officeErr } = await criarEscritorioParaDono(
       supabase,
       {
-        id: inserted.id,
-        name: inserted.name,
-        email: inserted.email,
+        id: String(inserted.id),
+        name: typeof inserted.name === 'string' ? inserted.name : null,
+        email: typeof inserted.email === 'string' ? inserted.email : null,
       },
       {
         tipo_atuacao: 'autonomo',

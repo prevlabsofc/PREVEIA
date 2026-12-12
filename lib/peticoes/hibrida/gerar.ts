@@ -3,7 +3,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
-import { MODELO_PRINCIPAL } from '@/lib/ia/models'
+import { MODELO_PETICAO } from '@/lib/ia/modelos'
 import { blocoCacheavel, headersCacheEstendido } from '@/lib/ia/cache'
 import {
   montarPeticaoHibrida,
@@ -62,7 +62,7 @@ export async function gerarPeticaoHibridaSmRural(
   const t0 = Date.now()
   const stream = anthropic.messages.stream(
     {
-      model: MODELO_PRINCIPAL,
+      model: MODELO_PETICAO,
       max_tokens: 8000,
       system: [blocoCacheavel(SYSTEM_HIBRIDA)],
       messages: [

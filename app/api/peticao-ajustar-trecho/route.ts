@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { MODELO_PRINCIPAL } from '@/lib/ia/models'
+import { MODELO_PETICAO } from '@/lib/ia/modelos'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 import {
   checarEConsumirCota,
@@ -55,17 +56,18 @@ export async function POST(req: Request) {
     }
 
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const res = await anthropic.messages.create({
-      model: MODELO_PRINCIPAL,
-      max_tokens: LIMITES_CHAMADA.maxTokensTrecho,
-      messages: [
-        {
-          role: 'user',
-          content: `Você ajusta trechos de petição previdenciária brasileira.
+    const systemFixo = `Você ajusta trechos de petição previdenciária brasileira.
 Reescreva APENAS o trecho abaixo conforme a instrução. Responda SÓ com o novo texto do trecho (sem aspas, sem explicação, sem o restante da peça).
-Preserve marcadores <<<SECAO>>> se existirem. Não invente fatos.
-
-CONTEXTO MÍNIMO (só referência):
+Preserve marcadores <<<SECAO>>> se existirem. Não invente fatos.`
+    const res = await anthropic.messages.create(
+      {
+        model: MODELO_PETICAO,
+        max_tokens: LIMITES_CHAMADA.maxTokensTrecho,
+        system: montarSystemComCache1h({ cacheable: systemFixo }),
+        messages: [
+          {
+            role: 'user',
+            content: `CONTEXTO MÍNIMO (só referência):
 ${contextoMinimo || '(não informado)'}
 
 TIPO/AGENTE: ${agentType || 'peticao'}
@@ -75,9 +77,11 @@ ${instrucao}
 
 TRECHO ATUAL:
 ${trecho.slice(0, 6000)}`,
-        },
-      ],
-    })
+          },
+        ],
+      },
+      { headers: headersCacheEstendido() },
+    )
 
     const texto = res.content
       .filter((b) => b.type === 'text')
@@ -90,7 +94,7 @@ ${trecho.slice(0, 6000)}`,
       userId: contexto.sessao.user.id,
       officeId: contexto.acesso?.officeId ?? null,
       acao: 'peticao_trecho',
-      modelo: MODELO_PRINCIPAL,
+      modelo: MODELO_PETICAO,
       ...u,
       agentType,
     })

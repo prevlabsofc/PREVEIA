@@ -5,9 +5,12 @@ import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
-  Send, Plus, Loader2, Sparkles, ArrowDown, FileText, Eye, Paperclip, Wand2,
+  Send, Plus, Loader2, ArrowDown, FileText, Eye, Paperclip, Wand2,
   SquarePen, MoreHorizontal, Mic, MicOff, Camera, Image as ImageIcon, Square, ArrowLeft,
+  FilePenLine, MessageCircle, MessageSquare, Folder, DollarSign, ListChecks,
+  Search, PanelLeftOpen, History,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
 import type { ModeloPessoal } from '@/lib/modelos-pessoais/client'
@@ -148,6 +151,22 @@ const MOBILE_SUGESTOES = [
   CHIP_GERAR_PETICAO,
 ]
 
+const HISTORICO_RECOLHIDO_KEY = 'marple:ia:historico-recolhido'
+
+function iconeAtalhoChip(chip: string): LucideIcon {
+  const t = chip.toLowerCase()
+  if (chip === CHIP_GERAR_PETICAO || t.includes('gerar petição') || t.includes('gerar peticao')) {
+    return FilePenLine
+  }
+  if (t.includes('documento') || t.includes('analisar')) return Folder
+  if (t.includes('valor') || t.includes('salário') || t.includes('salario') || t.includes('calcul')) {
+    return DollarSign
+  }
+  if (t.includes('requisito')) return ListChecks
+  if (t.includes('buscar') || t.includes('cliente')) return MessageSquare
+  return MessageCircle
+}
+
 function primeiroNomeExibicao(nome: string | null | undefined): string | null {
   const limpo = String(nome || '').trim()
   if (!limpo) return null
@@ -259,11 +278,34 @@ export default function IAPage() {
   const [mobileAttachOpen, setMobileAttachOpen] = useState(false)
   const [mobileHeaderMenu, setMobileHeaderMenu] = useState<{ x: number; y: number } | null>(null)
   const [dictando, setDictando] = useState(false)
+  const [historicoRecolhido, setHistoricoRecolhido] = useState(false)
+  const [historicoStoragePronto, setHistoricoStoragePronto] = useState(false)
+  const [focarBuscaTick, setFocarBuscaTick] = useState(0)
   const mobileInputRef = useRef<HTMLTextAreaElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const recognitionRef = useRef<{ stop: () => void } | null>(null)
   const reduceMotion = useReducedMotion()
   const { isMobile, composerSafePad } = useChatLayoutMobile()
+
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(HISTORICO_RECOLHIDO_KEY)
+      if (v === '1') setHistoricoRecolhido(true)
+    } catch { /* localStorage indisponível */ }
+    setHistoricoStoragePronto(true)
+  }, [])
+
+  useEffect(() => {
+    if (!historicoStoragePronto) return
+    try {
+      localStorage.setItem(HISTORICO_RECOLHIDO_KEY, historicoRecolhido ? '1' : '0')
+    } catch { /* ignora */ }
+  }, [historicoRecolhido, historicoStoragePronto])
+
+  function expandirHistorico(opts?: { focarBusca?: boolean }) {
+    setHistoricoRecolhido(false)
+    if (opts?.focarBusca) setFocarBuscaTick((n) => n + 1)
+  }
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
@@ -2770,24 +2812,52 @@ export default function IAPage() {
       const meta = uploaded[i]
       if (!pend || !meta) continue
 
-      const fd = new FormData()
-      fd.append('file', pend.file)
-      fd.append(
-        'pergunta',
-        textoUsuario ||
-          'Analise este arquivo no contexto jurídico previdenciário brasileiro e resuma o conteúdo relevante.',
-      )
-      const res = await fetch('/api/anexos/analisar', {
-        headers: { Authorization: `Bearer ${token}` },
-        method: 'POST',
-        body: fd,
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || `Falha ao analisar ${pend.name}`)
-
-      const trecho = String(json.resumo || json.texto || '').slice(0, 12000)
       const ehModeloDoc =
         meta.kind === 'pdf' || meta.kind === 'docx' || meta.kind === 'doc'
+
+      // Prompt A: usa resumo já salvo — não reprocessa o documento.
+      let trecho = ''
+      let usouResumoSalvo = false
+      if (meta.path) {
+        try {
+          const resSalvo = await fetch(
+            `/api/anexos/resumo?path=${encodeURIComponent(meta.path)}`,
+            { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' },
+          )
+          if (resSalvo.ok) {
+            const salvo = (await resSalvo.json()) as {
+              encontrado?: boolean
+              contexto?: string
+              resumo_texto?: string
+            }
+            if (salvo.encontrado && (salvo.contexto || salvo.resumo_texto)) {
+              trecho = String(salvo.contexto || salvo.resumo_texto).slice(0, 12000)
+              usouResumoSalvo = true
+            }
+          }
+        } catch {
+          /* fallback para analisar */
+        }
+      }
+
+      let json: Record<string, unknown> = {}
+      if (!usouResumoSalvo) {
+        const fd = new FormData()
+        fd.append('file', pend.file)
+        fd.append(
+          'pergunta',
+          textoUsuario ||
+            'Analise este arquivo no contexto jurídico previdenciário brasileiro e resuma o conteúdo relevante.',
+        )
+        const res = await fetch('/api/anexos/analisar', {
+          headers: { Authorization: `Bearer ${token}` },
+          method: 'POST',
+          body: fd,
+        })
+        json = (await res.json()) as Record<string, unknown>
+        if (!res.ok) throw new Error(String(json.error || `Falha ao analisar ${pend.name}`))
+        trecho = String(json.resumo || json.texto || '').slice(0, 12000)
+      }
 
       if (querClonarModelo && ehModeloDoc) {
         partesConteudo.push(
@@ -2804,7 +2874,12 @@ export default function IAPage() {
 
       partesConteudo.push(`--- Anexo: ${pend.name} ---\n${trecho}`)
 
-      if (json.pareceListaClientes && Array.isArray(json.clientes) && json.clientes.length > 0) {
+      if (
+        !usouResumoSalvo &&
+        json.pareceListaClientes &&
+        Array.isArray(json.clientes) &&
+        json.clientes.length > 0
+      ) {
         algumClienteDetectado = true
         cardsExtra.push({
           role: 'assistant',
@@ -2813,15 +2888,20 @@ export default function IAPage() {
           toolCard: {
             kind: 'importar_clientes',
             prompt: `Encontrei ${json.clientesCount} possíveis clientes. Deseja cadastrá-los no escritório atual?`,
-            clientesCount: json.clientesCount,
+            clientesCount: Number(json.clientesCount) || 0,
             fileName: pend.name,
-            headers: json.headers || [],
-            mapping: json.mapping || {},
-            linhas: json.clientes,
+            headers: Array.isArray(json.headers)
+              ? (json.headers as string[])
+              : [],
+            mapping:
+              json.mapping && typeof json.mapping === 'object'
+                ? (json.mapping as Record<string, string>)
+                : {},
+            linhas: Array.isArray(json.clientes) ? json.clientes : [],
             status: 'active',
           },
         })
-      } else if (ehModeloDoc && !algumClienteDetectado) {
+      } else if (ehModeloDoc && !algumClienteDetectado && !usouResumoSalvo) {
         const fdPeca = new FormData()
         fdPeca.append('file', pend.file)
         fdPeca.append('nomeArquivo', pend.name)
@@ -2887,39 +2967,111 @@ export default function IAPage() {
       contentClassName="flex flex-row gap-4 min-h-0 max-md:gap-0"
     >
       <MiniTourOnMount id="ia" enabled={!loadingConversas} />
-      {/* ESQUERDA ~300px — só desktop */}
+      {/* ESQUERDA — desktop; recolhível estilo ChatGPT */}
       <div
-        className="hidden md:flex w-[300px] flex-shrink-0 flex-col min-h-0"
+        className="hidden md:flex flex-shrink-0 flex-col min-h-0 overflow-hidden"
         data-tour="ia-sidebar"
+        style={{
+          width: historicoRecolhido ? 52 : 300,
+          transition: reduceMotion ? undefined : 'width 200ms ease',
+        }}
       >
-        <div className="flex items-center gap-2 mb-2 flex-shrink-0">
-          <BackButton iconOnly />
-          <button
-            type="button"
-            onClick={() => void novaConversa()}
-            title={`Nova conversa · ${shortcutNovaConversaIa()} · ${shortcutNovaConversaIaAlt()}`}
-            className="btn-gold flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm"
+        {historicoRecolhido ? (
+          <div
+            className="flex flex-col items-center gap-2 py-2 px-1 h-full rounded-2xl"
+            style={{
+              background: isLight ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.03)',
+              border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.08)',
+            }}
           >
-            <Plus size={16} /> Nova conversa
-          </button>
-        </div>
-        <GlassCard
-          intensity={0.2}
-          style={{ padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
-          contentClassName="flex flex-1 flex-col min-h-0 p-3 overflow-y-auto"
-        >
-          <HistoricoConversas
-            conversas={conversas}
-            clientes={clientes}
-            activeId={activeId}
-            loading={loadingConversas}
-            isLight={isLight}
-            onSelecionar={setActiveId}
-            onExcluir={apagarConversa}
-            onAtualizar={atualizarConversa}
-            onRenomearPasta={renomearPasta}
-          />
-        </GlassCard>
+            <BackButton iconOnly />
+            <button
+              type="button"
+              aria-label="Nova conversa"
+              title={`Nova conversa · ${shortcutNovaConversaIa()}`}
+              onClick={() => void novaConversa()}
+              className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors"
+              style={{
+                background: 'rgba(212,175,55,0.16)',
+                border: '1px solid rgba(212,175,55,0.4)',
+                color: '#D4AF37',
+              }}
+            >
+              <Plus size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Buscar no histórico"
+              title="Buscar"
+              onClick={() => expandirHistorico({ focarBusca: true })}
+              className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+              style={{ color: isLight ? '#666' : '#999' }}
+            >
+              <Search size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Expandir histórico"
+              title="Histórico"
+              onClick={() => expandirHistorico()}
+              className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+              style={{ color: '#D4AF37' }}
+            >
+              <History size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Expandir painel"
+              title="Expandir"
+              onClick={() => expandirHistorico()}
+              className="mt-auto mb-1 w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+              style={{ color: isLight ? '#666' : '#999' }}
+            >
+              <PanelLeftOpen size={16} />
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 mb-2 flex-shrink-0">
+              <BackButton iconOnly />
+              <button
+                type="button"
+                onClick={() => void novaConversa()}
+                title={`Nova conversa · ${shortcutNovaConversaIa()} · ${shortcutNovaConversaIaAlt()}`}
+                className="btn-gold flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm"
+              >
+                <Plus size={16} /> Nova conversa
+              </button>
+            </div>
+            <GlassCard
+              intensity={0.2}
+              style={{
+                padding: 0,
+                flex: 1,
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                transition: reduceMotion ? undefined : 'opacity 200ms ease',
+              }}
+              contentClassName="flex flex-1 flex-col min-h-0 p-3 overflow-y-auto"
+            >
+              <HistoricoConversas
+                conversas={conversas}
+                clientes={clientes}
+                activeId={activeId}
+                loading={loadingConversas}
+                isLight={isLight}
+                onSelecionar={setActiveId}
+                onExcluir={apagarConversa}
+                onAtualizar={atualizarConversa}
+                onRenomearPasta={renomearPasta}
+                onRecolher={() => setHistoricoRecolhido(true)}
+                focarBuscaTick={focarBuscaTick}
+              />
+            </GlassCard>
+          </>
+        )}
       </div>
 
       {/* CENTRO — conversa (fullscreen no mobile) */}
@@ -3020,7 +3172,14 @@ export default function IAPage() {
                     className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
                     style={{ background: 'rgba(212,175,55,0.12)', border: '1px solid rgba(212,175,55,0.25)' }}
                   >
-                    <Sparkles size={30} color="#D4AF37" />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/logo.png"
+                      alt="Marple"
+                      width={34}
+                      height={34}
+                      style={{ objectFit: 'contain', display: 'block' }}
+                    />
                   </motion.div>
                   <h2 className="text-xl font-bold mb-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
                     IA Consultora Jurídica
@@ -3038,6 +3197,7 @@ export default function IAPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {CHIPS.map(chip => {
                         const highlight = chip === CHIP_GERAR_PETICAO
+                        const IconeChip = iconeAtalhoChip(chip)
                         return (
                           <button
                             key={chip}
@@ -3059,9 +3219,7 @@ export default function IAPage() {
                                   }
                             }
                           >
-                            {highlight
-                              ? <FileText size={14} className="flex-shrink-0" color="#D4AF37" />
-                              : <Sparkles size={14} color="#D4AF37" className="flex-shrink-0" />}
+                            <IconeChip size={14} strokeWidth={1.75} className="flex-shrink-0" color="#D4AF37" />
                             <span className="truncate">{chip}</span>
                           </button>
                         )
@@ -3083,6 +3241,7 @@ export default function IAPage() {
                   <div className="w-full max-w-sm grid grid-cols-2 gap-2">
                     {MOBILE_SUGESTOES.map((chip, idx) => {
                       const highlight = chip === CHIP_GERAR_PETICAO
+                      const IconeChip = iconeAtalhoChip(chip)
                       return (
                         <motion.button
                           key={chip}
@@ -3092,7 +3251,7 @@ export default function IAPage() {
                           transition={{ duration: 0.3, delay: reduceMotion ? 0 : 0.05 * idx }}
                           onClick={() => enviar(chip)}
                           disabled={loading}
-                          className="col-span-2 sm:col-span-1 text-left text-[12px] h-11 px-3 rounded-xl disabled:opacity-50 truncate"
+                          className="col-span-2 sm:col-span-1 flex items-center gap-2 text-left text-[12px] h-11 px-3 rounded-xl disabled:opacity-50 min-w-0"
                           style={{
                             background: highlight
                               ? 'rgba(212,175,55,0.14)'
@@ -3107,7 +3266,8 @@ export default function IAPage() {
                             gridColumn: highlight ? '1 / -1' : undefined,
                           }}
                         >
-                          {chip}
+                          <IconeChip size={14} strokeWidth={1.75} className="flex-shrink-0" color="#D4AF37" />
+                          <span className="truncate">{chip}</span>
                         </motion.button>
                       )
                     })}

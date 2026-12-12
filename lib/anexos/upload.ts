@@ -6,8 +6,16 @@ import {
   type AnexoContexto,
   type AnexoMeta,
 } from '@/lib/anexos/types'
-import { comprimirImagemNoNavegador } from '@/lib/anexos/compress-image'
+import {
+  comprimirImagemNoNavegador,
+  otimizarPdfSePossivel,
+} from '@/lib/anexos/compress-image'
 import { validarArquivo } from '@/lib/anexos/validate'
+import {
+  HREF_COMPRAR_ESPACO,
+  HREF_GERENCIAR_ARMAZENAMENTO,
+  MSG_ESPACO_CHEIO,
+} from '@/lib/armazenamento/tipos'
 
 function sanitizeNome(name: string): string {
   return name
@@ -32,9 +40,72 @@ export function montarPathAnexo(opts: {
 
 export type UploadProgressCb = (pct: number) => void
 
+export class EspacoCheioError extends Error {
+  codigo = 'espaco_cheio' as const
+  hrefGerenciar = HREF_GERENCIAR_ARMAZENAMENTO
+  hrefComprar = HREF_COMPRAR_ESPACO
+  constructor(message = MSG_ESPACO_CHEIO) {
+    super(message)
+    this.name = 'EspacoCheioError'
+  }
+}
+
+async function checarEspacoNoServidor(file: File): Promise<void> {
+  const res = await fetch('/api/armazenamento/checar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: file.name,
+      size: file.size,
+      mime: file.type,
+    }),
+  })
+  const json = (await res.json().catch(() => ({}))) as {
+    ok?: boolean
+    codigo?: string
+    error?: string
+    message?: string
+  }
+  if (res.status === 404 || res.status === 501) {
+    // Rota/migration ainda não disponível: não bloqueia o upload legado.
+    return
+  }
+  if (!res.ok || json.ok === false) {
+    if (json.codigo === 'espaco_cheio') {
+      throw new EspacoCheioError(json.message || json.error || MSG_ESPACO_CHEIO)
+    }
+    throw new Error(json.message || json.error || 'Não foi possível validar o espaço.')
+  }
+}
+
+async function confirmarNoServidor(opts: {
+  path: string
+  nome: string
+  mime: string
+  size: number
+  contexto: AnexoContexto
+}): Promise<void> {
+  try {
+    await fetch('/api/armazenamento/confirmar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: opts.path,
+        nome: opts.nome,
+        mime: opts.mime,
+        size: opts.size,
+        contexto: opts.contexto,
+        bucket: BUCKET_ANEXOS,
+      }),
+    })
+  } catch {
+    // Contagem eventual — upload já concluído no Storage.
+  }
+}
+
 /**
- * Valida, comprime (imagem) e envia ao Storage.
- * Progresso aproximado (não há XHR nativo no supabase-js em todos os ambientes).
+ * Valida, comprime (imagem), checa espaço no servidor e envia ao Storage.
+ * Links sempre assinados (temporários).
  */
 export async function uploadAnexo(opts: {
   supabase: SupabaseClient
@@ -51,8 +122,13 @@ export async function uploadAnexo(opts: {
   let file = opts.file
   if (v.kind === 'image') {
     file = await comprimirImagemNoNavegador(opts.file)
+  } else if (v.kind === 'pdf') {
+    file = await otimizarPdfSePossivel(opts.file)
   }
-  opts.onProgress?.(25)
+  opts.onProgress?.(20)
+
+  await checarEspacoNoServidor(file)
+  opts.onProgress?.(30)
 
   const path = montarPathAnexo({
     officeId: opts.officeId,
@@ -70,9 +146,17 @@ export async function uploadAnexo(opts: {
   if (error) throw new Error(error.message || 'Falha no upload')
   opts.onProgress?.(85)
 
+  await confirmarNoServidor({
+    path,
+    nome: file.name,
+    mime,
+    size: file.size,
+    contexto: opts.contexto,
+  })
+
   const { data: signed } = await opts.supabase.storage
     .from(BUCKET_ANEXOS)
-    .createSignedUrl(path, 60 * 60 * 24)
+    .createSignedUrl(path, 60 * 60)
 
   opts.onProgress?.(100)
 

@@ -17,7 +17,6 @@ import {
   Moon,
   Sun,
   LogOut,
-  Sparkles,
   Settings,
   Scale,
   LifeBuoy,
@@ -65,6 +64,7 @@ import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileB
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
 import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
+import { VersionUpdateNotice } from '@/components/VersionUpdateNotice'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
@@ -612,7 +612,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       items: [
         ...filtrarPorModulos(
           [
-            { href: '/agentes', icon: Sparkles, label: 'Petição' },
+            { href: '/agentes', icon: FileText, label: 'Petição' },
             { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
             { href: '/processos', icon: Scale, label: 'Processos' },
             { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
@@ -1112,6 +1112,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       )}
 
       <AtalhosTecladoModal open={showAtalhos} isLight={isLight} onClose={() => setShowAtalhos(false)} />
+      <VersionUpdateNotice />
     </div>
     </MembroPerfilProvider>
     </PeticaoGateProvider>

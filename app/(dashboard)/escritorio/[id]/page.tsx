@@ -12,7 +12,7 @@ import {
   type InviteRow,
 } from '@/components/institucional/EquipeTab'
 import { FilialModal, type MembroOpcao } from '@/components/escritorio/FilialModal'
-import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
+import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import {
   logoEscritorioUsuario,
   mascaraCNPJ,

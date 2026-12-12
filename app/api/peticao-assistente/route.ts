@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { MODELO_AUX } from '@/lib/ia/modelos'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
+import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 import {
   checarEConsumirCota,
   respostaCotaEsgotada,
@@ -96,11 +98,22 @@ ${mensagem}`
     }
     messages.push({ role: 'user', content: userContent })
 
-    const result = await anthropic.messages.create({
-      model: MODELO_RAPIDO,
-      max_tokens: LIMITES_CHAMADA.maxTokensTrecho,
-      system: SYSTEM,
-      messages,
+    const result = await anthropic.messages.create(
+      {
+        model: MODELO_AUX,
+        max_tokens: LIMITES_CHAMADA.maxTokensTrecho,
+        system: montarSystemComCache1h({ cacheable: SYSTEM }),
+        messages,
+      },
+      { headers: headersCacheEstendido() },
+    )
+
+    void registrarIaUsage({
+      userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
+      acao: 'assistente_peticao',
+      modelo: MODELO_AUX,
+      ...usageDeRespostaAnthropic(result.usage),
     })
 
     const raw = result.content

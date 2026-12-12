@@ -20,10 +20,33 @@ export type LimitesPlano = {
   mensagens: number
   /** Análises de anexo por mês. */
   anexos: number
-  /** Tamanho máximo de anexo em bytes. */
+  /** Tamanho máximo de anexo em bytes (teto geral; preferir pdfMaxBytes / imagemMaxBytes). */
   anexoMaxBytes: number
   /** Contratos/procurações personalizados COM IA por mês. */
   contratosIa: number
+  /**
+   * Espaço total de arquivos (PDF, imagens, docs gerados).
+   * Contagem contínua (não zera no mês). null = sem teto.
+   */
+  espacoBytes: number
+  /**
+   * Itens na memória da IA. null = alto (sem teto prático na UI).
+   * Ajustável: só trocar o número abaixo.
+   */
+  memoriaItens: number | null
+  /** Tamanho máximo por arquivo PDF. */
+  pdfMaxBytes: number
+  /** Quantidade de PDFs enviados por mês. null = sem teto. */
+  pdfPorMes: number | null
+  /** Tamanho máximo por imagem. */
+  imagemMaxBytes: number
+  /** Quantidade de imagens enviadas por mês. null = sem teto. */
+  imagemPorMes: number | null
+  /**
+   * Páginas processadas em leitura/OCR por mês.
+   * null = sem teto. Fonte fácil de ajustar.
+   */
+  paginasLeituraPorMes: number | null
   /** Trial: petições são lifetime; true = contagem total. */
   peticoesLifeTime: boolean
   /** Dias de trial (só trial). */
@@ -54,6 +77,59 @@ export type LimitesPlano = {
 }
 
 const MB = 1024 * 1024
+const GB = 1024 * MB
+
+/**
+ * Limites de armazenamento / anexos por tipo — valores canônicos (F1-03).
+ * Ajuste só aqui; a UI e as APIs leem via limitesDoPlano().
+ */
+export const LIMITES_ARMAZENAMENTO_REF = {
+  trial: {
+    espacoBytes: 512 * MB,
+    memoriaItens: 30,
+    pdfMaxBytes: 10 * MB,
+    pdfPorMes: 10,
+    imagemMaxBytes: 5 * MB,
+    imagemPorMes: 20,
+    paginasLeituraPorMes: 100,
+  },
+  starter: {
+    espacoBytes: 2 * GB,
+    memoriaItens: 100,
+    pdfMaxBytes: 20 * MB,
+    pdfPorMes: 50,
+    imagemMaxBytes: 8 * MB,
+    imagemPorMes: 100,
+    paginasLeituraPorMes: 500,
+  },
+  plus: {
+    espacoBytes: 10 * GB,
+    memoriaItens: 300,
+    pdfMaxBytes: 25 * MB,
+    pdfPorMes: 150,
+    imagemMaxBytes: 10 * MB,
+    imagemPorMes: 300,
+    paginasLeituraPorMes: 2_000,
+  },
+  premium: {
+    espacoBytes: 30 * GB,
+    memoriaItens: 1_000,
+    pdfMaxBytes: 30 * MB,
+    pdfPorMes: 400,
+    imagemMaxBytes: 12 * MB,
+    imagemPorMes: 800,
+    paginasLeituraPorMes: 8_000,
+  },
+  enterprise: {
+    espacoBytes: 100 * GB,
+    memoriaItens: null as number | null,
+    pdfMaxBytes: 50 * MB,
+    pdfPorMes: null as number | null,
+    imagemMaxBytes: 15 * MB,
+    imagemPorMes: null as number | null,
+    paginasLeituraPorMes: null as number | null,
+  },
+} as const
 
 /** Limites canônicos por plano. */
 export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
@@ -62,7 +138,8 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     peticoes: 5,
     mensagens: 50,
     anexos: 10,
-    anexoMaxBytes: 10 * MB,
+    anexoMaxBytes: LIMITES_ARMAZENAMENTO_REF.trial.pdfMaxBytes,
+    ...LIMITES_ARMAZENAMENTO_REF.trial,
     contratosIa: 3,
     peticoesLifeTime: true,
     trialDias: 7,
@@ -79,7 +156,8 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     peticoes: 30,
     mensagens: 500,
     anexos: 100,
-    anexoMaxBytes: 20 * MB,
+    anexoMaxBytes: LIMITES_ARMAZENAMENTO_REF.starter.pdfMaxBytes,
+    ...LIMITES_ARMAZENAMENTO_REF.starter,
     contratosIa: 20,
     peticoesLifeTime: false,
     trialDias: null,
@@ -96,7 +174,8 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     peticoes: 80,
     mensagens: 800,
     anexos: 300,
-    anexoMaxBytes: 20 * MB,
+    anexoMaxBytes: LIMITES_ARMAZENAMENTO_REF.plus.pdfMaxBytes,
+    ...LIMITES_ARMAZENAMENTO_REF.plus,
     contratosIa: 60,
     peticoesLifeTime: false,
     trialDias: null,
@@ -113,7 +192,8 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     peticoes: 200,
     mensagens: 2000,
     anexos: 800,
-    anexoMaxBytes: 20 * MB,
+    anexoMaxBytes: LIMITES_ARMAZENAMENTO_REF.premium.pdfMaxBytes,
+    ...LIMITES_ARMAZENAMENTO_REF.premium,
     contratosIa: 150,
     peticoesLifeTime: false,
     trialDias: null,
@@ -130,7 +210,8 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     peticoes: 2000,
     mensagens: 20000,
     anexos: 5000,
-    anexoMaxBytes: 20 * MB,
+    anexoMaxBytes: LIMITES_ARMAZENAMENTO_REF.enterprise.pdfMaxBytes,
+    ...LIMITES_ARMAZENAMENTO_REF.enterprise,
     contratosIa: 1000,
     peticoesLifeTime: false,
     trialDias: null,
@@ -527,6 +608,41 @@ export function formatHoraLiberacaoBr(d: Date): string {
 /** docs_limit legado alinhado à config única. */
 export function docsLimitDoPlano(plan: string | null | undefined): number {
   return limitesDoPlano(plan).peticoes
+}
+
+/** Espaço total (bytes) do plano. */
+export function espacoBytesDoPlano(plan: string | null | undefined): number {
+  return limitesDoPlano(plan).espacoBytes
+}
+
+/**
+ * Limite de itens da memória da IA.
+ * `null` = alto / sem teto prático (Enterprise).
+ */
+export function memoriaItensDoPlano(
+  plan: string | null | undefined,
+): number | null {
+  return limitesDoPlano(plan).memoriaItens
+}
+
+/** Limites de anexo por tipo (PDF / imagem / leitura). */
+export function limitesAnexoPorTipo(plan: string | null | undefined): {
+  pdfMaxBytes: number
+  pdfPorMes: number | null
+  imagemMaxBytes: number
+  imagemPorMes: number | null
+  paginasLeituraPorMes: number | null
+  anexoMaxBytes: number
+} {
+  const L = limitesDoPlano(plan)
+  return {
+    pdfMaxBytes: L.pdfMaxBytes,
+    pdfPorMes: L.pdfPorMes,
+    imagemMaxBytes: L.imagemMaxBytes,
+    imagemPorMes: L.imagemPorMes,
+    paginasLeituraPorMes: L.paginasLeituraPorMes,
+    anexoMaxBytes: L.anexoMaxBytes,
+  }
 }
 
 export function periodoAtualYm(d = new Date()): string {

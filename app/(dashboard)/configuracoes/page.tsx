@@ -1,9 +1,16 @@
-﻿'use client'
+'use client'
 import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
-import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles } from 'lucide-react'
+import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText } from 'lucide-react'
+import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
+import {
+  LOGO_MAX_H_PX,
+  readLogoAlign,
+  writeLogoAlign,
+  type LogoAlign,
+} from '@/lib/documento-logo-prefs'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ScrollPills } from '@/components/layout/ScrollPills'
@@ -27,6 +34,7 @@ import type { UserIdentity } from '@supabase/supabase-js'
 import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
 import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
 import { MemoriaIaTab } from '@/components/configuracoes/MemoriaIaTab'
+import { ArmazenamentoTab } from '@/components/configuracoes/ArmazenamentoTab'
 import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 import {
   avaliarSituacaoEquipe,
@@ -41,7 +49,7 @@ import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
 import { can } from '@/lib/permissions/can'
 import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 import { LAWYERS_COLUNAS_REAIS } from '@/lib/perfil/colunas-lawyers'
-import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
+import { useLawyerProfile } from '@/components/providers/ProfileProvider'
 import type { Database } from '@/lib/supabase/database.types'
 import type { Tables, TablesUpdate } from '@/lib/supabase/database.types'
 import { asDbPatch } from '@/lib/supabase/as-db-patch'
@@ -65,6 +73,7 @@ const UFS = UFS_BRASIL
 
 export default function ConfiguracoesPage() {
   const { refreshLawyer, patchLawyer } = useLawyerProfile()
+  const officeScope = useOfficeScopeOptional()
   const [me, setMe] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('pessoal')
@@ -89,6 +98,7 @@ export default function ConfiguracoesPage() {
   const [nomeEscritorioEquipe, setNomeEscritorioEquipe] = useState<string | null>(null)
   const [tipoAtuacao, setTipoAtuacao] = useState<TipoAtuacao>('autonomo')
   const [canEditOfficeLogo, setCanEditOfficeLogo] = useState(false)
+  const [logoAlign, setLogoAlign] = useState<LogoAlign>('left')
 
   const [isLight, setIsLight] = useState(false)
   useEffect(() => {
@@ -98,6 +108,16 @@ export default function ConfiguracoesPage() {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     return () => observer.disconnect()
   }, [])
+
+  useEffect(() => {
+    setLogoAlign(readLogoAlign())
+  }, [])
+
+  function salvarLogoAlign(next: LogoAlign) {
+    setLogoAlign(next)
+    writeLogoAlign(next)
+    showToast('Posição da logo salva', 'ok')
+  }
 
 
   useEffect(() => {
@@ -362,7 +382,9 @@ export default function ConfiguracoesPage() {
     { id: 'pessoal', label: 'Meus dados', icon: User },
     { id: 'profissional', label: 'Profissional', icon: Briefcase },
     { id: 'escritorio', label: 'Escritório', icon: Building2 },
+    { id: 'documentos', label: 'Documentos', icon: FileText },
     { id: 'ia', label: 'IA', icon: Sparkles },
+    { id: 'armazenamento', label: 'Armazenamento', icon: HardDrive },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
     { id: 'assinatura', label: 'Assinatura Digital', icon: PenTool },
     { id: 'notificacoes', label: 'Notificações', icon: Bell },
@@ -382,6 +404,20 @@ export default function ConfiguracoesPage() {
   const ehAutonomo =
     !lockedEquipe &&
     isTipoAutonomo({ tipo_atuacao: tipoAtuacao }, me?.atuo_sem_sociedade === true)
+
+  // Equipe → offices.logo_url; autônomo → lawyers.logo_url (fallback cruzado).
+  const logoPreviewUrl =
+    officeScope?.currentOffice?.logo_url ||
+    form.office_logo_url ||
+    form.logo_url ||
+    me?.logo_url ||
+    null
+  const nomePreviewDoc =
+    officeScope?.currentOffice?.nome ||
+    form.office_name ||
+    me?.office_name ||
+    me?.name ||
+    'Escritório'
 
   return (
     <PageContainer
@@ -767,7 +803,109 @@ export default function ConfiguracoesPage() {
           </div>
         )}
 
+        {tab === 'documentos' && (
+          <div className="space-y-5">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <FileText size={16} color="#D4AF37" />
+                <span className="font-bold text-sm" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                  Posição da logo nos documentos
+                </span>
+              </div>
+              <p className="text-xs mb-3" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                Define se a logo aparece à esquerda ou centralizada no cabeçalho de petições,
+                contratos, procurações e modelos (PDF e Word). Sem logo cadastrada, o documento
+                segue normal — sem espaço vazio.
+              </p>
+              <p className="text-[10px] mb-3" style={{ color: '#666' }}>
+                {/* TODO(schema): persistir em coluna dedicada quando existir; hoje usa localStorage. */}
+                Preferência salva neste navegador.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  { id: 'left' as const, titulo: 'À esquerda', desc: 'Logo à esquerda, dados à direita' },
+                  { id: 'center' as const, titulo: 'Centralizada', desc: 'Logo e dados centralizados' },
+                ]).map((op) => {
+                  const ativo = logoAlign === op.id
+                  return (
+                    <button
+                      key={op.id}
+                      type="button"
+                      onClick={() => salvarLogoAlign(op.id)}
+                      className="text-left px-4 py-3 rounded-xl transition-all"
+                      style={{
+                        background: ativo ? 'rgba(212,175,55,0.12)' : 'rgba(255,255,255,0.02)',
+                        border: ativo ? '1px solid rgba(212,175,55,0.4)' : '1px solid rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      <div className="text-sm font-bold" style={{ color: ativo ? '#D4AF37' : (isLight ? '#1E1E1E' : '#ddd') }}>
+                        {op.titulo}
+                      </div>
+                      <div className="text-[11px] mt-1" style={{ color: '#888' }}>{op.desc}</div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className={labelCls} style={{ color: '#bbb' }}>Prévia no documento</label>
+              <div
+                className="rounded-xl p-4"
+                style={{
+                  background: '#fff',
+                  border: '1px solid rgba(0,0,0,0.08)',
+                  color: '#1a1a1a',
+                  fontFamily: "'Times New Roman', Times, serif",
+                }}
+              >
+                <div
+                  className="pb-3 mb-2"
+                  style={{
+                    borderBottom: '2px solid #0A2540',
+                    display: 'flex',
+                    flexDirection: logoAlign === 'center' ? 'column' : 'row',
+                    alignItems: logoAlign === 'center' ? 'center' : 'center',
+                    justifyContent: logoAlign === 'center' ? 'center' : 'space-between',
+                    gap: 10,
+                    textAlign: logoAlign === 'center' ? 'center' : undefined,
+                  }}
+                >
+                  {logoPreviewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={String(logoPreviewUrl)}
+                      alt="Logo"
+                      style={{
+                        maxHeight: LOGO_MAX_H_PX,
+                        maxWidth: 180,
+                        width: 'auto',
+                        height: 'auto',
+                        objectFit: 'contain',
+                        display: 'block',
+                      }}
+                    />
+                  ) : null}
+                  <div style={{ textAlign: logoAlign === 'center' ? 'center' : 'right', flex: logoAlign === 'center' ? undefined : 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, textTransform: 'uppercase', color: '#0A2540' }}>
+                      {String(nomePreviewDoc)}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#555', marginTop: 2 }}>Cabeçalho do documento</div>
+                  </div>
+                </div>
+                <p style={{ fontSize: 11, color: '#666', margin: 0 }}>
+                  {logoPreviewUrl
+                    ? 'Assim a logo aparece no topo ao gerar PDF/DOCX.'
+                    : 'Cadastre a logo em Profissional (autônomo) ou Escritório (equipe) para ver a prévia.'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {tab === 'ia' && <MemoriaIaTab isLight={isLight} />}
+
+        {tab === 'armazenamento' && <ArmazenamentoTab isLight={isLight} />}
 
         {tab === 'notificacoes' && (
           <div className="space-y-5">

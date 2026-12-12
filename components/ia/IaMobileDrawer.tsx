@@ -129,7 +129,7 @@ export function IaMobileDrawer({
             initial={reduce ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reduce ? 0 : 0.2 }}
+            transition={{ duration: reduce ? 0 : 0.2, ease: 'easeInOut' }}
             onClick={onClose}
           />
           <motion.aside
@@ -147,7 +147,7 @@ export function IaMobileDrawer({
             initial={reduce ? false : { x: '-100%' }}
             animate={{ x: 0 }}
             exit={reduce ? undefined : { x: '-100%' }}
-            transition={{ duration: reduce ? 0 : 0.25, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: reduce ? 0 : 0.2, ease: 'easeInOut' }}
             drag={reduce ? false : 'x'}
             dragConstraints={{ left: -320, right: 0 }}
             dragElastic={0.08}

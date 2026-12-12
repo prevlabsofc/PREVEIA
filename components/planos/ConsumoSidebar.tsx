@@ -192,7 +192,7 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
     return (
       <>
         <Link
-          href="/assinatura"
+          href="/assinatura#meu-plano"
           title={ilimitado ? 'Uso ilimitado' : 'Consumo'}
           data-tour="consumo"
           className="mx-auto mb-2 w-8 h-8 rounded-xl flex items-center justify-center"
@@ -224,13 +224,13 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
   return (
     <>
       <Link
-        href="/assinatura"
+        href="/assinatura#meu-plano"
         data-tour="consumo"
         className="mx-3 mb-2 block transition-opacity hover:opacity-95"
         style={{
           padding: '10px 12px',
           borderRadius: 12,
-          maxHeight: 64,
+          maxHeight: 72,
           background: bg,
           border: `1px solid ${borderAlert}`,
         }}
@@ -280,6 +280,15 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
               {pet?.usado ?? '—'}/{pet?.limite ?? '—'} petições · {msg?.usado ?? '—'}/
               {msg?.limite ?? '—'} msgs
             </div>
+            {/* TODO-INTEGRACAO: barras pdfs/armazenamento no Meu plano (/assinatura#meu-plano) */}
+            {(near || isUrgent) && (
+              <div
+                className="mt-0.5 text-[10px] font-semibold truncate"
+                style={{ color: isUrgent ? '#EF4444' : '#F59E0B' }}
+              >
+                Ver Meu plano · pacote ou upgrade
+              </div>
+            )}
           </>
         )}
       </Link>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Loader2, MessageSquare, MoreHorizontal, Folder, FolderPlus, FileText, Search,
-  ListFilter, Pencil, X, Check, Pin, MessageCircle,
+  ListFilter, Pencil, X, Check, Pin, MessageCircle, PanelLeftClose,
 } from 'lucide-react'
 import { ConversaContextMenu, type ClienteRef } from './ConversaContextMenu'
 import { ScrollFade } from '@/components/ScrollFade'
@@ -52,6 +52,10 @@ interface Props {
   onExcluir: (id: string) => void
   onAtualizar: (id: string, patch: PatchConversa) => void
   onRenomearPasta: (antiga: string, nova: string) => void
+  /** Recolhe o painel de histórico (desktop). */
+  onRecolher?: () => void
+  /** Incrementa para focar o campo de busca (ex.: ao expandir via ícone Buscar). */
+  focarBuscaTick?: number
 }
 
 const SEM_PASTA = '__sem_pasta__'
@@ -70,6 +74,8 @@ function IconeTipo({ type, ativa }: { type?: ConversationType | null; ativa: boo
 export function HistoricoConversas({
   conversas, clientes, activeId, loading, isLight,
   onSelecionar, onExcluir, onAtualizar, onRenomearPasta,
+  onRecolher,
+  focarBuscaTick = 0,
 }: Props) {
   const [pastasCustom, setPastasCustom] = useState<string[]>([])
   const [storageCarregado, setStorageCarregado] = useState(false)
@@ -84,6 +90,7 @@ export function HistoricoConversas({
   const [nomePastaEditado, setNomePastaEditado] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
+  const buscaInputRef = useRef<HTMLInputElement>(null)
 
   const timerPressao = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pressaoLonga = useRef(false)
@@ -114,6 +121,11 @@ export function HistoricoConversas({
       })
     }
   }, [renomeandoId])
+
+  useEffect(() => {
+    if (!focarBuscaTick) return
+    requestAnimationFrame(() => buscaInputRef.current?.focus())
+  }, [focarBuscaTick])
 
   const pastas = useMemo(() => {
     const set = new Set<string>()
@@ -410,6 +422,18 @@ export function HistoricoConversas({
           >
             <ListFilter size={13}/>
           </button>
+          {onRecolher && (
+            <button
+              type="button"
+              aria-label="Recolher histórico"
+              title="Recolher"
+              onClick={onRecolher}
+              className="p-1 rounded-md transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+              style={{ color: '#777' }}
+            >
+              <PanelLeftClose size={13} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -422,6 +446,7 @@ export function HistoricoConversas({
       >
         <Search size={12} color={corSuave} className="flex-shrink-0"/>
         <input
+          ref={buscaInputRef}
           value={busca}
           onChange={e => setBusca(e.target.value)}
           placeholder="Buscar no histórico…"

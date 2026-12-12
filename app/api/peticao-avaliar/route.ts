@@ -2,7 +2,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { MODELO_PRINCIPAL } from '@/lib/ia/models'
+import { MODELO_PETICAO } from '@/lib/ia/modelos'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 import {
   checarEConsumirCota,
@@ -170,22 +171,26 @@ ${anexosCtx ? `RESUMO/TEXTO DE ANEXOS LIDOS:\n${anexosCtx}` : 'ANEXOS: nenhum te
 
 PEDIDO DO ADVOGADO: ${mensagem || `Avaliar a peça (modo ${modo}).`}`
 
-    const result = await anthropic.messages.create({
-      model: MODELO_PRINCIPAL,
-      max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
-      system: systemPromptAvaliacao(modo),
-      messages: [{ role: 'user', content: userContent }],
-    })
+    const result = await anthropic.messages.create(
+      {
+        model: MODELO_PETICAO,
+        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
+        system: montarSystemComCache1h({ cacheable: systemPromptAvaliacao(modo) }),
+        messages: [{ role: 'user', content: userContent }],
+      },
+      { headers: headersCacheEstendido() },
+    )
 
     const usage = usageDeRespostaAnthropic(result.usage)
     void registrarIaUsage({
       userId: contexto.sessao.user.id,
       officeId: contexto.acesso.officeId,
-      acao: 'avaliar_peticao',
-      modelo: MODELO_PRINCIPAL,
+      acao: 'analise',
+      modelo: MODELO_PETICAO,
       documentId,
       agentType,
       ...usage,
+      meta: { funcao: 'avaliar_peticao', modo },
     })
 
     const raw = result.content

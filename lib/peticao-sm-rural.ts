@@ -1892,7 +1892,8 @@ function cabecalhoSm(adv: DadosAdvogadoPeticao): string {
   const oabUf = String(adv.oab_uf || adv.estado || '').toUpperCase()
   const oabNum = String(adv.oab_number || '')
   const email = String(adv.email || '')
-  const logoSrc = adv.logo_url ? String(adv.logo_url).trim() : ''
+  const incluirLogo = adv.incluir_logo !== false
+  const logoSrc = incluirLogo && adv.logo_url ? String(adv.logo_url).trim() : ''
   // Só <img> com data-URL válida. Sem logo / falha → sem caixinha (só o nome).
   const logoOk =
     logoSrc.startsWith('data:image/') &&
@@ -1900,33 +1901,46 @@ function cabecalhoSm(adv: DadosAdvogadoPeticao): string {
     !/^data:image\/(?:gif|png|jpeg|jpg|webp|svg\+xml);base64,R0lGODlhAQABAIAAAAAAAP/i.test(
       logoSrc,
     )
+  // ~2 cm de altura máx.; proporção mantida via height/max-width.
   const logo = logoOk
-    ? `<img src="${logoSrc}" class="sm-logo" width="60" height="36" alt="" style="height:36px;max-width:110px;width:auto;display:block;border:0;"/>`
+    ? `<img src="${logoSrc}" class="sm-logo" alt="" style="height:auto;max-height:76px;max-width:180px;width:auto;display:block;border:0;margin:0 auto;"/>`
     : ''
+  const alignCenter = logo && String(adv.logo_align || '') === 'center'
 
   const mailLine = email
     ? `<br/><span style="font-size:9px;color:#1d4ed8;line-height:1.4;">${escapar(email)}</span>`
     : ''
-  const nomeBlock = `
-            <p align="right" style="margin:0;padding:0;text-align:right;font-family:'Times New Roman',Times,serif;">
+  const nomeBlock = (align: 'right' | 'center') => `
+            <p align="${align}" style="margin:0;padding:0;text-align:${align};font-family:'Times New Roman',Times,serif;">
               <span style="font-weight:bold;font-size:11.5px;text-transform:uppercase;line-height:1.35;color:#0A2540;">${escapar(nome)}</span><br/>
               <span style="font-size:9px;color:#444;line-height:1.4;">OAB/${escapar(oabUf)} n° ${escapar(oabNum)}</span>${mailLine}
             </p>`
-  // Com logo: 2 colunas. Sem logo: só o nome (sem caixinha vazia).
-  const row = logo
-    ? `<colgroup>
-          <col style="width:130px;" />
+  // Com logo: 2 colunas (esquerda) ou empilhado (centro). Sem logo: só o nome.
+  let row: string
+  if (!logo) {
+    row = `<tr>
+          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0;overflow:visible;">${nomeBlock('right')}
+          </td>
+        </tr>`
+  } else if (alignCenter) {
+    row = `<tr>
+          <td valign="middle" align="center" style="vertical-align:middle;text-align:center;padding:0 0 8px;overflow:visible;">${logo}</td>
+        </tr>
+        <tr>
+          <td valign="middle" align="center" style="vertical-align:middle;text-align:center;padding:0;overflow:visible;">${nomeBlock('center')}
+          </td>
+        </tr>`
+  } else {
+    row = `<colgroup>
+          <col style="width:160px;" />
           <col style="width:auto;" />
         </colgroup>
         <tr>
-          <td width="130" valign="middle" align="left" style="width:130px;vertical-align:middle;text-align:left;padding:0;overflow:visible;">${logo}</td>
-          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0 0 0 10px;overflow:visible;">${nomeBlock}
+          <td width="160" valign="middle" align="left" style="width:160px;vertical-align:middle;text-align:left;padding:0;overflow:visible;">${logo}</td>
+          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0 0 0 10px;overflow:visible;">${nomeBlock('right')}
           </td>
         </tr>`
-    : `<tr>
-          <td valign="middle" align="right" style="vertical-align:middle;text-align:right;padding:0;overflow:visible;">${nomeBlock}
-          </td>
-        </tr>`
+  }
   return `
     <div class="sm-header">
       <table class="sm-header-table" cellpadding="0" cellspacing="0" width="100%" border="0" style="width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed;">
@@ -2561,7 +2575,7 @@ export function cssSmRural(comMargens: boolean): string {
     .sm-header-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .sm-header-logo { width: 24%; vertical-align: middle; text-align: left; padding: 0 8px 0 0; }
     .sm-header-info { width: 76%; vertical-align: middle; text-align: right; padding: 0; }
-    .sm-logo { height: 36px; max-height: 36px; max-width: 120px; width: auto; display: block; }
+    .sm-logo { height: auto; max-height: 76px; max-width: 180px; width: auto; display: block; }
     .sm-logo-slot { width: 60px; height: 36px; display: block; }
     .sm-office-name {
       font-weight: bold; font-size: 11.5px; color: #0A2540;

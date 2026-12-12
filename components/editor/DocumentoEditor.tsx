@@ -1,0 +1,241 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import Underline from '@tiptap/extension-underline'
+import TextAlign from '@tiptap/extension-text-align'
+import {
+  TextStyle,
+  Color,
+  FontFamily,
+  FontSize,
+} from '@tiptap/extension-text-style'
+import Highlight from '@tiptap/extension-highlight'
+import Placeholder from '@tiptap/extension-placeholder'
+import { Save, Loader2 } from 'lucide-react'
+import { criarVersao } from '@/lib/editor/versoes'
+import { EditorToolbar } from '@/components/editor/EditorToolbar'
+import { EditorCabecalho } from '@/components/editor/EditorCabecalho'
+import { AbrirDocx } from '@/components/editor/AbrirDocx'
+import { DownloadAcoes } from '@/components/editor/DownloadAcoes'
+import { ChatEdicaoPanel } from '@/components/editor/ChatEdicaoPanel'
+import { VersoesPanel } from '@/components/editor/VersoesPanel'
+import '@/components/editor/editor-surface.css'
+
+export type DocumentoEditorProps = {
+  /** ID em public.documents — necessário para versões persistidas. */
+  documentId?: string | null
+  lawyerId?: string | null
+  officeId?: string | null
+  tituloInicial?: string
+  htmlInicial?: string
+  /** Stub até Prompt C. */
+  logoUrl?: string | null
+  onTituloChange?: (titulo: string) => void
+  onHtmlChange?: (html: string) => void
+}
+
+/**
+ * Editor tipo Word (TipTap).
+ * Edição manual NÃO consome cota — não chama lib/planos/cota.
+ */
+export function DocumentoEditor({
+  documentId = null,
+  lawyerId = null,
+  officeId = null,
+  tituloInicial = 'Documento sem título',
+  htmlInicial = '<p></p>',
+  logoUrl = null,
+  onTituloChange,
+  onHtmlChange,
+}: DocumentoEditorProps) {
+  const [titulo, setTitulo] = useState(tituloInicial)
+  const [html, setHtml] = useState(htmlInicial)
+  const [saving, setSaving] = useState(false)
+  const [saveMsg, setSaveMsg] = useState<string | null>(null)
+  const [refreshVersoes, setRefreshVersoes] = useState(0)
+  const [aba, setAba] = useState<'chat' | 'versoes'>('chat')
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+      }),
+      Underline,
+      TextStyle,
+      Color,
+      FontFamily,
+      FontSize,
+      Highlight.configure({ multicolor: false }),
+      TextAlign.configure({
+        types: ['heading', 'paragraph'],
+      }),
+      Placeholder.configure({
+        placeholder: 'Comece a escrever ou abra um arquivo .docx…',
+      }),
+    ],
+    content: htmlInicial,
+    editorProps: {
+      attributes: {
+        class:
+          'marple-editor-surface min-h-[420px] px-6 py-5 text-[15px] leading-relaxed text-black/90 outline-none dark:text-white/90',
+      },
+    },
+    onUpdate: ({ editor: ed }) => {
+      const next = ed.getHTML()
+      setHtml(next)
+      onHtmlChange?.(next)
+    },
+  })
+
+  useEffect(() => {
+    setTitulo(tituloInicial)
+  }, [tituloInicial])
+
+  useEffect(() => {
+    if (!editor) return
+    if (htmlInicial === editor.getHTML()) return
+    editor.commands.setContent(htmlInicial, { emitUpdate: false })
+    setHtml(htmlInicial)
+  }, [htmlInicial, editor])
+
+  const setHtmlNoEditor = useCallback(
+    (next: string) => {
+      editor?.commands.setContent(next, { emitUpdate: false })
+      setHtml(next)
+      onHtmlChange?.(next)
+    },
+    [editor, onHtmlChange],
+  )
+
+  async function salvarVersao(origem: 'manual' | 'chat' = 'manual') {
+    if (!documentId || !lawyerId) {
+      setSaveMsg(
+        'Informe documentId e lawyerId (query ?id=) para persistir versões.',
+      )
+      return
+    }
+    setSaving(true)
+    setSaveMsg(null)
+    const res = await criarVersao({
+      document_id: documentId,
+      lawyer_id: lawyerId,
+      office_id: officeId,
+      conteudo: editor?.getHTML() ?? html,
+      origem,
+      rotulo: origem === 'manual' ? 'Salvo manualmente' : 'Após chat',
+    })
+    if (res.error) setSaveMsg(res.error)
+    else {
+      setSaveMsg('Versão salva.')
+      setRefreshVersoes((n) => n + 1)
+    }
+    setSaving(false)
+  }
+
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <div className="min-w-0 flex-1 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <AbrirDocx
+            onHtml={(h, meta) => {
+              setHtmlNoEditor(h)
+              const nome = meta.nomeArquivo.replace(/\.docx$/i, '')
+              if (nome && titulo === tituloInicial) {
+                setTitulo(nome)
+                onTituloChange?.(nome)
+              }
+            }}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <DownloadAcoes html={html} titulo={titulo} />
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void salvarVersao('manual')}
+              className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              Salvar versão
+            </button>
+          </div>
+        </div>
+        {saveMsg && (
+          <p className="text-xs text-black/50 dark:text-white/45">{saveMsg}</p>
+        )}
+
+        <div className="rounded-xl border border-black/10 bg-white/80 shadow-sm dark:border-white/10 dark:bg-[#12141a]">
+          <div className="space-y-3 border-b border-black/5 p-4 dark:border-white/5">
+            <EditorCabecalho
+              titulo={titulo}
+              logoUrl={logoUrl}
+              onTituloChange={(v) => {
+                setTitulo(v)
+                onTituloChange?.(v)
+              }}
+            />
+            <EditorToolbar editor={editor} />
+          </div>
+          <EditorContent editor={editor} />
+        </div>
+      </div>
+
+      <div className="w-full shrink-0 space-y-3 lg:w-[340px]">
+        <div className="flex gap-1 rounded-lg border border-black/10 p-1 dark:border-white/10">
+          <button
+            type="button"
+            onClick={() => setAba('chat')}
+            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium ${
+              aba === 'chat'
+                ? 'bg-amber-500/20 text-amber-900 dark:text-amber-100'
+                : 'text-black/50 dark:text-white/45'
+            }`}
+          >
+            Chat
+          </button>
+          <button
+            type="button"
+            onClick={() => setAba('versoes')}
+            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium ${
+              aba === 'versoes'
+                ? 'bg-amber-500/20 text-amber-900 dark:text-amber-100'
+                : 'text-black/50 dark:text-white/45'
+            }`}
+          >
+            Versões
+          </button>
+        </div>
+
+        {aba === 'chat' ? (
+          <ChatEdicaoPanel
+            htmlAtual={html}
+            onAplicar={(h) => {
+              setHtmlNoEditor(h)
+            }}
+            onDesfazerProposta={(antes) => setHtmlNoEditor(antes)}
+            onAceitar={() => {
+              // Persiste snapshot origem=chat (quando houver documentId).
+              // Cota: ainda não debitada — TODO-INTEGRACAO lib/planos/cota.ts
+              void salvarVersao('chat')
+            }}
+          />
+        ) : (
+          <VersoesPanel
+            documentId={documentId}
+            lawyerId={lawyerId}
+            officeId={officeId}
+            htmlAtual={html}
+            refreshKey={refreshVersoes}
+            onRestaurar={(h) => setHtmlNoEditor(h)}
+          />
+        )}
+      </div>
+    </div>
+  )
+}

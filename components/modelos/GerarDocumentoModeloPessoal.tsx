@@ -35,6 +35,7 @@ import {
   highlightPreviewHtml,
   PLACEHOLDER_PREENCHER,
 } from '@/lib/modelos-pessoais/preview-utils'
+import { readLogoAlign } from '@/lib/documento-logo-prefs'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(
@@ -237,6 +238,9 @@ export function GerarDocumentoModeloPessoal({
           ignorarAlertas: Boolean(opts?.ignorarAlertas),
           formRevisao,
           formato,
+          // Preferência de Ajustes > Documentos (localStorage); server embute logo.
+          logo_align: readLogoAlign(),
+          incluir_logo: true,
         }),
       })
 

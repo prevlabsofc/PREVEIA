@@ -1,17 +1,26 @@
 /**
- * GET /api/consumo — resumo de cotas do usuário logado (barra lateral + avisos).
+ * GET /api/consumo — resumo de cotas + barras (Meu plano / sidebar) + histórico do mês.
  * Usa obterPerfilAdvogado + obterResumoCota (obterPlanoEfetivo via cota).
  * Enterprise = "Uso ilimitado" (ilimitado: true).
+ * Query: ?historico=1 para incluir eventos do mês.
  */
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { obterResumoCota } from '@/lib/planos/cota'
+import {
+  listarHistoricoConsumo,
+  obterResumoCota,
+  type BarraRecurso,
+} from '@/lib/planos/cota'
 import {
   LIMITES_POR_PLANO,
   PACOTES_AVULSOS,
   normalizarPlano,
   obterPlanoEfetivo,
 } from '@/lib/planos/limites'
+import {
+  listarPacotesComerciais,
+  precoNoCartao,
+} from '@/lib/planos/pacotes'
 import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
 import {
   SupabaseAdminConfigError,
@@ -23,6 +32,18 @@ import { ALL_OFFICES_ID, isAllOfficesSelection } from '@/lib/office-scope'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+function barraZero(limite: number | null, aoAtingir: string): BarraRecurso {
+  return {
+    usado: 0,
+    limite,
+    pacoteExtra: 0,
+    pct: 0,
+    aviso80: false,
+    aviso100: false,
+    aoAtingir,
+  }
+}
 
 function motivoCurtoDeErro(err: Error & { codigo?: string; code?: string }): string {
   const codigo = String(err.codigo || err.code || '')
@@ -100,6 +121,23 @@ function resumoFallbackZerado(opts: {
     mensagens: zeroMsg,
     anexos: { usado: 0, limite: limites.anexos, pacoteExtra: 0 },
     contratos_ia: { usado: 0, limite: limites.contratosIa, pacoteExtra: 0 },
+    pdfs: barraZero(limites.pdfPorMes ?? null, 'Sem novos PDFs até o próximo mês.'),
+    imagens: barraZero(
+      limites.imagemPorMes ?? null,
+      'Sem novas imagens até o próximo mês.',
+    ),
+    leitura: barraZero(
+      limites.paginasLeituraPorMes ?? null,
+      'Leituras/OCR pausadas até o próximo mês.',
+    ),
+    armazenamento: barraZero(
+      limites.espacoBytes ?? null,
+      'Espaço cheio. Apague arquivos ou compre +10 GB.',
+    ),
+    memoriaIa: barraZero(
+      limites.memoriaItens ?? null,
+      'Memória da IA sem espaço para novos itens.',
+    ),
     plan,
     planNome: ilimitado ? 'Enterprise' : opts.planNome,
     escopoCota: limites.escopoCota,
@@ -111,15 +149,20 @@ function resumoFallbackZerado(opts: {
     pctMensagens: 0,
     aviso80: [] as string[],
     aviso100: [] as string[],
+    avisoRecursos80: [] as string[],
+    avisoRecursos100: [] as string[],
     usado: 0,
     limite: limites.peticoes,
     ilimitado,
     isSuperAdmin: opts.isSuperAdmin,
     podeComprarPacote: plan !== 'trial' && !ilimitado,
     pacotes: plan !== 'trial' && !ilimitado ? PACOTES_AVULSOS : null,
+    pacotesComerciais:
+      plan !== 'trial' && !ilimitado ? listarPacotesComerciais() : null,
     officeId: opts.officeId,
     officeNome: opts.officeNome,
     rotuloUso: ilimitado ? 'Uso ilimitado' : undefined,
+    historico: [] as unknown[],
   }
 }
 
@@ -130,6 +173,10 @@ export async function GET(req: Request) {
   }
 
   const userId = contexto.sessao.user.id
+  const url = new URL(req.url)
+  const querHistorico =
+    url.searchParams.get('historico') === '1' ||
+    url.searchParams.get('historico') === 'true'
   const headerOffice = (req.headers.get('x-office-id') || '').trim()
   const officePreferido =
     headerOffice &&
@@ -163,7 +210,6 @@ export async function GET(req: Request) {
       })
     } catch (e) {
       logErroConsumo('obterResumoCota throw', e)
-      // Fallback sem throw: tenta montar com zeros
       resumo = await obterResumoCota(userId, officeId, {
         throwOnError: false,
       })
@@ -204,6 +250,33 @@ export async function GET(req: Request) {
     const ilimitado = Boolean(resumo.ilimitado) || plan === 'enterprise'
     const podeComprarPacote = plan !== 'trial' && !ilimitado
 
+    let historico: Awaited<ReturnType<typeof listarHistoricoConsumo>> = []
+    if (querHistorico) {
+      historico = await listarHistoricoConsumo({
+        userId,
+        officeId: resumo.officeIdCota || officeId,
+        limite: 80,
+      })
+    }
+
+    const comerciais = podeComprarPacote ? listarPacotesComerciais() : null
+    const comerciaisComCartao = comerciais
+      ? {
+          peticoes: comerciais.peticoes.map((p) => ({
+            ...p,
+            precoCartaoBrl: precoNoCartao(p.precoBrl),
+          })),
+          mensagens: comerciais.mensagens.map((p) => ({
+            ...p,
+            precoCartaoBrl: precoNoCartao(p.precoBrl),
+          })),
+          armazenamento: {
+            ...comerciais.armazenamento,
+            precoCartaoBrl: precoNoCartao(comerciais.armazenamento.precoBrl),
+          },
+        }
+      : null
+
     return Response.json({
       ...resumo.consumo,
       usado: resumo.usado,
@@ -214,9 +287,11 @@ export async function GET(req: Request) {
       planNome: ilimitado ? 'Enterprise' : resumo.planNome,
       podeComprarPacote,
       pacotes: podeComprarPacote ? PACOTES_AVULSOS : null,
+      pacotesComerciais: comerciaisComCartao,
       officeId: perfil.officeId,
       officeNome: perfil.office?.nome || null,
       rotuloUso: ilimitado ? 'Uso ilimitado' : undefined,
+      historico,
     })
   } catch (e: unknown) {
     logErroConsumo('GET catch', e)
@@ -234,7 +309,6 @@ export async function GET(req: Request) {
       hint: (normalized as { hint?: string }).hint,
     })
     const motivo = motivoCurtoDeErro(normalized)
-    // 200 + indisponivel: evita loop de retry no front (não usar 503).
     return Response.json({
       indisponivel: true,
       erro: isSuperAdmin ? motivo : 'Consumo indisponível',

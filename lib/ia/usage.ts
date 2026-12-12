@@ -1,11 +1,11 @@
 /**
- * Registro de uso de IA (tokens + custo R$) para o painel Admin.
- * Insert via service role — RLS restringe leitura a super admin / próprio usuário.
+ * Registro de uso de IA (tokens + custo US$/R$) para o painel Admin.
+ * Insert via service role — NÃO bloqueia a resposta (fire-and-forget).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { tryCreateAdminClient } from '@/lib/supabase/admin'
-import { estimarCustoBrl } from '@/lib/ia/models'
+import { estimarCustoBrl, estimarCustoUsd } from '@/lib/ia/modelos'
 import { precoMensalDoPlano } from '@/lib/planos/limites'
 
 export type IaAcao =
@@ -27,6 +27,8 @@ export type IaAcao =
   | 'jurisprudencia'
   | 'agente_custom'
   | 'analise_previdenciaria'
+  | 'analise'
+  | 'revisao'
   | 'outro'
 
 export type IaUsageInput = {
@@ -56,13 +58,15 @@ export async function registrarIaUsage(input: IaUsageInput): Promise<void> {
     const outputTokens = input.outputTokens ?? 0
     const cacheCreationTokens = input.cacheCreationTokens ?? 0
     const cacheReadTokens = input.cacheReadTokens ?? 0
-    const custoBrl = estimarCustoBrl({
+    const custoOpts = {
       modelo: input.modelo,
       inputTokens,
       outputTokens,
       cacheCreationTokens,
       cacheReadTokens,
-    })
+    }
+    const custoUsd = estimarCustoUsd(custoOpts)
+    const custoBrl = estimarCustoBrl(custoOpts)
 
     const { error } = await supabase.from('ia_usage').insert({
       user_id: input.userId,
@@ -73,12 +77,34 @@ export async function registrarIaUsage(input: IaUsageInput): Promise<void> {
       output_tokens: outputTokens,
       cache_creation_tokens: cacheCreationTokens,
       cache_read_tokens: cacheReadTokens,
+      custo_usd: custoUsd,
       custo_brl: custoBrl,
       document_id: input.documentId ?? null,
       agent_type: input.agentType ?? null,
       meta: input.meta ?? {},
     })
     if (error) {
+      // Soft-fail se coluna custo_usd ainda não existir: tenta sem ela
+      if (/custo_usd/i.test(error.message)) {
+        const retry = await supabase.from('ia_usage').insert({
+          user_id: input.userId,
+          office_id: input.officeId ?? null,
+          acao: input.acao,
+          modelo: input.modelo,
+          input_tokens: inputTokens,
+          output_tokens: outputTokens,
+          cache_creation_tokens: cacheCreationTokens,
+          cache_read_tokens: cacheReadTokens,
+          custo_brl: custoBrl,
+          document_id: input.documentId ?? null,
+          agent_type: input.agentType ?? null,
+          meta: { ...(input.meta ?? {}), custo_usd: custoUsd },
+        })
+        if (retry.error) {
+          console.error('[ia_usage] insert falhou:', retry.error.message, retry.error.code)
+        }
+        return
+      }
       console.error('[ia_usage] insert falhou:', error.message, error.code)
     }
   } catch (err) {

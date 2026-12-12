@@ -5,6 +5,12 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Download, FileText, Loader2 } from 'lucide-react'
 import { DownloadButtons } from '@/components/DownloadButtons'
+import {
+  MSG_REVISAO_ANDAMENTO,
+  MSG_REVISAO_ERRO,
+  normalizarRevisaoStatus,
+  type RevisaoStatus,
+} from '@/lib/documento-revisao'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { normalizarEstiloPeticao } from '@/lib/peticao-export'
 
@@ -15,11 +21,14 @@ type DocPublico = {
   client_name: string | null
   created_at: string | null
   lawyer_snapshot: DadosAdvogadoPeticao | null
+  revisao_status: RevisaoStatus | null
 }
 
 type Estado =
   | { fase: 'carregando' }
   | { fase: 'indisponivel' }
+  | { fase: 'revisao'; title: string; status: RevisaoStatus }
+  | { fase: 'erro_revisao'; title: string }
   | { fase: 'ok'; doc: DocPublico }
 
 export default function DocumentoPublicoPage({
@@ -36,7 +45,19 @@ export default function DocumentoPublicoPage({
       const res = await fetch(`/api/documento/${encodeURIComponent(t)}`, {
         cache: 'no-store',
       })
-      const data = await res.json().catch(() => ({}))
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+
+      if (res.status === 409) {
+        const status = normalizarRevisaoStatus(data.revisao_status) || 'em_revisao'
+        const title = String(data.title || 'Documento')
+        if (status === 'erro' || data.error === 'revisao_erro') {
+          setEstado({ fase: 'erro_revisao', title })
+          return
+        }
+        setEstado({ fase: 'revisao', title, status })
+        return
+      }
+
       if (!res.ok || data.error || !data.content) {
         setEstado({ fase: 'indisponivel' })
         return
@@ -44,12 +65,13 @@ export default function DocumentoPublicoPage({
       setEstado({
         fase: 'ok',
         doc: {
-          title: data.title || 'Documento',
-          content: data.content,
-          agent_type: data.agent_type || null,
-          client_name: data.client_name || null,
-          created_at: data.created_at || null,
-          lawyer_snapshot: data.lawyer_snapshot || null,
+          title: String(data.title || 'Documento'),
+          content: String(data.content),
+          agent_type: data.agent_type ? String(data.agent_type) : null,
+          client_name: data.client_name ? String(data.client_name) : null,
+          created_at: data.created_at ? String(data.created_at) : null,
+          lawyer_snapshot: (data.lawyer_snapshot as DadosAdvogadoPeticao) || null,
+          revisao_status: normalizarRevisaoStatus(data.revisao_status) || 'revisado',
         },
       })
     } catch {
@@ -126,6 +148,52 @@ export default function DocumentoPublicoPage({
           </div>
         )}
 
+        {estado.fase === 'revisao' && (
+          <div
+            className="rounded-2xl p-8 text-center"
+            style={{ border: '1px solid rgba(212,175,55,0.25)', background: '#12120e' }}
+          >
+            <Loader2 size={28} className="animate-spin mx-auto mb-3" color="#D4AF37" />
+            <h1 className="text-xl font-bold mb-2">{estado.title}</h1>
+            <p className="text-sm mb-4" style={{ color: '#D4AF37' }}>
+              {MSG_REVISAO_ANDAMENTO}
+            </p>
+            <p className="text-xs mb-6" style={{ color: '#888' }}>
+              O download será liberado quando a revisão terminar. Atualize a página em
+              alguns instantes.
+            </p>
+            <button
+              type="button"
+              onClick={() => void carregar(token)}
+              className="px-4 py-2 rounded-xl text-xs font-bold"
+              style={{ border: '1px solid rgba(212,175,55,0.4)', color: '#D4AF37' }}
+            >
+              Atualizar
+            </button>
+          </div>
+        )}
+
+        {estado.fase === 'erro_revisao' && (
+          <div
+            className="rounded-2xl p-8 text-center"
+            style={{ border: '1px solid rgba(239,68,68,0.3)', background: '#12120e' }}
+          >
+            <FileText size={36} color="#EF4444" className="mx-auto mb-3" />
+            <h1 className="text-xl font-bold mb-2">{estado.title}</h1>
+            <p className="text-sm mb-6" style={{ color: '#EF4444' }}>
+              {MSG_REVISAO_ERRO}
+            </p>
+            <button
+              type="button"
+              onClick={() => void carregar(token)}
+              className="px-4 py-2 rounded-xl text-xs font-bold"
+              style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
+            >
+              Tentar de novo
+            </button>
+          </div>
+        )}
+
         {estado.fase === 'ok' && (
           <div
             className="rounded-2xl overflow-hidden"
@@ -165,6 +233,9 @@ export default function DocumentoPublicoPage({
                   pedirConfirmacaoDados={false}
                   previewFirst={false}
                   agentType={estado.doc.agent_type}
+                  revisaoStatus={estado.doc.revisao_status}
+                  labelPdf="Baixar PDF"
+                  labelDocx="Baixar .docx"
                 />
               </div>
             </div>

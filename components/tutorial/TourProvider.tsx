@@ -14,6 +14,7 @@ import { createClientComponentClient } from '@/lib/supabase/client'
 import { GuidedTour } from '@/components/tutorial/GuidedTour'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useProfile } from '@/components/providers/ProfileProvider'
+import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import { avaliarFazParteDeEquipe } from '@/lib/equipe'
 import { emitProfileUpdated } from '@/lib/perfil/profile-events'
 import {
@@ -131,11 +132,12 @@ export function TourProvider({
   onLawyerPatch: onLawyerPatchProp,
 }: Props) {
   const cadastro = useCadastroIncompleto()
-  const profileCtx = useProfile()
+  const { lawyer: profileLawyer, loading: profileLoading, patchLawyer } = useProfile()
+  const officeScope = useOfficeScopeOptional()
   const supabase = createClientComponentClient()
 
-  const lawyer = (profileCtx.lawyer as LawyerTourFields | null) ?? lawyerProp ?? null
-  const loading = Boolean(profileCtx.loading || loadingProp)
+  const lawyer = (profileLawyer as LawyerTourFields | null) ?? lawyerProp ?? null
+  const loading = Boolean(profileLoading || loadingProp)
 
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<TourMode>('main')
@@ -154,14 +156,15 @@ export function TourProvider({
   const sawCadastroModal = useRef(false)
   const saving = useRef(false)
   const shownSessionRef = useRef(false)
+  const patchLawyerRef = useRef(patchLawyer)
+  const onLawyerPatchRef = useRef(onLawyerPatchProp)
+  patchLawyerRef.current = patchLawyer
+  onLawyerPatchRef.current = onLawyerPatchProp
 
-  const patchProfile = useCallback(
-    (patch: Partial<LawyerTourFields>) => {
-      profileCtx.patchLawyer(patch)
-      onLawyerPatchProp?.(patch)
-    },
-    [profileCtx, onLawyerPatchProp],
-  )
+  const patchProfile = useCallback((patch: Partial<LawyerTourFields>) => {
+    patchLawyerRef.current(patch)
+    onLawyerPatchRef.current?.(patch)
+  }, [])
 
   useEffect(() => {
     if (!lawyer?.id) return
@@ -175,6 +178,13 @@ export function TourProvider({
     setMinis(parseTutorialMinis(lawyer.tutorial_minis))
   }, [lawyer?.id, lawyer?.tutorial_minis])
 
+  const membersReady = Boolean(officeScope && !officeScope.membersLoading)
+  const membersCount = officeScope?.members?.length ?? 0
+  const hasOtherMember = Boolean(
+    lawyer?.id &&
+      officeScope?.members?.some((m) => m.id && m.id !== lawyer.id),
+  )
+
   useEffect(() => {
     if (!lawyer?.id) return
     let cancelled = false
@@ -185,6 +195,16 @@ export function TourProvider({
       role === 'owner' ||
       role === 'dono' ||
       role === 'admin'
+
+    // Preferir membros já no OfficeProvider (evita 2ª leitura de office_members).
+    if (membersReady) {
+      setProfile({
+        isOfficeAdmin,
+        temEquipe: !autonomo && hasOtherMember,
+        autonomo,
+      })
+      return
+    }
 
     void (async () => {
       const equipe = await avaliarFazParteDeEquipe(supabase, lawyer.id)
@@ -204,6 +224,9 @@ export function TourProvider({
     lawyer?.atuo_sem_sociedade,
     lawyer?.office_role,
     lawyer?.is_super_admin,
+    membersReady,
+    membersCount,
+    hasOtherMember,
     supabase,
   ])
 

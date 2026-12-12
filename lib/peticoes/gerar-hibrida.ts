@@ -8,7 +8,7 @@ import {
   ehContratoDocumento,
   ehProcuracaoDocumento,
 } from '@/lib/contrato-honorarios'
-import { MODELO_PRINCIPAL } from '@/lib/ia/models'
+import { MODELO_PETICAO } from '@/lib/ia/modelos'
 import { montarSystemComCache1h, headersCacheEstendido } from '@/lib/ia/cache'
 import {
   registrarIaUsage,
@@ -84,7 +84,7 @@ export async function gerarPeticaoHibrida(opts: {
 
   const result = await opts.anthropic.messages.create(
     {
-      model: MODELO_PRINCIPAL,
+      model: MODELO_PETICAO,
       max_tokens: MAX_TOKENS_BLOCOS_VARIAVEIS,
       system: systemBlocks,
       messages: [{ role: 'user', content: user }],
@@ -121,7 +121,7 @@ export async function gerarPeticaoHibrida(opts: {
     userId: opts.userId,
     officeId: opts.officeId ?? null,
     acao: 'peticao_hibrida',
-    modelo: MODELO_PRINCIPAL,
+    modelo: MODELO_PETICAO,
     ...u,
     agentType: opts.agentType,
     meta: { modo: 'blocos_variaveis' },

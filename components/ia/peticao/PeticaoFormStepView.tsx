@@ -239,45 +239,52 @@ export function PeticaoFormStepView({
           </div>
         ) : null}
         {!streaming && textoLimpo && !data.error ? (
-          <div className="flex flex-wrap gap-2 pt-2">
-            <DownloadButtons
-              text={textoLimpo}
-              fileName={`peticao-${(liveForm.nome || 'cliente').replace(/\s+/g, '-').toLowerCase()}`}
-              agentType={data.agentKey}
-              estiloOverride={liveEstilo}
-              previewFirst
-            />
-            <Link
-              href="/documentos"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
-              style={{
-                border: '1px solid rgba(212,175,55,0.35)',
-                color: '#D4AF37',
-                background: 'rgba(212,175,55,0.08)',
-              }}
-            >
-              <FileText size={14} /> Abrir em Documentos
-            </Link>
-            {handlers.onAvaliarPecaGerada && (
-              <button
-                type="button"
+          <div className="flex flex-col gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <DownloadButtons
+                text={textoLimpo}
+                fileName={`peticao-${(liveForm.nome || 'cliente').replace(/\s+/g, '-').toLowerCase()}`}
+                agentType={data.agentKey}
+                estiloOverride={liveEstilo}
+                documentId={data.documentId}
+                revisaoStatus={data.documentId ? 'revisado' : null}
+                previewFirst={false}
+                pedirConfirmacaoDados={false}
+                labelPdf="Baixar PDF"
+                labelDocx="Baixar .docx"
+              />
+              <Link
+                href="/documentos"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
                 style={{
                   border: '1px solid rgba(212,175,55,0.35)',
                   color: '#D4AF37',
                   background: 'rgba(212,175,55,0.08)',
                 }}
-                onClick={() =>
-                  handlers.onAvaliarPecaGerada?.({
-                    documentId: data.documentId,
-                    textoPeticao: textoLimpo,
-                    agentKey: data.agentKey,
-                  })
-                }
               >
-                Avaliar
-              </button>
-            )}
+                <FileText size={14} /> Abrir em Documentos
+              </Link>
+              {handlers.onAvaliarPecaGerada && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
+                  style={{
+                    border: '1px solid rgba(212,175,55,0.35)',
+                    color: '#D4AF37',
+                    background: 'rgba(212,175,55,0.08)',
+                  }}
+                  onClick={() =>
+                    handlers.onAvaliarPecaGerada?.({
+                      documentId: data.documentId,
+                      textoPeticao: textoLimpo,
+                      agentKey: data.agentKey,
+                    })
+                  }
+                >
+                  Avaliar
+                </button>
+              )}
+            </div>
           </div>
         ) : null}
         {data.error ? (

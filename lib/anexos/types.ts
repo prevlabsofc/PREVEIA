@@ -1,8 +1,9 @@
 /** Tipos e constantes compartilhadas de anexos (IA, Chat, Petição, Ficha). */
 
-export const ANEXO_MAX_BYTES = 20 * 1024 * 1024 // 20 MB
+export const ANEXO_MAX_BYTES = 20 * 1024 * 1024 // 20 MB (teto client; servidor usa plano)
 export const ANEXO_MAX_ARQUIVOS = 10
-export const ANEXO_IMG_MAX_PX = 1600
+/** @deprecated use COMPRESSAO_IMG.maxPx em lib/armazenamento */
+export const ANEXO_IMG_MAX_PX = 2000
 export const BUCKET_ANEXOS = 'conversation-attachments'
 
 export type AnexoContexto = 'ia' | 'chat' | 'peticao' | 'cliente'

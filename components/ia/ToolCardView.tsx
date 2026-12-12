@@ -2,6 +2,7 @@
 
 import { Download, Eye, FileText, User } from 'lucide-react'
 import Link from 'next/link'
+import { DocumentoGeradoCard } from '@/components/ia/DocumentoGeradoCard'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
 import { PreencherModeloPessoalCard } from '@/components/ia/PreencherModeloPessoalCard'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
@@ -196,25 +197,15 @@ export function ToolCardView({
   if (card.kind === 'documento_aberto') {
     const d = card.documento
     return (
-      <PeticaoChatCard isLight={isLight} title="Documento" done={false}>
-        <p className="text-sm font-semibold">{d.title}</p>
-        <p className="text-[11px] mb-2" style={{ color: '#888' }}>
-          {d.agentType || 'Documento'}
-          {d.clientName ? ` · ${d.clientName}` : ''}
-          {d.createdAt ? ` · ${new Date(d.createdAt).toLocaleDateString('pt-BR')}` : ''}
-        </p>
-        {d.trecho && (
-          <pre
-            className="text-[11px] whitespace-pre-wrap max-h-48 overflow-y-auto p-2 rounded-lg"
-            style={{
-              background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.25)',
-              color: isLight ? '#333' : '#ccc',
-            }}
-          >
-            {d.trecho}
-          </pre>
-        )}
-        <div className="flex flex-wrap gap-2 mt-2">
+      <div className="space-y-2">
+        <DocumentoGeradoCard
+          documentId={d.id}
+          title={d.title || 'Documento'}
+          agentType={d.agentType}
+          fileName={(d.title || 'documento').replace(/\s+/g, '-').toLowerCase()}
+          isLight={isLight}
+        />
+        <div className="flex flex-wrap gap-2 px-1">
           <Link
             href={`/documentos?id=${d.id}`}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
@@ -242,7 +233,7 @@ export function ToolCardView({
             </button>
           )}
         </div>
-      </PeticaoChatCard>
+      </div>
     )
   }
 

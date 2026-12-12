@@ -8,10 +8,19 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { requireSuperAdmin } from '@/lib/auth/super-admin'
 import { precoPlanoBrl } from '@/lib/ia/usage'
+import { custoMaxPrevistoPlano } from '@/lib/ia/modelos'
 import {
   FLAG_PETICAO_HIBRIDA_SM_RURAL,
 } from '@/lib/peticoes/hibrida/blocos-sm-rural'
 import type { Database } from '@/lib/supabase/database.types'
+
+const ACOES_MEDIA: Record<string, string[]> = {
+  peticao: ['peticao', 'peticao_hibrida'],
+  mensagem: ['chat', 'assistente_peticao', 'peticao_trecho', 'chat_resumo'],
+  contrato: ['contrato', 'contrato_ia', 'procuracao', 'procuracao_ia'],
+  analise: ['analise', 'analise_previdenciaria', 'avaliar_peticao'],
+  anexo: ['anexo', 'extracao_pdf'],
+}
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -95,19 +104,59 @@ export async function GET() {
   }
 
   const alertas70: Array<{ userId: string; nome: string; plan: string; custo: number; limite: number; pct: number }> = []
+  const alertasCustoMax: Array<{
+    userId: string
+    nome: string
+    plan: string
+    custo: number
+    custoMaxPrevisto: number
+    pct: number
+  }> = []
   for (const [uid, row] of Object.entries(porUsuario)) {
     const preco = precoPlanoBrl(row.plan)
-    if (preco <= 0) continue
-    const pct = (row.custo / preco) * 100
-    if (pct >= 70) {
-      alertas70.push({
+    if (preco > 0) {
+      const pct = (row.custo / preco) * 100
+      if (pct >= 70) {
+        alertas70.push({
+          userId: uid,
+          nome: row.nome,
+          plan: row.plan,
+          custo: Math.round(row.custo * 100) / 100,
+          limite: preco,
+          pct: Math.round(pct),
+        })
+      }
+    }
+    const maxPrevisto = custoMaxPrevistoPlano(row.plan)
+    if (maxPrevisto > 0 && row.custo >= maxPrevisto) {
+      alertasCustoMax.push({
         userId: uid,
         nome: row.nome,
         plan: row.plan,
         custo: Math.round(row.custo * 100) / 100,
-        limite: preco,
-        pct: Math.round(pct),
+        custoMaxPrevisto: maxPrevisto,
+        pct: Math.round((row.custo / maxPrevisto) * 100),
       })
+    }
+  }
+
+  const custoMedio: Record<
+    string,
+    { chamadas: number; custoTotal: number; custoMedio: number }
+  > = {}
+  for (const [chave, acoes] of Object.entries(ACOES_MEDIA)) {
+    let chamadas = 0
+    let custo = 0
+    for (const a of acoes) {
+      const row = porAcao[a]
+      if (!row) continue
+      chamadas += row.chamadas
+      custo += row.custo
+    }
+    custoMedio[chave] = {
+      chamadas,
+      custoTotal: Math.round(custo * 100) / 100,
+      custoMedio: chamadas ? Math.round((custo / chamadas) * 10000) / 10000 : 0,
     }
   }
 
@@ -157,13 +206,20 @@ export async function GET() {
   return Response.json({
     periodo: { inicio: iso },
     custoMes: Math.round(custoMes * 100) / 100,
+    custoMedioPorFuncao: custoMedio,
     porAcao,
     porUsuario: Object.entries(porUsuario)
-      .map(([id, v]) => ({ id, ...v, custo: Math.round(v.custo * 100) / 100 }))
+      .map(([id, v]) => ({
+        id,
+        ...v,
+        custo: Math.round(v.custo * 100) / 100,
+        custoMaxPrevisto: custoMaxPrevistoPlano(v.plan),
+      }))
       .sort((a, b) => b.custo - a.custo)
       .slice(0, 50),
     porPlano,
     alertas70: alertas70.sort((a, b) => b.pct - a.pct),
+    alertasCustoMax: alertasCustoMax.sort((a, b) => b.pct - a.pct),
     qualidadePorTipo,
     featureFlags: flagsRes.data || [],
     flagHibridaChave: FLAG_PETICAO_HIBRIDA_SM_RURAL,

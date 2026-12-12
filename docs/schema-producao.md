@@ -156,6 +156,29 @@ Uniques parciais: `(office_id, periodo)` se office; `(user_id, periodo)` se user
 
 ---
 
+## Armazenamento (F1-03)
+
+Migration: `20261214_B_armazenamento.sql` (+ `_COPIAR_NO_SUPABASE_20261214_B_armazenamento.sql`).
+Limites em `lib/planos/limites.ts` (`espacoBytes`, `memoriaItens`, PDF/imagem/páginas).
+
+### `armazenamento_arquivos`
+
+| Coluna | Notas |
+|--------|--------|
+| `lawyer_id`, `office_id`, `client_id` | Escopo = cota (office compartilhado no Médio/Enterprise) |
+| `bucket`, `path`, `nome`, `mime`, `size_bytes` | Storage privado; URLs sempre assinadas |
+| `tipo` | `pdf` \| `imagem` \| `documento_gerado` \| `outro` |
+| `contexto` | `ia` \| `chat` \| `peticao` \| `cliente` \| `modelo` \| `prova` \| `outro` |
+| `deleted_at`, `deleted_by` | Lixeira 30 dias — espaço libera na hora |
+
+### `armazenamento_uso` / `armazenamento_cota_mensal`
+
+Cache de bytes + contadores mensais (`pdf_count`, `imagem_count`, `paginas_leitura`), escopo `user` \| `office`.
+
+RPCs: `armazenamento_somar_bytes`, `armazenamento_lixeira_expirada` (cron).
+
+---
+
 ## `assinaturas` (plano efetivo)
 
 | Coluna | Notas |
@@ -243,6 +266,41 @@ RLS: SELECT autenticado; escrita só `is_super_admin`.
 | `formato` | `docx` \| `pdf` \| `zip` |
 
 Migrations: `20261222_modelos_pessoais_clonagem.sql`, `20270108_modelos_pessoais_usos_revisao.sql` (+ `_COPIAR_NO_SUPABASE_*`).
+
+---
+
+## IA — contexto e custo (F1-01 / F1-02 / T-03)
+
+Migrations: `20261214_A1_ia_contexto.sql`, `20261214_A2_ia_custo.sql`
+(+ `_COPIAR_NO_SUPABASE_20261214_A1_ia_contexto.sql`, `_COPIAR_NO_SUPABASE_20261214_A2_ia_custo.sql`).
+
+### `ia_conversations` (colunas novas)
+
+| Coluna | Notas |
+|--------|--------|
+| `contexto_resumo` | Resumo compactado (~2–4k tokens) para a API; `messages` permanece completo |
+| `fatos_fixos` | jsonb — cliente, NB, decisões, datas (nunca resumidos) |
+| `tokens_estimados` | Última contagem/estimativa do contexto |
+| `compactado_em` | timestamptz da última compactação |
+
+### `ia_anexos_resumo`
+
+Resumo estruturado gerado 1× no upload/análise (Haiku). Chat/petição usam o resumo, não o PDF inteiro.
+
+| Coluna | Notas |
+|--------|--------|
+| `user_id`, `office_id`, `client_id` | Escopo |
+| `storage_path`, `nome_arquivo`, `mime` | Referência ao arquivo |
+| `resumo_estruturado` | jsonb (tipo, CNIS, datas, CID, indeferimento, valores, NB…) |
+| `resumo_texto` | texto curto para prompt |
+| `conversation_id` | opcional |
+
+### `ia_usage`
+
+| Coluna | Notas |
+|--------|--------|
+| tokens + `custo_brl` | já existentes |
+| `custo_usd` | estimado (preços em `lib/ia/modelos.ts`; câmbio `USD_PARA_BRL = 5,4`) |
 
 ---
 

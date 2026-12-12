@@ -11,7 +11,9 @@ import {
   type ConversationType,
 } from '@/lib/ia/titulo-conversa'
 import type { IaMessage } from '@/lib/ia-message'
-import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { MODELO_AUX } from '@/lib/ia/modelos'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
+import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -92,16 +94,26 @@ export async function POST(req: Request) {
     }
 
     try {
-      const completion = await anthropic.messages.create({
-        model: MODELO_RAPIDO,
-        max_tokens: 40,
-        system: SYSTEM,
-        messages: [{
-          role: 'user',
-          content:
-            `Pergunta do advogado:\n${perguntaFinal.slice(0, 1500)}\n\n` +
-            `Resposta da IA:\n${resposta.slice(0, 1500)}\n\nGere o título.`,
-        }],
+      const completion = await anthropic.messages.create(
+        {
+          model: MODELO_AUX,
+          max_tokens: 40,
+          system: montarSystemComCache1h({ cacheable: SYSTEM }),
+          messages: [{
+            role: 'user',
+            content:
+              `Pergunta do advogado:\n${perguntaFinal.slice(0, 1500)}\n\n` +
+              `Resposta da IA:\n${resposta.slice(0, 1500)}\n\nGere o título.`,
+          }],
+        },
+        { headers: headersCacheEstendido() },
+      )
+
+      void registrarIaUsage({
+        userId: null,
+        acao: 'titulo',
+        modelo: MODELO_AUX,
+        ...usageDeRespostaAnthropic(completion.usage),
       })
 
       const bruto = completion.content[0]?.type === 'text' ? completion.content[0].text : ''

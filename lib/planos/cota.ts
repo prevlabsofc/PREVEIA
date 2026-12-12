@@ -5,6 +5,19 @@
  * Escopo por plano (lib/planos/limites.ts → escopoCota):
  * - office (Médio/Enterprise): cota compartilhada pela assinatura (office_id raiz)
  * - user (demais): cota individual
+ *
+ * ## O QUE CONTA (regra única — F1-05)
+ * | Ação                                              | Consome        |
+ * |---------------------------------------------------|----------------|
+ * | Gerar petição (app ou chat)                       | 1 petição      |
+ * | Clonar petição em modelo                          | 1 petição      |
+ * | Editar documento à mão                            | nada           |
+ * | Chat editando documento                           | 1 mensagem     |
+ * | Criar modelo à mão                                | nada           |
+ * | Criar modelo pelo chat                            | msgs da conversa |
+ * | Revisão automática / refação por erro             | nada           |
+ * | Resposta da FAQ                                   | 1 mensagem     |
+ * | Anexo                                             | limite anexos + armazenamento |
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -14,7 +27,10 @@ import {
   TIPO_COTA_COLUNA,
   TIPO_COTA_LABEL,
   docsLimitDoPlano,
+  espacoBytesDoPlano,
+  limitesAnexoPorTipo,
   limitesDoPlano,
+  memoriaItensDoPlano,
   normalizarPlano,
   obterPlanoEfetivo,
   periodoAtualYm,
@@ -27,8 +43,33 @@ import {
   registrarOuChecarTrialIp,
 } from '@/lib/planos/anti-abuso'
 import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
+import { resolverPacote, type PacoteTipo } from '@/lib/planos/pacotes'
 
 export type { TipoCota }
+
+/** Origem do consumo para histórico (app UI vs chat). */
+export type OrigemConsumo = 'app' | 'chat'
+
+export type BarraRecurso = {
+  usado: number
+  limite: number | null
+  pacoteExtra: number
+  pct: number
+  aviso80: boolean
+  aviso100: boolean
+  /** Texto curto do que acontece ao atingir o limite. */
+  aoAtingir: string
+}
+
+export type CotaEventoHistorico = {
+  id: string
+  tipo: string
+  quantidade: number
+  origem: OrigemConsumo | null
+  referencia: string | null
+  created_at: string
+  periodo: string
+}
 
 export type CotaCodigoErro =
   | 'cota_esgotada'
@@ -45,6 +86,12 @@ export type CotaConsumoResumo = {
   mensagens: { usado: number; limite: number; pacoteExtra: number }
   anexos: { usado: number; limite: number; pacoteExtra: number }
   contratos_ia: { usado: number; limite: number; pacoteExtra: number }
+  /** Barras extras (Meu plano / sidebar) — leem limites de limites.ts + uso real. */
+  pdfs: BarraRecurso
+  imagens: BarraRecurso
+  leitura: BarraRecurso
+  armazenamento: BarraRecurso
+  memoriaIa: BarraRecurso
   plan: string
   planNome: string
   escopoCota: EscopoCota
@@ -56,6 +103,9 @@ export type CotaConsumoResumo = {
   pctMensagens: number
   aviso80: TipoCota[]
   aviso100: TipoCota[]
+  /** Recursos não-TipoCota em 80%/100% (pdfs, espaço…). */
+  avisoRecursos80: string[]
+  avisoRecursos100: string[]
 }
 
 export type CotaOk = {
@@ -528,6 +578,129 @@ async function consumirPacote(
   return !error
 }
 
+function barraDe(
+  usado: number,
+  limite: number | null,
+  pacoteExtra: number,
+  aoAtingir: string,
+): BarraRecurso {
+  const limEfetivo =
+    limite == null ? null : Math.max(0, limite + pacoteExtra)
+  const p =
+    limEfetivo == null || limEfetivo <= 0
+      ? 0
+      : pct(usado, limEfetivo)
+  return {
+    usado,
+    limite: limEfetivo,
+    pacoteExtra,
+    pct: p,
+    aviso80: limEfetivo != null && limEfetivo > 0 && p >= 80 && p < 100,
+    aviso100: limEfetivo != null && limEfetivo > 0 && p >= 100,
+    aoAtingir,
+  }
+}
+
+type UsoArmazenamentoSoft = {
+  bytesUsados: number
+  pdfCount: number
+  imagemCount: number
+  paginasLeitura: number
+  gbExtraPacote: number
+  memoriaItens: number
+}
+
+async function carregarUsoArmazenamentoSoft(
+  supabase: SupabaseClient,
+  opts: {
+    userId: string
+    escopo: EscopoCota
+    officeIdCota: string | null
+    periodo: string
+  },
+): Promise<UsoArmazenamentoSoft> {
+  const zero: UsoArmazenamentoSoft = {
+    bytesUsados: 0,
+    pdfCount: 0,
+    imagemCount: 0,
+    paginasLeitura: 0,
+    gbExtraPacote: 0,
+    memoriaItens: 0,
+  }
+
+  try {
+    // Pacotes de armazenamento (+10 GB cada, quantidade = GB)
+    let qPkg = supabase
+      .from('cota_pacotes')
+      .select('quantidade_restante')
+      .eq('tipo', 'armazenamento')
+      .gt('quantidade_restante', 0)
+    if (opts.escopo === 'office' && opts.officeIdCota) {
+      qPkg = qPkg.eq('escopo', 'office').eq('office_id', opts.officeIdCota)
+    } else {
+      qPkg = qPkg.eq('user_id', opts.userId)
+    }
+    const { data: pkgs } = await qPkg
+    zero.gbExtraPacote = (pkgs || []).reduce(
+      (acc, row) => acc + (Number(row.quantidade_restante) || 0),
+      0,
+    )
+  } catch {
+    /* tabela/tipo pode ainda não existir */
+  }
+
+  try {
+    let qUso = supabase
+      .from('armazenamento_uso')
+      .select('bytes_usados')
+      .limit(1)
+    if (opts.escopo === 'office' && opts.officeIdCota) {
+      qUso = qUso.eq('escopo', 'office').eq('office_id', opts.officeIdCota)
+    } else {
+      qUso = qUso.eq('escopo', 'user').eq('user_id', opts.userId)
+    }
+    const { data: uso } = await qUso.maybeSingle()
+    if (uso) zero.bytesUsados = Number(uso.bytes_usados) || 0
+  } catch {
+    /* TODO-INTEGRACAO: Agent B / migration B */
+  }
+
+  try {
+    let qMes = supabase
+      .from('armazenamento_cota_mensal')
+      .select('pdf_count, imagem_count, paginas_leitura')
+      .eq('periodo', opts.periodo)
+      .limit(1)
+    if (opts.escopo === 'office' && opts.officeIdCota) {
+      qMes = qMes.eq('escopo', 'office').eq('office_id', opts.officeIdCota)
+    } else {
+      qMes = qMes.eq('escopo', 'user').eq('user_id', opts.userId)
+    }
+    const { data: mes } = await qMes.maybeSingle()
+    if (mes) {
+      zero.pdfCount = Number(mes.pdf_count) || 0
+      zero.imagemCount = Number(mes.imagem_count) || 0
+      zero.paginasLeitura = Number(mes.paginas_leitura) || 0
+    }
+  } catch {
+    /* TODO-INTEGRACAO */
+  }
+
+  try {
+    const { count } = await supabase
+      .from('ia_memoria')
+      .select('id', { count: 'exact', head: true })
+      .eq('lawyer_id', opts.userId)
+    zero.memoriaItens = count ?? 0
+  } catch {
+    /* memória opcional */
+  }
+
+  return zero
+}
+
+const GB = 1024 * 1024 * 1024
+
 function montarResumo(opts: {
   plan: string
   escopo: EscopoCota
@@ -536,6 +709,7 @@ function montarResumo(opts: {
   uso: UsoRow
   peticoesUsadoEfetivo: number
   pacotes: Record<TipoCota, number>
+  armazenamento?: UsoArmazenamentoSoft
 }): CotaConsumoResumo {
   const limites = limitesDoPlano(opts.plan)
   const planId = normalizarPlano(opts.plan)
@@ -579,11 +753,75 @@ function montarResumo(opts: {
     else if (p >= 80) aviso80.push(tipo)
   }
 
+  const arm = opts.armazenamento || {
+    bytesUsados: 0,
+    pdfCount: 0,
+    imagemCount: 0,
+    paginasLeitura: 0,
+    gbExtraPacote: 0,
+    memoriaItens: 0,
+  }
+  // TODO-INTEGRACAO: limitesAnexoPorTipo / espacoBytesDoPlano vêm do Agent B em limites.ts
+  const anexoLim = limitesAnexoPorTipo(opts.plan)
+  const espacoBase = espacoBytesDoPlano(opts.plan)
+  const memLim = memoriaItensDoPlano(opts.plan)
+  const gbExtraBytes = arm.gbExtraPacote * GB
+
+  const pdfs = barraDe(
+    arm.pdfCount,
+    anexoLim.pdfPorMes,
+    0,
+    'Não será possível enviar novos PDFs até o próximo mês ou upgrade.',
+  )
+  const imagens = barraDe(
+    arm.imagemCount,
+    anexoLim.imagemPorMes,
+    0,
+    'Não será possível enviar novas imagens até o próximo mês ou upgrade.',
+  )
+  const leitura = barraDe(
+    arm.paginasLeitura,
+    anexoLim.paginasLeituraPorMes,
+    0,
+    'Leituras/OCR de PDF ficam pausadas até o próximo mês ou upgrade.',
+  )
+  const armazenamento = barraDe(
+    arm.bytesUsados,
+    espacoBase + gbExtraBytes,
+    gbExtraBytes,
+    'Espaço cheio. Apague arquivos ou compre +10 GB.',
+  )
+  const memoriaIa = barraDe(
+    arm.memoriaItens,
+    memLim,
+    0,
+    'A IA para de gravar novos itens de memória até liberar espaço ou fazer upgrade.',
+  )
+
+  const avisoRecursos80: string[] = []
+  const avisoRecursos100: string[] = []
+  const extras: [string, BarraRecurso][] = [
+    ['pdfs', pdfs],
+    ['imagens', imagens],
+    ['leitura', leitura],
+    ['armazenamento', armazenamento],
+    ['memoriaIa', memoriaIa],
+  ]
+  for (const [nome, b] of extras) {
+    if (b.aviso100) avisoRecursos100.push(nome)
+    else if (b.aviso80) avisoRecursos80.push(nome)
+  }
+
   return {
     peticoes,
     mensagens,
     anexos,
     contratos_ia,
+    pdfs,
+    imagens,
+    leitura,
+    armazenamento,
+    memoriaIa,
     plan: planId,
     planNome: LIMITES_POR_PLANO[planId].nome,
     escopoCota: opts.escopo,
@@ -595,6 +833,8 @@ function montarResumo(opts: {
     pctMensagens: pct(mensagens.usado, mensagens.limite),
     aviso80,
     aviso100,
+    avisoRecursos80,
+    avisoRecursos100,
   }
 }
 
@@ -657,6 +897,12 @@ export async function obterConsumoCota(opts: {
       : uso.peticoes
 
     const pacotes = await carregarPacotes(supabase, opts.userId, ctx)
+    const armazenamento = await carregarUsoArmazenamentoSoft(supabase, {
+      userId: opts.userId,
+      escopo: ctx.escopo,
+      officeIdCota: ctx.officeIdCota,
+      periodo,
+    })
 
     return montarResumo({
       plan: ctx.plan,
@@ -666,6 +912,7 @@ export async function obterConsumoCota(opts: {
       uso: { ...uso, peticoes: peticoesUsado },
       peticoesUsadoEfetivo: peticoesUsado,
       pacotes,
+      armazenamento,
     })
   } catch (e) {
     const normalized = normalizeAdminSupabaseError(e)
@@ -748,6 +995,10 @@ export type ChecarCotaOpts = {
   ip?: string | null
   apenasChecar?: boolean
   bypass?: boolean
+  /** app = UI; chat = IA Geral / conversa. Gravado em cota_eventos. */
+  origem?: OrigemConsumo | null
+  /** UUID documento/conversa ou outro id. */
+  referencia?: string | null
 }
 
 /**
@@ -1100,12 +1351,14 @@ export async function checarEConsumirCota(
     ainda -= 1
   }
 
-  await supabase.from('cota_eventos').insert({
-    user_id: opts.userId,
-    office_id: ctx.officeIdCota || officeId,
+  await registrarEventoConsumo(supabase, {
+    userId: opts.userId,
+    officeId: ctx.officeIdCota || officeId,
     tipo,
     quantidade: qtd,
     periodo,
+    origem: opts.origem ?? null,
+    referencia: opts.referencia ?? null,
     meta: { plan: planId, escopo: ctx.escopo },
   })
 
@@ -1176,7 +1429,7 @@ export {
 /** Credita pacote avulso após pagamento (Médio → escritório; demais → comprador). */
 export async function creditarPacote(opts: {
   userId: string
-  tipo: TipoCota
+  tipo: TipoCota | PacoteTipo
   quantidade: number
   pacoteId: string
   precoCentavos: number
@@ -1199,17 +1452,128 @@ export async function creditarPacote(opts: {
     opts.officeId ?? lawyer.office_id,
   )
 
+  // Preferir tipo do pacoteId (armazenamento_10gb) — ItemPacoteCheckout legado
+  // tipa só peticao|mensagem; o id carrega o tipo real.
+  const resolved = resolverPacote({ pacoteId: opts.pacoteId })
+  const tipoFinal: PacoteTipo = resolved?.tipo || opts.tipo
+  const qtdFinal = resolved?.quantidade ?? opts.quantidade
+
   const { error } = await supabase.from('cota_pacotes').insert({
     user_id: opts.userId,
     office_id: ctx.escopo === 'office' ? ctx.officeIdCota : null,
     escopo: ctx.escopo,
-    tipo: opts.tipo,
+    tipo: tipoFinal,
     pacote_id: opts.pacoteId,
-    quantidade: opts.quantidade,
-    quantidade_restante: opts.quantidade,
+    quantidade: qtdFinal,
+    quantidade_restante: qtdFinal,
     preco_centavos: opts.precoCentavos,
     payment_ref: opts.paymentRef ?? null,
   })
   if (error) return { ok: false, error: error.message }
   return { ok: true }
+}
+
+/** Grava evento de consumo no mesmo ponto em que consumir_cota é chamada. */
+export async function registrarEventoConsumo(
+  supabase: SupabaseClient,
+  opts: {
+    userId: string
+    officeId?: string | null
+    tipo: string
+    quantidade: number
+    periodo?: string
+    origem?: OrigemConsumo | null
+    referencia?: string | null
+    meta?: Record<string, unknown>
+  },
+): Promise<void> {
+  const { error } = await supabase.from('cota_eventos').insert({
+    user_id: opts.userId,
+    office_id: opts.officeId ?? null,
+    tipo: opts.tipo,
+    quantidade: opts.quantidade,
+    periodo: opts.periodo || periodoAtualYm(),
+    origem: opts.origem ?? null,
+    referencia: opts.referencia ?? null,
+    meta: opts.meta ?? {},
+  })
+  if (error) {
+    console.error('[cota] cota_eventos insert:', error.message, error.code)
+  }
+}
+
+/** Histórico do mês atual (Meu plano). */
+export async function listarHistoricoConsumo(opts: {
+  userId: string
+  officeId?: string | null
+  limite?: number
+}): Promise<CotaEventoHistorico[]> {
+  const supabase = adminClient()
+  if (!supabase) return []
+
+  const periodo = periodoAtualYm()
+  const lim = Math.min(200, Math.max(1, opts.limite ?? 50))
+
+  let q = supabase
+    .from('cota_eventos')
+    .select('id, tipo, quantidade, origem, referencia, created_at, periodo')
+    .eq('periodo', periodo)
+    .order('created_at', { ascending: false })
+    .limit(lim)
+
+  if (opts.officeId) {
+    q = q.or(`user_id.eq.${opts.userId},office_id.eq.${opts.officeId}`)
+  } else {
+    q = q.eq('user_id', opts.userId)
+  }
+
+  const { data, error } = await q
+  if (error) {
+    console.error('[cota] historico:', error.message)
+    return []
+  }
+
+  return (data || []).map((row) => ({
+    id: String(row.id),
+    tipo: String(row.tipo),
+    quantidade: Number(row.quantidade) || 0,
+    origem:
+      row.origem === 'app' || row.origem === 'chat'
+        ? (row.origem as OrigemConsumo)
+        : null,
+    referencia: row.referencia ? String(row.referencia) : null,
+    created_at: String(row.created_at),
+    periodo: String(row.periodo),
+  }))
+}
+
+/**
+ * Texto do cartão de confirmação:
+ * "Isso usa 1 de 30 petições deste mês. Continuar?"
+ */
+export function textoConfirmacaoConsumo(opts: {
+  tipo: TipoCota
+  quantidade?: number
+  usado: number
+  limite: number
+}): string {
+  const qtd = Math.max(1, opts.quantidade ?? 1)
+  const label =
+    opts.tipo === 'peticao'
+      ? qtd === 1
+        ? 'petição'
+        : 'petições'
+      : opts.tipo === 'mensagem'
+        ? qtd === 1
+          ? 'mensagem'
+          : 'mensagens'
+        : TIPO_COTA_LABEL[opts.tipo].toLowerCase()
+  return `Isso usa ${qtd} de ${opts.limite} ${label} deste mês. Continuar?`
+}
+
+/** Session key: só mensagens podem pular confirmação na sessão. */
+export const SESSION_SKIP_CONFIRMAR_MSG = 'marple_skip_confirmar_mensagem'
+
+export function podePularConfirmacaoNaSessao(tipo: TipoCota): boolean {
+  return tipo === 'mensagem'
 }

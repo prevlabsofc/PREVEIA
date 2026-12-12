@@ -12,7 +12,8 @@ import {
   type ExtracaoDocumentoPdf,
 } from '@/lib/extracao-documento-pdf'
 import { prepararPdfBufferParaIa } from '@/lib/anexos/preparar-para-ia'
-import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { MODELO_AUX } from '@/lib/ia/modelos'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 import {
   checarEConsumirCota,
@@ -120,16 +121,20 @@ async function chamarClaudeTexto(
   textoDocumento: string,
   userId: string,
 ): Promise<ExtracaoDocumentoPdf> {
-  const response = await anthropic.messages.create({
-    model: MODELO_RAPIDO,
-    max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
-    messages: [
-      {
-        role: 'user',
-        content: `${PROMPT}\n\n--- TEXTO EXTRAÍDO DO PDF ---\n${textoDocumento.slice(0, 45_000)}`,
-      },
-    ],
-  })
+  const response = await anthropic.messages.create(
+    {
+      model: MODELO_AUX,
+      max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
+      system: montarSystemComCache1h({ cacheable: PROMPT }),
+      messages: [
+        {
+          role: 'user',
+          content: `--- TEXTO EXTRAÍDO DO PDF ---\n${textoDocumento.slice(0, 45_000)}`,
+        },
+      ],
+    },
+    { headers: headersCacheEstendido() },
+  )
   const content = response.content[0]
   if (content.type !== 'text') {
     throw new Error('Resposta inválida da IA.')
@@ -138,7 +143,7 @@ async function chamarClaudeTexto(
   void registrarIaUsage({
     userId,
     acao: 'extracao_pdf',
-    modelo: MODELO_RAPIDO,
+    modelo: MODELO_AUX,
     ...usage,
     meta: { modo: 'texto' },
   })
@@ -149,22 +154,25 @@ async function chamarClaudeVisao(
   base64: string,
   userId: string,
 ): Promise<ExtracaoDocumentoPdf> {
-  const response = await anthropic.messages.create({
-    model: MODELO_RAPIDO,
-    max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
-    messages: [
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'document',
-            source: { type: 'base64', media_type: 'application/pdf', data: base64 },
-          },
-          { type: 'text', text: PROMPT },
-        ],
-      },
-    ],
-  })
+  const response = await anthropic.messages.create(
+    {
+      model: MODELO_AUX,
+      max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'document',
+              source: { type: 'base64', media_type: 'application/pdf', data: base64 },
+            },
+            { type: 'text', text: PROMPT },
+          ],
+        },
+      ],
+    },
+    { headers: headersCacheEstendido() },
+  )
 
   const content = response.content[0]
   if (content.type !== 'text') {
@@ -174,7 +182,7 @@ async function chamarClaudeVisao(
   void registrarIaUsage({
     userId,
     acao: 'extracao_pdf',
-    modelo: MODELO_RAPIDO,
+    modelo: MODELO_AUX,
     ...usage,
     meta: { modo: 'visao_pdf' },
   })

@@ -6,10 +6,12 @@
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { gerarDocxDeTemplate } from '@/lib/modelos-pessoais/gerar-docx'
+import { injetarLogoCabecalhoDocx } from '@/lib/modelos-pessoais/docx-injetar-logo'
 import {
   aplicarDadosNoPreview,
   gerarPdfDoTexto,
 } from '@/lib/modelos-pessoais/gerar-pdf'
+import { montarLogoCabecalho } from '@/lib/documento-logo-server'
 import {
   baixarArquivoModelo,
   montarDadosModeloPessoal,
@@ -64,6 +66,10 @@ export async function POST(
       formRevisao?: Record<string, string>
       formato?: 'docx' | 'pdf' | 'ambos'
       taskId?: string | null
+      incluir_logo?: boolean
+      incluirLogo?: boolean
+      logo_align?: string
+      logoAlign?: string
     }
 
     const { data: modelo, error } = await obterModeloPessoal(supabase, id)
@@ -148,7 +154,19 @@ export async function POST(
       return Response.json({ error: dlErr || 'Falha ao baixar template' }, { status: 500 })
     }
 
-    const docxBuf = gerarDocxDeTemplate(templateBuf, dados)
+    const logoCab = await montarLogoCabecalho({
+      supabase,
+      userId: user.id,
+      officeId: acesso.officeId,
+      body: body as Record<string, unknown>,
+    })
+
+    let docxBuf = gerarDocxDeTemplate(templateBuf, dados)
+    docxBuf = await injetarLogoCabecalhoDocx(docxBuf, {
+      logoDataUrl: logoCab.logo_data_url,
+      align: logoCab.logo_align,
+      incluirLogo: logoCab.incluir_logo,
+    })
     const textoPreenchido = aplicarDadosNoPreview(modelo.preview_clone || '', dados)
     const titulo =
       body.titulo ||
@@ -195,6 +213,9 @@ export async function POST(
         titulo,
         texto: textoPreenchido,
         cabecalho: modelo.autor_nome ? `Modelo de ${modelo.autor_nome}` : null,
+        logoDataUrl: logoCab.logo_data_url,
+        logoAlign: logoCab.logo_align,
+        incluirLogo: logoCab.incluir_logo,
       })
       return new Response(new Uint8Array(pdfBuf), {
         status: 200,
@@ -212,6 +233,9 @@ export async function POST(
         titulo,
         texto: textoPreenchido,
         cabecalho: modelo.autor_nome ? `Modelo de ${modelo.autor_nome}` : null,
+        logoDataUrl: logoCab.logo_data_url,
+        logoAlign: logoCab.logo_align,
+        incluirLogo: logoCab.incluir_logo,
       })
       // Multipart simples via JSON base64 (UI baixa os dois)
       return Response.json({

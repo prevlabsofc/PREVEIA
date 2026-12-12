@@ -2,8 +2,15 @@ import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { prepararArquivoParaIa } from '@/lib/anexos/preparar-para-ia'
-import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { MODELO_AUX } from '@/lib/ia/modelos'
+import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  formatarResumoParaContexto,
+  resumirAnexoTexto,
+  salvarResumoAnexo,
+  type ResumoAnexoEstruturado,
+} from '@/lib/ia/resumo-anexo'
 import {
   checarEConsumirCota,
   respostaCotaEsgotada,
@@ -186,30 +193,37 @@ export async function POST(req: Request) {
             },
           ]
 
-      result = await anthropic.messages.create({
-        model: MODELO_RAPIDO,
-        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
-        messages: [{ role: 'user', content }],
-      })
+      result = await anthropic.messages.create(
+        {
+          model: MODELO_AUX,
+          max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
+          messages: [{ role: 'user', content }],
+        },
+        { headers: headersCacheEstendido() },
+      )
     } else {
-      result = await anthropic.messages.create({
-        model: MODELO_RAPIDO,
-        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
-        system: PROMPT,
-        messages: [
-          {
-            role: 'user',
-            content: `ARQUIVO: ${nomeArquivo}\n\nTEXTO:\n${trunc}`,
-          },
-        ],
-      })
+      result = await anthropic.messages.create(
+        {
+          model: MODELO_AUX,
+          max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
+          system: montarSystemComCache1h({ cacheable: PROMPT }),
+          messages: [
+            {
+              role: 'user',
+              content: `ARQUIVO: ${nomeArquivo}\n\nTEXTO:\n${trunc}`,
+            },
+          ],
+        },
+        { headers: headersCacheEstendido() },
+      )
     }
 
     const usage = usageDeRespostaAnthropic(result.usage)
     void registrarIaUsage({
       userId: contexto.sessao.user.id,
+      officeId: contexto.acesso.officeId,
       acao: 'anexo',
-      modelo: MODELO_RAPIDO,
+      modelo: MODELO_AUX,
       ...usage,
       meta: {
         nomeArquivo,
@@ -225,6 +239,61 @@ export async function POST(req: Request) {
       .join('')
 
     const parsed = parseJson(raw)
+
+    // PDF/texto grande: gera (ou reforça) resumo estruturado e persiste 1×.
+    let resumoEstruturado: ResumoAnexoEstruturado | null = null
+    let resumoParaContexto = ''
+    if (!precisaVisao && texto.length > 8_000) {
+      try {
+        const r = await resumirAnexoTexto({
+          texto,
+          nomeArquivo,
+          anthropic,
+          userId: contexto.sessao.user.id,
+          officeId: contexto.acesso.officeId,
+        })
+        resumoEstruturado = r.estruturado
+        resumoParaContexto = formatarResumoParaContexto(
+          nomeArquivo,
+          r.estruturado,
+          r.resumoTexto,
+        )
+      } catch (err) {
+        console.warn('[ia-analisar-anexo] resumo estruturado falhou:', err)
+      }
+    } else if (parsed) {
+      const dados =
+        parsed.dadosEncontrados && typeof parsed.dadosEncontrados === 'object'
+          ? (parsed.dadosEncontrados as Record<string, unknown>)
+          : {}
+      resumoEstruturado = {
+        tipo_documento: parsed.tipoPeca != null ? String(parsed.tipoPeca) : null,
+        nb: dados.nb != null ? String(dados.nb) : null,
+        partes: Array.isArray(parsed.partes) ? parsed.partes.map(String) : null,
+        indeferimento: null,
+        datas: {
+          nascimento: dados.data_nascimento != null ? String(dados.data_nascimento) : null,
+          requerimento: dados.data_requerimento != null ? String(dados.data_requerimento) : null,
+          indeferimento: dados.data_indeferimento != null ? String(dados.data_indeferimento) : null,
+        },
+        resumo: parsed.resumo != null ? String(parsed.resumo) : null,
+      }
+      resumoParaContexto = formatarResumoParaContexto(nomeArquivo, resumoEstruturado)
+    }
+
+    if (resumoEstruturado) {
+      void salvarResumoAnexo({
+        userId: contexto.sessao.user.id,
+        officeId: contexto.acesso.officeId,
+        nomeArquivo,
+        mime: file?.type || null,
+        estruturado: resumoEstruturado,
+        resumoTexto:
+          resumoParaContexto ||
+          String(parsed?.resumo || raw).slice(0, 8000),
+      })
+    }
+
     if (!parsed) {
       return Response.json({
         tipoPeca: null,
@@ -234,6 +303,8 @@ export async function POST(req: Request) {
         dadosEncontrados: {},
         faltandoOuErrado: ['Não foi possível estruturar a análise automaticamente'],
         resumo: raw.slice(0, 800),
+        resumoEstruturado,
+        resumoParaContexto,
         nomeArquivo,
         precisaVisao,
       })
@@ -257,6 +328,8 @@ export async function POST(req: Request) {
         ? parsed.faltandoOuErrado.map(String)
         : [],
       resumo: String(parsed.resumo || ''),
+      resumoEstruturado,
+      resumoParaContexto,
       nomeArquivo,
       precisaVisao,
       paginasUsadas: prep?.paginasUsadas,

@@ -186,6 +186,8 @@ export type Database = {
         content: string | null
         agent_type: string | null
         status: string | null
+        /** pendente | em_revisao | revisado | erro (migration 20261215_E) */
+        revisao_status: string | null
         form_data: Json | null
         pasta: string | null
         agent_family: string | null
@@ -214,6 +216,7 @@ export type Database = {
         content?: string | null
         agent_type?: string | null
         status?: string | null
+        revisao_status?: string | null
         form_data?: Json | null
         pasta?: string | null
         agent_family?: string | null
@@ -242,6 +245,7 @@ export type Database = {
         content?: string | null
         agent_type?: string | null
         status?: string | null
+        revisao_status?: string | null
         form_data?: Json | null
         pasta?: string | null
         agent_family?: string | null
@@ -598,6 +602,141 @@ export type Database = {
         itens?: Json | null
         created_by?: string | null
         updated_at?: string | null
+      }
+      Relationships: []
+    }
+      armazenamento_arquivos: {
+      Row: {
+        id: string
+        lawyer_id: string
+        office_id: string | null
+        client_id: string | null
+        bucket: string
+        path: string
+        nome: string
+        mime: string
+        size_bytes: number
+        tipo: string
+        contexto: string
+        deleted_at: string | null
+        deleted_by: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        lawyer_id: string
+        office_id?: string | null
+        client_id?: string | null
+        bucket?: string
+        path: string
+        nome: string
+        mime?: string
+        size_bytes: number
+        tipo?: string
+        contexto?: string
+        deleted_at?: string | null
+        deleted_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        lawyer_id?: string
+        office_id?: string | null
+        client_id?: string | null
+        bucket?: string
+        path?: string
+        nome?: string
+        mime?: string
+        size_bytes?: number
+        tipo?: string
+        contexto?: string
+        deleted_at?: string | null
+        deleted_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+      armazenamento_uso: {
+      Row: {
+        id: string
+        escopo: string
+        user_id: string | null
+        office_id: string | null
+        bytes_usados: number
+        bytes_pdf: number
+        bytes_imagem: number
+        bytes_documento: number
+        bytes_outro: number
+        updated_at: string
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        escopo: string
+        user_id?: string | null
+        office_id?: string | null
+        bytes_usados?: number
+        bytes_pdf?: number
+        bytes_imagem?: number
+        bytes_documento?: number
+        bytes_outro?: number
+        updated_at?: string
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        escopo?: string
+        user_id?: string | null
+        office_id?: string | null
+        bytes_usados?: number
+        bytes_pdf?: number
+        bytes_imagem?: number
+        bytes_documento?: number
+        bytes_outro?: number
+        updated_at?: string
+        created_at?: string
+      }
+      Relationships: []
+    }
+      armazenamento_cota_mensal: {
+      Row: {
+        id: string
+        escopo: string
+        user_id: string | null
+        office_id: string | null
+        periodo: string
+        pdf_count: number
+        imagem_count: number
+        paginas_leitura: number
+        updated_at: string
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        escopo: string
+        user_id?: string | null
+        office_id?: string | null
+        periodo: string
+        pdf_count?: number
+        imagem_count?: number
+        paginas_leitura?: number
+        updated_at?: string
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        escopo?: string
+        user_id?: string | null
+        office_id?: string | null
+        periodo?: string
+        pdf_count?: number
+        imagem_count?: number
+        paginas_leitura?: number
+        updated_at?: string
+        created_at?: string
       }
       Relationships: []
     }
@@ -1121,6 +1260,12 @@ export type Database = {
       Relationships: []
     }
       finance_lancamentos: {
+      Row: { [key: string]: any }
+      Insert: { [key: string]: any }
+      Update: { [key: string]: any }
+      Relationships: []
+    }
+      ia_anexos_resumo: {
       Row: { [key: string]: any }
       Insert: { [key: string]: any }
       Update: { [key: string]: any }

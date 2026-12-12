@@ -1,6 +1,14 @@
 /** Helpers compartilhados para exportação de petições (PDF/DOCX). */
 
+import {
+  LOGO_MAX_H_PX,
+  normalizarLogoAlign,
+  type LogoAlign,
+} from '@/lib/documento-logo-prefs'
+
 export type EstiloPeticao = 'moderno' | 'classico'
+
+export type { LogoAlign }
 
 export type DadosAdvogadoPeticao = {
   name?: string | null
@@ -27,6 +35,13 @@ export type DadosAdvogadoPeticao = {
   assinatura?: { dataUrl: string; widthPx: number; heightPx: number } | null
   cor_peticao?: string | null
   estilo_peticao?: string | null
+  /** Posição da logo no cabeçalho: esquerda (padrão) ou centralizada. */
+  logo_align?: LogoAlign | null
+  /**
+   * Se false, omite a logo neste documento (sem reservar espaço).
+   * undefined/true = incluir quando houver logo_url.
+   */
+  incluir_logo?: boolean | null
   /**
    * Endereço de citação da Procuradoria Federal Especializada junto ao INSS.
    * Editável em /configuracoes. Vazio → peça usa redação neutra sem endereço.
@@ -514,9 +529,11 @@ export function cssPeticao(opts: {
       min-height: 0;
     }
     .pdf-banner { width: 100%; max-height: 72px; object-fit: contain; object-position: left center; margin-bottom: 10px; display: block; }
-    .pdf-header { display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid #0A2540; padding-bottom: 14px; margin-bottom: 24px; page-break-inside: avoid; break-inside: avoid; }
-    .pdf-header .logo { height: 50px; max-width: 180px; object-fit: contain; }
-    .pdf-header .logo-fallback { height: 44px; width: 44px; border-radius: 8px; background: linear-gradient(135deg, #D4AF37, #B8941F); display:flex; align-items:center; justify-content:center; font-weight:bold; font-size: 11px; color:#000; }
+    .pdf-header { display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid #0A2540; padding-bottom: 14px; margin-bottom: 24px; page-break-inside: avoid; break-inside: avoid; gap: 12px; }
+    .pdf-header.pdf-header--center { flex-direction: column; justify-content: center; text-align: center; }
+    .pdf-header.pdf-header--center .office-info { text-align: center; width: 100%; }
+    .pdf-header.pdf-header--center .logo { margin: 0 auto 8px; }
+    .pdf-header .logo { height: auto; max-height: ${LOGO_MAX_H_PX}px; max-width: 220px; width: auto; object-fit: contain; display: block; }
     .pdf-header .office-info { text-align:right; }
     .pdf-header .office-name { font-weight:bold; font-size: 13px; color:#0A2540; text-transform:uppercase; }
     .pdf-header .office-sub { font-size: 10px; color:#555; margin-top:2px; }
@@ -584,13 +601,19 @@ export function montarCabecalhoHtml(adv: DadosAdvogadoPeticao): string {
   const banner = adv.banner_url
     ? `<img src="${escaparHtml(String(adv.banner_url))}" class="pdf-banner" alt=""/>`
     : ''
-  const logoSrc = adv.logo_url ? String(adv.logo_url).trim() : ''
+  const incluirLogo = adv.incluir_logo !== false
+  const logoSrc = incluirLogo && adv.logo_url ? String(adv.logo_url).trim() : ''
   const logoOk =
     logoSrc.startsWith('data:image/') && logoSrc.length > 64
-  // Sem logo / falha: não mostra caixinha — só o nome do escritório.
+  // Sem logo / falha: não reserva espaço — só o nome do escritório.
   const logo = logoOk
-    ? `<img src="${escaparHtml(logoSrc)}" class="logo" alt="" style="display:block;"/>`
+    ? `<img src="${escaparHtml(logoSrc)}" class="logo" alt="" style="display:block;max-height:${LOGO_MAX_H_PX}px;width:auto;height:auto;"/>`
     : ''
+  const align = normalizarLogoAlign(adv.logo_align)
+  const headerClass =
+    align === 'center' && logo
+      ? 'pdf-header pdf-header--center keep-together'
+      : 'pdf-header keep-together'
 
   const linhaOab = oabSociedade
     ? `<div class="office-sub">OAB ${escaparHtml(oabSociedade)}</div>`
@@ -598,7 +621,7 @@ export function montarCabecalhoHtml(adv: DadosAdvogadoPeticao): string {
 
   return `
     ${banner}
-    <div class="pdf-header keep-together">
+    <div class="${headerClass}">
       ${logo}
       <div class="office-info">
         <div class="office-name">${escaparHtml(nomeEscritorio)}</div>

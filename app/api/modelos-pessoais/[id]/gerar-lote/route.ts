@@ -6,6 +6,8 @@ import PizZip from 'pizzip'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { gerarDocxDeTemplate } from '@/lib/modelos-pessoais/gerar-docx'
+import { injetarLogoCabecalhoDocx } from '@/lib/modelos-pessoais/docx-injetar-logo'
+import { montarLogoCabecalho } from '@/lib/documento-logo-server'
 import {
   baixarArquivoModelo,
   montarDadosModeloPessoal,
@@ -95,6 +97,13 @@ export async function POST(
       return Response.json({ error: dlErr || 'Falha ao baixar template' }, { status: 500 })
     }
 
+    const logoCab = await montarLogoCabecalho({
+      supabase,
+      userId: user.id,
+      officeId: acesso.officeId,
+      body: (body || {}) as Record<string, unknown>,
+    })
+
     const zip = new PizZip()
     let gerados = 0
 
@@ -111,8 +120,13 @@ export async function POST(
         extras: body.extrasGlobais || {},
         mapaClienteAdvogado: mapaCanonico,
       })
-      const docxBuf = gerarDocxDeTemplate(templateBuf, dados)
-          const titulo = `${modelo.nome} — ${cliente.name || 'Cliente'}`
+      let docxBuf = gerarDocxDeTemplate(templateBuf, dados)
+      docxBuf = await injetarLogoCabecalhoDocx(docxBuf, {
+        logoDataUrl: logoCab.logo_data_url,
+        align: logoCab.logo_align,
+        incluirLogo: logoCab.incluir_logo,
+      })
+      const titulo = `${modelo.nome} — ${cliente.name || 'Cliente'}`
       zip.file(`${slugNome(String(cliente.name || 'cliente'))}.docx`, docxBuf)
       gerados++
 

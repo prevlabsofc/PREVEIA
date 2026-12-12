@@ -362,3 +362,42 @@ Colunas ainda soft-fail / RPC (podem falhar em runtime se a migration `_COPIAR_N
 `estilo_peticao`, `endereco_*` detalhado, `atuo_sem_sociedade`, `receber_lembretes`, `offices.descricao_curta` / `tipo_atuacao` / `onboarding_*`, `clients.import_id` / `ultimo_contato`.
 
 **Não foram criadas colunas nem rodadas migrations.**
+
+---
+
+## Ciclo restante (PROMPT 0-B — pós Fase 0)
+
+Data: 2026-12-12  
+Medição (1 aba, ~5 min, após deploy F0): `UPDATE lawyers SET tutorial_passo` **64×**, `SELECT lawyers.*` **64×**, `lawyer_oabs` **63×**, auth (`users`/`sessions`/`identities`/`mfa`) **64×** cada, `office_members` **126×** (~2× por ciclo).
+
+### Causa raiz do ciclo ~5 s
+
+1. **Motor:** `GuidedTour` tinha `onStepChange` nas deps do `useEffect`. A cada mudança de identidade do callback, o efeito re-disparava o passo atual.
+2. **Escrita:** o `TourProvider` antigo fazia `persist({ tutorial_passo: index })` em todo passo → `UPDATE lawyers SET tutorial_passo`.
+3. **Cascata:** o patch local do perfil (ou `emitProfileUpdated`) recriava o callback → novo disparo do efeito → novo UPDATE (~rede/RTT ≈ 5 s entre voltas).
+4. **Pacote por volta:** cada refresh de perfil puxava auth + `lawyers` (+ OABs) e, em paralelo, **duas** leituras de `office_members` (`OfficeProvider` + `avaliarFazParteDeEquipe` / cadastro) → daí o **126×**.
+
+### Correção (0-B) — escopo providers / tutorial / auth / perfil
+
+- `tutorial_passo` **nunca** grava no banco (só `localStorage`); no banco só `tutorial_concluido` / `tutorial_minis` ao concluir/pular (1×).
+- `GuidedTour` usa **ref** para `onStepChange`/`onFinish` (efeito só reage a `open` / `stepIndex` / `step.id`) — quebra o motor do loop mesmo se o callback mudar de identidade.
+- `TourProvider`: `patchLawyer` via ref (não depende do objeto inteiro do context); perfil de equipe prefere `OfficeProvider.members` quando pronto (evita 2ª leitura `office_members` via `avaliarFazParteDeEquipe`).
+- Providers canônicos em `components/providers/*`; paths antigos (`components/auth/AuthProvider`, `components/perfil/Lawyer*`) são **reexport fino**.
+- `emitProfileUpdated` / `marple:profile-updated`: só após persistência real do tutorial (concluir/pular ou mini), nunca em efeito/render.
+- `lib/supabase/as-db-patch.ts`: helper legítimo de tipagem para patches dinâmicos (não esconde coluna errada — quem chama deve filtrar chaves).
+
+### ReferenceError (`Cannot access 't' before initialization`)
+
+- Sintoma em produção (chunk minificado), visto em `/ia` e páginas do dashboard.
+- `npx madge --circular` em `components/providers`, `components/tutorial`, `lib/perfil`, `lib/auth`: **sem ciclos** de import TS.
+- Providers **não** importam uns aos outros pelo `components/providers/index.ts` (só arquivo direto: Auth ← Profile ← Office).
+- Relação com o ciclo ~5 s: rejeição em promise no boot do chunk podia falhar o fetch de perfil → retry/remount → nova volta auth+perfil. O loop de `tutorial_passo` era independente (callback + UPDATE); corrigido no tutorial.
+- TDZ fora deste escopo (ex.: `lib/chat` / outros barrels) fica para o agente dono daquela área.
+
+### Meta de validação (dev)
+
+Com `lib/dev/db-query-counter.ts` (1 usuário, 5 min): `tutorial_passo` **0** updates; `lawyers` / `lawyer_oabs` / `office_members` ≤ ~5 leituras cada; auth na casa de poucas dezenas; total &lt; 150.
+
+### Build
+
+`npm run build` **OK** (2026-12-12, pós 0-B).

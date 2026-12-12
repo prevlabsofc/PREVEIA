@@ -67,8 +67,8 @@ const CAPTION_BG = '1A3A5C'
 const GOLD = 'C8A951'
 const TWIPS_PER_PX = 15 // 96 dpi
 const CM_TO_PX = 96 / 2.54
-/** Altura máx. do logo: ≤ 1,6 cm e dentro do espaço header→corpo (1418 − 567 twips). */
-const LOGO_MAX_H_PX = Math.floor(1.4 * CM_TO_PX)
+/** Altura máx. do logo: ~2 cm (proporção mantida). */
+const LOGO_MAX_H_PX = Math.floor(2 * CM_TO_PX)
 
 const thinBorder: IBorderOptions = {
   style: BorderStyle.SINGLE,
@@ -936,9 +936,11 @@ async function cabecalhoPrimeiraPagina(adv: DadosAdvogadoPeticao): Promise<Heade
   const colLogo = Math.round(CONTENT_W * 0.4)
   const colTxt = CONTENT_W - colLogo
   const linhaBase: IBorderOptions = { style: BorderStyle.SINGLE, size: 12, color: NAVY }
+  const incluirLogo = adv.incluir_logo !== false
+  const alignCenter = String(adv.logo_align || '') === 'center'
 
   const logoChildren: (ImageRun | TextRun)[] = []
-  const logoSrc = adv.banner_url || adv.logo_url
+  const logoSrc = incluirLogo ? adv.logo_url || adv.banner_url : null
   if (logoSrc) {
     const img = await fetchImageBytes(String(logoSrc))
     if (img) {
@@ -960,15 +962,16 @@ async function cabecalhoPrimeiraPagina(adv: DadosAdvogadoPeticao): Promise<Heade
   const nomeEscritorio = String(adv.office_name || adv.name || 'Advocacia')
   const oabUf = String(adv.oab_uf || adv.estado || '').toUpperCase()
   const oabNum = String(adv.oab_number || '')
+  const textAlign = alignCenter && logoChildren.length ? AlignmentType.CENTER : AlignmentType.RIGHT
 
   const txtParas: Paragraph[] = [
     new Paragraph({
-      alignment: AlignmentType.RIGHT,
+      alignment: textAlign,
       spacing: { before: 0, after: 0 },
       children: [run(nomeEscritorio.toUpperCase(), { bold: true, size: 22, color: NAVY })],
     }),
     new Paragraph({
-      alignment: AlignmentType.RIGHT,
+      alignment: textAlign,
       spacing: { before: 0, after: 0 },
       children: [run(`OAB/${oabUf} nº ${oabNum}`, { size: 18 })],
     }),
@@ -976,7 +979,7 @@ async function cabecalhoPrimeiraPagina(adv: DadosAdvogadoPeticao): Promise<Heade
   if (adv.email) {
     txtParas.push(
       new Paragraph({
-        alignment: AlignmentType.RIGHT,
+        alignment: textAlign,
         spacing: { before: 0, after: 0 },
         children: [run(String(adv.email), { size: 16, color: '1D4ED8' })],
       }),
@@ -984,43 +987,117 @@ async function cabecalhoPrimeiraPagina(adv: DadosAdvogadoPeticao): Promise<Heade
   }
 
   const cellBorders = { ...noBorders, bottom: linhaBase }
-  const table = new Table({
-    width: { size: CONTENT_W, type: WidthType.DXA },
-    columnWidths: [colLogo, colTxt],
-    layout: TableLayoutType.FIXED,
-    borders: {
-      ...noBorders,
-      insideHorizontal: noBorder,
-      insideVertical: noBorder,
-    },
-    rows: [
-      new TableRow({
-        cantSplit: true,
-        children: [
-          new TableCell({
-            width: { size: colLogo, type: WidthType.DXA },
-            borders: cellBorders,
-            verticalAlign: VerticalAlignTable.CENTER,
-            margins: { left: 0, right: 0, top: 0, bottom: 40 },
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.LEFT,
-                spacing: { before: 0, after: 0 },
-                children: logoChildren,
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: colTxt, type: WidthType.DXA },
-            borders: cellBorders,
-            verticalAlign: VerticalAlignTable.CENTER,
-            margins: { left: 0, right: 0, top: 0, bottom: 40 },
-            children: txtParas,
-          }),
-        ],
-      }),
-    ],
-  })
+
+  // Sem logo: só texto (sem célula vazia). Com logo centralizada: empilha.
+  // Com logo à esquerda: 2 colunas.
+  let table: Table
+  if (!logoChildren.length) {
+    table = new Table({
+      width: { size: CONTENT_W, type: WidthType.DXA },
+      columnWidths: [CONTENT_W],
+      layout: TableLayoutType.FIXED,
+      borders: {
+        ...noBorders,
+        insideHorizontal: noBorder,
+        insideVertical: noBorder,
+      },
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: CONTENT_W, type: WidthType.DXA },
+              borders: cellBorders,
+              verticalAlign: VerticalAlignTable.CENTER,
+              margins: { left: 0, right: 0, top: 0, bottom: 40 },
+              children: txtParas,
+            }),
+          ],
+        }),
+      ],
+    })
+  } else if (alignCenter) {
+    table = new Table({
+      width: { size: CONTENT_W, type: WidthType.DXA },
+      columnWidths: [CONTENT_W],
+      layout: TableLayoutType.FIXED,
+      borders: {
+        ...noBorders,
+        insideHorizontal: noBorder,
+        insideVertical: noBorder,
+      },
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: CONTENT_W, type: WidthType.DXA },
+              borders: noBorders,
+              verticalAlign: VerticalAlignTable.CENTER,
+              margins: { left: 0, right: 0, top: 0, bottom: 20 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: 0, after: 60 },
+                  children: logoChildren,
+                }),
+              ],
+            }),
+          ],
+        }),
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: CONTENT_W, type: WidthType.DXA },
+              borders: cellBorders,
+              verticalAlign: VerticalAlignTable.CENTER,
+              margins: { left: 0, right: 0, top: 0, bottom: 40 },
+              children: txtParas,
+            }),
+          ],
+        }),
+      ],
+    })
+  } else {
+    table = new Table({
+      width: { size: CONTENT_W, type: WidthType.DXA },
+      columnWidths: [colLogo, colTxt],
+      layout: TableLayoutType.FIXED,
+      borders: {
+        ...noBorders,
+        insideHorizontal: noBorder,
+        insideVertical: noBorder,
+      },
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: colLogo, type: WidthType.DXA },
+              borders: cellBorders,
+              verticalAlign: VerticalAlignTable.CENTER,
+              margins: { left: 0, right: 0, top: 0, bottom: 40 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.LEFT,
+                  spacing: { before: 0, after: 0 },
+                  children: logoChildren,
+                }),
+              ],
+            }),
+            new TableCell({
+              width: { size: colTxt, type: WidthType.DXA },
+              borders: cellBorders,
+              verticalAlign: VerticalAlignTable.CENTER,
+              margins: { left: 0, right: 0, top: 0, bottom: 40 },
+              children: txtParas,
+            }),
+          ],
+        }),
+      ],
+    })
+  }
 
   return new Header({
     children: [

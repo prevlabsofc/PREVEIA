@@ -2,12 +2,15 @@ import Anthropic from '@anthropic-ai/sdk'
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { IA_TOOLS, executarTool, type ToolCtx } from '@/lib/ia/tools'
-import { MODELO_RAPIDO } from '@/lib/ia/models'
+import { MODELO_CHAT } from '@/lib/ia/modelos'
 import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
 import {
   blocoDadosCasoFixos,
+  buscarTrechoNoHistorico,
+  carregarEstadoCompactacao,
   compactarHistoricoChat,
   enxugarToolResult,
+  mesclarFatosFixos,
   type ChatMsg,
   type DadosCasoFixos,
 } from '@/lib/ia/chat-context'
@@ -23,7 +26,7 @@ import {
 } from '@/lib/planos/anti-abuso'
 import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
-import { createAdminClient } from '@/lib/supabase/admin'
+import { createAdminClient, tryCreateAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -177,6 +180,10 @@ export async function POST(req: Request) {
     const dadosCaso = (body.dadosCaso && typeof body.dadosCaso === 'object'
       ? body.dadosCaso
       : {}) as DadosCasoFixos
+    const conversationId =
+      typeof body.conversationId === 'string' && body.conversationId.trim()
+        ? body.conversationId.trim()
+        : null
 
     const chatInput: ChatMsg[] = rawMessages
       .filter((m: { role?: string; content?: string }) =>
@@ -191,14 +198,62 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Mensagem vazia' }, { status: 400 })
     }
 
-    const { messages: compacted } = await compactarHistoricoChat({
+    let fatosFixos = mesclarFatosFixos(
+      {
+        cliente: dadosCaso.cliente || (memoria.clienteNome as string | undefined),
+        cpf: dadosCaso.cpf,
+        beneficio: dadosCaso.beneficio,
+        nb: dadosCaso.nb,
+        datas: dadosCaso.datas,
+        agente: dadosCaso.agente,
+        decisoes: dadosCaso.decisoes,
+      },
+      dadosCaso,
+    )
+    let resumoExistente: string | null = null
+    if (conversationId) {
+      const estado = await carregarEstadoCompactacao(conversationId, tryCreateAdminClient())
+      if (estado) {
+        fatosFixos = mesclarFatosFixos(estado.fatos_fixos, fatosFixos)
+        resumoExistente = estado.contexto_resumo
+      }
+    }
+
+    const ultimaPergunta = [...chatInput].reverse().find((m) => m.role === 'user')?.content || ''
+    const trechosAntigos = buscarTrechoNoHistorico(chatInput, ultimaPergunta, 3)
+
+    const compactado = await compactarHistoricoChat({
       messages: chatInput,
       anthropic,
       userId,
       officeId,
+      fatosFixos,
+      resumoExistente,
+      conversationId,
+      systemPrompt: SYSTEM,
     })
 
-    const messages: Anthropic.MessageParam[] = compacted.map((m) => ({
+    const msgsEnvio = [...compactado.messages]
+    if (trechosAntigos.length && compactado.resumiu) {
+      msgsEnvio.splice(
+        Math.max(0, msgsEnvio.length - 1),
+        0,
+        {
+          role: 'user',
+          content:
+            'TRECHOS DO HISTÓRICO COMPLETO relevantes à pergunta atual:\n' +
+            trechosAntigos
+              .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content}`)
+              .join('\n'),
+        },
+        {
+          role: 'assistant',
+          content: 'Recebi os trechos antigos. Vou usá-los só se forem pertinentes.',
+        },
+      )
+    }
+
+    const messages: Anthropic.MessageParam[] = msgsEnvio.map((m) => ({
       role: m.role,
       content: m.content,
     }))
@@ -216,24 +271,21 @@ export async function POST(req: Request) {
       },
     }
 
-    const casoFixo = blocoDadosCasoFixos({
-      cliente: dadosCaso.cliente || memoria.clienteNome,
-      cpf: dadosCaso.cpf,
-      beneficio: dadosCaso.beneficio,
-      datas: dadosCaso.datas,
-      agente: dadosCaso.agente,
-      ...dadosCaso,
-    })
+    const casoFixo = blocoDadosCasoFixos(compactado.fatosFixos)
 
     const memoriaHint = [
       toolCtx.memoria?.clienteId || toolCtx.memoria?.clienteNome || (toolCtx.memoria?.documentoIds?.length ?? 0)
         ? `MEMÓRIA DESTA CONVERSA (use para resolver referências como "a segunda", "essa da Ana"):\n${JSON.stringify(toolCtx.memoria)}`
         : '',
       casoFixo,
+      compactado.resumiu
+        ? `(Contexto compactado: ~${compactado.tokensEstimados} tokens estimados; histórico completo permanece salvo na conversa.)`
+        : '',
     ]
       .filter(Boolean)
       .join('\n\n')
 
+    // Instruções fixas no início (cache); conteúdo variável no fim.
     const systemBlocks = montarSystemComCache1h({
       cacheable: SYSTEM,
       dynamic: memoriaHint,
@@ -254,7 +306,7 @@ export async function POST(req: Request) {
             rounds++
             const response = await anthropic.messages.create(
               {
-                model: MODELO_RAPIDO,
+                model: MODELO_CHAT,
                 max_tokens: LIMITES_CHAMADA.maxTokensMensagemChat,
                 system: systemBlocks,
                 messages: working,
@@ -323,11 +375,16 @@ export async function POST(req: Request) {
             userId,
             officeId,
             acao: 'chat',
-            modelo: MODELO_RAPIDO,
+            modelo: MODELO_CHAT,
             inputTokens: totalIn,
             outputTokens: totalOut,
             cacheCreationTokens: cacheW,
             cacheReadTokens: cacheR,
+            meta: {
+              tokens_contexto: compactado.tokensEstimados,
+              compactado: compactado.resumiu,
+              conversationId,
+            },
           })
 
           controller.enqueue(encodeEvt({ type: 'done' }))

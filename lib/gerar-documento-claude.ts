@@ -9,14 +9,14 @@ import {
   canonicalizarMarcadoresSm,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
-import { MODELO_PRINCIPAL, MODELO_RAPIDO } from '@/lib/ia/models'
+import { MODELO_PETICAO, MODELO_AUX, MODELO_PRINCIPAL, MODELO_RAPIDO } from '@/lib/ia/modelos'
 import {
   blocoCacheavel,
   headersCacheEstendido,
   montarSystemComCache1h,
 } from '@/lib/ia/cache'
 
-export { MODELO_PRINCIPAL, MODELO_RAPIDO }
+export { MODELO_PRINCIPAL, MODELO_RAPIDO, MODELO_PETICAO, MODELO_AUX }
 
 /** Teto anti-abuso por chamada (~petição completa sem extended thinking). */
 export const MAX_TOKENS_PETICAO = 8000
@@ -78,7 +78,7 @@ async function streamOnce(
 
   const stream = anthropic.messages.stream(
     {
-      model: MODELO_PRINCIPAL,
+      model: MODELO_PETICAO,
       max_tokens: opts.max_tokens,
       system: asSystemBlocks(opts.system),
       messages: opts.messages,
@@ -282,7 +282,7 @@ export async function gerarTituloPeticaoHaiku(
   console.time('[GERAR_DOCUMENTO][Haiku] titulo')
   try {
     const res = await anthropic.messages.create({
-      model: MODELO_RAPIDO,
+      model: MODELO_AUX,
       max_tokens: 40,
       messages: [
         {
