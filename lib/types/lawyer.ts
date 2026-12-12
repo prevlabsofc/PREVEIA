@@ -52,7 +52,9 @@ export type Lawyer = {
   trial_start: string | null;
   trial_expires_at: string | null;
   docs_trial_used: number | null;
+  /** Alias de compatibilidade → coluna real `docs_used_total`. */
   docs_used: number | null;
+  docs_used_total?: number | null;
   [key: string]: unknown;
 };
 
@@ -63,11 +65,11 @@ export type Lawyer = {
 export function getDocsUsage(lawyer: Lawyer): { used: number; limit: number } {
   const plan = normalizarPlano(lawyer.plan);
   const limit = docsLimitDoPlano(plan);
-  // Preferir docs do mês (docs_used alinhado a cota) quando existir.
+  // Preferir docs do mês (docs_used_total / alias docs_used) quando existir.
   const used =
     plan === "trial"
       ? lawyer.docs_trial_used ?? 0
-      : lawyer.docs_used ?? lawyer.docs_trial_used ?? 0;
+      : lawyer.docs_used_total ?? lawyer.docs_used ?? lawyer.docs_trial_used ?? 0;
   return { used, limit };
 }
 

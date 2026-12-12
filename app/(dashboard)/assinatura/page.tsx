@@ -63,7 +63,7 @@ export default function AssinaturaPage() {
         .from('lawyers')
         .select('*')
         .eq('id', user.id)
-        .single()
+        .maybeSingle()
       setLawyer(data)
       const { data: pays } = await supabase
         .from('payments')
@@ -76,8 +76,9 @@ export default function AssinaturaPage() {
       const consumo = await fetchJson<{
         plan?: string
         planNome?: string
+        indisponivel?: boolean
       }>('/api/consumo', { toast: false, friendlyError: 'consumo' })
-      if (consumo.ok) {
+      if (consumo.ok && !consumo.data?.indisponivel) {
         const id = normalizarPlano(consumo.data.plan || data?.plan)
         setPlanoEfetivoId(id)
         setPlanoEfetivoNome(

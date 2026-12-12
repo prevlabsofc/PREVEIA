@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   let lawyersQuery = admin
     .from('lawyers')
     .select(
-      'id, name, email, plan, office_id, docs_trial_used, docs_used, docs_limit, trial_expires_at, status',
+      'id, name, email, plan, office_id, docs_trial_used, docs_used_total, docs_limit, trial_expires_at, status',
     )
     .order('created_at', { ascending: false })
     .limit(500)

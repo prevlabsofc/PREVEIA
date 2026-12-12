@@ -41,7 +41,7 @@ export default function SuportePage() {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const { data: lawyer } = await supabase.from('lawyers').select('name, email').eq('id', user.id).single()
+      const { data: lawyer } = await supabase.from('lawyers').select('name, email').eq('id', user.id).maybeSingle()
       const { data } = await supabase.from('support_tickets').select('*').eq('lawyer_id', user.id).order('created_at', { ascending: false })
       setTickets(data || [])
       setLoading(false)
@@ -54,7 +54,7 @@ export default function SuportePage() {
     setSending(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
-    const { data: lawyer } = await supabase.from('lawyers').select('name, email').eq('id', user.id).single()
+    const { data: lawyer } = await supabase.from('lawyers').select('name, email').eq('id', user.id).maybeSingle()
     const { data } = await supabase.from('support_tickets').insert({
       lawyer_id: user.id,
       lawyer_name: lawyer?.name,

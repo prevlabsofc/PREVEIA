@@ -101,7 +101,7 @@ export default function ConfiguracoesPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
-      const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+      const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
 
       // Sync email auth → lawyers após confirmação de troca
       if (user.email && data && data.email !== user.email) {
@@ -243,6 +243,22 @@ export default function ConfiguracoesPage() {
     delete payload.office_descricao_curta
     delete payload.office_cidade
     delete payload.office_uf
+    // Colunas fora da lista real de produção (evita 42703)
+    delete payload.estilo_peticao
+    delete payload.theme_preference
+    delete payload.tutorial_passo
+    delete payload.tutorial_minis
+    delete payload.ia_aprender
+    delete payload.ia_compartilhar_memoria_escritorio
+    delete payload.atuo_sem_sociedade
+    delete payload.docs_used
+    delete payload.endereco_cep
+    delete payload.endereco_logradouro
+    delete payload.endereco_numero
+    delete payload.endereco_complemento
+    delete payload.endereco_bairro
+    delete payload.endereco_cidade
+    delete payload.endereco_uf
     await supabase.from('lawyers').update(payload).eq('id', me.id)
 
     const ehAutonomoSave =

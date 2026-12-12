@@ -150,7 +150,7 @@ export default function ContratosPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
       setLawyerId(user.id)
-      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
       setLawyer(l)
       const [{ data: cli }, { data: oabsRaw }, { data: membership }] = await Promise.all([
         supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),

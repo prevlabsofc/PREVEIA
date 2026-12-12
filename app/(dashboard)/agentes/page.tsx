@@ -191,7 +191,7 @@ function AgentesPageContent() {
       try {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) return
-        const { data: lawyerRaw } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+        const { data: lawyerRaw } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
         const lawyer = lawyerRaw as Record<string, any> | null
         const { data: oabsRaw } = await supabase
           .from('lawyer_oabs')
@@ -205,7 +205,8 @@ function AgentesPageContent() {
           oab_uf: lawyer?.oab_uf,
         })
         setCorPeticao(lawyer?.cor_peticao || '#1d4ed8')
-        setEstiloPeticao(normalizarEstiloPeticao(lawyer?.estilo_peticao))
+        // estilo_peticao pendente de migration — default moderno
+        setEstiloPeticao(normalizarEstiloPeticao(undefined))
         let office: {
           nome?: string | null
           logo_url?: string | null
@@ -240,7 +241,7 @@ function AgentesPageContent() {
           banner_url: lawyer?.banner_url,
           signature_url: lawyer?.signature_url,
           cor_peticao: lawyer?.cor_peticao,
-          estilo_peticao: lawyer?.estilo_peticao,
+          estilo_peticao: 'moderno',
           endereco_citacao_inss: lawyer?.endereco_citacao_inss || '',
         })
         if (oabInicial) {

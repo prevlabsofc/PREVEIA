@@ -213,16 +213,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setThemePref(pref)
       writeStoredThemePreference(pref)
       applyThemePreference(pref)
-      const lawyerId = lawyer?.id
-      if (!lawyerId) return
-      try {
-        await supabase.from('lawyers').update({ theme_preference: pref }).eq('id', lawyerId)
-      } catch {
-        /* coluna pode ainda não existir no ambiente */
-      }
+      // theme_preference NÃO existe em produção até migration —
+      // persistir só em localStorage (não atualizar lawyers).
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- supabase client estável
-    [lawyer?.id],
+    [],
   )
 
   useEffect(() => {
@@ -411,12 +405,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     if (!lawyer?.id) return
     let cancelled = false
-    void (async () => {
+    async function carregarCota(force = false) {
       try {
-        const res = await fetch('/api/consumo')
-        if (!res.ok || cancelled) return
-        const data = await res.json()
-        if (cancelled) return
+        const { fetchConsumoComLimite, resetConsumoTentativas } = await import(
+          '@/lib/planos/consumo-fetch'
+        )
+        if (force) resetConsumoTentativas('layout')
+        const result = await fetchConsumoComLimite('layout', { force })
+        if (cancelled || !result?.ok || result.data?.indisponivel) return
+        const data = result.data
         setCotaResumo({
           usado: Number(data.usado ?? data.peticoes?.usado) || 0,
           limite: Number(data.limite ?? data.peticoes?.limite) || 0,
@@ -425,19 +422,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       } catch {
         /* ignore */
       }
-    })()
+    }
+    void carregarCota(false)
     function onRefresh() {
-      void fetch('/api/consumo')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!data) return
-          setCotaResumo({
-            usado: Number(data.usado ?? data.peticoes?.usado) || 0,
-            limite: Number(data.limite ?? data.peticoes?.limite) || 0,
-            ilimitado: Boolean(data.ilimitado) || data.plan === 'enterprise',
-          })
-        })
-        .catch(() => {})
+      void carregarCota(true)
     }
     window.addEventListener('marple:consumo-refresh', onRefresh)
     return () => {

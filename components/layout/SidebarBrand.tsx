@@ -262,6 +262,10 @@ function LogoBox({
           <img
             src={url}
             alt=""
+            width={height}
+            height={height}
+            loading="lazy"
+            decoding="async"
             style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             onError={() => setFailed(true)}
           />
@@ -292,6 +296,10 @@ function LogoBox({
           <img
             src={url}
             alt=""
+            width={height}
+            height={height}
+            loading="lazy"
+            decoding="async"
             style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             onError={() => setFailed(true)}
           />
@@ -323,6 +331,10 @@ function LogoBox({
         <img
           src={url}
           alt=""
+          width={maxWidth || height * 3}
+          height={height}
+          loading="lazy"
+          decoding="async"
           style={{
             height: '100%',
             width: 'auto',

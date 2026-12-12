@@ -44,7 +44,7 @@ export default function BlogPage() {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
       setLawyer(l)
       const { data: a } = await supabase.from('artigos').select('*').eq('lawyer_id', user.id).order('created_at', { ascending: false })
       setArtigos((a as Artigo[]) || [])

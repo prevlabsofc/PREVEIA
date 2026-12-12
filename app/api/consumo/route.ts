@@ -234,14 +234,13 @@ export async function GET(req: Request) {
       hint: (normalized as { hint?: string }).hint,
     })
     const motivo = motivoCurtoDeErro(normalized)
-    return Response.json(
-      {
-        erro: isSuperAdmin ? motivo : 'Consumo indisponível',
-        codigo: normalized.codigo || normalized.code || 'consumo_indisponivel',
-        motivoCurto: motivo,
-        isSuperAdmin,
-      },
-      { status: 503 },
-    )
+    // 200 + indisponivel: evita loop de retry no front (não usar 503).
+    return Response.json({
+      indisponivel: true,
+      erro: isSuperAdmin ? motivo : 'Consumo indisponível',
+      codigo: normalized.codigo || normalized.code || 'consumo_indisponivel',
+      motivoCurto: motivo,
+      isSuperAdmin,
+    })
   }
 }

@@ -57,7 +57,7 @@ export async function POST(req: Request) {
   const { data: adv } = await supabase
     .from('lawyers')
     .select(
-      'name, office_name, oab_number, oab_uf, email, whatsapp, phone, cidade, estado, logo_url, banner_url, signature_url, cor_peticao, estilo_peticao',
+      'name, office_name, oab_number, oab_uf, email, whatsapp, phone, cidade, estado, logo_url, banner_url, signature_url, cor_peticao',
     )
     .eq('id', user.id)
     .maybeSingle()
@@ -77,7 +77,8 @@ export async function POST(req: Request) {
         banner_url: adv.banner_url,
         signature_url: adv.signature_url,
         cor_peticao: adv.cor_peticao,
-        estilo_peticao: adv.estilo_peticao === 'classico' ? 'classico' : 'moderno',
+        // estilo_peticao pendente de migration
+        estilo_peticao: 'moderno' as const,
       }
     : null
 

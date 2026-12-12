@@ -153,7 +153,22 @@ export function TourProvider({
         if (patch.tutorial_minis !== undefined) {
           body.tutorial_minis = patch.tutorial_minis
         }
-        const { error } = await supabase.from('lawyers').update(body).eq('id', lawyer.id)
+        // tutorial_passo / tutorial_minis podem não existir até migration.
+        let { error } = await supabase.from('lawyers').update(body).eq('id', lawyer.id)
+        if (error && (body.tutorial_passo !== undefined || body.tutorial_minis !== undefined)) {
+          const soConcluido: Record<string, unknown> = {}
+          if (patch.tutorial_concluido !== undefined) {
+            soConcluido.tutorial_concluido = patch.tutorial_concluido
+          }
+          if (Object.keys(soConcluido).length) {
+            ;({ error } = await supabase
+              .from('lawyers')
+              .update(soConcluido)
+              .eq('id', lawyer.id))
+          } else {
+            error = null
+          }
+        }
         if (error) {
           console.warn('Falha ao salvar progresso do tutorial:', error.message)
         }

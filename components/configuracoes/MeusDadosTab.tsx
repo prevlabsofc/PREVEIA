@@ -208,34 +208,48 @@ export function MeusDadosTab({
     setCpfErro(null)
     setSaving(true)
 
+    // Colunas reais de produção: cep, endereco, cidade, estado
+    // (endereco_* estruturado só após migration — ver _COPIAR_NO_SUPABASE_LAWYERS_COLUNAS_PENDENTES)
+    const mesmoEscritorio = form.endereco_mesmo_escritorio !== false
+    const cep = mesmoEscritorio && officeAddr
+      ? officeAddr.cep || form.endereco_cep
+      : form.endereco_cep
+    const cidade = mesmoEscritorio && officeAddr
+      ? officeAddr.cidade || form.cidade || form.endereco_cidade
+      : form.cidade || form.endereco_cidade
+    const estado = mesmoEscritorio && officeAddr
+      ? officeAddr.uf || form.estado || form.endereco_uf
+      : form.estado || form.endereco_uf
+    const logradouro = mesmoEscritorio && officeAddr
+      ? officeAddr.logradouro || form.endereco_logradouro
+      : form.endereco_logradouro
+    const numero = mesmoEscritorio && officeAddr
+      ? officeAddr.numero || form.endereco_numero
+      : form.endereco_numero
+    const complemento = mesmoEscritorio && officeAddr
+      ? officeAddr.complemento || form.endereco_complemento
+      : form.endereco_complemento
+    const bairro = mesmoEscritorio && officeAddr
+      ? officeAddr.bairro || form.endereco_bairro
+      : form.endereco_bairro
+    const enderecoLinha = [logradouro, numero, complemento, bairro]
+      .map((p) => String(p || '').trim())
+      .filter(Boolean)
+      .join(', ')
+
     const payload: Record<string, unknown> = {
       name: form.name,
       whatsapp: form.whatsapp,
       phone: form.whatsapp || form.phone,
       cpf: form.cpf,
-      cidade: form.cidade,
-      estado: form.estado,
-      endereco_mesmo_escritorio: form.endereco_mesmo_escritorio !== false,
-      endereco_cep: form.endereco_cep,
-      endereco_logradouro: form.endereco_logradouro,
-      endereco_numero: form.endereco_numero,
-      endereco_complemento: form.endereco_complemento,
-      endereco_bairro: form.endereco_bairro,
-      endereco_cidade: form.endereco_cidade,
-      endereco_uf: form.endereco_uf,
+      cidade: cidade || form.cidade,
+      estado: estado || form.estado,
+      cep: cep || null,
+      endereco: enderecoLinha || null,
+      endereco_mesmo_escritorio: mesmoEscritorio,
       selfie_url: form.selfie_url,
       signature_url: form.signature_url,
       logo_url: form.logo_url || null,
-    }
-
-    if (payload.endereco_mesmo_escritorio && officeAddr) {
-      payload.endereco_cep = officeAddr.cep || form.endereco_cep
-      payload.endereco_logradouro = officeAddr.logradouro || form.endereco_logradouro
-      payload.endereco_numero = officeAddr.numero || form.endereco_numero
-      payload.endereco_complemento = officeAddr.complemento || form.endereco_complemento
-      payload.endereco_bairro = officeAddr.bairro || form.endereco_bairro
-      payload.endereco_cidade = officeAddr.cidade || form.cidade || form.endereco_cidade
-      payload.endereco_uf = officeAddr.uf || form.estado || form.endereco_uf
     }
 
     const { error } = await supabase.from('lawyers').update(payload).eq('id', me.id)

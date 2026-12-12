@@ -182,7 +182,8 @@ export default function DocumentosPage() {
           else pq = pq.in('lawyer_id', memberIds.length ? memberIds : [user.id])
           return pq
         })(),
-        supabase.from('lawyers').select('estilo_peticao, cor_peticao').eq('id', user.id).maybeSingle(),
+        // estilo_peticao só após migration — até lá default 'moderno'
+        supabase.from('lawyers').select('cor_peticao').eq('id', user.id).maybeSingle(),
       ])
 
       let docsData = (data as Doc[]) || []
@@ -211,7 +212,7 @@ export default function DocumentosPage() {
       setClients(clientList)
       setProcessos((procs as ProcessoParaPasta[]) || [])
       if (lawyer) {
-        setEstiloPeticao(normalizarEstiloPeticao((lawyer as { estilo_peticao?: string }).estilo_peticao))
+        setEstiloPeticao('moderno')
         setCorPeticao((lawyer as { cor_peticao?: string }).cor_peticao || '#1d4ed8')
       }
     } catch (err) {

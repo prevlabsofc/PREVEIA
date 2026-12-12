@@ -346,17 +346,21 @@ export async function salvarPeticaoPrerequisitos(
     lawyerUpdate.logo_url = str(form.logo_url)
   }
 
-  // Endereço opcional: só persiste se estiver completo (não apaga o que já existe)
+  // Endereço opcional: colunas reais cep/endereco/cidade/estado
+  // (endereco_* estruturado só após migration)
   if (form.endereco_diferente && temEnderecoCompleto(form.endereco)) {
-    lawyerUpdate.endereco_cep = cepDigits.length === 8 ? mascaraCEP(cepDigits) : str(form.endereco.cep)
-    lawyerUpdate.endereco_logradouro = str(form.endereco.logradouro)
-    lawyerUpdate.endereco_numero = str(form.endereco.numero)
-    lawyerUpdate.endereco_complemento = str(form.endereco.complemento)
-    lawyerUpdate.endereco_bairro = str(form.endereco.bairro)
-    lawyerUpdate.endereco_cidade = str(form.endereco.cidade)
-    lawyerUpdate.endereco_uf = str(form.endereco.uf).toUpperCase()
+    lawyerUpdate.cep =
+      cepDigits.length === 8 ? mascaraCEP(cepDigits) : str(form.endereco.cep)
     lawyerUpdate.cidade = str(form.endereco.cidade)
     lawyerUpdate.estado = str(form.endereco.uf).toUpperCase()
+    lawyerUpdate.endereco = [
+      str(form.endereco.logradouro),
+      str(form.endereco.numero),
+      str(form.endereco.complemento),
+      str(form.endereco.bairro),
+    ]
+      .filter(Boolean)
+      .join(', ')
   }
 
   if (!form.atuo_sem_sociedade && str(form.nome_escritorio)) {
@@ -366,9 +370,16 @@ export async function salvarPeticaoPrerequisitos(
   {
     const { error } = await supabase.from('lawyers').update(lawyerUpdate).eq('id', lawyerId)
     if (error) {
-      // Coluna atuo_sem_sociedade pode não existir ainda no projeto remoto
-      if (/atuo_sem_sociedade/i.test(error.message || '')) {
+      // Colunas pendentes de migration (atuo_sem_sociedade etc.)
+      if (/atuo_sem_sociedade|endereco_|column|does not exist|42703/i.test(error.message || '')) {
         delete lawyerUpdate.atuo_sem_sociedade
+        delete lawyerUpdate.endereco_cep
+        delete lawyerUpdate.endereco_logradouro
+        delete lawyerUpdate.endereco_numero
+        delete lawyerUpdate.endereco_complemento
+        delete lawyerUpdate.endereco_bairro
+        delete lawyerUpdate.endereco_cidade
+        delete lawyerUpdate.endereco_uf
         const retry = await supabase.from('lawyers').update(lawyerUpdate).eq('id', lawyerId)
         if (retry.error) return { ok: false, error: retry.error.message }
       } else {

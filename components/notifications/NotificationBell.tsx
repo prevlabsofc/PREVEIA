@@ -127,13 +127,17 @@ export function NotificationBell({
   const textMuted = isLight ? '#6B7280' : '#888'
   const textBody = isLight ? '#374151' : '#bbb'
 
+  const atoresRef = useRef(atores)
+  atoresRef.current = atores
+
   const enrichAtores = useCallback(
     async (rows: NotificationRow[]) => {
+      const known = atoresRef.current
       const ids = [
         ...new Set(
           rows
             .map((r) => r.ator_id)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0 && !atores[id])
+            .filter((id): id is string => typeof id === 'string' && id.length > 0 && !known[id])
         ),
       ]
       if (!ids.length) return
@@ -154,7 +158,7 @@ export function NotificationBell({
         return next
       })
     },
-    [atores, supabase]
+    [supabase]
   )
 
   const fetchUnread = useCallback(async () => {
@@ -329,7 +333,9 @@ export function NotificationBell({
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [userId, supabase, open, fetchUnread, enrichAtores, loadList])
+    // open/loadList/enrichAtores via refs implícitos no handler — canal único por userId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, supabase])
 
   function mostrarToast(n: NotificationRow) {
     toast.custom(

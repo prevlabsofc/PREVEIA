@@ -597,7 +597,7 @@ export function DownloadButtons({
       data: { user },
     } = await supabase.auth.getUser()
     if (!user) return {}
-    const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+    const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
     return asAdv((data || {}) as Record<string, unknown>)
   }
 
@@ -653,6 +653,7 @@ export function DownloadButtons({
         data: { user },
       } = await supabase.auth.getUser()
       if (user) {
+        // estilo_peticao só após migration — não gravar em lawyers ainda
         await supabase
           .from('lawyers')
           .update({
@@ -665,7 +666,6 @@ export function DownloadButtons({
             whatsapp: dados.whatsapp || dados.phone,
             cidade: dados.cidade,
             estado: dados.estado,
-            estilo_peticao: estilo,
           })
           .eq('id', user.id)
       }

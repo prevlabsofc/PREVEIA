@@ -1,10 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Zap } from 'lucide-react'
 import type { CotaConsumoResumo } from '@/lib/planos/cota'
-import { fetchJson } from '@/lib/http'
+import {
+  consumoDeveParar,
+  fetchConsumoComLimite,
+  resetConsumoTentativas,
+} from '@/lib/planos/consumo-fetch'
+import { invalidateConsumoCache } from '@/lib/session-cache'
 import { LimiteCotaModal, useLimiteCotaModal } from '@/components/planos/LimiteCotaModal'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { isAllOfficesSelection } from '@/lib/office-scope'
@@ -13,6 +18,7 @@ type ConsumoApi = CotaConsumoResumo & {
   podeComprarPacote?: boolean
   ilimitado?: boolean
   rotuloUso?: string
+  indisponivel?: boolean
 }
 
 type Props = {
@@ -20,57 +26,70 @@ type Props = {
   isLight?: boolean
 }
 
+const CONSUMO_KEY = 'sidebar'
+
 export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const [consumo, setConsumo] = useState<ConsumoApi | null>(null)
   const [consumoIndisponivel, setConsumoIndisponivel] = useState(false)
   const [consumoMotivo, setConsumoMotivo] = useState('Consumo indisponível')
   const modal = useLimiteCotaModal()
   const { selectedOfficeId } = useOfficeScope()
+  const paradoRef = useRef(false)
 
   const carregar = useCallback(async () => {
+    if (paradoRef.current || consumoDeveParar(CONSUMO_KEY)) {
+      paradoRef.current = true
+      return
+    }
     try {
       const officeHeader =
         selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
           ? { 'x-office-id': selectedOfficeId }
           : undefined
-      const result = await fetchJson<
-        ConsumoApi & {
-          motivoCurto?: string
-          isSuperAdmin?: boolean
-          erro?: string
-          ilimitado?: boolean
-        }
-      >('/api/consumo', {
-        friendlyError: 'Não foi possível carregar o consumo.',
-        toast: false,
+      const result = await fetchConsumoComLimite(CONSUMO_KEY, {
         headers: officeHeader,
       })
-      if (!result.ok) {
-        const body = (result.data || {}) as {
-          motivoCurto?: string
-          isSuperAdmin?: boolean
-          erro?: string
-        }
-        const motivo =
-          body.isSuperAdmin && (body.motivoCurto || body.erro)
-            ? String(body.motivoCurto || body.erro)
-            : 'Consumo indisponível'
-        setConsumoMotivo(motivo)
+      if (!result) {
+        paradoRef.current = true
         setConsumoIndisponivel(true)
         return
       }
-      setConsumo(result.data)
+      const data = (result.data || {}) as ConsumoApi & {
+        motivoCurto?: string
+        isSuperAdmin?: boolean
+        erro?: string
+      }
+      if (!result.ok || data.indisponivel) {
+        setConsumoMotivo(
+          data.isSuperAdmin && (data.motivoCurto || data.erro)
+            ? String(data.motivoCurto || data.erro)
+            : 'Consumo indisponível',
+        )
+        setConsumoIndisponivel(true)
+        setConsumo(null)
+        if (consumoDeveParar(CONSUMO_KEY)) paradoRef.current = true
+        return
+      }
+      setConsumo(data as ConsumoApi)
       setConsumoIndisponivel(false)
+      paradoRef.current = false
     } catch {
       setConsumoMotivo('Consumo indisponível')
       setConsumoIndisponivel(true)
+      if (consumoDeveParar(CONSUMO_KEY)) paradoRef.current = true
     }
   }, [selectedOfficeId])
 
   useEffect(() => {
+    resetConsumoTentativas(CONSUMO_KEY)
+    paradoRef.current = false
     void carregar()
-    const t = window.setInterval(() => void carregar(), 60_000)
+    const t = window.setInterval(() => {
+      if (!paradoRef.current) void carregar()
+    }, 60_000)
     function onRefresh() {
+      resetConsumoTentativas(CONSUMO_KEY)
+      paradoRef.current = false
       void carregar()
     }
     function onLimite(e: Event) {
@@ -246,5 +265,6 @@ export function emitirLimiteCota(detail: Record<string, unknown>) {
 
 export function refreshConsumo() {
   if (typeof window === 'undefined') return
+  invalidateConsumoCache()
   window.dispatchEvent(new CustomEvent('marple:consumo-refresh'))
 }

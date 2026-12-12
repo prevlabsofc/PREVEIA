@@ -14,8 +14,11 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
-import { fetchJson } from '@/lib/http'
 import type { CotaConsumoResumo } from '@/lib/planos/cota'
+import {
+  fetchConsumoComLimite,
+  resetConsumoTentativas,
+} from '@/lib/planos/consumo-fetch'
 import { LIMITES_POR_PLANO, normalizarPlano } from '@/lib/planos/limites'
 
 type ConsumoApi = CotaConsumoResumo & {
@@ -64,20 +67,20 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
 
   useEffect(() => {
     let cancelled = false
-    async function carregar() {
+    async function carregar(force = false) {
       try {
-        const result = await fetchJson<ConsumoApi>('/api/consumo', {
-          friendlyError: 'Não foi possível carregar o consumo do plano.',
-        })
-        if (!result.ok || cancelled) return
-        setConsumo(result.data)
+        const result = await fetchConsumoComLimite('card-plano', { force })
+        if (!result || cancelled) return
+        if (!result.ok || result.data?.indisponivel) return
+        setConsumo(result.data as ConsumoApi)
       } catch {
         /* mantém fallback */
       }
     }
-    void carregar()
+    void carregar(false)
     function onRefresh() {
-      void carregar()
+      resetConsumoTentativas('card-plano')
+      void carregar(true)
     }
     window.addEventListener('marple:consumo-refresh', onRefresh)
     return () => {

@@ -441,7 +441,7 @@ export default function IAPage() {
         supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
         supabase
           .from('lawyers')
-          .select('name, cor_peticao, estilo_peticao, oab_number, oab_uf, logo_url, office_id')
+          .select('name, cor_peticao, oab_number, oab_uf, logo_url, office_id')
           .eq('id', user.id)
           .maybeSingle(),
         supabase
@@ -477,7 +477,8 @@ export default function IAPage() {
         }
         setAutorNomeIa(lw.name || null)
         setPetCor(lw.cor_peticao || '#1d4ed8')
-        setPetEstilo(normalizarEstiloPeticao(lw.estilo_peticao))
+        // estilo_peticao pendente de migration — default moderno
+        setPetEstilo(normalizarEstiloPeticao(undefined))
         setLawyerOabLegado({ oab_number: lw.oab_number, oab_uf: lw.oab_uf })
         let officeNome: string | null = null
         let officeLogo: string | null = null

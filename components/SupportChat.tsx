@@ -43,7 +43,7 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
     async function loadHistory() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const { data } = await supabase.from('support_chat_history').select('*').eq('lawyer_id', user.id).order('created_at', { ascending: false }).limit(1).single()
+      const { data } = await supabase.from('support_chat_history').select('id, messages').eq('lawyer_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
       if (data) {
         setHistoryId(data.id)
         const saved = data.messages as Msg[]

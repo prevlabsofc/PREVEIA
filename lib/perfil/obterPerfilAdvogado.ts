@@ -2,11 +2,18 @@
  * Fonte única de perfil do advogado logado (servidor).
  * Resolve lawyers por auth.uid() (= lawyers.id), garante registro mínimo
  * e o escritório ativo (preferido / office_id / membership por convite).
+ *
+ * Select/insert usam SOMENTE colunas confirmadas em produção
+ * (docs/schema-producao.md).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import { ALL_OFFICES_ID, isAllOfficesSelection } from '@/lib/office-scope'
+
+/** Colunas reais de `lawyers` usadas neste módulo (lista explícita). */
+export const LAWYER_SELECT =
+  'id, email, name, plan, status, office_id, office_role, trial_expires_at, docs_trial_used, docs_used_total, docs_limit, is_super_admin, logo_url, selfie_url, oab_number, oab_uf, created_at'
 
 export type LawyerPerfilRow = {
   id: string
@@ -18,13 +25,16 @@ export type LawyerPerfilRow = {
   office_role: string | null
   trial_expires_at: string | null
   docs_trial_used: number | null
+  /** Alias de compatibilidade → `docs_used_total` no banco. */
   docs_used: number | null
+  docs_used_total: number | null
   docs_limit: number | null
   is_super_admin?: boolean | null
   logo_url?: string | null
   selfie_url?: string | null
   oab_number?: string | null
   oab_uf?: string | null
+  created_at?: string | null
   [key: string]: unknown
 }
 
@@ -53,9 +63,6 @@ export type ObterPerfilAdvogadoOpts = {
   criarSeAusente?: boolean
 }
 
-const LAWYER_SELECT =
-  'id, name, email, plan, status, office_id, office_role, trial_expires_at, docs_trial_used, docs_used, docs_limit, is_super_admin, logo_url, selfie_url, oab_number, oab_uf'
-
 function adminOuFornecido(
   supabase?: SupabaseClient,
 ): SupabaseClient | null {
@@ -71,6 +78,33 @@ function nomeFallback(email?: string | null, name?: string | null): string {
   return 'Advogado'
 }
 
+function normalizarLawyerRow(raw: Record<string, unknown> | null): LawyerPerfilRow | null {
+  if (!raw?.id) return null
+  const total =
+    typeof raw.docs_used_total === 'number'
+      ? raw.docs_used_total
+      : raw.docs_used_total != null
+        ? Number(raw.docs_used_total) || null
+        : null
+  return {
+    ...(raw as LawyerPerfilRow),
+    id: String(raw.id),
+    name: (raw.name as string) ?? null,
+    email: (raw.email as string) ?? null,
+    plan: (raw.plan as string) ?? null,
+    status: (raw.status as string) ?? null,
+    office_id: (raw.office_id as string) ?? null,
+    office_role: (raw.office_role as string) ?? null,
+    trial_expires_at: (raw.trial_expires_at as string) ?? null,
+    docs_trial_used:
+      raw.docs_trial_used != null ? Number(raw.docs_trial_used) || 0 : null,
+    docs_used_total: total,
+    docs_used: total,
+    docs_limit: raw.docs_limit != null ? Number(raw.docs_limit) || null : null,
+    is_super_admin: Boolean(raw.is_super_admin),
+  }
+}
+
 async function buscarPorId(
   db: SupabaseClient,
   userId: string,
@@ -83,7 +117,7 @@ async function buscarPorId(
   if (error) {
     return { data: null, error: { message: error.message, code: error.code } }
   }
-  return { data: (data as LawyerPerfilRow) || null, error: null }
+  return { data: normalizarLawyerRow(data as Record<string, unknown> | null), error: null }
 }
 
 async function buscarPorEmail(
@@ -99,50 +133,43 @@ async function buscarPorEmail(
     console.error('[obterPerfilAdvogado] busca por email falhou:', error.code || error.message)
     return null
   }
-  return (data as LawyerPerfilRow) || null
+  return normalizarLawyerRow(data as Record<string, unknown> | null)
 }
 
+/**
+ * Insert mínimo: só id, email, name, created_at — via client admin.
+ */
 async function criarLawyerMinimo(
-  db: SupabaseClient,
   userId: string,
   email?: string | null,
   name?: string | null,
 ): Promise<LawyerPerfilRow | null> {
-  const row = {
-    id: userId,
-    name: nomeFallback(email, name),
-    email: String(email || '').trim(),
-    plan: 'trial',
-    role: 'lawyer',
-    trial_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
-    docs_limit: 5,
-    docs_trial_used: 0,
-    onboarding_done: true,
-    office_id: null as string | null,
-    office_role: null as string | null,
+  const admin = tryCreateAdminClient()
+  if (!admin) {
+    console.error('[obterPerfilAdvogado] insert: cliente admin indisponível')
+    return null
   }
 
-  const first = await db
+  const row = {
+    id: userId,
+    email: String(email || '').trim(),
+    name: nomeFallback(email, name),
+    created_at: new Date().toISOString(),
+  }
+
+  const first = await admin
     .from('lawyers')
-    .insert({ ...row, is_super_admin: false })
+    .insert(row)
     .select(LAWYER_SELECT)
     .single()
 
-  if (first.data) return first.data as LawyerPerfilRow
-
-  if (first.error && /is_super_admin/i.test(first.error.message || '')) {
-    const retry = await db.from('lawyers').insert(row).select(LAWYER_SELECT).single()
-    if (retry.data) return retry.data as LawyerPerfilRow
-    console.error(
-      '[obterPerfilAdvogado] insert falhou:',
-      retry.error?.code || retry.error?.message || 'desconhecido',
-    )
-    return null
+  if (first.data) {
+    return normalizarLawyerRow(first.data as Record<string, unknown>)
   }
 
   // Corrida: outro request criou
   if (first.error) {
-    const again = await buscarPorId(db, userId)
+    const again = await buscarPorId(admin, userId)
     if (again.data) return again.data
     console.error(
       '[obterPerfilAdvogado] insert falhou:',
@@ -264,7 +291,7 @@ export async function obterPerfilAdvogado(
   }
 
   if (!lawyer && opts.criarSeAusente !== false) {
-    lawyer = await criarLawyerMinimo(db, userId, opts.email, opts.name)
+    lawyer = await criarLawyerMinimo(userId, opts.email, opts.name)
     created = Boolean(lawyer)
     if (created) {
       console.info('[obterPerfilAdvogado] registro mínimo criado para usuário sem lawyers')

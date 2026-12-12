@@ -285,10 +285,18 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
       return false
     }
 
-    await supabase
-      .from('lawyers')
-      .update({ atuo_sem_sociedade: true, office_name: nomeAdv })
-      .eq('id', user.id)
+    {
+      const upd = await supabase
+        .from('lawyers')
+        .update({ atuo_sem_sociedade: true, office_name: nomeAdv })
+        .eq('id', user.id)
+      if (upd.error && /atuo_sem_sociedade/i.test(upd.error.message || '')) {
+        await supabase
+          .from('lawyers')
+          .update({ office_name: nomeAdv })
+          .eq('id', user.id)
+      }
+    }
 
     await supabase
       .from('offices')

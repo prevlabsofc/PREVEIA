@@ -145,17 +145,31 @@ export async function carregarPermissoesUsuario(
     if (roleRow) role = normalizeRoleRow(roleRow as Record<string, unknown>)
   }
 
-  // Fallback: se é dono do office mas sem role_id, tenta achar cargo CEO/Dono
+  // Fallback: se é dono do office mas sem role_id, tenta achar cargo CEO/Dono.
+  // Evita `.or(...ilike.%CEO%...)` — o `%` na query string gera 400 no PostgREST.
   if (!role && isOwnerByOffice) {
-    const { data: ceoRole } = await supabase
+    const { data: systemRole } = await supabase
       .from('office_roles')
-      .select('*')
+      .select('id, nome, cor, nivel, permissoes, is_system, office_id')
       .eq('office_id', officeId)
-      .or('is_system.eq.true,nome.ilike.%CEO%,nome.ilike.%Dono%')
+      .eq('is_system', true)
       .order('nivel', { ascending: false })
       .limit(1)
       .maybeSingle()
-    if (ceoRole) role = normalizeRoleRow(ceoRole as Record<string, unknown>)
+    if (systemRole) {
+      role = normalizeRoleRow(systemRole as Record<string, unknown>)
+    } else {
+      const { data: namedRoles } = await supabase
+        .from('office_roles')
+        .select('id, nome, cor, nivel, permissoes, is_system, office_id')
+        .eq('office_id', officeId)
+        .order('nivel', { ascending: false })
+        .limit(20)
+      const ceoRole = (namedRoles || []).find((r) =>
+        /ceo|dono/i.test(String((r as { nome?: string }).nome || '')),
+      )
+      if (ceoRole) role = normalizeRoleRow(ceoRole as Record<string, unknown>)
+    }
   }
 
   const rolePermissions = isDono

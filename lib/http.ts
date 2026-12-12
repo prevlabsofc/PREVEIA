@@ -30,6 +30,8 @@ export type FetchJsonOptions = RequestInit & {
   throwOnError?: boolean
   /** Não mostra toast mesmo com toast=true */
   silent?: boolean
+  /** Retries em falha de rede (máx. 2). Default 0. */
+  retries?: number
 }
 
 function contentTypeEhJson(contentType: string | null): boolean {
@@ -100,6 +102,7 @@ export async function fetchJson<T = Record<string, unknown>>(
     toast = false,
     throwOnError = false,
     silent = false,
+    retries = 0,
     ...init
   } = options
   const msgPadrao =
@@ -107,12 +110,25 @@ export async function fetchJson<T = Record<string, unknown>>(
     erroAmigavel ||
     'Não foi possível completar a solicitação. Tente novamente.'
 
-  let res: Response
-  try {
-    res = await fetch(input, init)
-  } catch (e) {
-    console.error('[http] falha de rede', { input, e })
-    const error = new ApiError(0, msgPadrao, e)
+  const maxRetries = Math.min(Math.max(0, retries), 2)
+  let res: Response | null = null
+  let lastNetErr: unknown = null
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      res = await fetch(input, init)
+      lastNetErr = null
+      break
+    } catch (e) {
+      lastNetErr = e
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)))
+        continue
+      }
+    }
+  }
+  if (!res) {
+    console.error('[http] falha de rede', { input, e: lastNetErr })
+    const error = new ApiError(0, msgPadrao, lastNetErr)
     if (toast && !silent) showToast(msgPadrao, 'erro')
     if (throwOnError) throw error
     return { ok: false, status: 0, data: null, error, erro: msgPadrao }

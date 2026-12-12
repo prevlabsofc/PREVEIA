@@ -83,7 +83,10 @@ export default function Dashboard() {
   const [teamClients, setTeamClients] = useState<{ id: string; lawyer_id: string; office_id?: string | null }[]>([])
   const [membros, setMembros] = useState<Membro[]>([])
   const [membroFiltro, setMembroFiltro] = useState<string>('todos')
-  const [loading, setLoading] = useState(true)
+  /** Página aparece sem esperar um único fetch; cards têm loading próprio. */
+  const [ready, setReady] = useState(false)
+  const [loadingCards, setLoadingCards] = useState(true)
+  const [loadingMetricas, setLoadingMetricas] = useState(true)
   const [periodo, setPeriodo] = useState<'semana' | 'mes' | 'ano'>('semana')
   const [periodoMobile, setPeriodoMobile] = useState<'7d' | '14d' | '30d'>('7d')
   const [openSupport, setOpenSupport] = useState(false)
@@ -91,6 +94,32 @@ export default function Dashboard() {
   const [authFullName, setAuthFullName] = useState<string | null>(null)
   const [metricas, setMetricas] = useState<DashboardMetricas>(metricasVazias())
   const animSaudacao = useSaudacaoSessionAnim()
+
+  function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+    return new Promise((resolve) => {
+      let done = false
+      const t = window.setTimeout(() => {
+        if (done) return
+        done = true
+        resolve(fallback)
+      }, ms)
+      void promise.then(
+        (v) => {
+          if (done) return
+          done = true
+          window.clearTimeout(t)
+          resolve(v)
+        },
+        () => {
+          if (done) return
+          done = true
+          window.clearTimeout(t)
+          resolve(fallback)
+        },
+      )
+    })
+  }
+
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -107,27 +136,19 @@ export default function Dashboard() {
   }, [openSupport])
 
   useEffect(() => {
-    async function load() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const meta = user.user_metadata || {}
-      const fullName =
-        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
-        (typeof meta.name === 'string' && meta.name.trim()) ||
-        null
-      setAuthFullName(fullName)
+    let cancelled = false
 
-      // Schema produção: lawyers.id = auth.users.id; nome em lawyers.name (sem profiles)
+    async function loadLawyer(userId: string, fullName: string | null, email: string) {
       const { data: l, error: lawyerErr } = await supabase
         .from('lawyers')
-        .select('*')
-        .eq('id', user.id)
-        .single()
-      if (lawyerErr) {
-        console.warn('[dashboard] lawyers:', lawyerErr.message)
-      }
+        .select(
+          'id, name, email, plan, docs_limit, docs_trial_used, office_id, office_name, sexo, genero, tratamento, trial_expires_at',
+        )
+        .eq('id', userId)
+        .maybeSingle()
+      if (lawyerErr) console.warn('[dashboard] lawyers:', lawyerErr.message)
 
-      let office: Record<string, unknown> | null = null
+      let officeNome: string | null = null
       const officeId = (l as Lawyer | null)?.office_id
       if (officeId) {
         const { data: of } = await supabase
@@ -135,38 +156,46 @@ export default function Dashboard() {
           .select('id, nome')
           .eq('id', officeId)
           .maybeSingle()
-        office = (of as Record<string, unknown>) || null
+        officeNome = typeof of?.nome === 'string' ? of.nome : null
       }
       const lawyerRow = l as Lawyer | null
       const nameFromDb =
         typeof lawyerRow?.name === 'string' ? lawyerRow.name.trim() : ''
-      // Se lawyers.name estiver vazio, usa full_name do auth só para a saudação/UI
+      if (cancelled) return
       setLawyer(
         lawyerRow
           ? {
               ...lawyerRow,
               name: nameFromDb || fullName || '',
-              office_name:
-                (typeof office?.nome === 'string' && office.nome) ||
-                (typeof lawyerRow.office_name === 'string'
-                  ? lawyerRow.office_name
-                  : null),
+              office_name: officeNome ||
+                (typeof lawyerRow.office_name === 'string' ? lawyerRow.office_name : null),
             }
           : {
               name: fullName || '',
               plan: '',
               docs_limit: 0,
               docs_trial_used: 0,
-              email: user.email || '',
+              email,
             },
       )
+    }
 
+    async function loadLists(userId: string) {
       const memberIds = await loadMemberIdsOfScope()
-      const time = await carregarMembrosEscritorio(supabase, user.id, officeIds)
-      setMembros(time.map((m) => ({ id: m.id, name: m.name || '—' })))
+      const ids = memberIds.length ? memberIds : [userId]
+      const time = await carregarMembrosEscritorio(supabase, userId, officeIds)
+      if (!cancelled) {
+        setMembros(time.map((m) => ({ id: m.id, name: m.name || '—' })))
+      }
 
-      let docsQuery = supabase.from('documents').select('*').order('created_at', { ascending: false })
-      let clientsQuery = supabase.from('clients').select('id, lawyer_id, office_id')
+      const DOC_COLS =
+        'id, title, type, agent_type, client_name, lawyer_id, office_id, created_at, qualidade_pendente'
+      let docsQuery = supabase
+        .from('documents')
+        .select(DOC_COLS)
+        .order('created_at', { ascending: false })
+        .limit(200)
+      let clientsQuery = supabase.from('clients').select('id, lawyer_id, office_id').limit(500)
       if (officeIds.length === 1) {
         docsQuery = docsQuery.eq('office_id', officeIds[0])
         clientsQuery = clientsQuery.eq('office_id', officeIds[0])
@@ -174,8 +203,8 @@ export default function Dashboard() {
         docsQuery = docsQuery.in('office_id', officeIds)
         clientsQuery = clientsQuery.in('office_id', officeIds)
       } else {
-        docsQuery = docsQuery.in('lawyer_id', memberIds)
-        clientsQuery = clientsQuery.in('lawyer_id', memberIds)
+        docsQuery = docsQuery.in('lawyer_id', ids)
+        clientsQuery = clientsQuery.in('lawyer_id', ids)
       }
 
       const [{ data: d, error: docsErr }, { data: c, error: clientsErr }] = await Promise.all([
@@ -186,39 +215,94 @@ export default function Dashboard() {
       let docsData = d
       if (docsErr) {
         console.error('[dashboard] documents:', docsErr.message)
-        const { data: fallback } = await supabase.from('documents').select('*').in('lawyer_id', memberIds)
-        docsData = fallback
+        if (ids.length > 0) {
+          const { data: fallback } = await supabase
+            .from('documents')
+            .select(DOC_COLS)
+            .in('lawyer_id', ids)
+            .order('created_at', { ascending: false })
+            .limit(200)
+          docsData = fallback
+        }
       }
 
       let clientsData = c
       if (clientsErr) {
         console.error('[dashboard] clients:', clientsErr.message)
-        const { data: fallbackC } = await supabase.from('clients').select('id, lawyer_id, office_id').in('lawyer_id', memberIds)
-        clientsData = fallbackC
+        if (ids.length > 0) {
+          const { data: fallbackC } = await supabase
+            .from('clients')
+            .select('id, lawyer_id, office_id')
+            .in('lawyer_id', ids)
+            .limit(500)
+          clientsData = fallbackC
+        }
       }
 
+      if (cancelled) return
       setTeamDocs((docsData as Doc[]) || [])
       setTeamClients((clientsData as { id: string; lawyer_id: string; office_id?: string | null }[]) || [])
+    }
 
+    async function loadMetricas() {
       try {
         const officeQ =
-          isAllMode || !selectedOfficeId
-            ? ALL_OFFICES_ID
-            : selectedOfficeId
+          isAllMode || !selectedOfficeId ? ALL_OFFICES_ID : selectedOfficeId
         const res = await fetch(
           `/api/dashboard/metricas?office_id=${encodeURIComponent(officeQ)}`,
         )
-        if (res.ok) {
-          const json = await res.json()
-          if (json.metricas) setMetricas(json.metricas as DashboardMetricas)
-        }
+        if (!res.ok || cancelled) return
+        const json = await res.json()
+        if (!cancelled && json.metricas) setMetricas(json.metricas as DashboardMetricas)
       } catch (err) {
         console.warn('[dashboard] metricas:', err)
       }
-
-      setLoading(false)
     }
-    void load()
+
+    async function boot() {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || cancelled) {
+        if (!cancelled) setReady(true)
+        return
+      }
+      const meta = user.user_metadata || {}
+      const fullName =
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        null
+      setAuthFullName(fullName)
+      setReady(true)
+
+      setLoadingCards(true)
+      setLoadingMetricas(true)
+
+      await Promise.all([
+        withTimeout(loadLawyer(user.id, fullName, user.email || ''), 8000, undefined),
+        withTimeout(
+          loadLists(user.id).finally(() => {
+            if (!cancelled) setLoadingCards(false)
+          }),
+          8000,
+          undefined,
+        ).finally(() => {
+          if (!cancelled) setLoadingCards(false)
+        }),
+        withTimeout(
+          loadMetricas().finally(() => {
+            if (!cancelled) setLoadingMetricas(false)
+          }),
+          8000,
+          undefined,
+        ).finally(() => {
+          if (!cancelled) setLoadingMetricas(false)
+        }),
+      ])
+    }
+
+    void boot()
+    return () => {
+      cancelled = true
+    }
   }, [officeIds.join(','), loadMemberIdsOfScope, isAllMode, selectedOfficeId])
 
   const allDocs = membroFiltro === 'todos'
@@ -284,15 +368,16 @@ export default function Dashboard() {
   }
   const statusSlices = agruparPeticoesPorStatus(allDocs)
 
-  if (loading)
+  if (!ready) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center">
+      <div className="min-h-[40vh] flex items-center justify-center">
         <div
           className="w-8 h-8 rounded-full border-2 animate-spin"
           style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
         />
       </div>
     )
+  }
 
   const saudacao = saudacaoAdvogado({
     // Prioridade: lawyers.name → user_metadata.full_name → e-mail
@@ -353,13 +438,15 @@ export default function Dashboard() {
   const divider = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'
   const mutedDetail = isLight ? '#6B6457' : '#9CA3AF'
 
+  const dash = (n: number) => (loadingMetricas ? '—' : n)
   const indicatorCards = [
     {
       icon: FileText,
       label: 'Petições geradas',
-      value: metricas.peticoes.total,
-      detail:
-        metricas.peticoes.esteMes > 0
+      value: dash(metricas.peticoes.total),
+      detail: loadingMetricas
+        ? ' '
+        : metricas.peticoes.esteMes > 0
           ? `+${metricas.peticoes.esteMes} este mês`
           : metricas.peticoes.total === 0
             ? 'Comece agora'
@@ -370,9 +457,10 @@ export default function Dashboard() {
     {
       icon: Users,
       label: 'Clientes ativos',
-      value: metricas.clientes.total,
-      detail:
-        metricas.clientes.esteMes > 0
+      value: dash(metricas.clientes.total),
+      detail: loadingMetricas
+        ? ' '
+        : metricas.clientes.esteMes > 0
           ? `+${metricas.clientes.esteMes} este mês`
           : metricas.clientes.total === 0
             ? 'Nenhum ainda'
@@ -383,9 +471,10 @@ export default function Dashboard() {
     {
       icon: ListTodo,
       label: 'Tarefas abertas',
-      value: metricas.tarefas.abertas,
-      detail:
-        metricas.tarefas.atrasadas > 0
+      value: dash(metricas.tarefas.abertas),
+      detail: loadingMetricas
+        ? ' '
+        : metricas.tarefas.atrasadas > 0
           ? `${metricas.tarefas.atrasadas} atrasadas`
           : metricas.tarefas.abertas === 0
             ? 'Nenhuma aberta'
@@ -396,19 +485,21 @@ export default function Dashboard() {
     {
       icon: CalendarClock,
       label: 'Prazos esta semana',
-      value: metricas.prazos.estaSemana,
-      detail: metricas.prazos.proximo
-        ? `próximo: ${metricas.prazos.proximo}`
-        : 'Nenhum esta semana',
+      value: dash(metricas.prazos.estaSemana),
+      detail: loadingMetricas
+        ? ' '
+        : metricas.prazos.proximo
+          ? `próximo: ${metricas.prazos.proximo}`
+          : 'Nenhum esta semana',
       detailColor: mutedDetail,
       href: '/prazos',
     },
     {
       icon: Clock,
       label: 'Tempo economizado',
-      value: metricas.tempoEconomizadoHoras,
-      suffix: 'h',
-      detail: 'Estimativa (2h / petição)',
+      value: loadingMetricas ? '—' : metricas.tempoEconomizadoHoras,
+      suffix: loadingMetricas ? '' : 'h',
+      detail: loadingMetricas ? ' ' : 'Estimativa (2h / petição)',
       detailColor: mutedDetail,
       href: '/documentos',
       tooltip: 'estimativa',
@@ -416,6 +507,7 @@ export default function Dashboard() {
   ] as const
 
   void clientCount
+  void loadingCards
 
   return (
     <PageContainer hideBack contentClassName="overflow-x-hidden max-w-full">

@@ -180,7 +180,7 @@ export function PeticaoEditorComPreview({
         data: { user },
       } = await supabase.auth.getUser()
       if (!user) return
-      const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+      const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
       setAdvLoaded((data || {}) as DadosAdvogadoPeticao)
     }
     load()

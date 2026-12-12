@@ -71,7 +71,7 @@ export default function EquipePage() {
     }
     setMeId(user.id)
 
-    const { data: me } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+    const { data: me } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
     if (!me) {
       setLoading(false)
       return

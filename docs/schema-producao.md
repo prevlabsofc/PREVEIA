@@ -20,31 +20,40 @@ CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em ca
 
 ## `lawyers`
 
+Colunas **reais confirmadas** em produção (usar SOMENTE estas em select/insert/update):
+
 | Coluna | Notas |
 |--------|--------|
 | `id` | PK = `auth.users.id` |
-| `name` | Nome do advogado |
 | `email` | |
-| `plan` | Fallback de plano |
-| `status` | |
-| `office_id` | Escritório ativo |
-| `office_role` | Ex.: owner / member |
-| `office_name` | Nome do escritório (desnormalizado) |
-| `trial_expires_at`, `docs_trial_used`, `docs_used`, `docs_limit` | Trial / cotas legadas |
-| `logo_url`, `selfie_url` | Avatar |
+| `name` | Nome do advogado (nunca `nome`) |
+| `cpf` | |
 | `oab_number`, `oab_uf` | |
-| `whatsapp`, `phone` | |
+| `phone`, `whatsapp` | |
+| `cidade`, `estado`, `cep`, `endereco` | Endereço simples |
+| `logo_url`, `signature_url`, `selfie_url`, `banner_url` | Mídia |
+| `honorarios_pct`, `fee_percent` | |
+| `trf_padrao`, `vara_padrao` | Legado |
+| `role`, `plan`, `status` | |
+| `trial_start`, `trial_expires_at` | |
+| `docs_trial_used`, `docs_limit`, `docs_used_total`, `docs_count` | Cotas legadas (`docs_used` **não existe** — usar `docs_used_total`) |
+| `onboarding_done`, `tutorial_concluido` | |
+| `last_seen`, `last_login`, `created_at`, `updated_at` | |
+| `office_id`, `office_role`, `office_name` | Escritório |
+| `specialty` | |
+| `stripe_customer_id`, `stripe_subscription_id` | Stripe |
+| `cor_peticao` | |
+| `city` | Alias legado de cidade |
+| `modulos_ativos` | jsonb |
+| `dias_sem_contato_alerta` | |
 | `is_super_admin` | |
-| `cargo` | **Pode não existir em produção.** Não selecionar. Cargo de equipe = `office_members.role_id` → `office_roles.nome`. |
-| `tutorial_concluido` | Tour principal concluído ou pulado |
-| `tutorial_passo` | Índice 0-based do último passo do tour (nullable) |
-| `tutorial_minis` | jsonb — mini-tours já vistos (`{"ia":true,…}`) |
-| `asaas_customer_id`, `asaas_subscription_id` | Checkout |
-| endereço pessoal | `endereco_*`, `endereco_mesmo_escritorio` |
-| `ia_aprender` | Preferência Memória da IA (boolean, default true) — migration `20270109_ia_memoria` |
-| `ia_compartilhar_memoria_escritorio` | Preferência padrão do escritório (boolean, default false) — mesma migration |
+| `endereco_citacao_inss` | |
+| `endereco_mesmo_escritorio` | boolean |
 
-**Não existem:** `nome`, `user_id`, nem tabela `profiles`.
+**Não existem em produção (não selecionar/inserir):** `nome`, `user_id`, `docs_used`, `cargo`, `avatar_url`, `profiles`, `asaas_*`.
+
+**Pendentes de migration** (código soft-fail até copiar `_COPIAR_NO_SUPABASE_LAWYERS_COLUNAS_PENDENTES.sql`):
+`estilo_peticao`, `theme_preference`, `tutorial_passo`, `tutorial_minis`, `ia_aprender`, `ia_compartilhar_memoria_escritorio`, `atuo_sem_sociedade`, `endereco_cep` / `endereco_logradouro` / `endereco_numero` / `endereco_complemento` / `endereco_bairro` / `endereco_cidade` / `endereco_uf`.
 
 ### `ia_memoria`
 

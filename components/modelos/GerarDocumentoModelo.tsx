@@ -116,7 +116,7 @@ export function GerarDocumentoModelo({
       } = await supabase.auth.getUser()
       if (!user) return
       setLawyerId(user.id)
-      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).single()
+      const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
       setAdvogado(l)
       const { data: copias } = await listarModelosEscritorio(supabase, user.id)
       const todos = listarModelosUnificados(copias).filter((m) => m.tipo === tipo)

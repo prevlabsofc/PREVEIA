@@ -327,19 +327,28 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
           </p>
         </GlassCard>
       ) : (
-        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
+        <div
+          className="grid gap-3 w-full min-w-0"
+          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))' }}
+        >
           {filtrados.map((m) => {
             const ehAutor = !lawyerId || m.autor_id === lawyerId || m.lawyer_id === lawyerId
             const busy = busyId === m.id
             const revisao = precisaRevisaoVisual(m)
             return (
-              <GlassCard key={m.id} intensity={0.35} style={{ padding: 18 }}>
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="min-w-0 flex-1">
+              <GlassCard
+                key={m.id}
+                intensity={0.35}
+                className="min-w-0 w-full"
+                style={{ padding: 18, overflow: 'visible' }}
+                contentClassName="min-w-0 w-full"
+              >
+                <div className="flex items-start justify-between gap-2 mb-2 min-w-0 w-full">
+                  <div className="min-w-0 flex-1 w-full">
                     {renomeandoId === m.id ? (
-                      <div className="flex gap-1">
+                      <div className="flex gap-1 min-w-0">
                         <input
-                          className="flex-1 px-2 py-1 rounded-lg text-sm"
+                          className="flex-1 min-w-0 px-2 py-1 rounded-lg text-sm"
                           style={{
                             background: isLight ? '#fff' : 'rgba(0,0,0,0.3)',
                             border: '1px solid rgba(212,175,55,0.4)',
@@ -362,7 +371,12 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
                         </button>
                       </div>
                     ) : (
-                      <h3 className="font-bold truncate" style={{ color: corTexto }}>{m.nome}</h3>
+                      <h3
+                        className="font-bold min-w-0 w-full"
+                        style={{ color: corTexto, overflowWrap: 'anywhere', whiteSpace: 'normal' }}
+                      >
+                        {m.nome}
+                      </h3>
                     )}
                     <p className="text-[11px] mt-0.5" style={{ color: '#D4AF37' }}>
                       {rotuloAutorModelo(m.autor_nome)}
@@ -386,7 +400,7 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
                   {(m.variaveis || []).length} campos
                   {typeof m.usos_count === 'number' ? ` · ${m.usos_count} uso(s)` : ''}
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5 min-w-0 w-full">
                   {m.status === 'aprovado' && (
                     <button
                       type="button"

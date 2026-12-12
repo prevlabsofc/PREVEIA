@@ -103,6 +103,7 @@ type LawyerRow = {
   trial_expires_at: string | null
   docs_trial_used: number | null
   docs_used: number | null
+  docs_used_total?: number | null
   docs_limit: number | null
   is_super_admin?: boolean | null
 }
@@ -131,9 +132,11 @@ function lawyerRowDoPerfil(lawyer: {
   trial_expires_at?: string | null
   docs_trial_used?: number | null
   docs_used?: number | null
+  docs_used_total?: number | null
   docs_limit?: number | null
   is_super_admin?: boolean | null
 }): LawyerRow {
+  const total = lawyer.docs_used_total ?? lawyer.docs_used ?? null
   return {
     id: lawyer.id,
     plan: lawyer.plan ?? null,
@@ -142,7 +145,8 @@ function lawyerRowDoPerfil(lawyer: {
     office_id: lawyer.office_id ?? null,
     trial_expires_at: lawyer.trial_expires_at ?? null,
     docs_trial_used: lawyer.docs_trial_used ?? null,
-    docs_used: lawyer.docs_used ?? null,
+    docs_used: total,
+    docs_used_total: total,
     docs_limit: lawyer.docs_limit ?? null,
     is_super_admin: lawyer.is_super_admin ?? null,
   }
@@ -1064,11 +1068,12 @@ export async function checarEConsumirCota(
       }
 
       if (tipo === 'peticao') {
+        const usado = (uso.peticoes || 0) + doPlano
         await supabase
           .from('lawyers')
           .update({
-            docs_used: (uso.peticoes || 0) + doPlano,
-            docs_trial_used: (uso.peticoes || 0) + doPlano,
+            docs_used_total: usado,
+            docs_trial_used: usado,
             docs_limit: docsLimitDoPlano(plan),
           })
           .eq('id', opts.userId)
