@@ -158,6 +158,38 @@ export type IaToolCard =
       status?: 'loading' | 'ready' | 'error' | 'cancelled'
       erro?: string | null
     }
+  | {
+      /** Cartão de confirmação de ação do chat (F2-01). */
+      kind: 'confirmar_acao'
+      prompt: string
+      acao: string
+      token: string
+      expiresAt?: string | null
+      cota?: {
+        tipo: string
+        quantidade: number
+        usado: number
+        limite: number
+      } | null
+      status?: 'pending' | 'done' | 'cancelled'
+    }
+  | {
+      /** Resultado de ação executada (com link e Desfazer opcional). */
+      kind: 'resultado_acao'
+      prompt: string
+      acao: string
+      ok: boolean
+      href?: string | null
+      hrefLabel?: string | null
+      undoToken?: string | null
+      undoExpiresAt?: string | null
+      status?: 'done' | 'error' | 'undone'
+    }
+  | {
+      kind: 'aviso_documento'
+      prompt: string
+      status?: 'active' | 'done'
+    }
 
 export type IaMessage = {
   role: 'user' | 'assistant'
@@ -297,6 +329,22 @@ function resumoCard(card: IaToolCard): unknown {
         status: card.status,
         nota: card.avaliacao?.notaGeral,
       }
+    case 'confirmar_acao':
+      return {
+        prompt: card.prompt,
+        acao: card.acao,
+        status: card.status,
+      }
+    case 'resultado_acao':
+      return {
+        prompt: card.prompt,
+        acao: card.acao,
+        ok: card.ok,
+        href: card.href,
+        status: card.status,
+      }
+    case 'aviso_documento':
+      return { prompt: card.prompt, status: card.status }
     default:
       return { kind: card.kind }
   }

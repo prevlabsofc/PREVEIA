@@ -14,7 +14,8 @@
  */
 
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
-import { normalizarPlano } from '@/lib/planos/limites'
+import { obterPlanoEfetivoDoUsuario } from '@/lib/planos/limites'
+import { createAdminClient } from '@/lib/supabase/admin'
 import {
   precoNoCartao,
   resolverPacote,
@@ -82,7 +83,7 @@ export async function POST(req: Request) {
 
   const { data: lawyer } = await contexto.sessao.supabase
     .from('lawyers')
-    .select('id, plan, name, email, cpf, whatsapp, phone')
+    .select('id, plan, name, email, cpf, whatsapp, phone, office_id, trial_expires_at, is_super_admin')
     .eq('id', contexto.sessao.user.id)
     .maybeSingle()
 
@@ -90,7 +91,16 @@ export async function POST(req: Request) {
     return Response.json({ error: 'perfil_nao_encontrado' }, { status: 404 })
   }
 
-  if (normalizarPlano(lawyer.plan) === 'trial') {
+  const planoEfetivo = await obterPlanoEfetivoDoUsuario({
+    userId: lawyer.id,
+    officeId: lawyer.office_id,
+    isSuperAdmin: Boolean(lawyer.is_super_admin),
+    plan: lawyer.plan,
+    trialExpiresAt: lawyer.trial_expires_at,
+    adminClient: createAdminClient(),
+  })
+
+  if (planoEfetivo.planId === 'trial') {
     return Response.json(
       {
         error: 'apenas_planos_pagos',

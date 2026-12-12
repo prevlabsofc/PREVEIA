@@ -15,7 +15,7 @@ import {
   LIMITES_POR_PLANO,
   PACOTES_AVULSOS,
   normalizarPlano,
-  obterPlanoEfetivo,
+  obterPlanoEfetivoDoUsuario,
 } from '@/lib/planos/limites'
 import {
   listarPacotesComerciais,
@@ -225,14 +225,19 @@ export async function GET(req: Request) {
       })
       let plan = normalizarPlano(perfil.lawyer.plan)
       let planNome = LIMITES_POR_PLANO[plan].nome
-      if (officeId) {
-        try {
-          const efetivo = await obterPlanoEfetivo(officeId, admin)
-          plan = efetivo.planId
-          planNome = efetivo.planNome
-        } catch (e) {
-          logErroConsumo('obterPlanoEfetivo fallback', e)
-        }
+      try {
+        const efetivo = await obterPlanoEfetivoDoUsuario({
+          userId,
+          officeId,
+          isSuperAdmin,
+          plan: perfil.lawyer.plan,
+          trialExpiresAt: perfil.lawyer.trial_expires_at,
+          adminClient: admin,
+        })
+        plan = efetivo.planId
+        planNome = efetivo.planNome
+      } catch (e) {
+        logErroConsumo('obterPlanoEfetivoDoUsuario fallback', e)
       }
       return Response.json(
         resumoFallbackZerado({

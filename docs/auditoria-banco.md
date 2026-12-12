@@ -401,3 +401,26 @@ Com `lib/dev/db-query-counter.ts` (1 usuário, 5 min): `tutorial_passo` **0** up
 ### Build
 
 `npm run build` **OK** (2026-12-12, pós 0-B).
+
+---
+
+## Bloqueio indevido «Teste encerrado» (plano efetivo) — 2026-12-12
+
+### Causa raiz
+
+A checagem de cota/`checarEConsumirCota` (IA Geral, petições, etc.) tratava o usuário como **trial** mesmo com plano pago no escritório, por três falhas combinadas:
+
+1. **`obterPlanoEfetivo` aceitava `lawyers.plan = 'trial'` como “plano do dono”** (`origem: owner_plan`) em vez de só usar `lawyers.plan` quando **não** for teste. Assim, com assinatura ausente/não casada e `plan` ainda em `trial` no cadastro do dono (mesmo após Enterprise manual/admin), o plano efetivo caía em teste.
+2. **Assinatura ativa sem validação de período** e sem busca unificada escritório+dono; falha em achar `assinaturas` status `ativa` fazia o fluxo cair no trial individual.
+3. **Bloqueio usava `trial_expires_at` do usuário logado** enquanto o `planId` vinha inconsistente — se o efetivo resolvesse como `trial`, a IA respondia *«Seu período de teste acabou…»* mesmo para dono com Enterprise esperado.
+
+### Correção
+
+Regra única em `lib/planos/limites.ts`:
+
+1. `is_super_admin` → Enterprise, sem trial  
+2. Assinatura `ativa` (escritório/dono ou advogado) com `current_period_end` no futuro (ou nulo = legado)  
+3. `lawyers.plan` **somente se não for trial**  
+4. Só então trial (prazo do dono no escritório; do próprio se autônomo)
+
+Consumo/cota (`resolverContextoCota`), `/api/consumo`, pacotes e armazenamento leem `obterPlanoEfetivoDoUsuario`. Banner «Teste encerrado» saiu da sidebar estreita para o topo do conteúdo.

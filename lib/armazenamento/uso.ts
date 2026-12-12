@@ -6,8 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   limitesDoPlano,
-  normalizarPlano,
-  obterPlanoEfetivo,
+  obterPlanoEfetivoDoUsuario,
   periodoAtualYm,
   type EscopoCota,
   type PlanoLimiteId,
@@ -61,37 +60,29 @@ export async function resolverEscopoArmazenamento(
 ): Promise<EscopoArmazenamento> {
   const { data: me } = await supabase
     .from('lawyers')
-    .select('id, office_id, plan, is_super_admin')
+    .select('id, office_id, plan, is_super_admin, trial_expires_at')
     .eq('id', userId)
     .maybeSingle()
 
   const officeId = (me?.office_id as string | null) || null
   const isSuperAdmin = me?.is_super_admin === true
 
-  if (officeId) {
-    const efetivo = await obterPlanoEfetivo(officeId)
-    const lim = limitesDoPlano(efetivo.planId)
-    return {
-      escopo: lim.escopoCota,
-      userId,
-      officeId,
-      officeIdRaiz: efetivo.officeIdRaiz,
-      planId: efetivo.planId,
-      planNome: efetivo.planNome,
-      isSuperAdmin,
-    }
-  }
-
-  const planId = normalizarPlano((me?.plan as string | null) || 'trial')
-  const lim = limitesDoPlano(planId)
-  return {
-    escopo: 'user',
+  const efetivo = await obterPlanoEfetivoDoUsuario({
     userId,
-    officeId: null,
-    officeIdRaiz: null,
-    planId,
-    planNome: lim.nome,
+    officeId,
     isSuperAdmin,
+    plan: me?.plan != null ? String(me.plan) : null,
+    trialExpiresAt: me?.trial_expires_at ?? null,
+  })
+  const lim = limitesDoPlano(efetivo.planId)
+  return {
+    escopo: lim.escopoCota,
+    userId,
+    officeId,
+    officeIdRaiz: efetivo.officeIdRaiz,
+    planId: efetivo.planId,
+    planNome: efetivo.planNome,
+    isSuperAdmin: efetivo.isSuperAdmin || isSuperAdmin,
   }
 }
 

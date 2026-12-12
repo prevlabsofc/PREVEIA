@@ -32,9 +32,10 @@ import {
   limitesDoPlano,
   memoriaItensDoPlano,
   normalizarPlano,
-  obterPlanoEfetivo,
+  obterPlanoEfetivoDoUsuario,
   periodoAtualYm,
   type EscopoCota,
+  type PlanoEfetivo,
   type TipoCota,
 } from '@/lib/planos/limites'
 import {
@@ -171,6 +172,11 @@ type ContextoCota = {
   escopo: EscopoCota
   officeIdCota: string | null
   officeIdAtual: string | null
+  /** Trial do titular do plano efetivo (dono do escritório ou o próprio). */
+  trialExpiresAt: string | null
+  trialExpirado: boolean
+  origemPlano: PlanoEfetivo['origem']
+  isSuperAdmin: boolean
 }
 
 function lawyerRowDoPerfil(lawyer: {
@@ -276,8 +282,8 @@ export async function resolverOfficeAssinatura(
 }
 
 /**
- * Plano efetivo + escopo: plano do ESCRITÓRIO via obterPlanoEfetivo
- * (assinatura do dono). Sem office_id, cai no plano individual do advogado.
+ * Plano efetivo + escopo via regra única `obterPlanoEfetivoDoUsuario`
+ * (super admin → assinatura → plan pago → trial). Membro herda o do escritório.
  */
 async function resolverContextoCota(
   supabase: SupabaseClient,
@@ -285,29 +291,31 @@ async function resolverContextoCota(
   officeIdOpt?: string | null,
 ): Promise<ContextoCota> {
   const officeIdAtual = officeIdOpt ?? lawyer.office_id
+  const efetivo = await obterPlanoEfetivoDoUsuario({
+    userId: lawyer.id,
+    officeId: officeIdAtual,
+    isSuperAdmin: Boolean(lawyer.is_super_admin),
+    plan: lawyer.plan,
+    trialExpiresAt: lawyer.trial_expires_at,
+    adminClient: supabase,
+  })
 
-  if (officeIdAtual) {
-    const efetivo = await obterPlanoEfetivo(officeIdAtual, supabase)
-    let escopo: EscopoCota = LIMITES_POR_PLANO[efetivo.planId].escopoCota
-    if (escopo === 'office' && !efetivo.officeIdRaiz) {
-      escopo = 'user'
-    }
-    return {
-      plan: efetivo.planId,
-      planId: efetivo.planId,
-      escopo,
-      officeIdCota: escopo === 'office' ? efetivo.officeIdRaiz : officeIdAtual,
-      officeIdAtual,
-    }
+  let escopo: EscopoCota = LIMITES_POR_PLANO[efetivo.planId].escopoCota
+  if (escopo === 'office' && !efetivo.officeIdRaiz) {
+    escopo = 'user'
   }
 
-  const planId = normalizarPlano(lawyer.plan)
   return {
-    plan: planId,
-    planId,
-    escopo: 'user',
-    officeIdCota: null,
-    officeIdAtual: null,
+    plan: efetivo.planId,
+    planId: efetivo.planId,
+    escopo,
+    officeIdCota:
+      escopo === 'office' ? efetivo.officeIdRaiz : officeIdAtual,
+    officeIdAtual,
+    trialExpiresAt: efetivo.trialExpiresAt,
+    trialExpirado: efetivo.trialExpirado,
+    origemPlano: efetivo.origem,
+    isSuperAdmin: efetivo.isSuperAdmin,
   }
 }
 
@@ -908,7 +916,7 @@ export async function obterConsumoCota(opts: {
       plan: ctx.plan,
       escopo: ctx.escopo,
       officeIdCota: ctx.officeIdCota,
-      trialExpiresAt: lawyer.trial_expires_at,
+      trialExpiresAt: ctx.trialExpiresAt,
       uso: { ...uso, peticoes: peticoesUsado },
       peticoesUsadoEfetivo: peticoesUsado,
       pacotes,
@@ -1032,21 +1040,6 @@ export async function checarEConsumirCota(
     }
   }
 
-  if (lawyer.is_super_admin || opts.bypass) {
-    const consumo = await obterConsumoCota({
-      userId: opts.userId,
-      officeId: opts.officeId,
-    })
-    return {
-      ok: true,
-      tipo,
-      usado: 0,
-      limite: 999999,
-      restante: 999999,
-      consumo: consumo!,
-    }
-  }
-
   if (String(lawyer.status || '').toLowerCase() === 'suspended') {
     return {
       ok: false,
@@ -1062,12 +1055,23 @@ export async function checarEConsumirCota(
   const limites = limitesDoPlano(plan)
   const officeId = ctx.officeIdAtual
 
-  const trialExpirado =
-    planId === 'trial' &&
-    lawyer.trial_expires_at != null &&
-    new Date(lawyer.trial_expires_at).getTime() <= Date.now()
+  if (ctx.isSuperAdmin || lawyer.is_super_admin || opts.bypass) {
+    const consumo = await obterConsumoCota({
+      userId: opts.userId,
+      officeId: opts.officeId,
+    })
+    return {
+      ok: true,
+      tipo,
+      usado: 0,
+      limite: 999999,
+      restante: 999999,
+      consumo: consumo!,
+    }
+  }
 
-  if (trialExpirado) {
+  // Trial só bloqueia se o plano EFETIVO for teste vencido (nunca se há assinatura/plan pago).
+  if (ctx.trialExpirado) {
     const consumo = await obterConsumoCota({
       userId: opts.userId,
       officeId,
@@ -1157,7 +1161,7 @@ export async function checarEConsumirCota(
       plan,
       escopo: ctx.escopo,
       officeIdCota: ctx.officeIdCota,
-      trialExpiresAt: lawyer.trial_expires_at,
+      trialExpiresAt: ctx.trialExpiresAt,
       uso,
       peticoesUsadoEfetivo: peticoesUsadoBase,
       pacotes,
@@ -1178,7 +1182,7 @@ export async function checarEConsumirCota(
       plan,
       escopo: ctx.escopo,
       officeIdCota: ctx.officeIdCota,
-      trialExpiresAt: lawyer.trial_expires_at,
+      trialExpiresAt: ctx.trialExpiresAt,
       uso,
       peticoesUsadoEfetivo: peticoesUsadoBase,
       pacotes,

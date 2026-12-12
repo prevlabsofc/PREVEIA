@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Zap } from 'lucide-react'
+import { AlertTriangle, Zap } from 'lucide-react'
 import type { CotaConsumoResumo } from '@/lib/planos/cota'
 import {
   consumoDeveParar,
@@ -188,12 +188,24 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const pct =
     pet && pet.limite > 0 ? Math.min((pet.usado / pet.limite) * 100, 100) : 0
 
+  const trialExpirado = Boolean(consumo?.trialExpirado)
+
   if (collapsed) {
+    const tooltip = trialExpirado
+      ? 'Teste encerrado — ver planos'
+      : ilimitado
+        ? 'Uso ilimitado'
+        : isUrgent
+          ? 'Limite atingido — ver Meu plano'
+          : near
+            ? 'Consumo perto do limite'
+            : 'Consumo'
     return (
       <>
         <Link
-          href="/assinatura#meu-plano"
-          title={ilimitado ? 'Uso ilimitado' : 'Consumo'}
+          href={trialExpirado ? '/assinatura' : '/assinatura#meu-plano'}
+          title={tooltip}
+          aria-label={tooltip}
           data-tour="consumo"
           className="mx-auto mb-2 w-8 h-8 rounded-xl flex items-center justify-center"
           style={{
@@ -208,7 +220,11 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
             color: isUrgent ? '#F87171' : near ? '#F59E0B' : '#D4AF37',
           }}
         >
-          <Zap size={14} />
+          {trialExpirado || isUrgent ? (
+            <AlertTriangle size={14} />
+          ) : (
+            <Zap size={14} />
+          )}
         </Link>
         <LimiteCotaModal
           open={modal.open}
@@ -247,9 +263,14 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
               80%+
             </span>
           )}
-          {isUrgent && (
+          {isUrgent && !trialExpirado && (
             <span className="text-[9px] font-semibold" style={{ color: '#EF4444' }}>
               Limite
+            </span>
+          )}
+          {trialExpirado && (
+            <span className="text-[9px] font-semibold" style={{ color: '#EF4444' }}>
+              Teste
             </span>
           )}
         </div>
@@ -257,6 +278,10 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
         {consumoIndisponivel && !consumo ? (
           <div className="text-[12px] leading-tight truncate" style={{ color: muted }}>
             {consumoMotivo}
+          </div>
+        ) : trialExpirado ? (
+          <div className="text-[12px] font-medium leading-tight truncate" style={{ color: '#EF4444' }}>
+            Ver planos
           </div>
         ) : ilimitado ? (
           <div className="text-[12px] font-medium leading-tight" style={{ color: body }}>

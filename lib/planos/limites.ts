@@ -349,21 +349,140 @@ export function limitesDoPlano(
   return LIMITES_POR_PLANO[normalizarPlano(plan)]
 }
 
-export type OrigemPlanoEfetivo = 'assinatura' | 'owner_plan' | 'trial'
+export type OrigemPlanoEfetivo =
+  | 'super_admin'
+  | 'assinatura'
+  | 'owner_plan'
+  | 'lawyer_plan'
+  | 'trial'
 
 export type PlanoEfetivo = {
   planId: PlanoLimiteId
   planRaw: string
   planNome: string
-  officeIdRaiz: string
+  officeIdRaiz: string | null
   ownerId: string | null
   origem: OrigemPlanoEfetivo
+  /** Fim do trial do titular (dono do escritório ou o próprio advogado). */
+  trialExpiresAt: string | null
+  trialDiasRestantes: number | null
+  /** true só quando planId === 'trial' e o prazo já passou. */
+  trialExpirado: boolean
+  isSuperAdmin: boolean
+}
+
+function diasRestantesTrial(iso: string | null): number | null {
+  if (!iso) return null
+  const ms = new Date(iso).getTime() - Date.now()
+  return Math.max(0, Math.ceil(ms / 86400000))
+}
+
+function montarPlanoEfetivo(opts: {
+  planId: PlanoLimiteId
+  planRaw: string
+  officeIdRaiz: string | null
+  ownerId: string | null
+  origem: OrigemPlanoEfetivo
+  trialExpiresAt?: string | null
+  isSuperAdmin?: boolean
+}): PlanoEfetivo {
+  const trialExpiresAt =
+    opts.planId === 'trial' ? (opts.trialExpiresAt ?? null) : null
+  const trialExpirado =
+    opts.planId === 'trial' &&
+    trialExpiresAt != null &&
+    new Date(trialExpiresAt).getTime() <= Date.now()
+  return {
+    planId: opts.planId,
+    planRaw: opts.planRaw,
+    planNome: LIMITES_POR_PLANO[opts.planId].nome,
+    officeIdRaiz: opts.officeIdRaiz,
+    ownerId: opts.ownerId,
+    origem: opts.origem,
+    trialExpiresAt,
+    trialDiasRestantes: diasRestantesTrial(trialExpiresAt),
+    trialExpirado,
+    isSuperAdmin: Boolean(opts.isSuperAdmin),
+  }
+}
+
+type AssinaturaRow = {
+  plano: string | null
+  lawyer_id: string | null
+  office_id: string | null
+  updated_at: string | null
+  status: string | null
+  current_period_end: string | null
+}
+
+/** Assinatura ativa: status `ativa` e período ainda válido (ou sem data = legado). */
+export function assinaturaPeriodoValido(
+  row: Pick<AssinaturaRow, 'status' | 'current_period_end'>,
+  agora = Date.now(),
+): boolean {
+  if (String(row.status || '').toLowerCase() !== 'ativa') return false
+  if (row.current_period_end == null || String(row.current_period_end).trim() === '') {
+    return true
+  }
+  return new Date(row.current_period_end).getTime() > agora
+}
+
+async function buscarAssinaturaAtiva(
+  admin: import('@supabase/supabase-js').SupabaseClient,
+  opts: { lawyerIds?: string[]; officeIds?: string[] },
+): Promise<AssinaturaRow | null> {
+  const lawyerIds = (opts.lawyerIds || []).filter(Boolean)
+  const officeIds = (opts.officeIds || []).filter(Boolean)
+  if (!lawyerIds.length && !officeIds.length) return null
+
+  let q = admin
+    .from('assinaturas')
+    .select(
+      'plano, lawyer_id, office_id, updated_at, status, current_period_end',
+    )
+    .eq('status', 'ativa')
+    .order('updated_at', { ascending: false })
+    .limit(10)
+
+  const parts: string[] = []
+  for (const id of lawyerIds) parts.push(`lawyer_id.eq.${id}`)
+  for (const id of officeIds) parts.push(`office_id.eq.${id}`)
+  if (parts.length === 1) {
+    const only = parts[0]!
+    if (only.startsWith('lawyer_id')) q = q.eq('lawyer_id', lawyerIds[0]!)
+    else q = q.eq('office_id', officeIds[0]!)
+  } else {
+    q = q.or(parts.join(','))
+  }
+
+  const { data: subs } = await q
+  const agora = Date.now()
+  const validas = ((subs || []) as AssinaturaRow[]).filter((s) =>
+    assinaturaPeriodoValido(s, agora),
+  )
+  if (!validas.length) return null
+
+  const preferida =
+    validas.find(
+      (s) =>
+        (s.lawyer_id && lawyerIds.includes(s.lawyer_id)) ||
+        (s.office_id && officeIds.includes(s.office_id)),
+    ) || validas[0]
+  return preferida ?? null
+}
+
+function planIdDeAssinatura(raw: string): PlanoLimiteId {
+  const known = planoAliasConhecido(raw)
+  return known ?? normalizarPlanoDeAssinaturaDesconhecida(raw)
 }
 
 /**
- * Plano efetivo do ESCRITÓRIO (não do usuário logado).
- * Fonte: assinatura ativa do dono → lawyers.plan do dono → Teste.
- * Sub-escritórios herdam o plano do escritório pai (matriz).
+ * Plano efetivo do ESCRITÓRIO (membros herdam o do dono/matriz).
+ *
+ * Prioridade:
+ * 1. assinatura ativa (escritório ou dono) com período válido
+ * 2. lawyers.plan do dono quando NÃO for teste
+ * 3. teste (prazo do dono)
  */
 export async function obterPlanoEfetivo(
   officeId: string,
@@ -400,80 +519,170 @@ export async function obterPlanoEfetivo(
     ownerId = (raiz?.owner_id as string | null) || ownerId
   }
 
-  // 1) Assinatura ativa do escritório / dono
-  let planoAssinatura: string | null = null
-  if (ownerId || officeIdRaiz) {
-    let q = admin
-      .from('assinaturas')
-      .select('plano, lawyer_id, office_id, updated_at, status')
-      .eq('status', 'ativa')
-      .order('updated_at', { ascending: false })
-      .limit(5)
-
-    if (ownerId && officeIdRaiz) {
-      q = q.or(`lawyer_id.eq.${ownerId},office_id.eq.${officeIdRaiz}`)
-    } else if (ownerId) {
-      q = q.eq('lawyer_id', ownerId)
-    } else {
-      q = q.eq('office_id', officeIdRaiz)
-    }
-
-    const { data: subs } = await q
-    const match =
-      (subs || []).find(
-        (s) =>
-          (ownerId && s.lawyer_id === ownerId) ||
-          (s.office_id && s.office_id === officeIdRaiz),
-      ) || (subs || [])[0]
-    if (match?.plano) planoAssinatura = String(match.plano)
-  }
-
-  if (planoAssinatura) {
-    const known = planoAliasConhecido(planoAssinatura)
-    const planId = known ?? normalizarPlanoDeAssinaturaDesconhecida(planoAssinatura)
-    return {
+  const sub = await buscarAssinaturaAtiva(admin, {
+    lawyerIds: ownerId ? [ownerId] : [],
+    officeIds: officeIdRaiz ? [officeIdRaiz] : [],
+  })
+  if (sub?.plano) {
+    const raw = String(sub.plano)
+    const planId = planIdDeAssinatura(raw)
+    return montarPlanoEfetivo({
       planId,
-      planRaw: planoAssinatura,
-      planNome: LIMITES_POR_PLANO[planId].nome,
+      planRaw: raw,
       officeIdRaiz,
       ownerId,
       origem: 'assinatura',
-    }
+    })
   }
 
-  // 2) Fallback: lawyers.plan do dono
+  let ownerPlan: string | null = null
+  let ownerTrialExpires: string | null = null
   if (ownerId) {
     const { data: owner } = await admin
       .from('lawyers')
-      .select('plan')
+      .select('plan, trial_expires_at')
       .eq('id', ownerId)
       .maybeSingle()
-    if (owner?.plan) {
-      const raw = String(owner.plan)
-      const known = planoAliasConhecido(raw)
-      if (known) {
-        return {
-          planId: known,
-          planRaw: raw,
-          planNome: LIMITES_POR_PLANO[known].nome,
-          officeIdRaiz,
-          ownerId,
-          origem: 'owner_plan',
-        }
-      }
-      console.error('plano desconhecido', raw)
-      // Sem assinatura ativa e plano do dono desconhecido → Teste
+    ownerPlan = owner?.plan != null ? String(owner.plan) : null
+    ownerTrialExpires = owner?.trial_expires_at ?? null
+  }
+
+  if (ownerPlan) {
+    const known = planoAliasConhecido(ownerPlan)
+    if (known && known !== 'trial') {
+      return montarPlanoEfetivo({
+        planId: known,
+        planRaw: ownerPlan,
+        officeIdRaiz,
+        ownerId,
+        origem: 'owner_plan',
+      })
+    }
+    if (known === null) {
+      console.error('plano desconhecido', ownerPlan)
     }
   }
 
-  return {
+  return montarPlanoEfetivo({
     planId: 'trial',
     planRaw: 'trial',
-    planNome: LIMITES_POR_PLANO.trial.nome,
     officeIdRaiz,
     ownerId,
     origem: 'trial',
+    trialExpiresAt: ownerTrialExpires,
+  })
+}
+
+export type ResolverPlanoUsuarioOpts = {
+  userId: string
+  officeId?: string | null
+  /** Se já conhecido, evita query extra. */
+  isSuperAdmin?: boolean
+  plan?: string | null
+  trialExpiresAt?: string | null
+  adminClient?: import('@supabase/supabase-js').SupabaseClient
+}
+
+/**
+ * Regra ÚNICA de plano efetivo para front e servidor.
+ *
+ * Prioridade:
+ * 1. lawyers.is_super_admin → acesso total (Enterprise), sem trial
+ * 2. assinatura ativa (escritório/dono ou do próprio advogado)
+ * 3. lawyers.plan gravado quando NÃO for teste
+ * 4. teste (dentro do prazo ou bloqueado se vencido)
+ *
+ * Membro de escritório herda o plano do escritório (dono/matriz).
+ */
+export async function obterPlanoEfetivoDoUsuario(
+  opts: ResolverPlanoUsuarioOpts,
+): Promise<PlanoEfetivo> {
+  const admin =
+    opts.adminClient ??
+    (await import('@/lib/supabase/admin')).getAdminClient()
+
+  let isSuperAdmin = opts.isSuperAdmin
+  let planSelf = opts.plan
+  let trialSelf = opts.trialExpiresAt
+  let officeId = opts.officeId ?? null
+
+  if (
+    isSuperAdmin === undefined ||
+    planSelf === undefined ||
+    trialSelf === undefined ||
+    officeId == null
+  ) {
+    const { data: me } = await admin
+      .from('lawyers')
+      .select('plan, trial_expires_at, is_super_admin, office_id')
+      .eq('id', opts.userId)
+      .maybeSingle()
+    if (isSuperAdmin === undefined) {
+      isSuperAdmin = Boolean(me?.is_super_admin)
+    }
+    if (planSelf === undefined) {
+      planSelf = me?.plan != null ? String(me.plan) : null
+    }
+    if (trialSelf === undefined) {
+      trialSelf = me?.trial_expires_at ?? null
+    }
+    if (officeId == null && me?.office_id) {
+      officeId = me.office_id as string
+    }
   }
+
+  if (isSuperAdmin) {
+    return montarPlanoEfetivo({
+      planId: 'enterprise',
+      planRaw: 'enterprise',
+      officeIdRaiz: officeId,
+      ownerId: opts.userId,
+      origem: 'super_admin',
+      isSuperAdmin: true,
+    })
+  }
+
+  if (officeId) {
+    const efetivo = await obterPlanoEfetivo(officeId, admin)
+    return { ...efetivo, isSuperAdmin: false }
+  }
+
+  const sub = await buscarAssinaturaAtiva(admin, {
+    lawyerIds: [opts.userId],
+  })
+  if (sub?.plano) {
+    const raw = String(sub.plano)
+    return montarPlanoEfetivo({
+      planId: planIdDeAssinatura(raw),
+      planRaw: raw,
+      officeIdRaiz: null,
+      ownerId: opts.userId,
+      origem: 'assinatura',
+    })
+  }
+
+  const known = planoAliasConhecido(planSelf)
+  if (known && known !== 'trial') {
+    return montarPlanoEfetivo({
+      planId: known,
+      planRaw: String(planSelf),
+      officeIdRaiz: null,
+      ownerId: opts.userId,
+      origem: 'lawyer_plan',
+    })
+  }
+  if (planSelf && known === null) {
+    console.error('plano desconhecido', planSelf)
+  }
+
+  return montarPlanoEfetivo({
+    planId: 'trial',
+    planRaw: 'trial',
+    officeIdRaiz: null,
+    ownerId: opts.userId,
+    origem: 'trial',
+    trialExpiresAt: trialSelf ?? null,
+  })
 }
 
 /**

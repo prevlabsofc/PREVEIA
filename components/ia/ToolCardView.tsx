@@ -42,6 +42,10 @@ export type ToolCardHandlers = {
     agentType?: string | null
   }) => void
   onAplicarSugestaoAvaliacao?: (atual: string, proposto: string) => void
+  /** Confirmar / cancelar ação pendente do chat (F2-01). */
+  onConfirmarAcaoChat?: (token: string) => void
+  onCancelarAcaoChat?: (token: string) => void
+  onDesfazerAcaoChat?: (undoToken: string) => void
 }
 
 export function ToolCardView({
@@ -687,6 +691,112 @@ export function ToolCardView({
         nomeArea={card.nomeArea || 'esta ação'}
         done={done}
       />
+    )
+  }
+
+  if (card.kind === 'confirmar_acao') {
+    const pending = card.status === 'pending' || !card.status
+    return (
+      <PeticaoChatCard isLight={isLight} title="Confirmar ação" done={!pending}>
+        <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
+          {card.prompt}
+        </p>
+        {card.cota && (
+          <p className="text-[11px] mb-3" style={{ color: '#888' }}>
+            Cota ({card.cota.tipo}): {card.cota.usado}/{card.cota.limite}
+            {card.cota.quantidade > 1 ? ` · usa ${card.cota.quantidade}` : ''}
+          </p>
+        )}
+        {pending && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="flex-1 py-2 rounded-xl text-[11px] font-semibold"
+              style={{
+                background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+                border: isLight
+                  ? '1px solid rgba(0,0,0,0.1)'
+                  : '1px solid rgba(255,255,255,0.12)',
+                color: isLight ? '#333' : '#EEE',
+              }}
+              onClick={() => handlers.onCancelarAcaoChat?.(card.token)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="flex-1 py-2 rounded-xl text-[11px] font-bold"
+              style={{
+                background: 'var(--form-btn-primary-bg, #D9A21B)',
+                color: 'var(--form-btn-primary-text, #18213A)',
+              }}
+              onClick={() => handlers.onConfirmarAcaoChat?.(card.token)}
+            >
+              Confirmar
+            </button>
+          </div>
+        )}
+        {!pending && (
+          <p className="text-[11px]" style={{ color: '#888' }}>
+            {card.status === 'cancelled' ? 'Cancelada' : 'Confirmada'}
+          </p>
+        )}
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'resultado_acao') {
+    const ok = card.ok && card.status !== 'error'
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title={ok ? 'Ação concluída' : 'Ação não executada'}
+        done
+      >
+        <p className="text-xs mb-2" style={{ color: isLight ? '#333' : '#ddd' }}>
+          {ok ? `${card.prompt}${card.prompt.includes('✓') ? '' : ' ✓'}` : card.prompt}
+        </p>
+        <div className="flex flex-wrap gap-2 items-center">
+          {ok && card.href && (
+            <Link
+              href={card.href}
+              className="text-xs font-bold"
+              style={{ color: '#D4AF37' }}
+            >
+              {card.hrefLabel || 'Abrir'} →
+            </Link>
+          )}
+          {ok &&
+            card.undoToken &&
+            card.status !== 'undone' &&
+            (!card.undoExpiresAt ||
+              new Date(card.undoExpiresAt).getTime() > Date.now()) && (
+              <button
+                type="button"
+                className="text-[11px] font-semibold underline"
+                style={{ color: isLight ? '#666' : '#aaa' }}
+                onClick={() => handlers.onDesfazerAcaoChat?.(card.undoToken!)}
+              >
+                Desfazer
+              </button>
+            )}
+          {card.status === 'undone' && (
+            <span className="text-[11px]" style={{ color: '#888' }}>
+              Desfeita
+            </span>
+          )}
+        </div>
+      </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'aviso_documento') {
+    return (
+      <PeticaoChatCard isLight={isLight} title="Documento" done={done}>
+        <p className="text-xs" style={{ color: isLight ? '#92400E' : '#FBBF24' }}>
+          {card.prompt}
+        </p>
+      </PeticaoChatCard>
     )
   }
 

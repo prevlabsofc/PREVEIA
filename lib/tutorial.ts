@@ -4,6 +4,8 @@
 
 export const TUTORIAL_EVENT = 'marple:start-tutorial'
 export const TUTORIAL_MINI_EVENT = 'marple:start-mini-tour'
+/** Abre um guia pontual pelo chat (“Mostrar na tela”), sem alterar o tutorial de 1º uso. */
+export const TUTORIAL_GUIA_EVENT = 'marple:start-guia'
 
 export type MiniTourId =
   | 'ia'
@@ -12,6 +14,16 @@ export type MiniTourId =
   | 'chat'
   | 'escritorio'
   | 'clientes'
+
+/** Guias acionáveis pelo chat (`mostrar_como` → “Mostrar na tela”). */
+export type GuiaChatId =
+  | 'convidar_equipe'
+  | 'gerar_peticao'
+  | 'cadastrar_cliente'
+  | 'criar_tarefa'
+  | 'ver_consumo'
+  | 'colocar_logo'
+  | 'armazenamento'
 
 export type TutorialDemo = 'none' | 'click' | 'type-ia'
 
@@ -290,6 +302,136 @@ export function pedirMiniTour(id: MiniTourId) {
   window.dispatchEvent(new CustomEvent(TUTORIAL_MINI_EVENT, { detail: { id } }))
 }
 
+export type GuiaChatDef = {
+  id: GuiaChatId
+  titulo: string
+  /** Passos curtos para a resposta do chat. */
+  passosChat: string[]
+  /** Passos do spotlight (mesma UI de seta/destaque do GuidedTour). */
+  steps: TutorialStep[]
+}
+
+/** Guias do chat — reutilizam alvos `data-tour` e a seta do tour existente. */
+export const CHAT_GUIAS: Record<GuiaChatId, GuiaChatDef> = {
+  convidar_equipe: {
+    id: 'convidar_equipe',
+    titulo: 'Convidar equipe',
+    passosChat: [
+      'Abra Escritório na barra lateral.',
+      'Em Convites, informe o e-mail e o cargo.',
+      'Envie o convite — o colega aceita pelo link.',
+    ],
+    steps: MINI_TOURS.escritorio,
+  },
+  gerar_peticao: {
+    id: 'gerar_peticao',
+    titulo: 'Gerar petição',
+    passosChat: [
+      'Abra Petições (ou Gerar petição).',
+      'Escolha o benefício/modelo.',
+      'Preencha os dados e toque em Gerar.',
+    ],
+    steps: MINI_TOURS.peticao,
+  },
+  cadastrar_cliente: {
+    id: 'cadastrar_cliente',
+    titulo: 'Cadastrar cliente',
+    passosChat: [
+      'Abra Clientes.',
+      'Toque em Novo cliente (ou Importe uma lista).',
+      'Salve os dados essenciais do segurado.',
+    ],
+    steps: MINI_TOURS.clientes,
+  },
+  criar_tarefa: {
+    id: 'criar_tarefa',
+    titulo: 'Criar tarefa',
+    passosChat: [
+      'Abra Tarefas.',
+      'Toque em Nova tarefa e escolha Judicial ou Administrativo.',
+      'Defina responsáveis — o checklist pronto já vem preenchido.',
+    ],
+    steps: MINI_TOURS.tarefas,
+  },
+  ver_consumo: {
+    id: 'ver_consumo',
+    titulo: 'Ver consumo / Meu plano',
+    passosChat: [
+      'Na barra, abra Consumo / Meu plano (ou Planos & Preços).',
+      'Veja petições, mensagens e armazenamento do mês.',
+      'Se precisar, escolha um plano ou pacote extra.',
+    ],
+    steps: [
+      {
+        id: 'guia-consumo',
+        title: 'Consumo e plano',
+        description:
+          'Aqui você acompanha o uso do plano (petições, mensagens, armazenamento).',
+        target: '[data-tour="consumo"]',
+        targetMobile: '[data-tour="mobile-mais"]',
+      },
+    ],
+  },
+  colocar_logo: {
+    id: 'colocar_logo',
+    titulo: 'Colocar a logo',
+    passosChat: [
+      'Abra Configurações.',
+      'Autônomo: aba Profissional → logo. Com equipe: aba Escritório → logo.',
+      'Opcional: escolha se a logo fica à esquerda ou centralizada nos documentos.',
+    ],
+    steps: [
+      {
+        id: 'guia-logo',
+        title: 'Logo do escritório',
+        description:
+          'Em Configurações, envie a logo (Profissional se for autônomo, Escritório se tiver equipe). Ela aparece nas petições e contratos.',
+        target: '[data-tour="config-logo"]',
+      },
+    ],
+  },
+  armazenamento: {
+    id: 'armazenamento',
+    titulo: 'Armazenamento',
+    passosChat: [
+      'Abra Configurações → Armazenamento (ou Meu plano).',
+      'Veja o espaço usado, a lixeira e os limites do plano.',
+      'Se precisar de mais espaço, contrate um pacote em Planos.',
+    ],
+    steps: [
+      {
+        id: 'guia-armazenamento',
+        title: 'Armazenamento',
+        description:
+          'Em Configurações → Armazenamento você vê o espaço usado, a lixeira (30 dias) e os limites do plano.',
+        target: '[data-tour="config-armazenamento"]',
+      },
+    ],
+  },
+}
+
+export function isGuiaChatId(v: unknown): v is GuiaChatId {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(CHAT_GUIAS, v)
+}
+
+/**
+ * Abre um guia pontual com a mesma seta/destaque do tour.
+ * Usado pelo chat (“Mostrar na tela”) — não altera o tutorial de primeiro uso.
+ */
+export function abrirGuia(id: GuiaChatId | string) {
+  if (typeof window === 'undefined') return
+  if (!isGuiaChatId(id)) return
+  const guia = CHAT_GUIAS[id]
+  window.dispatchEvent(
+    new CustomEvent(TUTORIAL_GUIA_EVENT, {
+      detail: { id: guia.id, steps: guia.steps },
+    }),
+  )
+}
+
+/** Alias em inglês. */
+export const openGuide = abrirGuia
+
 export function parseTutorialMinis(raw: unknown): TutorialMinisMap {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: TutorialMinisMap = {}
@@ -310,6 +452,20 @@ export function tourHrefForStep(step: TutorialStep | undefined): string | null {
     '[data-tour="chat"]': '/chat',
     '[data-tour="escritorio"]': '/escritorio',
     '[data-tour="consumo"]': '/assinatura',
+    '[data-tour="config-logo"]': '/configuracoes',
+    '[data-tour="config-armazenamento"]': '/configuracoes?tab=armazenamento',
+    '[data-tour="peticao-lista"]': '/agentes',
+    '[data-tour="peticao-atalhos"]': '/agentes',
+    '[data-tour="peticao-gerar"]': '/agentes',
+    '[data-tour="tarefas-nova"]': '/tarefas',
+    '[data-tour="tarefas-quadro"]': '/tarefas',
+    '[data-tour="tarefas-filtros"]': '/tarefas',
+    '[data-tour="clientes-novo"]': '/clientes',
+    '[data-tour="clientes-importar"]': '/clientes',
+    '[data-tour="clientes-lista"]': '/clientes',
+    '[data-tour="escritorio-estrutura"]': '/escritorio',
+    '[data-tour="escritorio-convites"]': '/escritorio',
+    '[data-tour="escritorio-membros"]': '/escritorio',
   }
   return map[step.target] ?? null
 }

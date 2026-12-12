@@ -22,6 +22,7 @@ import {
   MINI_TOURS,
   parseTutorialMinis,
   TUTORIAL_EVENT,
+  TUTORIAL_GUIA_EVENT,
   TUTORIAL_MINI_EVENT,
   TUTORIAL_STEPS,
   type MiniTourId,
@@ -76,7 +77,7 @@ function markShownThisSession(lawyerId: string) {
   }
 }
 
-type TourMode = 'main' | MiniTourId
+type TourMode = 'main' | MiniTourId | 'chat-guia'
 
 type TourContextValue = {
   startMain: (opts?: { fromStart?: boolean }) => void
@@ -384,6 +385,19 @@ export function TourProvider({
     [open, profile],
   )
 
+  /** Guia pontual do chat — mesma seta; não grava progresso do tutorial principal. */
+  const startGuia = useCallback(
+    (raw: TutorialStep[]) => {
+      const list = filtrarPassos(raw, profile)
+      if (list.length === 0) return
+      setMode('chat-guia')
+      setSteps(list)
+      setInitialIndex(0)
+      setOpen(true)
+    },
+    [profile],
+  )
+
   const markMiniSeen = useCallback(
     async (id: MiniTourId) => {
       const next = { ...minis, [id]: true }
@@ -452,13 +466,19 @@ export function TourProvider({
       const id = (e as CustomEvent).detail?.id as MiniTourId | undefined
       if (id) startMini(id)
     }
+    function onGuia(e: Event) {
+      const steps = (e as CustomEvent).detail?.steps as TutorialStep[] | undefined
+      if (Array.isArray(steps) && steps.length) startGuia(steps)
+    }
     window.addEventListener(TUTORIAL_EVENT, onReplay)
     window.addEventListener(TUTORIAL_MINI_EVENT, onMini)
+    window.addEventListener(TUTORIAL_GUIA_EVENT, onGuia)
     return () => {
       window.removeEventListener(TUTORIAL_EVENT, onReplay)
       window.removeEventListener(TUTORIAL_MINI_EVENT, onMini)
+      window.removeEventListener(TUTORIAL_GUIA_EVENT, onGuia)
     }
-  }, [startMain, startMini])
+  }, [startMain, startMini, startGuia])
 
   // Só estado local + localStorage — NUNCA UPDATE no banco a cada passo/render.
   const onStepChange = useCallback(
@@ -484,6 +504,8 @@ export function TourProvider({
         await persist({ tutorial_concluido: true })
         return
       }
+      // Guia do chat: só fecha — não marca mini-tour nem tutorial principal.
+      if (mode === 'chat-guia') return
       await markMiniSeen(mode)
     },
     [mode, persist, markMiniSeen, lawyer?.id],

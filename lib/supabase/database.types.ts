@@ -1187,6 +1187,105 @@ export type Database = {
       Update: { [key: string]: any }
       Relationships: []
     }
+      chat_acoes_log: {
+      Row: {
+        id: string
+        user_id: string
+        office_id: string | null
+        acao: string
+        entrada_resumo: string
+        resultado: string
+        sucesso: boolean
+        reversivel: boolean
+        undo_token: string | null
+        undo_expires_at: string | null
+        undo_usado_em: string | null
+        undo_payload: Record<string, unknown> | null
+        conversation_id: string | null
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        user_id: string
+        office_id?: string | null
+        acao: string
+        entrada_resumo?: string
+        resultado?: string
+        sucesso?: boolean
+        reversivel?: boolean
+        undo_token?: string | null
+        undo_expires_at?: string | null
+        undo_usado_em?: string | null
+        undo_payload?: Record<string, unknown> | null
+        conversation_id?: string | null
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        user_id?: string
+        office_id?: string | null
+        acao?: string
+        entrada_resumo?: string
+        resultado?: string
+        sucesso?: boolean
+        reversivel?: boolean
+        undo_token?: string | null
+        undo_expires_at?: string | null
+        undo_usado_em?: string | null
+        undo_payload?: Record<string, unknown> | null
+        conversation_id?: string | null
+        created_at?: string
+      }
+      Relationships: []
+    }
+      chat_acoes_pendentes: {
+      Row: {
+        id: string
+        token: string
+        user_id: string
+        office_id: string | null
+        acao: string
+        input: Record<string, unknown>
+        resumo: string
+        cota_info: Record<string, unknown> | null
+        conversation_id: string | null
+        expires_at: string
+        used_at: string | null
+        cancelled_at: string | null
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        token: string
+        user_id: string
+        office_id?: string | null
+        acao: string
+        input?: Record<string, unknown>
+        resumo?: string
+        cota_info?: Record<string, unknown> | null
+        conversation_id?: string | null
+        expires_at: string
+        used_at?: string | null
+        cancelled_at?: string | null
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        token?: string
+        user_id?: string
+        office_id?: string | null
+        acao?: string
+        input?: Record<string, unknown>
+        resumo?: string
+        cota_info?: Record<string, unknown> | null
+        conversation_id?: string | null
+        expires_at?: string
+        used_at?: string | null
+        cancelled_at?: string | null
+        created_at?: string
+      }
+      Relationships: []
+    }
       chat_user_prefs: {
       Row: { [key: string]: any }
       Insert: { [key: string]: any }

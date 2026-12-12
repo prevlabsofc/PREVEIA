@@ -3,6 +3,13 @@ import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
 import { IA_TOOLS, executarTool, type ToolCtx } from '@/lib/ia/tools'
 import { MODELO_CHAT } from '@/lib/ia/modelos'
+import {
+  BLOCO_SYSTEM_DADOS_VS_INSTRUCOES,
+  ehAcaoRegistrada,
+  executarAcaoChat,
+  execucaoParaToolResult,
+} from '@/lib/chat-acoes'
+import { mesclarToolsIa } from '@/lib/chat-acoes/anthropic-tools'
 import { headersCacheEstendido, montarSystemComCache1h } from '@/lib/ia/cache'
 import {
   blocoDadosCasoFixos,
@@ -76,6 +83,13 @@ Sempre que a resposta citar legislação, súmulas, temas ou jurisprudência, en
 - Lei 8.213/1991 — Planalto — Planos de Benefícios da Previdência Social
 
 Regras: sem URLs; um item por linha com "- "; no máximo 8; só o que você realmente citou.
+
+AÇÕES DO APP (tool use registrado):
+- Use consultar_meu_plano quando o usuário perguntar plano, cota, limite ou quanto já usou.
+- Ações que apagam, alteram ou consomem cota passam por cartão de confirmação no servidor — não prometa execução imediata.
+- Respeite permissões: se a ferramenta disser que o cargo não permite, explique isso ao usuário.
+
+${BLOCO_SYSTEM_DADOS_VS_INSTRUCOES}
 
 Seja clara, objetiva e técnica, em português brasileiro.`
 
@@ -310,7 +324,7 @@ export async function POST(req: Request) {
                 max_tokens: LIMITES_CHAMADA.maxTokensMensagemChat,
                 system: systemBlocks,
                 messages: working,
-                tools: IA_TOOLS,
+                tools: mesclarToolsIa(IA_TOOLS),
               },
               { headers: headersCacheEstendido() },
             )
@@ -353,7 +367,23 @@ export async function POST(req: Request) {
                   : {}
               let result: unknown
               try {
-                result = await executarTool(tu.name, input, toolCtx)
+                if (ehAcaoRegistrada(tu.name)) {
+                  const exec = await executarAcaoChat({
+                    supabase: toolCtx.supabase,
+                    userId,
+                    officeId,
+                    nome: tu.name,
+                    input,
+                    conversationId,
+                    ultimaMensagemUsuario: ultimaPergunta,
+                    textosDados: msgsEnvio
+                      .filter((m) => m.role === 'user' && m.content.includes('<<<DADOS>>>'))
+                      .map((m) => m.content),
+                  })
+                  result = execucaoParaToolResult(exec)
+                } else {
+                  result = await executarTool(tu.name, input, toolCtx)
+                }
               } catch (e: unknown) {
                 result = { error: e instanceof Error ? e.message : 'Erro na ferramenta' }
               }

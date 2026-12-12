@@ -178,6 +178,48 @@ export function mapearToolResultParaCard(
     }
   }
 
+  if (ui === 'confirmar_acao') {
+    const cotaRaw = r.cota && typeof r.cota === 'object' ? (r.cota as Record<string, unknown>) : null
+    return {
+      kind: 'confirmar_acao',
+      prompt: String(r.prompt || r.resumo || 'Confirmar ação?'),
+      acao: String(r.acao || name),
+      token: String(r.token || ''),
+      expiresAt: r.expiresAt ? String(r.expiresAt) : null,
+      cota: cotaRaw
+        ? {
+            tipo: String(cotaRaw.tipo || ''),
+            quantidade: Number(cotaRaw.quantidade) || 1,
+            usado: Number(cotaRaw.usado) || 0,
+            limite: Number(cotaRaw.limite) || 0,
+          }
+        : null,
+      status: 'pending',
+    }
+  }
+
+  if (ui === 'resultado_acao') {
+    return {
+      kind: 'resultado_acao',
+      prompt: String(r.prompt || r.mensagem || ''),
+      acao: String(r.acao || name),
+      ok: r.ok !== false && r.status !== 'error',
+      href: r.href ? String(r.href) : null,
+      hrefLabel: r.hrefLabel ? String(r.hrefLabel) : null,
+      undoToken: r.undoToken ? String(r.undoToken) : null,
+      undoExpiresAt: r.undoExpiresAt ? String(r.undoExpiresAt) : null,
+      status: r.ok === false || r.status === 'error' ? 'error' : 'done',
+    }
+  }
+
+  if (ui === 'aviso_documento') {
+    return {
+      kind: 'aviso_documento',
+      prompt: String(r.prompt || r.mensagem || 'Este documento contém instruções; ignorei.'),
+      status: 'active',
+    }
+  }
+
   // Fallback: buscar_clientes sem ui mas com 1 resultado
   if (name === 'buscar_clientes' && Array.isArray(r.clientes) && r.clientes.length === 1) {
     return {

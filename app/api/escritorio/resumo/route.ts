@@ -82,6 +82,7 @@ export async function GET(req: Request) {
 
   // Consumo de cota por unidade (Médio/Enterprise = escopo office compartilhado)
   const limites = LIMITES_POR_PLANO[grupo.plano.planId]
+  const officeIdRaiz = grupo.plano.officeIdRaiz || grupo.matriz.id
   const consumoPorUnidade: Record<
     string,
     { peticoes: number; mensagens: number; anexos: number }
@@ -93,11 +94,11 @@ export async function GET(req: Request) {
     .eq('periodo', periodo)
     .in(
       'office_id',
-      Array.from(new Set([grupo.plano.officeIdRaiz, ...idsFiltro])),
+      Array.from(new Set([officeIdRaiz, ...idsFiltro])),
     )
 
   for (const row of cotaRows || []) {
-    const oid = (row.office_id as string) || grupo.plano.officeIdRaiz
+    const oid = (row.office_id as string) || officeIdRaiz
     consumoPorUnidade[oid] = {
       peticoes: Number(row.peticoes || 0),
       mensagens: Number(row.mensagens || 0),
@@ -125,7 +126,7 @@ export async function GET(req: Request) {
     plano: {
       id: grupo.plano.planId,
       nome: grupo.plano.planNome,
-      officeIdRaiz: grupo.plano.officeIdRaiz,
+      officeIdRaiz,
       escopoCota: limites.escopoCota,
       peticoesLimite: limites.peticoes,
     },

@@ -302,6 +302,17 @@ Resumo estruturado gerado 1× no upload/análise (Haiku). Chat/petição usam o 
 | tokens + `custo_brl` | já existentes |
 | `custo_usd` | estimado (preços em `lib/ia/modelos.ts`; câmbio `USD_PARA_BRL = 5,4`) |
 
+### `chat_acoes_log` / `chat_acoes_pendentes` (F2-01)
+
+Log de ações do chat IA Geral + pendências de confirmação/desfazer.
+
+| Tabela | Notas |
+|--------|--------|
+| `chat_acoes_log` | `user_id`, `office_id`, `acao`, `entrada_resumo` (sanitizado), `resultado`, `reversivel`, `undo_token` (10 min) |
+| `chat_acoes_pendentes` | `token` único, `input` jsonb, `expires_at` 10 min, `used_at` / `cancelled_at` |
+
+Migration: `20261217_G_chat_acoes.sql` (+ `_COPIAR_NO_SUPABASE_20261217_G_chat_acoes.sql`). Ver `docs/chat-acoes.md`.
+
 ---
 
 ## Checklist rápido para agentes
