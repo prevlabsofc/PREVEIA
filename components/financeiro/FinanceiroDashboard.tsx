@@ -125,6 +125,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
   const {
     progresso: progressoCadastro,
     atuarSemEscritorio,
+    podeAtuarSemEscritorio,
     refresh: refreshCadastro,
   } = useCadastroIncompleto()
   const officeScope = useOfficeScopeOptional()
@@ -480,14 +481,18 @@ export function FinanceiroDashboard({ officeId }: Props) {
             progresso={progresso}
             nomeArea="Financeiro"
             isLight={isLight}
-            onAtuarSemEscritorio={async () => {
-              const ok = await atuarSemEscritorio()
-              if (ok) {
-                await officeScope?.refreshOffices()
-                await refreshCadastro()
-                await carregar()
-              }
-            }}
+            onAtuarSemEscritorio={
+              podeAtuarSemEscritorio
+                ? async () => {
+                    const ok = await atuarSemEscritorio()
+                    if (ok) {
+                      await officeScope?.refreshOffices()
+                      await refreshCadastro()
+                      await carregar()
+                    }
+                  }
+                : undefined
+            }
           />
         </div>
       </PageContainer>

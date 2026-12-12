@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 
-import { CARGO_FALLBACK, isCargo, temAcessoTotal, type Cargo } from "./cargos";
+import { CARGO_FALLBACK, type Cargo } from "./cargos";
 
 function credenciais() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -96,41 +96,28 @@ export async function acessoDoUsuario(
   supabase: SupabaseClient,
   userId: string
 ): Promise<AcessoDoUsuario> {
+  // Produção: lawyers NÃO tem coluna `cargo` (cargo vem de office_roles).
+  // Sem a coluna, comportamento legado: acessoTotal (não trava o escritório).
   const { data, error } = await supabase
     .from("lawyers")
-    .select("name, cargo, office_id, office_role")
+    .select("name, office_id, office_role")
     .eq("id", userId)
     .maybeSingle();
 
   if (error) {
-    if (error.code === "42703") {
-      const { data: legado } = await supabase
-        .from("lawyers")
-        .select("name, office_id, office_role")
-        .eq("id", userId)
-        .maybeSingle();
-      return {
-        cargo: "advogado",
-        acessoTotal: true,
-        officeId: (legado?.office_id as string) ?? null,
-        officeRole: (legado?.office_role as string) ?? null,
-        nome: (legado?.name as string) ?? null,
-        legado: true,
-      };
-    }
+    console.error("[sessao] lawyers select:", error.message, error.code, error.details);
     return ACESSO_RESTRITO;
   }
 
   if (!data) return ACESSO_RESTRITO;
 
-  const cargo = isCargo(data.cargo) ? data.cargo : CARGO_FALLBACK;
   return {
-    cargo,
-    acessoTotal: temAcessoTotal(cargo),
+    cargo: CARGO_FALLBACK,
+    acessoTotal: true,
     officeId: (data.office_id as string) ?? null,
     officeRole: (data.office_role as string) ?? null,
     nome: (data.name as string) ?? null,
-    legado: false,
+    legado: true,
   };
 }
 

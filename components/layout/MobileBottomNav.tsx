@@ -104,6 +104,7 @@ export function MobileBottomNav({
       { href: '/contratos', icon: FileText, label: 'Contratos' },
       { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
       { href: '/assinatura', icon: CreditCard, label: 'Planos' },
+      { href: '/escritorio', icon: Building2, label: 'Escritório' },
       { href: '/institucional', icon: Building2, label: 'Institucional' },
       { href: '/configuracoes', icon: Settings, label: 'Configurações' },
     ]

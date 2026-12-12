@@ -26,6 +26,10 @@ export type TaskChecklistItem = {
   id: string
   texto: string
   feito: boolean
+  /** Quem marcou (lawyers.id) — espelhado em task_events. */
+  feito_por?: string | null
+  feito_por_nome?: string | null
+  feito_em?: string | null
 }
 
 export type TaskVisibilidade = 'equipe' | 'responsavel'
@@ -40,6 +44,9 @@ export type TaskRow = {
   responsavel_ids: string[]
   observador_ids: string[]
   tipo_tarefa: TaskTipo
+  /** administrativo | judicial — coluna opcional (migration 20270111). */
+  categoria: 'administrativo' | 'judicial' | null
+  beneficio: string | null
   status: TaskStatus
   prioridade: TaskPrioridade
   prazo: string | null
@@ -174,6 +181,9 @@ export function parseChecklist(raw: unknown): TaskChecklistItem[] {
       id: String(o.id || novoChecklistItem(texto).id),
       texto,
       feito: o.feito === true,
+      feito_por: o.feito_por != null ? String(o.feito_por) : null,
+      feito_por_nome: o.feito_por_nome != null ? String(o.feito_por_nome) : null,
+      feito_em: o.feito_em != null ? String(o.feito_em) : null,
     })
   }
   return out
@@ -237,6 +247,11 @@ export function normalizeTaskRow(row: Record<string, unknown>): TaskRow {
   const vis =
     row.visibilidade === 'responsavel' ? 'responsavel' : 'equipe'
 
+  const categoria =
+    row.categoria === 'administrativo' || row.categoria === 'judicial'
+      ? row.categoria
+      : null
+
   return {
     id: String(row.id),
     office_id: row.office_id != null ? String(row.office_id) : null,
@@ -247,6 +262,8 @@ export function normalizeTaskRow(row: Record<string, unknown>): TaskRow {
     responsavel_ids: responsavelIds,
     observador_ids: observadorIds,
     tipo_tarefa: tipo,
+    categoria,
+    beneficio: row.beneficio != null ? String(row.beneficio) : null,
     status: isTaskStatus(row.status) ? row.status : 'a_fazer',
     prioridade: isTaskPrioridade(row.prioridade) ? row.prioridade : 'normal',
     prazo: row.prazo != null ? String(row.prazo).slice(0, 10) : null,

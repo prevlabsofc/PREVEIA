@@ -21,6 +21,7 @@ import {
   limparSnoozeModalCadastro,
 } from '@/lib/cadastro-incompleto'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+import { avaliarFazParteDeEquipe } from '@/lib/equipe'
 import { showToast } from '@/lib/ui/toast'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 import { CadastroIncompletoModal } from '@/components/cadastro/CadastroIncompletoModal'
@@ -40,6 +41,9 @@ type CadastroIncompletoContextValue = {
   abrirModal: (opts?: { forcar?: boolean }) => void
   fecharModal: () => void
   atuarSemEscritorio: () => Promise<boolean>
+  /** false quando o usuário já faz parte de uma equipe real. */
+  podeAtuarSemEscritorio: boolean
+  officeNomeEquipe: string | null
 }
 
 const CadastroIncompletoContext = createContext<CadastroIncompletoContextValue | null>(
@@ -69,6 +73,8 @@ export function useCadastroIncompleto(): CadastroIncompletoContextValue {
       abrirModal: () => {},
       fecharModal: () => {},
       atuarSemEscritorio: async () => false,
+      podeAtuarSemEscritorio: true,
+      officeNomeEquipe: null,
     }
   }
   return ctx
@@ -81,6 +87,8 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
   const [progresso, setProgresso] = useState<ProgressoCadastro | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [isLight, setIsLight] = useState(false)
+  const [podeAtuarSemEscritorio, setPodeAtuarSemEscritorio] = useState(true)
+  const [officeNomeEquipe, setOfficeNomeEquipe] = useState<string | null>(null)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -166,14 +174,31 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
       }
     }
 
-    const { data: oabs } = await supabase
-      .from('lawyer_oabs')
-      .select('numero, uf, is_principal, tipo')
-      .eq('lawyer_id', user.id)
+    const [{ data: oabs }, equipe] = await Promise.all([
+      supabase
+        .from('lawyer_oabs')
+        .select('numero, uf, is_principal, tipo')
+        .eq('lawyer_id', user.id),
+      avaliarFazParteDeEquipe(supabase, user.id),
+    ])
+
+    setPodeAtuarSemEscritorio(!equipe.fazParte)
+    setOfficeNomeEquipe(equipe.officeNome)
+
+    // Membro de equipe: progresso considera nome do escritório da equipe (nunca autônomo).
+    const lawyerForProg = { ...(lawyer as Record<string, unknown>) }
+    const officeForProg = office ? { ...office } : null
+    if (equipe.fazParte) {
+      lawyerForProg.atuo_sem_sociedade = false
+      if (equipe.officeNome) {
+        lawyerForProg.office_name = equipe.officeNome
+        if (officeForProg) officeForProg.nome = equipe.officeNome
+      }
+    }
 
     const prog = calcularProgressoCadastro({
-      lawyer: lawyer as Record<string, unknown>,
-      office,
+      lawyer: lawyerForProg,
+      office: officeForProg,
       oabs: oabs || [],
     })
     setProgresso(prog)
@@ -223,6 +248,14 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
       data: { user },
     } = await supabase.auth.getUser()
     if (!user) return false
+
+    const equipe = await avaliarFazParteDeEquipe(supabase, user.id)
+    if (equipe.fazParte) {
+      showToast('Você já faz parte de um escritório com equipe.', 'erro')
+      setPodeAtuarSemEscritorio(false)
+      setOfficeNomeEquipe(equipe.officeNome)
+      return false
+    }
 
     const { data: me } = await supabase
       .from('lawyers')
@@ -283,8 +316,19 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
       abrirModal,
       fecharModal,
       atuarSemEscritorio,
+      podeAtuarSemEscritorio,
+      officeNomeEquipe,
     }),
-    [loading, progresso, refresh, abrirModal, fecharModal, atuarSemEscritorio],
+    [
+      loading,
+      progresso,
+      refresh,
+      abrirModal,
+      fecharModal,
+      atuarSemEscritorio,
+      podeAtuarSemEscritorio,
+      officeNomeEquipe,
+    ],
   )
 
   return (

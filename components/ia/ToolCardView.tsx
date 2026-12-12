@@ -711,7 +711,8 @@ function CadastroIncompletoNoChat({
   nomeArea: string
   done: boolean
 }) {
-  const { progresso, atuarSemEscritorio, refresh } = useCadastroIncompleto()
+  const { progresso, atuarSemEscritorio, podeAtuarSemEscritorio, refresh } =
+    useCadastroIncompleto()
   if (done || !progresso || progresso.completo) return null
   return (
     <CadastroIncompletoCard
@@ -719,10 +720,14 @@ function CadastroIncompletoNoChat({
       nomeArea={nomeArea}
       isLight={isLight}
       compact
-      onAtuarSemEscritorio={async () => {
-        const ok = await atuarSemEscritorio()
-        if (ok) await refresh()
-      }}
+      onAtuarSemEscritorio={
+        podeAtuarSemEscritorio
+          ? async () => {
+              const ok = await atuarSemEscritorio()
+              if (ok) await refresh()
+            }
+          : undefined
+      }
     />
   )
 }

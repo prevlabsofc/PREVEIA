@@ -1,7 +1,8 @@
 'use client'
 
-import { CheckSquare, Square, Plus, Trash2 } from 'lucide-react'
+import { CheckSquare, Square, Plus, Trash2, GripVertical } from 'lucide-react'
 import {
+  formatarDataHoraCurta,
   novoChecklistItem,
   progressoChecklist,
   type TaskChecklistItem,
@@ -12,11 +13,16 @@ export function TarefaChecklist({
   onChange,
   isLight,
   readOnly = false,
+  allowReorder = false,
+  showMeta = true,
 }: {
   items: TaskChecklistItem[]
   onChange: (next: TaskChecklistItem[]) => void
   isLight: boolean
   readOnly?: boolean
+  allowReorder?: boolean
+  /** Mostra quem marcou e quando. */
+  showMeta?: boolean
 }) {
   const { feitos, total, pct } = progressoChecklist(items)
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
@@ -24,7 +30,19 @@ export function TarefaChecklist({
 
   function toggle(id: string) {
     if (readOnly) return
-    onChange(items.map((i) => (i.id === id ? { ...i, feito: !i.feito } : i)))
+    onChange(
+      items.map((i) => {
+        if (i.id !== id) return i
+        const feito = !i.feito
+        return {
+          ...i,
+          feito,
+          ...(feito
+            ? {}
+            : { feito_por: null, feito_por_nome: null, feito_em: null }),
+        }
+      }),
+    )
   }
 
   function add() {
@@ -37,6 +55,15 @@ export function TarefaChecklist({
   function remove(id: string) {
     if (readOnly) return
     onChange(items.filter((i) => i.id !== id))
+  }
+
+  function move(from: number, to: number) {
+    if (readOnly || !allowReorder) return
+    if (to < 0 || to >= items.length) return
+    const next = [...items]
+    const [item] = next.splice(from, 1)
+    next.splice(to, 0, item)
+    onChange(next)
   }
 
   if (total === 0 && readOnly) return null
@@ -68,13 +95,27 @@ export function TarefaChecklist({
         </>
       )}
       <ul className="space-y-1">
-        {items.map((item) => (
+        {items.map((item, idx) => (
           <li key={item.id} className="flex items-start gap-2 group">
+            {allowReorder && !readOnly && (
+              <div className="flex flex-col gap-0.5 mt-0.5 shrink-0">
+                <button
+                  type="button"
+                  className="tarefa-checklist-icon-btn"
+                  aria-label="Mover para cima"
+                  disabled={idx === 0}
+                  onClick={() => move(idx, idx - 1)}
+                  style={{ color: muted, opacity: idx === 0 ? 0.3 : 1 }}
+                >
+                  <GripVertical size={12} />
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => toggle(item.id)}
               disabled={readOnly}
-              className="mt-0.5 shrink-0"
+              className="mt-0.5 shrink-0 tarefa-checklist-icon-btn"
               aria-label={item.feito ? 'Desmarcar' : 'Marcar'}
             >
               {item.feito ? (
@@ -83,20 +124,30 @@ export function TarefaChecklist({
                 <Square size={14} color={muted} />
               )}
             </button>
-            <span
-              className="text-xs flex-1 leading-snug"
-              style={{
-                color: item.feito ? muted : text,
-                textDecoration: item.feito ? 'line-through' : 'none',
-              }}
-            >
-              {item.texto}
-            </span>
+            <div className="min-w-0 flex-1">
+              <span
+                className="text-xs leading-snug block"
+                style={{
+                  color: item.feito ? muted : text,
+                  textDecoration: item.feito ? 'line-through' : 'none',
+                }}
+              >
+                {item.texto}
+              </span>
+              {showMeta && item.feito && (item.feito_por_nome || item.feito_em) && (
+                <span className="text-[10px] block mt-0.5" style={{ color: muted }}>
+                  {item.feito_por_nome || 'Alguém'}
+                  {item.feito_em
+                    ? ` · ${formatarDataHoraCurta(item.feito_em) || item.feito_em}`
+                    : ''}
+                </span>
+              )}
+            </div>
             {!readOnly && (
               <button
                 type="button"
                 onClick={() => remove(item.id)}
-                className="opacity-0 group-hover:opacity-100 transition-opacity"
+                className="opacity-0 group-hover:opacity-100 transition-opacity tarefa-checklist-icon-btn"
                 aria-label="Remover item"
               >
                 <Trash2 size={12} color="#EF4444" />
@@ -109,7 +160,7 @@ export function TarefaChecklist({
         <button
           type="button"
           onClick={add}
-          className="mt-1.5 flex items-center gap-1 text-[11px] font-medium"
+          className="mt-1.5 flex items-center gap-1 text-[11px] font-medium tarefa-checklist-add-btn"
           style={{ color: '#D4AF37' }}
         >
           <Plus size={12} /> Item

@@ -14,6 +14,11 @@ import {
   formatarOabLabel,
   type LawyerOab,
 } from '@/lib/lawyer-oabs'
+import {
+  FORM_ERROR_BORDER,
+  FORM_ERROR_MSG,
+  useSubmitValidation,
+} from '@/lib/ui/form-validation'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -40,6 +45,8 @@ export function OabsERegioes({
   const [novoNumero, setNovoNumero] = useState('')
   const [novaUf, setNovaUf] = useState('SP')
   const [showAdd, setShowAdd] = useState(false)
+  const { fieldRefs, trySubmit, hasError, asteriskColor, setSubmitted } =
+    useSubmitValidation()
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -75,10 +82,7 @@ export function OabsERegioes({
   async function adicionarOab() {
     const numero = novoNumero.trim()
     const uf = novaUf.trim().toUpperCase()
-    if (!numero || !uf) {
-      setMsg('Informe número e UF da OAB.')
-      return
-    }
+    if (!trySubmit({ numero: novoNumero, uf: novaUf })) return
     setBusy(true)
     setMsg('')
     const primeira = oabs.length === 0
@@ -165,7 +169,10 @@ export function OabsERegioes({
           </label>
           <button
             type="button"
-            onClick={() => setShowAdd((v) => !v)}
+            onClick={() => {
+              setShowAdd((v) => !v)
+              setSubmitted(false)
+            }}
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
             style={{
               border: '1px solid rgba(212,175,55,0.35)',
@@ -244,18 +251,32 @@ export function OabsERegioes({
             style={{ border: '1px solid rgba(212,175,55,0.2)', background: 'rgba(212,175,55,0.04)' }}
           >
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls} style={{ color: '#bbb' }}>Número</label>
+              <div ref={(el) => { fieldRefs.current.numero = el }}>
+                <label className={labelCls} style={{ color: '#bbb' }}>
+                  Número{' '}
+                  <span style={{ color: asteriskColor(novoNumero) }}>*</span>
+                </label>
                 <input
                   value={novoNumero}
                   onChange={(e) => setNovoNumero(e.target.value)}
                   className={inputCls}
-                  style={{ height: 44 }}
+                  style={{
+                    height: 44,
+                    border: hasError(novoNumero) ? FORM_ERROR_BORDER : undefined,
+                  }}
                   placeholder="12345"
                 />
+                {hasError(novoNumero) && (
+                  <p className="text-[11px] mt-1" style={{ color: '#EF4444' }}>
+                    {FORM_ERROR_MSG}
+                  </p>
+                )}
               </div>
-              <div>
-                <label className={labelCls} style={{ color: '#bbb' }}>UF</label>
+              <div ref={(el) => { fieldRefs.current.uf = el }}>
+                <label className={labelCls} style={{ color: '#bbb' }}>
+                  UF{' '}
+                  <span style={{ color: asteriskColor(novaUf) }}>*</span>
+                </label>
                 <select
                   value={novaUf}
                   onChange={(e) => setNovaUf(e.target.value)}

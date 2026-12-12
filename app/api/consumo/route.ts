@@ -58,8 +58,10 @@ function logErroConsumo(contexto: string, err: unknown) {
     hint?: string
     stack?: string
     name?: string
+    cause?: unknown
   }
-  console.error('[api/consumo] erro exato:', {
+  // Log completo do erro Supabase/PostgREST para diagnóstico de 503
+  console.error('[api/consumo] erro exato do Supabase:', {
     contexto,
     name: e?.name,
     message: e?.message,
@@ -67,7 +69,9 @@ function logErroConsumo(contexto: string, err: unknown) {
     codigo: e?.codigo,
     details: e?.details,
     hint: e?.hint,
-    stack: e?.stack?.split('\n').slice(0, 6).join('\n'),
+    cause: e?.cause,
+    raw: typeof err === 'object' && err ? JSON.stringify(err, Object.getOwnPropertyNames(err as object)).slice(0, 2000) : String(err),
+    stack: e?.stack?.split('\n').slice(0, 8).join('\n'),
   })
 }
 

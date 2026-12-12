@@ -14,22 +14,14 @@ export default async function ControladoriaPage() {
 
   if (!user) redirect("/login");
 
-  const { data: lawyer, error } = await supabase
+  // lawyers.cargo não existe em produção — usa office_role / role.
+  const { data: lawyer } = await supabase
     .from("lawyers")
-    .select("cargo, role, office_role")
+    .select("role, office_role")
     .eq("id", user.id)
     .maybeSingle();
 
-  // Coluna cargo ainda não existe: cai no legado (owner ≈ sócio).
-  let authz = lawyer;
-  if (error?.code === "42703") {
-    const { data: legado } = await supabase
-      .from("lawyers")
-      .select("role, office_role")
-      .eq("id", user.id)
-      .maybeSingle();
-    authz = legado ? { ...legado, cargo: null } : null;
-  }
+  const authz = lawyer ? { ...lawyer, cargo: null as string | null } : null;
 
   if (!podeAcessarControladoria(authz)) {
     return (

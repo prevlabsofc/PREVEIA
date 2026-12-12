@@ -54,6 +54,8 @@ import {
   rpcApagarConversa,
   rpcAbrirConversaPessoal,
   rpcCriarGrupo,
+  rpcRemoverMembro,
+  rpcSetAdmin,
   rpcSetSilenciada,
   silenciadaAteDeOpcao,
   urlAssinadaFundo,
@@ -73,7 +75,11 @@ import { ChatAttachmentBubble } from '@/components/anexos/ChatAttachmentBubble'
 import { useFileAttachments } from '@/components/anexos/useFileAttachments'
 import { ACCEPT_ATTR, type AnexoMeta } from '@/lib/anexos/types'
 import { urlAssinadaAnexo } from '@/lib/anexos/upload'
-import { ContactCard, type ContactCardMember } from '@/components/chat/ContactCard'
+import {
+  ContactCard,
+  type ContactCardAdminActions,
+  type ContactCardMember,
+} from '@/components/chat/ContactCard'
 
 type OfficeMemberUI = {
   id: string
@@ -204,6 +210,7 @@ export function ChatInternoApp() {
   const {
     progresso: progressoCadastro,
     atuarSemEscritorio,
+    podeAtuarSemEscritorio,
     refresh: refreshCadastro,
   } = useCadastroIncompleto()
   const { openMemberProfile } = useMembroPerfil()
@@ -261,7 +268,7 @@ export function ChatInternoApp() {
   const [erroGrupo, setErroGrupo] = useState<string | null>(null)
   const [buscaPrivada, setBuscaPrivada] = useState('')
   const [contatoAberto, setContatoAberto] = useState<ContactCardMember | null>(null)
-  const [contatoAnchor, setContatoAnchor] = useState<DOMRect | null>(null)
+  const [contatoAnchorEl, setContatoAnchorEl] = useState<HTMLElement | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [menuConversaAberto, setMenuConversaAberto] = useState(false)
   const [fundoResolvido, setFundoResolvido] = useState<string | null>(null)
@@ -1353,11 +1360,12 @@ export function ChatInternoApp() {
           })
     return {
       id: userId,
-      name: nome,
+      name: nome || t?.email || 'Participante',
       cargo: cargoDe(userId, t?.roleNome || convM?.cargo) || t?.roleNome || convM?.cargo || null,
       email: t?.email || null,
       logo_url: t?.logo_url || convM?.logo_url || null,
       roleCor: t?.roleCor || null,
+      unidade: officeNome,
     }
   }
 
@@ -1365,13 +1373,13 @@ export function ChatInternoApp() {
     if (!userId) return
     const card = membroParaCartao(userId)
     if (!card) return
-    setContatoAnchor(anchorEl?.getBoundingClientRect?.() || null)
+    setContatoAnchorEl(anchorEl || null)
     setContatoAberto(card)
   }
 
   function fecharCartaoContato() {
     setContatoAberto(null)
-    setContatoAnchor(null)
+    setContatoAnchorEl(null)
   }
 
   async function conversarPrivadoDoCartao(userId: string) {
@@ -1383,6 +1391,51 @@ export function ChatInternoApp() {
   function verPerfilDoCartao(userId: string) {
     fecharCartaoContato()
     abrirPerfilMembro(userId)
+  }
+
+  function adminActionsDoCartao(userId: string): ContactCardAdminActions | null {
+    if (!active || !meId || !contatoAberto) return null
+    if (active.type !== 'group') return null
+    const souAdmin = active.members.some((m) => m.user_id === meId && m.role === 'admin')
+    if (!souAdmin) return null
+    if (userId === meId) return null
+    const target = active.members.find((m) => m.user_id === userId)
+    const targetIsAdmin = target?.role === 'admin'
+    const nome = contatoAberto.name
+    return {
+      targetIsAdmin: !!targetIsAdmin,
+      onToggleAdmin: () => {
+        void (async () => {
+          const { error } = await rpcSetAdmin(supabase, active.id, userId, !targetIsAdmin)
+          if (error) {
+            alert(erroChatGrupo(error, 'Não foi possível alterar o admin.'))
+            return
+          }
+          fecharCartaoContato()
+          if (meId && officeId) {
+            const lista = await recarregarConversas(meId, officeId, team)
+            if (activeId) {
+              const conv = lista.find((c) => c.id === activeId)
+              await carregarMensagens(activeId, ocultaEmDe(conv))
+            }
+          }
+        })()
+      },
+      onRemoveFromGroup: () => {
+        if (!confirm(`Remover ${nome} do grupo?`)) return
+        void (async () => {
+          const { error } = await rpcRemoverMembro(supabase, active.id, userId)
+          if (error) {
+            alert(erroChatGrupo(error, 'Não foi possível remover.'))
+            return
+          }
+          fecharCartaoContato()
+          if (meId && officeId) {
+            await recarregarConversas(meId, officeId, team)
+          }
+        })()
+      },
+    }
   }
 
   function selecionarConversa(id: string) {
@@ -1597,13 +1650,17 @@ export function ChatInternoApp() {
             progresso={progresso}
             nomeArea="Chat Interno"
             isLight={isLight}
-            onAtuarSemEscritorio={async () => {
-              const ok = await atuarSemEscritorio()
-              if (ok) {
-                await refreshOffices()
-                await refreshCadastro()
-              }
-            }}
+            onAtuarSemEscritorio={
+              podeAtuarSemEscritorio
+                ? async () => {
+                    const ok = await atuarSemEscritorio()
+                    if (ok) {
+                      await refreshOffices()
+                      await refreshCadastro()
+                    }
+                  }
+                : undefined
+            }
           />
         </div>
       </PageContainer>
@@ -2739,10 +2796,11 @@ export function ChatInternoApp() {
           meId={meId}
           isMobile={isMobile}
           isLight={isLight}
-          anchorRect={contatoAnchor}
+          anchorEl={contatoAnchorEl}
           onClose={fecharCartaoContato}
           onConversar={(id) => void conversarPrivadoDoCartao(id)}
           onVerPerfil={verPerfilDoCartao}
+          adminActions={adminActionsDoCartao(contatoAberto.id)}
         />
       )}
     </PageContainer>

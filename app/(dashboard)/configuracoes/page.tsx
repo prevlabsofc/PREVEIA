@@ -2,7 +2,6 @@
 import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import { createBrowserClient } from '@supabase/ssr'
 import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
@@ -33,6 +32,10 @@ import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
 import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
 import { MemoriaIaTab } from '@/components/configuracoes/MemoriaIaTab'
 import { pathPerfilAdvogado } from '@/lib/slug-advogado'
+import {
+  avaliarSituacaoEquipe,
+  textoFazParteDoEscritorio,
+} from '@/lib/equipe'
 
 const PLANO_NOMES: Record<string, string> = {
   trial: 'Trial',
@@ -72,6 +75,8 @@ export default function ConfiguracoesPage() {
   const signRef = useRef<HTMLInputElement>(null)
   const [assinaturaPreview, setAssinaturaPreview] = useState<string | null>(null)
   const [assinaturaMsg, setAssinaturaMsg] = useState('')
+  const [lockedEquipe, setLockedEquipe] = useState(false)
+  const [nomeEscritorioEquipe, setNomeEscritorioEquipe] = useState<string | null>(null)
 
   const [isLight, setIsLight] = useState(false)
   useEffect(() => {
@@ -102,12 +107,21 @@ export default function ConfiguracoesPage() {
         data.email = user.email
       }
 
+      const situacao = await avaliarSituacaoEquipe(supabase, user.id)
+      setLockedEquipe(situacao.fazParteDeEquipe)
+      setNomeEscritorioEquipe(situacao.nomeEscritorio)
+
       setMe(data)
       const wa = data?.whatsapp || data?.phone || ''
+      const officeName =
+        (situacao.fazParteDeEquipe && situacao.nomeEscritorio) ||
+        data?.office_name ||
+        ''
       setForm({
         ...(data || {}),
         email: user.email || data?.email || '',
         whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
+        office_name: officeName,
         cor_peticao: data?.cor_peticao || '#1d4ed8',
         estilo_peticao: data?.estilo_peticao === 'classico' ? 'classico' : 'moderno',
         cidade: data?.cidade || '',
@@ -441,15 +455,9 @@ export default function ConfiguracoesPage() {
                   </p>
                 )}
               </div>
-            <SaveBtn saving={saving} saved={saved} onClick={salvar}/>
-          </div>
-        )}
-
-        {tab === 'escritorio' && (
-          <div className="space-y-5">
-            <div className="flex items-center gap-2 mb-1"><ImageIcon size={16} color="#D4AF37"/><span className="font-bold text-sm" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Logo / Timbre / Banner</span></div>
+            <div className="flex items-center gap-2 mb-1 mt-2"><ImageIcon size={16} color="#D4AF37"/><span className="font-bold text-sm" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Logo</span></div>
             <p className="text-xs mb-2" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
-              Aparece no topo de cada petição PDF/DOCX. Sem upload, usa o logo padrão Marple.
+              Opcional. Aparece no topo das suas petições.
             </p>
             <div className="flex items-center gap-5">
               <div className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.2)' }}>
@@ -457,13 +465,13 @@ export default function ConfiguracoesPage() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={form.logo_url} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/>
                 ) : (
-                  <Image src="/logo.png" alt="Marple" width={48} height={48} className="object-contain" />
+                  <Upload size={22} color="#D4AF37" />
                 )}
               </div>
               <div>
                 <input ref={logoRef} type="file" accept="image/*" onChange={e => uploadFile(e, 'logos', 'logo_url')} style={{ display: 'none' }}/>
                 <button onClick={() => logoRef.current?.click()} disabled={uploading} className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm">
-                  {uploading ? <><Loader2 size={15} className="animate-spin"/> Enviando...</> : <><Upload size={15}/> Enviar Logo / Timbre</>}
+                  {uploading ? <><Loader2 size={15} className="animate-spin"/> Enviando...</> : <><Upload size={15}/> Enviar logo</>}
                 </button>
                 {form.logo_url && (
                   <button
@@ -475,12 +483,18 @@ export default function ConfiguracoesPage() {
                     className="block mt-2 text-xs"
                     style={{ color: '#888' }}
                   >
-                    Remover e usar padrão Marple
+                    Remover logo
                   </button>
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 mb-1 mt-2"><ImageIcon size={16} color="#D4AF37"/><span className="font-bold text-sm" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Banner (opcional)</span></div>
+            <SaveBtn saving={saving} saved={saved} onClick={salvar}/>
+          </div>
+        )}
+
+        {tab === 'escritorio' && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-2 mb-1"><ImageIcon size={16} color="#D4AF37"/><span className="font-bold text-sm" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Banner (opcional)</span></div>
             <div className="flex items-center gap-5">
               <div className="w-40 h-16 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.2)' }}>
                 {form.banner_url ? (
@@ -509,8 +523,24 @@ export default function ConfiguracoesPage() {
                 )}
               </div>
             </div>
-            <div><label className={labelCls} style={{ color: '#bbb' }}>Nome do Escritório</label>
-              <input value={form.office_name || ''} onChange={e => set('office_name', e.target.value)} placeholder="Silva & Associados" className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
+            <div>
+              <label className={labelCls} style={{ color: '#bbb' }}>Nome do Escritório</label>
+              {lockedEquipe ? (
+                <p className="text-xs mb-2" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                  {textoFazParteDoEscritorio(nomeEscritorioEquipe || form.office_name)}
+                </p>
+              ) : null}
+              <input
+                value={form.office_name || ''}
+                onChange={e => set('office_name', e.target.value)}
+                placeholder="Silva & Associados"
+                className={inputCls}
+                style={{ height: 48 }}
+                spellCheck={true}
+                readOnly={lockedEquipe}
+                disabled={lockedEquipe}
+              />
+            </div>
             <div><label className={labelCls} style={{ color: '#bbb' }}>URL do site do escritório</label>
               <input value={form.site_url || ''} onChange={e => set('site_url', e.target.value)} placeholder="https://www.seuescritorio.com.br" className={inputCls} style={{ height: 48 }} spellCheck={true} /></div>
             <div><label className={labelCls} style={{ color: '#bbb' }}>URL do LinkedIn</label>

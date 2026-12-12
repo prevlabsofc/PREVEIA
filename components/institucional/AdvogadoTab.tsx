@@ -16,6 +16,8 @@ type Props = {
   hideSalvar?: boolean
   onBindSalvar?: (fn: () => Promise<boolean>) => void
   highlightCampo?: string | null
+  /** Exibe campo de logo (lawyers.logo_url) — Institucional > Advogado. */
+  showLogo?: boolean
 }
 
 /** Reaproveita Meus dados + OABs (mesmos componentes de Ajustes). */
@@ -29,6 +31,7 @@ export function AdvogadoTab({
   hideSalvar,
   onBindSalvar,
   highlightCampo,
+  showLogo,
 }: Props) {
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
@@ -57,6 +60,7 @@ export function AdvogadoTab({
         hideSalvar={hideSalvar}
         onBindSalvar={onBindSalvar}
         highlightCampo={highlightCampo === 'oab' ? null : highlightCampo}
+        showLogo={showLogo}
       />
       <div ref={oabRef}>
       <GlassCard intensity={0.3} style={{ padding: 28 }}>

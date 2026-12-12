@@ -1,16 +1,20 @@
 /**
  * Pré-requisitos Marple para gerar petição.
- * 5 obrigatórios + opcionais (logo, telefone, CNPJ/OAB sociedade).
+ * Obrigatórios: nome, CPF, OAB, nome do escritório (ou autônomo).
+ * Opcionais: endereço, e-mail, logo, selfie, telefone, CNPJ/OAB sociedade.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import type { Office } from '@/lib/escritorio'
 import { cnpjSomenteDigitos, isTipoAutonomo } from '@/lib/escritorio'
+import { avaliarFazParteDeEquipe } from '@/lib/equipe'
 import { mascaraCEP } from '@/lib/formatar-endereco'
+import { mascaraCPF, validarCpf } from '@/lib/validar-form-peticao'
 
 export type CampoPeticaoId =
   | 'nome_advogado'
+  | 'cpf'
   | 'oab'
   | 'endereco'
   | 'email_intimacao'
@@ -42,6 +46,7 @@ export type EnderecoForm = {
 
 export type PeticaoPrerequisitosForm = {
   nome_advogado: string
+  cpf: string
   oab_numero: string
   oab_uf: string
   /** true = usa endereço próprio (diferente do escritório). */
@@ -50,8 +55,9 @@ export type PeticaoPrerequisitosForm = {
   email_intimacao: string
   nome_escritorio: string
   atuo_sem_sociedade: boolean
-  /** Foto de perfil do advogado (selfie), distinta do logo do escritório. */
+  /** Foto de perfil do advogado (selfie), distinta do logo. */
   selfie_url: string
+  /** Logo do advogado (lawyers.logo_url); opcional na petição. */
   logo_url: string
   telefone: string
   cnpj: string
@@ -65,6 +71,9 @@ export type PeticaoPrerequisitosEstado = {
   lawyerId: string
   officeId: string | null
   oabPrincipalId: string | null
+  /** Membro de equipe real — esconde opção autônomo e trava nome do escritório. */
+  fazParteDeEquipe: boolean
+  officeNomeEquipe: string | null
 }
 
 function str(v: unknown): string {
@@ -110,6 +119,7 @@ function enderecoDeLawyer(lawyer: Record<string, unknown> | null | undefined): E
 
 export function avaliarCamposPeticao(form: PeticaoPrerequisitosForm): CampoPeticaoMeta[] {
   const temNome = Boolean(str(form.nome_advogado))
+  const temCpf = validarCpf(form.cpf, { obrigatorio: true }) === null
   const temOab = Boolean(str(form.oab_numero) && str(form.oab_uf))
   const temEnd = temEnderecoCompleto(form.endereco)
   const temEmail = Boolean(str(form.email_intimacao))
@@ -131,6 +141,13 @@ export function avaliarCamposPeticao(form: PeticaoPrerequisitosForm): CampoPetic
       preenchido: temNome,
     },
     {
+      id: 'cpf',
+      label: 'CPF',
+      onde: 'No cadastro profissional do advogado',
+      obrigatorio: true,
+      preenchido: temCpf,
+    },
+    {
       id: 'oab',
       label: 'Nº da OAB + UF do advogado',
       onde: 'Na qualificação e na assinatura',
@@ -140,15 +157,15 @@ export function avaliarCamposPeticao(form: PeticaoPrerequisitosForm): CampoPetic
     {
       id: 'endereco',
       label: 'Endereço profissional',
-      onde: "Na qualificação: 'com endereço profissional em…'",
-      obrigatorio: true,
+      onde: "Na qualificação: 'com endereço profissional em…' (se preenchido)",
+      obrigatorio: false,
       preenchido: temEnd,
     },
     {
       id: 'email_intimacao',
       label: 'E-mail para intimações',
       onde: 'Na qualificação, para receber intimações',
-      obrigatorio: true,
+      obrigatorio: false,
       preenchido: temEmail,
     },
     {
@@ -168,8 +185,8 @@ export function avaliarCamposPeticao(form: PeticaoPrerequisitosForm): CampoPetic
     },
     {
       id: 'logo',
-      label: 'Logo do escritório',
-      onde: 'No cabeçalho',
+      label: 'Logo',
+      onde: 'Opcional. Aparece no topo das suas petições.',
       obrigatorio: false,
       preenchido: temLogo,
     },
@@ -211,6 +228,7 @@ export function montarFormPrerequisitos(opts: {
 
   return {
     nome_advogado: str(lawyer.name),
+    cpf: lawyer.cpf ? mascaraCPF(String(lawyer.cpf)) : '',
     oab_numero: str(principal?.numero || lawyer.oab_number),
     oab_uf: str(principal?.uf || lawyer.oab_uf).toUpperCase() || 'SP',
     endereco_diferente: enderecoDiferente,
@@ -227,11 +245,8 @@ export function montarFormPrerequisitos(opts: {
     nome_escritorio: str(office?.nome || lawyer.office_name),
     atuo_sem_sociedade: isTipoAutonomo(office, lawyer.atuo_sem_sociedade === true),
     selfie_url: str(lawyer.selfie_url),
-    logo_url: str(
-      isTipoAutonomo(office, lawyer.atuo_sem_sociedade === true)
-        ? lawyer.logo_url || office?.logo_url
-        : office?.logo_url || lawyer.logo_url,
-    ),
+    // Prioridade na petição: lawyers.logo_url → offices.logo_url
+    logo_url: str(lawyer.logo_url || office?.logo_url),
     telefone: str(office?.telefone || lawyer.whatsapp || lawyer.phone),
     cnpj: str(office?.cnpj),
     oab_sociedade: str(office?.oab_sociedade),
@@ -268,7 +283,16 @@ export async function carregarPeticaoPrerequisitos(
 
   const oabs = (oabsData || []) as LawyerOab[]
   const principal = oabs.find((o) => o.is_principal || o.tipo === 'principal') || oabs[0]
+  const equipe = await avaliarFazParteDeEquipe(supabase, userId)
   const form = montarFormPrerequisitos({ lawyer: lawyer as Record<string, unknown>, office, oabs })
+
+  // Membro de equipe: nunca autônomo; nome vem do escritório da equipe.
+  if (equipe.fazParte) {
+    form.atuo_sem_sociedade = false
+    const nomeEquipe = equipe.officeNome || str(office?.nome) || str(lawyer.office_name)
+    if (nomeEquipe) form.nome_escritorio = nomeEquipe
+  }
+
   const campos = avaliarCamposPeticao(form)
 
   return {
@@ -276,20 +300,36 @@ export async function carregarPeticaoPrerequisitos(
     campos,
     form,
     lawyerId: userId,
-    officeId,
+    officeId: officeId || equipe.officeId,
     oabPrincipalId: principal?.id || null,
+    fazParteDeEquipe: equipe.fazParte,
+    officeNomeEquipe: equipe.officeNome || str(form.nome_escritorio) || null,
   }
 }
 
 export async function salvarPeticaoPrerequisitos(
   supabase: SupabaseClient,
-  estado: Pick<PeticaoPrerequisitosEstado, 'lawyerId' | 'officeId' | 'oabPrincipalId'>,
+  estado: Pick<
+    PeticaoPrerequisitosEstado,
+    'lawyerId' | 'officeId' | 'oabPrincipalId' | 'fazParteDeEquipe' | 'officeNomeEquipe'
+  >,
   form: PeticaoPrerequisitosForm,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const lawyerId = estado.lawyerId
   const enderecoMesmoEscritorio = !form.endereco_diferente
   const cepDigits = str(form.endereco.cep).replace(/\D/g, '')
+  const fazParte = estado.fazParteDeEquipe === true
+  // Equipe: força escritório; nome travado (não sobrescreve offices a partir deste modal).
+  if (fazParte) {
+    form = {
+      ...form,
+      atuo_sem_sociedade: false,
+      nome_escritorio:
+        str(estado.officeNomeEquipe) || str(form.nome_escritorio),
+    }
+  }
 
+  const cpfDigits = str(form.cpf).replace(/\D/g, '')
   const lawyerUpdate: Record<string, unknown> = {
     name: str(form.nome_advogado),
     oab_number: str(form.oab_numero),
@@ -298,8 +338,16 @@ export async function salvarPeticaoPrerequisitos(
     atuo_sem_sociedade: form.atuo_sem_sociedade === true,
     selfie_url: str(form.selfie_url) || null,
   }
+  if (cpfDigits.length === 11) {
+    lawyerUpdate.cpf = mascaraCPF(cpfDigits)
+  }
+  // Logo opcional do advogado — nunca grava em offices a partir deste fluxo
+  if (str(form.logo_url)) {
+    lawyerUpdate.logo_url = str(form.logo_url)
+  }
 
-  if (form.endereco_diferente) {
+  // Endereço opcional: só persiste se estiver completo (não apaga o que já existe)
+  if (form.endereco_diferente && temEnderecoCompleto(form.endereco)) {
     lawyerUpdate.endereco_cep = cepDigits.length === 8 ? mascaraCEP(cepDigits) : str(form.endereco.cep)
     lawyerUpdate.endereco_logradouro = str(form.endereco.logradouro)
     lawyerUpdate.endereco_numero = str(form.endereco.numero)
@@ -366,21 +414,26 @@ export async function salvarPeticaoPrerequisitos(
 
   // Escritório / perfil institucional
   if (estado.officeId) {
-    const autonomo = form.atuo_sem_sociedade === true
+    const autonomo = !fazParte && form.atuo_sem_sociedade === true
     const officeUpdate: Record<string, unknown> = {
-      email_intimacao: str(form.email_intimacao) || null,
       telefone: str(form.telefone) || null,
-      logo_url: str(form.logo_url) || null,
       cnpj: cnpjSomenteDigitos(form.cnpj) || null,
       oab_sociedade: str(form.oab_sociedade) || null,
       tipo_atuacao: autonomo ? 'autonomo' : 'escritorio',
     }
-    if (!autonomo) {
-      officeUpdate.nome = str(form.nome_escritorio) || null
-    } else if (str(form.nome_advogado)) {
-      officeUpdate.nome = str(form.nome_advogado)
+    if (str(form.email_intimacao)) {
+      officeUpdate.email_intimacao = str(form.email_intimacao)
     }
-    if (!form.endereco_diferente) {
+    // Nome do escritório da equipe só o dono/admin edita no Institucional.
+    if (!fazParte) {
+      if (!autonomo) {
+        officeUpdate.nome = str(form.nome_escritorio) || null
+      } else if (str(form.nome_advogado)) {
+        officeUpdate.nome = str(form.nome_advogado)
+      }
+    }
+    // Endereço opcional: só atualiza o escritório se completo
+    if (!form.endereco_diferente && temEnderecoCompleto(form.endereco)) {
       officeUpdate.cep = cepDigits.length === 8 ? mascaraCEP(cepDigits) : str(form.endereco.cep) || null
       officeUpdate.logradouro = str(form.endereco.logradouro) || null
       officeUpdate.numero = str(form.endereco.numero) || null

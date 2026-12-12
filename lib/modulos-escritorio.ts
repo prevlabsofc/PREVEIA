@@ -6,6 +6,7 @@
 export type ModuloId =
   | 'dashboard'
   | 'institucional'
+  | 'escritorio'
   | 'documentos'
   | 'clientes'
   | 'modelos'
@@ -60,6 +61,14 @@ export const MODULOS_CATALOGO: DefinicaoModulo[] = [
     label: 'Institucional',
     locked: true,
     motivoLocked: 'Dados do escritório sempre acessíveis',
+    secao: 'PRINCIPAL',
+  },
+  {
+    id: 'escritorio',
+    href: '/escritorio',
+    label: 'Escritório',
+    locked: true,
+    motivoLocked: 'Matriz e filiais sempre acessíveis',
     secao: 'PRINCIPAL',
   },
   { id: 'documentos', href: '/documentos', label: 'Documentos', locked: false, secao: 'PRINCIPAL' },

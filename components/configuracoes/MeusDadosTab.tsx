@@ -3,13 +3,18 @@ import { showToast } from '@/lib/ui/toast'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Check, Loader2, PenTool, Upload } from 'lucide-react'
+import { Check, Image as ImageIcon, Loader2, PenTool, Upload } from 'lucide-react'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { SelfieField } from '@/components/selfie/SelfieField'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { mascaraCPF, validarCpf } from '@/lib/validar-form-peticao'
 import { buscarEnderecoViaCep } from '@/lib/viacep'
+import {
+  FORM_ERROR_BORDER,
+  FORM_ERROR_MSG,
+  useSubmitValidation,
+} from '@/lib/ui/form-validation'
 import {
   ASSINATURA_MAX_BYTES,
   SIGNATURES_BUCKET,
@@ -30,6 +35,8 @@ type Props = {
   hideSalvar?: boolean
   /** Expõe a função salvar para o pai (ex.: Salvar e continuar). */
   onBindSalvar?: (fn: () => Promise<boolean>) => void
+  /** Campo de logo (lawyers.logo_url) — Institucional > Advogado. */
+  showLogo?: boolean
 }
 
 type OfficeAddr = {
@@ -52,6 +59,7 @@ export function MeusDadosTab({
   highlightCampo,
   hideSalvar,
   onBindSalvar,
+  showLogo = false,
 }: Props) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -64,24 +72,12 @@ export function MeusDadosTab({
   const [assinaturaMsg, setAssinaturaMsg] = useState('')
   const [officeAddr, setOfficeAddr] = useState<OfficeAddr | null>(null)
   const signRef = useRef<HTMLInputElement>(null)
+  const logoRef = useRef<HTMLInputElement>(null)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
+  const { submitted, setSubmitted, fieldRefs, trySubmit, hasError, asteriskColor, focusField } =
+    useSubmitValidation()
 
   const mesmoEscritorio = form.endereco_mesmo_escritorio !== false
-
-  // Valida CPF já carregado (ex.: valor com 10 dígitos no banco).
-  useEffect(() => {
-    const raw = String(form.cpf || '').trim()
-    if (!raw) {
-      setCpfErro(null)
-      return
-    }
-    const digits = raw.replace(/\D/g, '')
-    if (digits.length === 0) {
-      setCpfErro(null)
-      return
-    }
-    setCpfErro(validarCpf(raw, { obrigatorio: false }))
-  }, [form.cpf])
 
   useEffect(() => {
     if (!form.signature_url || !me?.id) return
@@ -252,10 +248,48 @@ export function MeusDadosTab({
     setUploading(false)
   }
 
+  async function uploadLogoLawyer(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !me?.id) return
+    if (!file.type.startsWith('image/')) {
+      showToast('Envie uma imagem (PNG, JPG, WebP…).')
+      return
+    }
+    setUploading(true)
+    const ext = file.name.split('.').pop() || 'png'
+    const path = `${me.id}/lawyer-logo.${ext}`
+    const { error } = await supabase.storage.from('logos').upload(path, file, { upsert: true })
+    if (error) {
+      setUploading(false)
+      showToast('Erro no upload: ' + error.message)
+      return
+    }
+    const { data: pub } = supabase.storage.from('logos').getPublicUrl(path)
+    const url = `${pub.publicUrl}?t=${Date.now()}`
+    const { error: dbErr } = await supabase
+      .from('lawyers')
+      .update({ logo_url: url })
+      .eq('id', me.id)
+    setUploading(false)
+    if (dbErr) {
+      showToast('Erro ao salvar: ' + dbErr.message)
+      return
+    }
+    set('logo_url', url)
+  }
+
   const salvar = useCallback(async (): Promise<boolean> => {
-    const errCpf = validarCpf(form.cpf || '', { obrigatorio: false })
-    if (errCpf && String(form.cpf || '').trim()) {
+    fieldRefs.current.name = campoRefs.current.name
+    fieldRefs.current.cpf = campoRefs.current.cpf
+    setSubmitted(true)
+    if (!trySubmit({ name: form.name || '', cpf: form.cpf || '' })) {
+      return false
+    }
+    const errCpf = validarCpf(form.cpf || '', { obrigatorio: true })
+    if (errCpf) {
       setCpfErro(errCpf)
+      focusField('cpf')
       return false
     }
     setCpfErro(null)
@@ -278,6 +312,7 @@ export function MeusDadosTab({
       endereco_uf: form.endereco_uf,
       selfie_url: form.selfie_url,
       signature_url: form.signature_url,
+      logo_url: form.logo_url || null,
     }
 
     if (payload.endereco_mesmo_escritorio && officeAddr) {
@@ -299,7 +334,7 @@ export function MeusDadosTab({
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
     return true
-  }, [form, officeAddr, me.id, supabase])
+  }, [form, officeAddr, me.id, supabase, fieldRefs, trySubmit, setSubmitted, focusField])
 
   useEffect(() => {
     onBindSalvar?.(salvar)
@@ -307,43 +342,52 @@ export function MeusDadosTab({
 
   const inputCls = 'input-glass w-full px-4 text-sm'
   const labelCls = 'block text-xs font-medium mb-1.5'
+  const nomeErro = hasError(form.name)
+  const cpfEmptyErro = hasError(form.cpf)
+  const cpfShowErro = cpfEmptyErro || (submitted && !!cpfErro)
 
   return (
     <div className="space-y-5">
-      <div ref={(el) => { campoRefs.current.name = el }}>
+      <div ref={(el) => { campoRefs.current.name = el; fieldRefs.current.name = el }}>
         <label className={labelCls} style={{ color: '#bbb' }}>
-          Nome completo
+          Nome completo{' '}
+          <span style={{ color: asteriskColor(form.name) }}>*</span>
         </label>
         <input
           value={form.name || ''}
           onChange={(e) => set('name', e.target.value)}
           className={inputCls}
-          style={{ height: 48 }}
+          style={{
+            height: 48,
+            border: nomeErro ? FORM_ERROR_BORDER : undefined,
+          }}
           spellCheck
         />
+        {nomeErro && (
+          <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+            {FORM_ERROR_MSG}
+          </p>
+        )}
       </div>
 
-      <div ref={(el) => { campoRefs.current.cpf = el }}>
+      <div ref={(el) => { campoRefs.current.cpf = el; fieldRefs.current.cpf = el }}>
         <label className={labelCls} style={{ color: '#bbb' }}>
-          CPF
+          CPF{' '}
+          <span style={{ color: asteriskColor(form.cpf) }}>*</span>
         </label>
         <input
           value={form.cpf || ''}
           onChange={(e) => {
             const v = mascaraCPF(e.target.value)
             set('cpf', v)
+            if (!submitted) {
+              setCpfErro(null)
+              return
+            }
             const digits = v.replace(/\D/g, '')
             if (digits.length === 0) setCpfErro(null)
             else if (digits.length < 11) setCpfErro('CPF deve ter 11 dígitos')
             else setCpfErro(validarCpf(v, { obrigatorio: true }))
-          }}
-          onBlur={() => {
-            const raw = String(form.cpf || '').trim()
-            if (!raw) {
-              setCpfErro(null)
-              return
-            }
-            setCpfErro(validarCpf(raw, { obrigatorio: false }))
           }}
           placeholder="000.000.000-00"
           inputMode="numeric"
@@ -351,14 +395,18 @@ export function MeusDadosTab({
           className={inputCls}
           style={{
             height: 48,
-            borderColor: cpfErro ? '#EF4444' : undefined,
+            border: cpfShowErro ? FORM_ERROR_BORDER : undefined,
           }}
         />
-        {cpfErro && (
-          <p className="text-xs mt-1" style={{ color: '#EF4444' }}>
+        {cpfEmptyErro && !cpfErro ? (
+          <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+            {FORM_ERROR_MSG}
+          </p>
+        ) : submitted && cpfErro ? (
+          <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
             {cpfErro}
           </p>
-        )}
+        ) : null}
       </div>
 
       <div ref={(el) => { campoRefs.current.email = el }}>
@@ -559,6 +607,80 @@ export function MeusDadosTab({
           </div>
         )}
       </div>
+
+      {showLogo ? (
+        <div
+          ref={(el) => { campoRefs.current.logo = el }}
+          className="pt-2 space-y-3"
+          style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}
+        >
+          <p className="text-sm font-semibold flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+            <ImageIcon size={16} color="#D4AF37" />
+            Logo
+          </p>
+          <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+            Opcional. Aparece no topo das suas petições.
+          </p>
+          <div className="flex items-center gap-5">
+            <div
+              className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
+              style={{
+                background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
+                border: '1px solid rgba(212,175,55,0.2)',
+              }}
+            >
+              {form.logo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={form.logo_url}
+                  alt="Logo"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+              ) : (
+                <Upload size={22} color="#D4AF37" />
+              )}
+            </div>
+            <div>
+              <input
+                ref={logoRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => void uploadLogoLawyer(e)}
+              />
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => logoRef.current?.click()}
+                className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" /> Enviando...
+                  </>
+                ) : (
+                  <>
+                    <Upload size={15} /> Enviar logo
+                  </>
+                )}
+              </button>
+              {form.logo_url ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    set('logo_url', null)
+                    await supabase.from('lawyers').update({ logo_url: null }).eq('id', me.id)
+                  }}
+                  className="block mt-2 text-xs"
+                  style={{ color: '#888' }}
+                >
+                  Remover logo
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div
         ref={(el) => { campoRefs.current.selfie = el }}

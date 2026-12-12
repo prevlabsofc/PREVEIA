@@ -1,7 +1,15 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import { MessageSquare, User, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  autoUpdate,
+  flip,
+  offset,
+  shift,
+  useFloating,
+} from '@floating-ui/react'
+import { MessageSquare, Shield, ShieldOff, Trash2, User, X } from 'lucide-react'
 import { iniciaisNome } from '@/lib/nome-exibicao'
 
 export type ContactCardMember = {
@@ -11,6 +19,15 @@ export type ContactCardMember = {
   email?: string | null
   logo_url?: string | null
   roleCor?: string | null
+  /** Unidade / escritório do membro */
+  unidade?: string | null
+}
+
+export type ContactCardAdminActions = {
+  /** O membro alvo já é admin do grupo */
+  targetIsAdmin: boolean
+  onToggleAdmin: () => void
+  onRemoveFromGroup: () => void
 }
 
 type Props = {
@@ -18,25 +35,26 @@ type Props = {
   meId: string | null
   isMobile: boolean
   isLight: boolean
-  /** Âncora para popover no desktop (botão/avatar clicado). */
-  anchorRect: DOMRect | null
+  /** Elemento âncora (participante clicado) para popover no desktop. */
+  anchorEl: HTMLElement | null
   onClose: () => void
   onConversar: (userId: string) => void
   onVerPerfil: (userId: string) => void
+  /** Ações de admin do grupo (omitir no Geral ou se o viewer não for admin). */
+  adminActions?: ContactCardAdminActions | null
 }
 
-function AvatarMini({
+function AvatarGrande({
   nome,
   logo,
-  size,
   cor,
 }: {
   nome: string
   logo?: string | null
-  size: number
   cor?: string | null
 }) {
   const bg = cor || '#D4AF37'
+  const size = 80
   return (
     <div
       className="rounded-full flex items-center justify-center font-bold flex-shrink-0 overflow-hidden"
@@ -64,17 +82,50 @@ export function ContactCard({
   meId,
   isMobile,
   isLight,
-  anchorRect,
+  anchorEl,
   onClose,
   onConversar,
   onVerPerfil,
+  adminActions = null,
 }: Props) {
-  const panelRef = useRef<HTMLDivElement>(null)
+  const [montado, setMontado] = useState(false)
   const isSelf = !!meId && member.id === meId
   const text = isLight ? '#1E1E1E' : '#F5F5F5'
   const muted = isLight ? '#6B6B6B' : '#9A9A9A'
   const border = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'
   const surface = isLight ? '#FFFFFF' : '#161616'
+
+  const virtualReference = useMemo(() => {
+    if (!anchorEl) return null
+    return {
+      getBoundingClientRect: () => anchorEl.getBoundingClientRect(),
+      contextElement: anchorEl,
+    }
+  }, [anchorEl])
+
+  const { refs, floatingStyles } = useFloating({
+    open: !isMobile,
+    placement: 'left-start',
+    strategy: 'fixed',
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(8),
+      flip({
+        fallbackPlacements: ['left', 'right-start', 'right', 'top-start', 'bottom-start'],
+        padding: 8,
+      }),
+      shift({ padding: 8 }),
+    ],
+  })
+
+  useEffect(() => {
+    setMontado(true)
+  }, [])
+
+  useEffect(() => {
+    if (isMobile || !virtualReference) return
+    refs.setReference(virtualReference)
+  }, [isMobile, virtualReference, refs])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -87,16 +138,21 @@ export function ContactCard({
   useEffect(() => {
     if (isMobile) return
     const onDown = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) onClose()
+      const floating = refs.floating.current
+      if (!floating) return
+      const target = e.target as Node
+      if (floating.contains(target)) return
+      if (anchorEl && anchorEl.contains(target)) return
+      onClose()
     }
     window.addEventListener('mousedown', onDown)
     return () => window.removeEventListener('mousedown', onDown)
-  }, [isMobile, onClose])
+  }, [isMobile, onClose, refs.floating, anchorEl])
 
   const body = (
     <>
       <div className="flex items-start gap-3">
-        <AvatarMini nome={member.name} logo={member.logo_url} size={56} cor={member.roleCor} />
+        <AvatarGrande nome={member.name} logo={member.logo_url} cor={member.roleCor} />
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="text-[15px] font-semibold truncate" style={{ color: text }}>
             {member.name}
@@ -110,6 +166,11 @@ export function ContactCard({
           {member.email && (
             <div className="text-[12px] mt-1 truncate" style={{ color: muted }}>
               {member.email}
+            </div>
+          )}
+          {member.unidade && (
+            <div className="text-[12px] mt-1 truncate" style={{ color: muted }}>
+              {member.unidade}
             </div>
           )}
         </div>
@@ -149,13 +210,52 @@ export function ContactCard({
           <User size={16} />
           Ver perfil
         </button>
+
+        {adminActions && !isSelf && (
+          <>
+            <button
+              type="button"
+              onClick={adminActions.onToggleAdmin}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium"
+              style={{
+                background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+                color: text,
+                border: `1px solid ${border}`,
+              }}
+            >
+              {adminActions.targetIsAdmin ? <ShieldOff size={16} /> : <Shield size={16} />}
+              {adminActions.targetIsAdmin ? 'Remover admin' : 'Tornar admin'}
+            </button>
+            <button
+              type="button"
+              onClick={adminActions.onRemoveFromGroup}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium"
+              style={{
+                background: 'rgba(239,68,68,0.1)',
+                color: '#F87171',
+                border: '1px solid rgba(239,68,68,0.25)',
+              }}
+            >
+              <Trash2 size={16} />
+              Remover do grupo
+            </button>
+          </>
+        )}
       </div>
     </>
   )
 
+  if (!montado) return null
+
   if (isMobile) {
-    return (
-      <div className="fixed inset-0 z-[80] flex flex-col justify-end" role="dialog" aria-modal="true">
+    return createPortal(
+      <div
+        className="fixed inset-0 z-[120] flex flex-col justify-end"
+        role="dialog"
+        aria-modal="true"
+        data-marple-fixed-actions
+        data-contact-card
+      >
         <button
           type="button"
           className="absolute inset-0 bg-black/45"
@@ -163,8 +263,7 @@ export function ContactCard({
           onClick={onClose}
         />
         <div
-          ref={panelRef}
-          className="relative z-10 rounded-t-2xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom duration-200"
+          className="relative z-10 w-full rounded-t-2xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom duration-200"
           style={{ background: surface, borderTop: `1px solid ${border}` }}
         >
           <div
@@ -173,41 +272,29 @@ export function ContactCard({
           />
           {body}
         </div>
-      </div>
+      </div>,
+      document.body
     )
   }
 
-  // Desktop popover — posiciona perto do âncora, com clamp na viewport
-  const pad = 8
-  const width = 300
-  let top = 80
-  let left = 80
-  if (anchorRect) {
-    top = anchorRect.bottom + pad
-    left = Math.min(
-      Math.max(pad, anchorRect.left),
-      typeof window !== 'undefined' ? window.innerWidth - width - pad : anchorRect.left
-    )
-    if (typeof window !== 'undefined' && top + 220 > window.innerHeight) {
-      top = Math.max(pad, anchorRect.top - 220 - pad)
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true">
-      <div
-        ref={panelRef}
-        className="absolute rounded-2xl p-4 shadow-2xl"
-        style={{
-          top,
-          left,
-          width,
-          background: surface,
-          border: `1px solid ${border}`,
-        }}
-      >
-        {body}
-      </div>
-    </div>
+  return createPortal(
+    <div
+      ref={refs.setFloating}
+      className="z-[120] rounded-2xl p-4 shadow-2xl"
+      role="dialog"
+      aria-modal="true"
+      data-marple-fixed-actions
+      data-contact-card
+      style={{
+        ...floatingStyles,
+        width: 300,
+        maxWidth: 'calc(100vw - 16px)',
+        background: surface,
+        border: `1px solid ${border}`,
+      }}
+    >
+      {body}
+    </div>,
+    document.body
   )
 }

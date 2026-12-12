@@ -30,6 +30,8 @@ export type Office = {
   is_active?: boolean | null
   tipo_atuacao?: TipoAtuacao | null
   onboarding_escritorio_concluido?: boolean | null
+  herda_modelos_matriz?: boolean | null
+  herda_checklists_matriz?: boolean | null
 }
 
 export function normalizarTipoAtuacao(
@@ -152,6 +154,10 @@ export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
   const logoAdvogado = String(lawyer.logo_url || '').trim()
   const nomeAdvogado = String(lawyer.name || '').trim()
 
+  const logoEscritorio = logoEscritorioComFallback(office, matriz)
+  // Prioridade: logo do advogado → logo do escritório → sem logo (só nome)
+  const logoPeticao = logoAdvogado || logoEscritorio || null
+
   if (autonomo) {
     const tel =
       String(lawyer.whatsapp || '').trim() ||
@@ -160,7 +166,7 @@ export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
     return {
       ...lawyer,
       office_name: nomeAdvogado || String(office?.nome || lawyer.office_name || '') || null,
-      logo_url: logoAdvogado || logoEscritorioUsuario(office?.logo_url) || null,
+      logo_url: logoPeticao,
       email: String(lawyer.email || office?.email_intimacao || '').trim() || null,
       phone: tel || null,
       whatsapp: tel || null,
@@ -174,7 +180,6 @@ export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
     }
   }
 
-  const logoEscritorio = logoEscritorioComFallback(office, matriz)
   const emailIntimacao = String(office?.email_intimacao || '').trim()
   const telefone = String(office?.telefone || '').trim()
   const fonte = office || matriz
@@ -183,7 +188,7 @@ export function mesclarAdvogadoComEscritorio<T extends Record<string, unknown>>(
     ...lawyer,
     office_name:
       office?.nome || matriz?.nome || (lawyer.office_name as string) || nomeAdvogado || null,
-    logo_url: logoEscritorio || logoAdvogado || null,
+    logo_url: logoPeticao,
     email: emailIntimacao || (lawyer.email as string) || null,
     phone: telefone || (lawyer.phone as string) || null,
     whatsapp: telefone || (lawyer.whatsapp as string) || (lawyer.phone as string) || null,

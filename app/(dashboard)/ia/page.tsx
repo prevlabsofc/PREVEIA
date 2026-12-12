@@ -490,7 +490,7 @@ export default function IAPage() {
           office_name: officeNome,
           oab_number: lw.oab_number,
           oab_uf: lw.oab_uf,
-          logo_url: officeLogo || lw.logo_url || null,
+          logo_url: lw.logo_url || officeLogo || null,
         })
         const oabIni = escolherOabParaPeticao(oabs, null, {
           oab_number: lw.oab_number,

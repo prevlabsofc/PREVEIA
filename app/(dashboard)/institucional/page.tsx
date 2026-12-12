@@ -40,6 +40,7 @@ import {
   aplicarTipoAtuacao,
   contarOutrosMembrosAtivos,
 } from '@/lib/tipo-atuacao'
+import { avaliarSituacaoEquipe, textoFazParteDoEscritorio } from '@/lib/equipe'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import { mascaraCPF } from '@/lib/validar-form-peticao'
@@ -158,7 +159,6 @@ export default function InstitucionalPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [isLight, setIsLight] = useState(false)
   const [tab, setTab] = useState<TabId>('escritorio')
   const [highlightCampo, setHighlightCampo] = useState<string | null>(null)
@@ -171,6 +171,8 @@ export default function InstitucionalPage() {
   const [teamName, setTeamName] = useState('Equipe')
   const [tipoAtuacao, setTipoAtuacao] = useState<TipoAtuacao>('autonomo')
   const [trocandoTipo, setTrocandoTipo] = useState(false)
+  const [lockedEquipe, setLockedEquipe] = useState(false)
+  const [nomeEscritorioEquipe, setNomeEscritorioEquipe] = useState<string | null>(null)
   const [form, setForm] = useState<EscritorioFormState>(emptyForm)
   const [mesmoEmail, setMesmoEmail] = useState(true)
   const [members, setMembers] = useState<EquipeMember[]>([])
@@ -184,6 +186,7 @@ export default function InstitucionalPage() {
   const [meuRoleNome, setMeuRoleNome] = useState<string | null>(null)
   const [nextHintId, setNextHintId] = useState<TabId | null>(null)
   const advSalvarRef = useRef<(() => Promise<boolean>) | null>(null)
+  const escritorioValidarRef = useRef<(() => boolean) | null>(null)
   const prevCompletoRef = useRef<Partial<Record<TabId, boolean>>>({})
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -272,10 +275,18 @@ export default function InstitucionalPage() {
     setOfficeId(oid)
     await ensureDefaultRoles(supabase, oid)
 
-    const perms = await carregarPermissoesUsuario(supabase, user.id)
+    const [perms, situacao] = await Promise.all([
+      carregarPermissoesUsuario(supabase, user.id),
+      avaliarSituacaoEquipe(supabase, user.id),
+    ])
     setIsDono(perms.isDono)
     setCanCtx(perms.context)
     setMeuRoleNome(perms.role?.nome || null)
+    setLockedEquipe(situacao.fazParteDeEquipe)
+    setNomeEscritorioEquipe(situacao.nomeEscritorio)
+    if (situacao.fazParteDeEquipe) {
+      setTipoAtuacao('escritorio')
+    }
 
     const [{ data: office }, { data: memRows }, rolesList, { data: inviteRows }] =
       await Promise.all([
@@ -300,14 +311,23 @@ export default function InstitucionalPage() {
     if (office) {
       const of = office as Office
       const f = officeToForm(of)
+      if (situacao.fazParteDeEquipe && situacao.nomeEscritorio && !f.nome.trim()) {
+        f.nome = situacao.nomeEscritorio
+      }
       setForm(f)
-      setOfficeNome(f.nome)
+      setOfficeNome(
+        situacao.fazParteDeEquipe && situacao.nomeEscritorio
+          ? situacao.nomeEscritorio
+          : f.nome,
+      )
       setTeamName(of.team_name || 'Equipe')
       setTipoAtuacao(
-        normalizarTipoAtuacao(
-          of.tipo_atuacao ||
-            (me.atuo_sem_sociedade ? 'autonomo' : 'escritorio'),
-        ),
+        situacao.fazParteDeEquipe
+          ? 'escritorio'
+          : normalizarTipoAtuacao(
+              of.tipo_atuacao ||
+                (me.atuo_sem_sociedade ? 'autonomo' : 'escritorio'),
+            ),
       )
       setMesmoEmail(
         !f.email_comercial ||
@@ -434,28 +454,6 @@ export default function InstitucionalPage() {
     setAdvForm((f) => ({ ...f, [k]: v }))
   }
 
-  async function uploadLogo(file: File) {
-    if (!officeId || !meId || !can(canCtx, 'edit_office')) return
-    if (!file.type.startsWith('image/')) {
-      showToast('Envie uma imagem (PNG, JPG, WebP…).')
-      return
-    }
-    setUploading(true)
-    const ext = file.name.split('.').pop() || 'png'
-    const path = `${meId}/office-logo.${ext}`
-    const { error } = await supabase.storage.from('logos').upload(path, file, { upsert: true })
-    if (error) {
-      setUploading(false)
-      showToast('Erro no upload: ' + error.message)
-      return
-    }
-    const { data: pub } = supabase.storage.from('logos').getPublicUrl(path)
-    const url = `${pub.publicUrl}?t=${Date.now()}`
-    setField('logo_url', url)
-    await supabase.from('offices').update({ logo_url: url }).eq('id', officeId)
-    setUploading(false)
-  }
-
   async function salvar(): Promise<boolean> {
     if (!officeId || !meId || !can(canCtx, 'edit_office')) return false
     setSaving(true)
@@ -476,7 +474,6 @@ export default function InstitucionalPage() {
         nome: form.nome.trim(),
         cnpj: cnpjDigits || null,
         oab_sociedade: form.oab_sociedade.trim() || null,
-        logo_url: form.logo_url || null,
         cep: form.cep.replace(/\D/g, '') || null,
         logradouro: form.logradouro.trim() || null,
         numero: form.numero.trim() || null,
@@ -525,6 +522,7 @@ export default function InstitucionalPage() {
   }
 
   async function onChangeTipoAtuacao(next: TipoAtuacao) {
+    if (lockedEquipe) return
     if (next === tipoAtuacao || !canEditOffice || !officeId || !meId) return
 
     if (next === 'autonomo') {
@@ -534,11 +532,11 @@ export default function InstitucionalPage() {
       }
       const outros = await contarOutrosMembrosAtivos(supabase, officeId, meId)
       if (outros > 0) {
-        showToast('Remova os membros antes de mudar para autônomo.')
+        showToast('Remova os membros antes de mudar para escritório autônomo.')
         return
       }
       const ok = window.confirm(
-        'Mudar para Advogado autônomo? O cabeçalho das petições passará a usar seus dados pessoais. Confirma?',
+        'Mudar para Escritório autônomo? O cabeçalho das petições passará a usar seus dados pessoais. Confirma?',
       )
       if (!ok) return
     }
@@ -590,8 +588,8 @@ export default function InstitucionalPage() {
     }
     showToast(
       next === 'autonomo'
-        ? 'Atuação definida como autônomo.'
-        : 'Atuação definida como escritório.',
+        ? 'Definido como escritório autônomo.'
+        : 'Definido como escritório com equipe.',
     )
   }
 
@@ -605,15 +603,15 @@ export default function InstitucionalPage() {
 
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const canEditOffice = can(canCtx, 'edit_office')
-  const ehAutonomo = tipoAtuacao === 'autonomo'
+  const ehAutonomo = !lockedEquipe && tipoAtuacao === 'autonomo'
   /** Fluxo completo com “Concluir configuração” (só dono vê Cargos). */
   const isDonoFlow = isDono && !ehAutonomo
 
   const visibleSteps = useMemo((): StepDef[] => {
     const steps: StepDef[] = []
     let n = 1
-    // Escritório: formulário só no modo escritório (e com permissão).
-    if (canEditOffice && !ehAutonomo) {
+    // Escritório: editável com permissão; leitura para membro de equipe.
+    if ((canEditOffice || lockedEquipe) && !ehAutonomo) {
       steps.push({ id: 'escritorio', label: 'Escritório', shortLabel: 'Escritório', number: n++ })
     }
     steps.push({ id: 'advogado', label: 'Advogado', shortLabel: 'Advogado', number: n++ })
@@ -630,7 +628,7 @@ export default function InstitucionalPage() {
       }
     }
     return steps
-  }, [canEditOffice, isDono, ehAutonomo])
+  }, [canEditOffice, isDono, ehAutonomo, lockedEquipe])
 
   const progressoCtx = useMemo(
     () => ({
@@ -739,6 +737,7 @@ export default function InstitucionalPage() {
 
   async function onPrimary() {
     if (tab === 'escritorio') {
+      if (escritorioValidarRef.current && !escritorioValidarRef.current()) return
       const ok = await salvar()
       if (!ok) return
       goTab('advogado')
@@ -802,14 +801,16 @@ export default function InstitucionalPage() {
       className="flex flex-col min-h-[calc(100dvh-7.5rem)]"
     >
 
-      {canEditOffice ? (
+      {canEditOffice || lockedEquipe ? (
         <FadeUp index={0}>
           <div className="mb-5">
             <TipoAtuacaoSegmented
-              value={tipoAtuacao}
+              value={lockedEquipe ? 'escritorio' : tipoAtuacao}
               onChange={(v) => void onChangeTipoAtuacao(v)}
-              disabled={trocandoTipo || saving}
+              disabled={trocandoTipo || saving || lockedEquipe}
               isLight={isLight}
+              lockedEquipe={lockedEquipe}
+              nomeEscritorioEquipe={nomeEscritorioEquipe || officeNome || null}
             />
           </div>
         </FadeUp>
@@ -838,13 +839,13 @@ export default function InstitucionalPage() {
           }}
         >
           {ehAutonomo
-            ? 'Como autônomo, o cabeçalho das petições usa seu nome, OAB, contato, endereço e logo/assinatura.'
+            ? 'Como autônomo, o cabeçalho das petições usa seu nome, OAB, contato e endereço (se preenchidos). Logo é opcional na aba Advogado.'
             : hint}
         </div>
       </FadeUp>
 
       <TabTransition tabKey={tab} className="grid grid-cols-1 gap-6 flex-1 pb-2">
-        {tab === 'escritorio' && canEditOffice && !ehAutonomo && (
+        {tab === 'escritorio' && (canEditOffice || lockedEquipe) && !ehAutonomo && (
           <EscritorioForm
             form={form}
             setForm={setForm}
@@ -853,14 +854,22 @@ export default function InstitucionalPage() {
             setMesmoEmail={setMesmoEmail}
             readOnly={!canEditOffice}
             isLight={isLight}
-            uploading={uploading}
-            onUploadLogo={(f) => void uploadLogo(f)}
             saving={saving}
             saved={saved}
             onSalvar={() => void salvar()}
             canEdit={canEditOffice}
             hideSalvar
             highlightCampo={highlightCampo}
+            avisoEquipe={
+              lockedEquipe
+                ? textoFazParteDoEscritorio(
+                    nomeEscritorioEquipe || form.nome || officeNome,
+                  )
+                : null
+            }
+            onBindValidar={(fn) => {
+              escritorioValidarRef.current = fn
+            }}
           />
         )}
 
@@ -874,6 +883,7 @@ export default function InstitucionalPage() {
             isLight={isLight}
             hideSalvar
             highlightCampo={highlightCampo}
+            showLogo
             onBindSalvar={(fn) => {
               advSalvarRef.current = fn
             }}

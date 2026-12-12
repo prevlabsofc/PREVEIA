@@ -13,7 +13,7 @@ const SNOOZE_MS = 24 * 60 * 60 * 1000
 
 /** Campos cujo deep-link aponta para a etapa do escritório. */
 export function pendenteEhEscritorio(id: string): boolean {
-  return id === 'nome_escritorio' || id === 'endereco' || id === 'email_intimacao'
+  return id === 'nome_escritorio'
 }
 
 export function faltaSoEscritorio(progresso: ProgressoCadastro): boolean {

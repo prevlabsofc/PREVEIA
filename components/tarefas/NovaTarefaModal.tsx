@@ -1,7 +1,8 @@
 'use client'
 
+import { useEffect, useMemo, useState } from 'react'
+import { Pencil, Scale, Briefcase } from 'lucide-react'
 import { LargeModal } from '@/components/ui/LargeModal'
-import { AppCheckbox, AppCheckboxMuted } from '@/components/ui/AppCheckbox'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import {
@@ -10,20 +11,35 @@ import {
   modalFormFieldStyle,
 } from '@/lib/ui/modal-form'
 import {
+  FORM_ERROR_BORDER,
+  FORM_ERROR_MSG,
+  useSubmitValidation,
+} from '@/lib/ui/form-validation'
+import {
   PRIORIDADE_ROTULO,
   TASK_PRIORIDADES,
-  TASK_TIPOS,
-  TIPO_TAREFA_ROTULO,
-  novoChecklistItem,
   type TaskChecklistItem,
   type TaskPrioridade,
   type TaskRow,
   type TaskTipo,
 } from '@/lib/tasks'
+import {
+  TASK_BENEFICIOS,
+  TASK_CATEGORIA_ROTULO,
+  TASK_CATEGORIA_SUB,
+  checklistPronto,
+  isTaskCategoria,
+  tituloAutomaticoTarefa,
+  tipoTarefaDaCategoria,
+  type TaskCategoria,
+} from '@/lib/tarefas/checklists'
 
 export type TarefaFormState = {
   titulo: string
+  titulo_manual: boolean
   descricao: string
+  categoria: TaskCategoria | ''
+  beneficio: string
   responsavel_ids: string[]
   observador_ids: string[]
   prioridade: TaskPrioridade
@@ -32,14 +48,26 @@ export type TarefaFormState = {
   tipo_tarefa: TaskTipo
   tipo_peticao: string
   checklist: TaskChecklistItem[]
+  /** Mantidos no estado/API; UI de privacidade removida. */
   ocultar_criador: boolean
   visibilidade: 'equipe' | 'responsavel'
 }
 
 export function taskRowToFormState(t: TaskRow): TarefaFormState {
+  const cat =
+    t.categoria === 'administrativo' || t.categoria === 'judicial'
+      ? t.categoria
+      : t.tipo_tarefa === 'administrativo'
+        ? 'administrativo'
+        : t.tipo_tarefa === 'peticao'
+          ? 'judicial'
+          : ''
   return {
     titulo: t.titulo,
+    titulo_manual: true,
     descricao: t.descricao || '',
+    categoria: cat,
+    beneficio: t.beneficio || '',
     responsavel_ids: t.responsavel_ids?.length ? [...t.responsavel_ids] : [t.responsavel_id],
     observador_ids: [...(t.observador_ids || [])],
     prioridade: t.prioridade,
@@ -48,12 +76,31 @@ export function taskRowToFormState(t: TaskRow): TarefaFormState {
     tipo_tarefa: t.tipo_tarefa,
     tipo_peticao: t.tipo_peticao || '',
     checklist: [...(t.checklist || [])],
-    ocultar_criador: Boolean(t.ocultar_criador),
-    visibilidade: t.visibilidade === 'responsavel' ? 'responsavel' : 'equipe',
+    ocultar_criador: false,
+    visibilidade: 'equipe',
   }
 }
 
-type AgenteOpt = { key: string; nome: string }
+export function emptyTarefaForm(userId: string | null): TarefaFormState {
+  return {
+    titulo: '',
+    titulo_manual: false,
+    descricao: '',
+    categoria: '',
+    beneficio: '',
+    responsavel_ids: userId ? [userId] : [],
+    observador_ids: [],
+    prioridade: 'normal',
+    prazo: '',
+    cliente_id: '',
+    tipo_tarefa: 'outro',
+    tipo_peticao: '',
+    checklist: [],
+    ocultar_criador: false,
+    visibilidade: 'equipe',
+  }
+}
+
 type ClienteOpt = { id: string; name: string }
 
 type Props = {
@@ -68,12 +115,11 @@ type Props = {
   dirty?: boolean
   membros: MembroOpt[]
   clientes: ClienteOpt[]
-  agentes: AgenteOpt[]
   officeId: string | null
   podeAtribuir: boolean
   userId: string | null
-  /** Em edição, só o criador altera anonimato/visibilidade. */
-  podeEditarPrivacidade?: boolean
+  onSalvarChecklistModelo?: () => void
+  salvandoModelo?: boolean
 }
 
 export function NovaTarefaModal({
@@ -88,51 +134,123 @@ export function NovaTarefaModal({
   dirty,
   membros,
   clientes,
-  agentes,
   officeId,
   podeAtribuir,
   userId,
-  podeEditarPrivacidade = true,
+  onSalvarChecklistModelo,
+  salvandoModelo,
 }: Props) {
   const setForm = onChange
   const fieldStyle = modalFormFieldStyle(isLight)
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
+  const text = isLight ? '#1E1E1E' : '#fff'
+  const [editandoTitulo, setEditandoTitulo] = useState(false)
+  const { submitted, setSubmitted, fieldRefs, trySubmit, asteriskColor } =
+    useSubmitValidation()
 
-  const privacyBlock = officeId && podeEditarPrivacidade ? (
-    <div
-      className="tf-order-10 space-y-4 rounded-xl p-4"
-      style={{
-        background: isLight ? '#F8F8F8' : 'rgba(255,255,255,0.03)',
-        border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
-      }}
-    >
-      <AppCheckbox
-        isLight={isLight}
-        checked={form.ocultar_criador}
-        onChange={(ocultar_criador) => setForm((f) => ({ ...f, ocultar_criador }))}
-      >
-        <span className="block font-semibold">Ocultar quem criou esta tarefa</span>
-        <AppCheckboxMuted isLight={isLight}>Outros veem “Atribuída anonimamente”</AppCheckboxMuted>
-      </AppCheckbox>
-      <div>
-        <label className={MODAL_LABEL_CLASS}>Quem pode ver a tarefa</label>
-        <select
-          value={form.visibilidade}
-          onChange={(e) =>
-            setForm((f) => ({
-              ...f,
-              visibilidade: e.target.value as 'equipe' | 'responsavel',
-            }))
-          }
-          className={MODAL_FIELD_CLASS}
-          style={fieldStyle}
-        >
-          <option value="equipe">Toda a equipe</option>
-          <option value="responsavel">Só o responsável</option>
-        </select>
-      </div>
-    </div>
-  ) : null
+  const clienteNome = useMemo(
+    () => clientes.find((c) => c.id === form.cliente_id)?.name || '',
+    [clientes, form.cliente_id],
+  )
+
+  const tituloGerado = useMemo(
+    () =>
+      tituloAutomaticoTarefa({
+        categoria: form.categoria || null,
+        beneficio: form.beneficio || null,
+        clienteNome: clienteNome || null,
+      }),
+    [form.categoria, form.beneficio, clienteNome],
+  )
+
+  // Título automático enquanto não houver override manual
+  useEffect(() => {
+    if (form.titulo_manual) return
+    if (!tituloGerado) return
+    setForm((f) => (f.titulo === tituloGerado ? f : { ...f, titulo: tituloGerado }))
+  }, [tituloGerado, form.titulo_manual, setForm])
+
+  useEffect(() => {
+    if (!open) return
+    setSubmitted(false)
+    setEditandoTitulo(false)
+  }, [open, setSubmitted])
+
+  async function carregarChecklist(
+    cat: TaskCategoria,
+    beneficio: string | null,
+  ): Promise<TaskChecklistItem[]> {
+    const pronto = checklistPronto(cat, beneficio)
+    if (!officeId || !beneficio) return pronto
+    try {
+      const qs = new URLSearchParams({
+        office_id: officeId,
+        categoria: cat,
+        beneficio,
+      })
+      const res = await fetch(`/api/tarefas/checklist-modelo?${qs}`)
+      if (!res.ok) return pronto
+      const j = await res.json()
+      const itens = j?.modelo?.itens as TaskChecklistItem[] | undefined
+      if (Array.isArray(itens) && itens.length > 0) return itens
+    } catch {
+      /* usa pronto */
+    }
+    return pronto
+  }
+
+  function escolherCategoria(cat: TaskCategoria) {
+    setForm((f) => ({
+      ...f,
+      categoria: cat,
+      tipo_tarefa: tipoTarefaDaCategoria(cat),
+      titulo_manual: false,
+    }))
+    void (async () => {
+      const beneficio = form.beneficio || null
+      const checklist = await carregarChecklist(cat, beneficio)
+      setForm((f) => (f.categoria === cat ? { ...f, checklist } : f))
+    })()
+  }
+
+  function escolherBeneficio(beneficio: string) {
+    setForm((f) => ({
+      ...f,
+      beneficio,
+      titulo_manual: false,
+    }))
+    void (async () => {
+      const cat = isTaskCategoria(form.categoria) ? form.categoria : null
+      if (!cat) return
+      const checklist = await carregarChecklist(cat, beneficio)
+      setForm((f) => (f.beneficio === beneficio ? { ...f, checklist } : f))
+    })()
+  }
+
+  function handleSubmit() {
+    if (!trySubmit({ categoria: form.categoria, beneficio: form.beneficio })) return
+    if (!form.titulo.trim()) {
+      setSubmitted(true)
+      return
+    }
+    onSubmit()
+  }
+
+  const cardBase = (ativo: boolean) => ({
+    background: ativo
+      ? isLight
+        ? 'rgba(212,175,55,0.12)'
+        : 'rgba(212,175,55,0.15)'
+      : isLight
+        ? '#F8F8F8'
+        : 'rgba(255,255,255,0.03)',
+    border: ativo
+      ? '1.5px solid #D4AF37'
+      : isLight
+        ? '1px solid #EDEDED'
+        : '1px solid rgba(255,255,255,0.08)',
+    color: text,
+  })
 
   return (
     <LargeModal
@@ -153,9 +271,9 @@ export function NovaTarefaModal({
           </button>
           <button
             type="button"
-            disabled={salvando || !form.titulo.trim()}
-            onClick={onSubmit}
-            className="btn-gold h-11 rounded-xl px-6 text-sm"
+            disabled={salvando}
+            onClick={handleSubmit}
+            className="btn-gold h-11 rounded-xl px-6 text-sm disabled:opacity-50"
           >
             {salvando ? 'Salvando…' : title === 'Editar tarefa' ? 'Salvar tarefa' : 'Criar tarefa'}
           </button>
@@ -164,51 +282,166 @@ export function NovaTarefaModal({
     >
       <div className="tarefa-form-grid">
         <div className="tf-col-main">
-          <div className="tf-order-1">
-            <label className={MODAL_LABEL_CLASS}>Título *</label>
-            <input
-              placeholder="Título"
-              value={form.titulo}
-              onChange={(e) => setForm((f) => ({ ...f, titulo: e.target.value }))}
-              className={MODAL_FIELD_CLASS}
-              style={fieldStyle}
-            />
+          <div className="tf-order-1 space-y-3">
+            <div ref={(el) => { fieldRefs.current.categoria = el }}>
+              <label className={MODAL_LABEL_CLASS}>
+                Tipo{' '}
+                <span style={{ color: asteriskColor(form.categoria) }}>*</span>
+              </label>
+              <div
+                className="grid grid-cols-2 gap-3 mt-1"
+                style={
+                  submitted && !form.categoria
+                    ? { borderRadius: 12, outline: '1.5px solid #EF4444', outlineOffset: 4 }
+                    : undefined
+                }
+              >
+                {(['administrativo', 'judicial'] as TaskCategoria[]).map((cat) => {
+                  const ativo = form.categoria === cat
+                  const Icon = cat === 'judicial' ? Scale : Briefcase
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => escolherCategoria(cat)}
+                      className="rounded-xl px-4 py-4 text-left transition-colors"
+                      style={cardBase(ativo)}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <Icon size={16} color="#D4AF37" />
+                        <span className="text-sm font-bold">{TASK_CATEGORIA_ROTULO[cat]}</span>
+                      </div>
+                      <span className="text-[11px]" style={{ color: muted }}>
+                        {TASK_CATEGORIA_SUB[cat]}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {submitted && !form.categoria && (
+                <p className="text-[11px] mt-1" style={{ color: '#EF4444' }}>
+                  Selecione o tipo de tarefa
+                </p>
+              )}
+            </div>
+
+            <div ref={(el) => { fieldRefs.current.beneficio = el }}>
+              <label className={MODAL_LABEL_CLASS}>
+                Benefício{' '}
+                <span style={{ color: asteriskColor(form.beneficio) }}>*</span>
+              </label>
+              <select
+                value={form.beneficio}
+                onChange={(e) => escolherBeneficio(e.target.value)}
+                className={MODAL_FIELD_CLASS}
+                style={{
+                  ...fieldStyle,
+                  border:
+                    submitted && !form.beneficio
+                      ? FORM_ERROR_BORDER
+                      : (fieldStyle as { border?: string }).border,
+                }}
+                disabled={!form.categoria}
+              >
+                <option value="">Selecione o benefício</option>
+                {TASK_BENEFICIOS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              {submitted && !form.beneficio && (
+                <p className="text-[11px] mt-1" style={{ color: '#EF4444' }}>
+                  {FORM_ERROR_MSG}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className={MODAL_LABEL_CLASS} style={{ marginBottom: 0 }}>
+                  Título
+                </span>
+                {!editandoTitulo && (
+                  <button
+                    type="button"
+                    onClick={() => setEditandoTitulo(true)}
+                    className="p-0.5 rounded"
+                    style={{ color: muted }}
+                    title="Editar título"
+                    aria-label="Editar título"
+                  >
+                    <Pencil size={12} />
+                  </button>
+                )}
+              </div>
+              {editandoTitulo ? (
+                <input
+                  value={form.titulo}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      titulo: e.target.value,
+                      titulo_manual: true,
+                    }))
+                  }
+                  onBlur={() => {
+                    if (!form.titulo.trim() && tituloGerado) {
+                      setForm((f) => ({
+                        ...f,
+                        titulo: tituloGerado,
+                        titulo_manual: false,
+                      }))
+                      setEditandoTitulo(false)
+                    }
+                  }}
+                  className={MODAL_FIELD_CLASS}
+                  style={fieldStyle}
+                  autoFocus
+                />
+              ) : (
+                <p className="text-sm leading-snug px-1" style={{ color: muted }}>
+                  {form.titulo || tituloGerado || 'Escolha o tipo, o benefício e o cliente'}
+                </p>
+              )}
+            </div>
           </div>
+
           <div className="tf-order-2">
-            <label className={MODAL_LABEL_CLASS}>Descrição</label>
-            <textarea
-              placeholder="Descrição"
-              value={form.descricao}
-              onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))}
-              rows={6}
-              className={MODAL_FIELD_CLASS}
-              style={fieldStyle}
-            />
-          </div>
-          <div className="tf-order-3">
-            <div className={MODAL_LABEL_CLASS}>Checklist</div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <div className={MODAL_LABEL_CLASS} style={{ marginBottom: 0 }}>
+                Checklist
+              </div>
+              {officeId && onSalvarChecklistModelo && form.categoria && form.beneficio && (
+                <button
+                  type="button"
+                  onClick={onSalvarChecklistModelo}
+                  disabled={salvandoModelo || form.checklist.length === 0}
+                  className="text-[11px] font-semibold"
+                  style={{ color: '#D4AF37', opacity: salvandoModelo ? 0.6 : 1 }}
+                >
+                  {salvandoModelo ? 'Salvando…' : 'Salvar como checklist do escritório'}
+                </button>
+              )}
+            </div>
             <TarefaChecklist
               items={form.checklist}
               isLight={isLight}
               onChange={(checklist) => setForm((f) => ({ ...f, checklist }))}
+              allowReorder
             />
-            {form.tipo_tarefa === 'peticao' && form.cliente_id && form.tipo_peticao && (
-              <button
-                type="button"
-                className="mt-2 text-[11px] font-semibold"
-                style={{ color: muted }}
-                onClick={() =>
-                  setForm((f) => ({
-                    ...f,
-                    checklist: f.checklist.some((i) => i.texto.toLowerCase().includes('gerar peti'))
-                      ? f.checklist
-                      : [...f.checklist, novoChecklistItem('Gerar petição')],
-                  }))
-                }
-              >
-                + Incluir “Gerar petição”
-              </button>
-            )}
+          </div>
+
+          <div className="tf-order-3">
+            <label className={MODAL_LABEL_CLASS}>Descrição (opcional)</label>
+            <textarea
+              placeholder="Observações curtas"
+              value={form.descricao}
+              onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))}
+              rows={3}
+              className={MODAL_FIELD_CLASS}
+              style={fieldStyle}
+            />
           </div>
         </div>
 
@@ -239,48 +472,7 @@ export function NovaTarefaModal({
             </div>
           )}
 
-          <div className="tf-order-6">
-            <label className={MODAL_LABEL_CLASS}>Tipo de tarefa</label>
-            <select
-              value={form.tipo_tarefa}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  tipo_tarefa: e.target.value as TaskTipo,
-                  tipo_peticao: e.target.value === 'peticao' ? f.tipo_peticao : '',
-                }))
-              }
-              className={MODAL_FIELD_CLASS}
-              style={fieldStyle}
-            >
-              {TASK_TIPOS.map((t) => (
-                <option key={t} value={t}>
-                  {TIPO_TAREFA_ROTULO[t]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {form.tipo_tarefa === 'peticao' && (
-            <div className="tf-order-7">
-              <label className={MODAL_LABEL_CLASS}>Tipo de petição / agente</label>
-              <select
-                value={form.tipo_peticao}
-                onChange={(e) => setForm((f) => ({ ...f, tipo_peticao: e.target.value }))}
-                className={MODAL_FIELD_CLASS}
-                style={fieldStyle}
-              >
-                <option value="">Selecione (opcional)</option>
-                {agentes.map((a) => (
-                  <option key={a.key} value={a.key}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="tf-order-8 grid grid-cols-2 gap-4">
+          <div className="tf-order-6 grid grid-cols-2 gap-4">
             <div>
               <label className={MODAL_LABEL_CLASS}>Prioridade</label>
               <select
@@ -310,11 +502,17 @@ export function NovaTarefaModal({
             </div>
           </div>
 
-          <div className="tf-order-9">
-            <label className={MODAL_LABEL_CLASS}>Cliente (opcional)</label>
+          <div className="tf-order-7">
+            <label className={MODAL_LABEL_CLASS}>Cliente</label>
             <select
               value={form.cliente_id}
-              onChange={(e) => setForm((f) => ({ ...f, cliente_id: e.target.value }))}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  cliente_id: e.target.value,
+                  titulo_manual: false,
+                }))
+              }
               className={MODAL_FIELD_CLASS}
               style={fieldStyle}
             >
@@ -326,8 +524,6 @@ export function NovaTarefaModal({
               ))}
             </select>
           </div>
-
-          {privacyBlock}
         </div>
       </div>
     </LargeModal>

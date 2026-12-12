@@ -157,7 +157,7 @@ export function CadastroIncompletoCard({
           style={{ color: muted }}
         >
           {busySolo ? <Loader2 size={12} className="animate-spin" /> : null}
-          Atuo sem escritório/sociedade
+          Usar escritório autônomo
         </button>
       ) : null}
     </div>

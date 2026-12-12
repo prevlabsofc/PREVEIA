@@ -35,6 +35,7 @@ export default function EquipePage() {
   const {
     progresso: progressoCadastro,
     atuarSemEscritorio,
+    podeAtuarSemEscritorio,
     refresh: refreshCadastro,
   } = useCadastroIncompleto()
   const officeScope = useOfficeScopeOptional()
@@ -276,14 +277,18 @@ export default function EquipePage() {
             progresso={progresso}
             nomeArea="Minha Equipe"
             isLight={isLight}
-            onAtuarSemEscritorio={async () => {
-              const ok = await atuarSemEscritorio()
-              if (ok) {
-                await officeScope?.refreshOffices()
-                await refreshCadastro()
-                await load()
-              }
-            }}
+            onAtuarSemEscritorio={
+              podeAtuarSemEscritorio
+                ? async () => {
+                    const ok = await atuarSemEscritorio()
+                    if (ok) {
+                      await officeScope?.refreshOffices()
+                      await refreshCadastro()
+                      await load()
+                    }
+                  }
+                : undefined
+            }
           />
           <div className="w-full max-w-lg">
             <EntrarEmEquipePanel

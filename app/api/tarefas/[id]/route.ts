@@ -274,7 +274,76 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
     }
   }
   if (body.checklist !== undefined) {
-    patch.checklist = parseChecklist(body.checklist)
+    const prev = parseChecklist(atual.checklist)
+    const next = parseChecklist(body.checklist)
+    const prevById = new Map(prev.map((i) => [i.id, i]))
+    const atorNome = (await nomeLawyer(sessao.supabase, sessao.user.id)) || 'Alguém'
+    const agoraIso = new Date().toISOString()
+    const stamped = next.map((item) => {
+      const before = prevById.get(item.id)
+      if (item.feito && (!before || !before.feito)) {
+        return {
+          ...item,
+          feito_por: sessao.user.id,
+          feito_por_nome: atorNome,
+          feito_em: agoraIso,
+        }
+      }
+      if (!item.feito && before?.feito) {
+        return {
+          ...item,
+          feito_por: null,
+          feito_por_nome: null,
+          feito_em: null,
+        }
+      }
+      // Preserva meta anterior se ainda marcado
+      if (item.feito && before?.feito) {
+        return {
+          ...item,
+          feito_por: before.feito_por || item.feito_por || null,
+          feito_por_nome: before.feito_por_nome || item.feito_por_nome || null,
+          feito_em: before.feito_em || item.feito_em || null,
+        }
+      }
+      return item
+    })
+    patch.checklist = stamped
+
+    for (const item of stamped) {
+      const before = prevById.get(item.id)
+      if (item.feito && (!before || !before.feito)) {
+        eventosPendentes.push({
+          tipo: 'checklist',
+          mensagem: `${atorNome} concluiu: ${item.texto}`,
+          payload: {
+            item_id: item.id,
+            texto: item.texto,
+            feito: true,
+            feito_por: sessao.user.id,
+            feito_em: agoraIso,
+          },
+        })
+      } else if (!item.feito && before?.feito) {
+        eventosPendentes.push({
+          tipo: 'checklist',
+          mensagem: `${atorNome} desmarcou: ${item.texto}`,
+          payload: {
+            item_id: item.id,
+            texto: item.texto,
+            feito: false,
+          },
+        })
+      }
+    }
+  }
+  if (body.categoria !== undefined) {
+    const cat = body.categoria
+    patch.categoria =
+      cat === 'administrativo' || cat === 'judicial' ? cat : null
+  }
+  if (body.beneficio !== undefined) {
+    patch.beneficio = body.beneficio ? String(body.beneficio).trim() || null : null
   }
   if (body.document_id !== undefined) {
     patch.document_id = body.document_id ? String(body.document_id) : null
@@ -344,14 +413,28 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
 
   let data = atual
   if (Object.keys(patch).length > 0) {
-    const upd = await sessao.supabase
+    let upd = await sessao.supabase
       .from('tasks')
       .update(patch)
       .eq('id', id)
       .select('*')
       .maybeSingle()
+    if (
+      upd.error &&
+      (upd.error.message?.includes('categoria') || upd.error.message?.includes('beneficio'))
+    ) {
+      const retryPatch = { ...patch }
+      delete retryPatch.categoria
+      delete retryPatch.beneficio
+      upd = await sessao.supabase
+        .from('tasks')
+        .update(retryPatch)
+        .eq('id', id)
+        .select('*')
+        .maybeSingle()
+    }
     if (upd.error) {
-      console.error('[tarefas PATCH]', upd.error.message)
+      console.error('[tarefas PATCH]', upd.error.message, upd.error.code, upd.error.details)
       return Response.json({ error: upd.error.message }, { status: 500 })
     }
     data = upd.data || atual

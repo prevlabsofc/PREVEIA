@@ -2,16 +2,22 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { ChevronDown, ChevronUp, Loader2, MapPin } from 'lucide-react'
+import { ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
 import { LargeModal } from '@/components/ui/LargeModal'
 import { SelfieField } from '@/components/selfie/SelfieField'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
-import { mascaraCEP } from '@/lib/formatar-endereco'
-import { buscarEnderecoViaCep } from '@/lib/viacep'
 import { mascaraCNPJ } from '@/lib/escritorio'
+import { mascaraCPF, validarCpf } from '@/lib/validar-form-peticao'
+import {
+  FORM_ERROR_BORDER,
+  FORM_ERROR_MSG,
+  useSubmitValidation,
+} from '@/lib/ui/form-validation'
+import { textoFazParteDoEscritorio } from '@/lib/equipe'
 import {
   avaliarCamposPeticao,
   prerequisitosCompletos,
+  type CampoPeticaoId,
   type CampoPeticaoMeta,
   type PeticaoPrerequisitosForm,
 } from '@/lib/peticao-prerequisitos'
@@ -23,6 +29,9 @@ type Props = {
   isLight?: boolean
   saving?: boolean
   error?: string | null
+  /** Esconde “Atuo sem sociedade” e trava o nome do escritório. */
+  fazParteDeEquipe?: boolean
+  officeNomeEquipe?: string | null
   onClose: () => void
   onSalvar: (form: PeticaoPrerequisitosForm) => void | Promise<void>
 }
@@ -37,28 +46,40 @@ function CardCampo({
   isLight,
   children,
   destaque,
+  hasError,
+  asteriskColor,
 }: {
   meta: CampoPeticaoMeta
   isLight: boolean
   children: React.ReactNode
   destaque: boolean
+  hasError?: boolean
+  asteriskColor?: string
 }) {
+  const borderColor = hasError
+    ? '#EF4444'
+    : destaque
+      ? 'rgba(212,175,55,0.35)'
+      : isLight
+        ? '#E8E8E8'
+        : 'rgba(255,255,255,0.08)'
+
   return (
     <div
       className="rounded-2xl p-3.5"
       style={{
-        background: isLight
-          ? destaque
-            ? 'rgba(212,175,55,0.08)'
-            : '#F8F8F8'
-          : destaque
-            ? 'rgba(212,175,55,0.08)'
-            : 'rgba(255,255,255,0.03)',
-        border: destaque
-          ? '1px solid rgba(212,175,55,0.35)'
+        background: hasError
+          ? isLight
+            ? 'rgba(239,68,68,0.04)'
+            : 'rgba(239,68,68,0.06)'
           : isLight
-            ? '1px solid #E8E8E8'
-            : '1px solid rgba(255,255,255,0.08)',
+            ? destaque
+              ? 'rgba(212,175,55,0.08)'
+              : '#F8F8F8'
+            : destaque
+              ? 'rgba(212,175,55,0.08)'
+              : 'rgba(255,255,255,0.03)',
+        border: `1px solid ${borderColor}`,
       }}
     >
       <div className="flex items-start justify-between gap-2 mb-2">
@@ -68,7 +89,10 @@ function CardCampo({
         >
           {meta.label}
           {meta.obrigatorio && !meta.dispensado ? (
-            <span style={{ color: '#D4AF37' }}> *</span>
+            <span style={{ color: asteriskColor || (hasError ? '#EF4444' : '#9CA3AF') }}>
+              {' '}
+              *
+            </span>
           ) : null}
         </label>
         {meta.preenchido && !destaque ? (
@@ -92,18 +116,42 @@ export function ModalAntesPrimeiraPeticao({
   isLight = false,
   saving = false,
   error = null,
+  fazParteDeEquipe = false,
+  officeNomeEquipe = null,
   onClose,
   onSalvar,
 }: Props) {
   const [form, setForm] = useState<PeticaoPrerequisitosForm>(initial)
   const [opcionaisOpen, setOpcionaisOpen] = useState(false)
-  const [cepLoading, setCepLoading] = useState(false)
+  const [cpfErro, setCpfErro] = useState<string | null>(null)
+  const { submitted, setSubmitted, fieldRefs, trySubmit, hasError, asteriskColor, focusField } =
+    useSubmitValidation()
+  // Regra 3: campos a mostrar calculados UMA VEZ ao abrir, a partir do estado inicial
+  const [visibleCampos, setVisibleCampos] = useState<Set<CampoPeticaoId>>(new Set())
 
   useEffect(() => {
     if (!open) return
-    setForm({ ...initial, endereco: { ...initial.endereco } })
+    const base = { ...initial, endereco: { ...initial.endereco } }
+    if (fazParteDeEquipe) {
+      base.atuo_sem_sociedade = false
+      const nome = (officeNomeEquipe || base.nome_escritorio || '').trim()
+      if (nome) base.nome_escritorio = nome
+    }
+    setForm(base)
     setOpcionaisOpen(false)
-  }, [open, initial])
+    setCpfErro(null)
+    setSubmitted(false)
+
+    // Regra 3: calcular campos faltantes a partir do estado inicial (apenas uma vez ao abrir)
+    const camposIniciais = avaliarCamposPeticao(base)
+    setVisibleCampos(
+      new Set(
+        camposIniciais
+          .filter((c) => c.obrigatorio && !c.dispensado && !c.preenchido)
+          .map((c) => c.id),
+      ),
+    )
+  }, [open, initial, fazParteDeEquipe, officeNomeEquipe, setSubmitted])
 
   const dirty = useMemo(() => {
     if (!open) return false
@@ -112,47 +160,52 @@ export function ModalAntesPrimeiraPeticao({
 
   if (!open) return null
 
+  // Se não há campos faltando, o modal não deveria ter aberto — mas por segurança retornamos null
+  if (visibleCampos.size === 0 && !saving) return null
+
   const campos = avaliarCamposPeticao(form)
   const porId = Object.fromEntries(campos.map((c) => [c.id, c])) as Record<
     string,
     CampoPeticaoMeta
   >
-  const podeContinuar = prerequisitosCompletos(campos)
 
   function set<K extends keyof PeticaoPrerequisitosForm>(k: K, v: PeticaoPrerequisitosForm[K]) {
     setForm((f) => ({ ...f, [k]: v }))
   }
 
-  function setEnd<K extends keyof PeticaoPrerequisitosForm['endereco']>(
-    k: K,
-    v: PeticaoPrerequisitosForm['endereco'][K],
-  ) {
-    setForm((f) => ({ ...f, endereco: { ...f.endereco, [k]: v } }))
-  }
+  // Erros individuais de campo (só visíveis após submit)
+  const nomeErro = visibleCampos.has('nome_advogado') && hasError(form.nome_advogado)
+  const cpfEmptyErro = visibleCampos.has('cpf') && hasError(form.cpf)
+  const oabErro = visibleCampos.has('oab') && hasError(form.oab_numero)
+  const escritorioErro =
+    visibleCampos.has('nome_escritorio') &&
+    !form.atuo_sem_sociedade &&
+    hasError(form.nome_escritorio)
+  const cpfFormatErro = submitted && !!cpfErro
 
-  async function onCepChange(raw: string) {
-    const masked = mascaraCEP(raw)
-    setEnd('cep', masked)
-    const digits = masked.replace(/\D/g, '')
-    if (digits.length !== 8) return
-    setCepLoading(true)
-    try {
-      const data = await buscarEnderecoViaCep(digits)
-      if (!data) return
-      setForm((f) => ({
-        ...f,
-        endereco: {
-          ...f.endereco,
-          cep: data.cep,
-          logradouro: data.logradouro || f.endereco.logradouro,
-          bairro: data.bairro || f.endereco.bairro,
-          cidade: data.cidade || f.endereco.cidade,
-          uf: data.uf || f.endereco.uf,
-        },
-      }))
-    } finally {
-      setCepLoading(false)
+  function handleSalvar() {
+    const required: Record<string, string> = {}
+    if (visibleCampos.has('nome_advogado')) required.nome_advogado = form.nome_advogado
+    if (visibleCampos.has('cpf')) required.cpf = form.cpf
+    if (visibleCampos.has('oab')) required.oab_numero = form.oab_numero
+    if (visibleCampos.has('nome_escritorio') && !form.atuo_sem_sociedade) {
+      required.nome_escritorio = form.nome_escritorio
     }
+    if (!trySubmit(required)) return
+
+    // CPF inválido (formato) após preenchido
+    if (visibleCampos.has('cpf')) {
+      const err = validarCpf(form.cpf, { obrigatorio: true })
+      if (err) {
+        setCpfErro(err)
+        focusField('cpf')
+        return
+      }
+    }
+
+    const atual = avaliarCamposPeticao(form)
+    if (!prerequisitosCompletos(atual)) return
+    void onSalvar(form)
   }
 
   const title = isLight ? '#1E1E1E' : '#fff'
@@ -189,8 +242,8 @@ export function ModalAntesPrimeiraPeticao({
           </button>
           <button
             type="button"
-            disabled={saving || !podeContinuar}
-            onClick={() => void onSalvar(form)}
+            disabled={saving}
+            onClick={handleSalvar}
             className="btn-gold flex h-11 flex-[1.4] items-center justify-center gap-2 rounded-xl px-5 text-sm sm:flex-initial"
           >
             {saving ? (
@@ -205,132 +258,118 @@ export function ModalAntesPrimeiraPeticao({
       )}
     >
         <p className="text-xs mb-4" style={{ color: muted }}>
-          Preencha os dados que entram na petição. Campos faltantes estão em destaque.
+          Preencha os dados essenciais para gerar petições.
         </p>
 
         <div className="space-y-3">
-          <CardCampo
-            meta={porId.nome_advogado}
-            isLight={isLight}
-            destaque={!porId.nome_advogado.preenchido}
-          >
-            <input
-              className={inputCls}
-              style={inputStyle}
-              value={form.nome_advogado}
-              onChange={(e) => set('nome_advogado', e.target.value)}
-              placeholder="Nome completo"
-              autoComplete="name"
-            />
-          </CardCampo>
+          {/* Regra 3: só exibe campo se estava vazio ao abrir o modal */}
+          {visibleCampos.has('nome_advogado') && (
+            <CardCampo
+              meta={porId.nome_advogado}
+              isLight={isLight}
+              destaque={!porId.nome_advogado.preenchido}
+              hasError={nomeErro}
+              asteriskColor={asteriskColor(form.nome_advogado)}
+            >
+              <div ref={(el) => { fieldRefs.current.nome_advogado = el }}>
+                <input
+                  className={inputCls}
+                  style={{
+                    ...inputStyle,
+                    border: nomeErro ? FORM_ERROR_BORDER : inputStyle.border,
+                  }}
+                  value={form.nome_advogado}
+                  onChange={(e) => set('nome_advogado', e.target.value)}
+                  placeholder="Nome completo"
+                  autoComplete="name"
+                />
+              </div>
+              {nomeErro && (
+                <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+                  {FORM_ERROR_MSG}
+                </p>
+              )}
+            </CardCampo>
+          )}
 
-          <CardCampo meta={porId.oab} isLight={isLight} destaque={!porId.oab.preenchido}>
-            <div className="grid grid-cols-[1fr_88px] gap-2">
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.oab_numero}
-                onChange={(e) => set('oab_numero', e.target.value.replace(/\D/g, '').slice(0, 12))}
-                placeholder="Número"
-                inputMode="numeric"
-              />
-              <select
-                className={inputCls}
-                style={inputStyle}
-                value={form.oab_uf || 'SP'}
-                onChange={(e) => set('oab_uf', e.target.value)}
+          {visibleCampos.has('cpf') && (
+            <CardCampo
+              meta={porId.cpf}
+              isLight={isLight}
+              destaque={!porId.cpf.preenchido}
+              hasError={cpfEmptyErro || cpfFormatErro}
+              asteriskColor={asteriskColor(form.cpf)}
+            >
+              <div ref={(el) => { fieldRefs.current.cpf = el }}>
+                <input
+                  className={inputCls}
+                  style={{
+                    ...inputStyle,
+                    border:
+                      cpfEmptyErro || cpfFormatErro
+                        ? FORM_ERROR_BORDER
+                        : inputStyle.border,
+                  }}
+                  value={form.cpf}
+                  onChange={(e) => {
+                    const v = mascaraCPF(e.target.value)
+                    set('cpf', v)
+                    // Só limpa / recalcula formato após tentativa de submit
+                    if (!submitted) {
+                      setCpfErro(null)
+                      return
+                    }
+                    const digits = v.replace(/\D/g, '')
+                    if (digits.length === 0) setCpfErro(null)
+                    else if (digits.length < 11) setCpfErro('CPF deve ter 11 dígitos')
+                    else setCpfErro(validarCpf(v, { obrigatorio: true }))
+                  }}
+                  placeholder="000.000.000-00"
+                  inputMode="numeric"
+                  maxLength={14}
+                />
+              </div>
+              {cpfEmptyErro && !cpfErro ? (
+                <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+                  {FORM_ERROR_MSG}
+                </p>
+              ) : cpfFormatErro ? (
+                <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+                  {cpfErro}
+                </p>
+              ) : null}
+            </CardCampo>
+          )}
+
+          {visibleCampos.has('oab') && (
+            <CardCampo
+              meta={porId.oab}
+              isLight={isLight}
+              destaque={!porId.oab.preenchido}
+              hasError={oabErro}
+              asteriskColor={asteriskColor(form.oab_numero)}
+            >
+              <div
+                ref={(el) => { fieldRefs.current.oab_numero = el }}
+                className="grid grid-cols-[1fr_88px] gap-2"
               >
-                {UFS_BRASIL.map((uf) => (
-                  <option key={uf} value={uf}>
-                    {uf}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </CardCampo>
-
-          <CardCampo
-            meta={porId.endereco}
-            isLight={isLight}
-            destaque={!porId.endereco.preenchido}
-          >
-            <label className={`${checkCls} mb-2.5`} style={{ color: muted }}>
-              <input
-                type="checkbox"
-                checked={form.endereco_diferente}
-                onChange={(e) => set('endereco_diferente', e.target.checked)}
-              />
-              Uso um endereço diferente do escritório
-            </label>
-            <div className="space-y-2">
-              <div className="relative">
                 <input
                   className={inputCls}
-                  style={inputStyle}
-                  value={form.endereco.cep}
-                  onChange={(e) => void onCepChange(e.target.value)}
-                  placeholder="CEP"
-                  maxLength={9}
-                />
-                {cepLoading ? (
-                  <Loader2
-                    size={14}
-                    className="animate-spin absolute right-3 top-1/2 -translate-y-1/2"
-                    style={{ color: '#D4AF37' }}
-                  />
-                ) : (
-                  <MapPin
-                    size={14}
-                    className="absolute right-3 top-1/2 -translate-y-1/2"
-                    style={{ color: muted }}
-                  />
-                )}
-              </div>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.endereco.logradouro}
-                onChange={(e) => setEnd('logradouro', e.target.value)}
-                placeholder="Logradouro"
-              />
-              <div className="grid grid-cols-[100px_1fr] gap-2">
-                <input
-                  className={inputCls}
-                  style={inputStyle}
-                  value={form.endereco.numero}
-                  onChange={(e) => setEnd('numero', e.target.value)}
-                  placeholder="Nº"
-                />
-                <input
-                  className={inputCls}
-                  style={inputStyle}
-                  value={form.endereco.complemento}
-                  onChange={(e) => setEnd('complemento', e.target.value)}
-                  placeholder="Complemento"
-                />
-              </div>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.endereco.bairro}
-                onChange={(e) => setEnd('bairro', e.target.value)}
-                placeholder="Bairro"
-              />
-              <div className="grid grid-cols-[1fr_88px] gap-2">
-                <input
-                  className={inputCls}
-                  style={inputStyle}
-                  value={form.endereco.cidade}
-                  onChange={(e) => setEnd('cidade', e.target.value)}
-                  placeholder="Cidade"
+                  style={{
+                    ...inputStyle,
+                    border: oabErro ? FORM_ERROR_BORDER : inputStyle.border,
+                  }}
+                  value={form.oab_numero}
+                  onChange={(e) => set('oab_numero', e.target.value.replace(/\D/g, '').slice(0, 12))}
+                  placeholder="Número"
+                  inputMode="numeric"
                 />
                 <select
                   className={inputCls}
                   style={inputStyle}
-                  value={form.endereco.uf || ''}
-                  onChange={(e) => setEnd('uf', e.target.value)}
+                  value={form.oab_uf || 'SP'}
+                  onChange={(e) => set('oab_uf', e.target.value)}
                 >
-                  <option value="">UF</option>
                   {UFS_BRASIL.map((uf) => (
                     <option key={uf} value={uf}>
                       {uf}
@@ -338,54 +377,88 @@ export function ModalAntesPrimeiraPeticao({
                   ))}
                 </select>
               </div>
-            </div>
-          </CardCampo>
+              {oabErro && (
+                <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+                  {FORM_ERROR_MSG}
+                </p>
+              )}
+            </CardCampo>
+          )}
 
-          <CardCampo
-            meta={porId.email_intimacao}
-            isLight={isLight}
-            destaque={!porId.email_intimacao.preenchido}
-          >
-            <input
-              className={inputCls}
-              style={inputStyle}
-              type="email"
-              value={form.email_intimacao}
-              onChange={(e) => set('email_intimacao', e.target.value)}
-              placeholder="email@escritorio.com"
-              autoComplete="email"
-            />
-          </CardCampo>
-
-          <CardCampo
-            meta={porId.nome_escritorio}
-            isLight={isLight}
-            destaque={!porId.nome_escritorio.preenchido && !form.atuo_sem_sociedade}
-          >
-            <label className={`${checkCls} mb-2.5`} style={{ color: muted }}>
-              <input
-                type="checkbox"
-                checked={form.atuo_sem_sociedade}
-                onChange={(e) => set('atuo_sem_sociedade', e.target.checked)}
-              />
-              Atuo sem sociedade/como autônomo
-            </label>
-            {!form.atuo_sem_sociedade ? (
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.nome_escritorio}
-                onChange={(e) => set('nome_escritorio', e.target.value)}
-                placeholder="Nome do escritório ou sociedade"
-              />
-            ) : (
-              <p className="text-[11px]" style={{ color: muted }}>
-                Campo dispensado — o cabeçalho usará seu nome.
-              </p>
-            )}
-          </CardCampo>
+          {(visibleCampos.has('nome_escritorio') ||
+            (fazParteDeEquipe && Boolean(form.nome_escritorio))) && (
+            <CardCampo
+              meta={porId.nome_escritorio}
+              isLight={isLight}
+              destaque={
+                !fazParteDeEquipe &&
+                !porId.nome_escritorio.preenchido &&
+                !form.atuo_sem_sociedade
+              }
+              hasError={!fazParteDeEquipe && escritorioErro}
+              asteriskColor={
+                fazParteDeEquipe || form.atuo_sem_sociedade
+                  ? '#9CA3AF'
+                  : asteriskColor(form.nome_escritorio)
+              }
+            >
+              {!fazParteDeEquipe ? (
+                <label className={`${checkCls} mb-2.5`} style={{ color: muted }}>
+                  <input
+                    type="checkbox"
+                    checked={form.atuo_sem_sociedade}
+                    onChange={(e) => set('atuo_sem_sociedade', e.target.checked)}
+                  />
+                  Escritório autônomo (sem equipe)
+                </label>
+              ) : (
+                <p className="text-[11px] mb-2.5" style={{ color: muted }}>
+                  {textoFazParteDoEscritorio(officeNomeEquipe || form.nome_escritorio)}
+                </p>
+              )}
+              {fazParteDeEquipe ? (
+                <div ref={(el) => { fieldRefs.current.nome_escritorio = el }}>
+                  <input
+                    className={inputCls}
+                    style={inputStyle}
+                    value={form.nome_escritorio}
+                    readOnly
+                    disabled
+                    placeholder="Nome do escritório ou sociedade"
+                  />
+                </div>
+              ) : !form.atuo_sem_sociedade ? (
+                <>
+                  <div ref={(el) => { fieldRefs.current.nome_escritorio = el }}>
+                    <input
+                      className={inputCls}
+                      style={{
+                        ...inputStyle,
+                        border: escritorioErro ? FORM_ERROR_BORDER : inputStyle.border,
+                      }}
+                      value={form.nome_escritorio}
+                      onChange={(e) => set('nome_escritorio', e.target.value)}
+                      placeholder="Nome do escritório ou sociedade"
+                    />
+                  </div>
+                  {escritorioErro && (
+                    <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+                      {FORM_ERROR_MSG}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-[11px]" style={{ color: muted }}>
+                  Campo dispensado — o cabeçalho usará seu nome.
+                </p>
+              )}
+            </CardCampo>
+          )}
         </div>
 
+        {(!porId.selfie?.preenchido ||
+          !porId.telefone?.preenchido ||
+          !porId.cnpj_oab_sociedade?.preenchido) && (
         <button
           type="button"
           className="mt-4 w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium"
@@ -399,10 +472,12 @@ export function ModalAntesPrimeiraPeticao({
           <span>Deixar a petição mais completa</span>
           {opcionaisOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </button>
+        )}
 
         {opcionaisOpen ? (
           <div className="space-y-3 mt-3">
-            {porId.selfie && lawyerId ? (
+            {/* Regra 3: opcionais também só se ainda vazios */}
+            {porId.selfie && lawyerId && !porId.selfie.preenchido ? (
               <CardCampo meta={porId.selfie} isLight={isLight} destaque={false}>
                 <SelfieField
                   lawyerId={lawyerId}
@@ -414,46 +489,38 @@ export function ModalAntesPrimeiraPeticao({
                 />
               </CardCampo>
             ) : null}
-            <CardCampo meta={porId.logo} isLight={isLight} destaque={false}>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.logo_url}
-                onChange={(e) => set('logo_url', e.target.value)}
-                placeholder="URL do logo (opcional)"
-              />
-              <p className="text-[10px] mt-1.5" style={{ color: muted }}>
-                Logo do escritório — sem câmera; use URL ou envie em Institucional / Configurações.
-              </p>
-            </CardCampo>
-            <CardCampo meta={porId.telefone} isLight={isLight} destaque={false}>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={form.telefone}
-                onChange={(e) => set('telefone', e.target.value)}
-                placeholder="Telefone ou WhatsApp"
-                inputMode="tel"
-              />
-            </CardCampo>
-            <CardCampo meta={porId.cnpj_oab_sociedade} isLight={isLight} destaque={false}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {porId.telefone && !porId.telefone.preenchido ? (
+              <CardCampo meta={porId.telefone} isLight={isLight} destaque={false}>
                 <input
                   className={inputCls}
                   style={inputStyle}
-                  value={form.cnpj}
-                  onChange={(e) => set('cnpj', mascaraCNPJ(e.target.value))}
-                  placeholder="CNPJ"
+                  value={form.telefone}
+                  onChange={(e) => set('telefone', e.target.value)}
+                  placeholder="Telefone ou WhatsApp"
+                  inputMode="tel"
                 />
-                <input
-                  className={inputCls}
-                  style={inputStyle}
-                  value={form.oab_sociedade}
-                  onChange={(e) => set('oab_sociedade', e.target.value)}
-                  placeholder="OAB da sociedade"
-                />
-              </div>
-            </CardCampo>
+              </CardCampo>
+            ) : null}
+            {porId.cnpj_oab_sociedade && !porId.cnpj_oab_sociedade.preenchido ? (
+              <CardCampo meta={porId.cnpj_oab_sociedade} isLight={isLight} destaque={false}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    className={inputCls}
+                    style={inputStyle}
+                    value={form.cnpj}
+                    onChange={(e) => set('cnpj', mascaraCNPJ(e.target.value))}
+                    placeholder="CNPJ"
+                  />
+                  <input
+                    className={inputCls}
+                    style={inputStyle}
+                    value={form.oab_sociedade}
+                    onChange={(e) => set('oab_sociedade', e.target.value)}
+                    placeholder="OAB da sociedade"
+                  />
+                </div>
+              </CardCampo>
+            ) : null}
           </div>
         ) : null}
 

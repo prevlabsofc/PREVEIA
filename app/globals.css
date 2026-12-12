@@ -1758,4 +1758,24 @@ html.light .modal-form-scope input[type='date'].modal-form-input {
   .tarefa-form-grid .tf-order-10 { order: 10; }
 }
 
+/* Checklist: sem contorno no clique; foco só com teclado (dourado Marple) */
+.tarefa-checklist-add-btn,
+.tarefa-checklist-icon-btn {
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 6px;
+}
+.tarefa-checklist-add-btn:focus,
+.tarefa-checklist-icon-btn:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.tarefa-checklist-add-btn:focus-visible,
+.tarefa-checklist-icon-btn:focus-visible {
+  outline: 2px solid #D4AF37 !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+
 

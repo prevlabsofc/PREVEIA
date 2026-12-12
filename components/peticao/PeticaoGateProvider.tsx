@@ -79,6 +79,14 @@ export function PeticaoGateProvider({ children }: { children: ReactNode }) {
         await action()
         return true
       }
+      // Regra 3: se não há obrigatórios faltando, não abre o modal
+      const faltando = atual.campos.filter(
+        (c) => c.obrigatorio && !c.dispensado && !c.preenchido,
+      )
+      if (faltando.length === 0) {
+        await action()
+        return true
+      }
       pendingRef.current = action
       setEstado(atual)
       setError(null)
@@ -126,9 +134,12 @@ export function PeticaoGateProvider({ children }: { children: ReactNode }) {
       <ModalAntesPrimeiraPeticao
         open={open}
         lawyerId={estado?.lawyerId}
+        fazParteDeEquipe={estado?.fazParteDeEquipe === true}
+        officeNomeEquipe={estado?.officeNomeEquipe || null}
         initial={
           estado?.form || {
             nome_advogado: '',
+            cpf: '',
             oab_numero: '',
             oab_uf: 'SP',
             endereco_diferente: false,

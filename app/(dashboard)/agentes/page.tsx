@@ -235,7 +235,7 @@ function AgentesPageContent() {
           phone: office?.telefone || lawyer?.phone,
           cidade: office?.cidade || lawyer?.cidade,
           estado: office?.uf || lawyer?.estado || lawyer?.oab_uf,
-          logo_url: logoEscritorio || logoAdvogado || null,
+          logo_url: logoAdvogado || logoEscritorio || null,
           banner_url: lawyer?.banner_url,
           signature_url: lawyer?.signature_url,
           cor_peticao: lawyer?.cor_peticao,

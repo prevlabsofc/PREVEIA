@@ -7,10 +7,49 @@ import { rotuloCargo } from '@/lib/permissions/cargos'
 export type MembroOpt = {
   id: string
   name: string | null
+  /** Legado — preferir roleNome (office_roles). */
   cargo?: string | null
   roleNome?: string | null
   roleCor?: string | null
   logo_url?: string | null
+  selfie_url?: string | null
+}
+
+function AvatarMembro({
+  membro,
+  cor,
+  size = 32,
+}: {
+  membro: MembroOpt
+  cor: string
+  size?: number
+}) {
+  const foto = membro.selfie_url || membro.logo_url
+  if (foto) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={foto}
+        alt=""
+        className="rounded-full object-cover shrink-0"
+        style={{ width: size, height: size }}
+      />
+    )
+  }
+  return (
+    <div
+      className="rounded-full flex items-center justify-center font-bold shrink-0"
+      style={{
+        width: size,
+        height: size,
+        fontSize: size <= 20 ? 9 : 10,
+        background: `linear-gradient(135deg, ${cor}, #B8941F)`,
+        color: '#000',
+      }}
+    >
+      {iniciais(membro.name)}
+    </div>
+  )
 }
 
 function iniciais(nome: string | null | undefined) {
@@ -103,12 +142,7 @@ export function MembroMultiSelect({
                 className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-full text-[11px]"
                 style={{ background: `${cor}22`, color: text }}
               >
-                <span
-                  className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold"
-                  style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
-                >
-                  {iniciais(m.name)}
-                </span>
+                <AvatarMembro membro={m} cor={cor} size={20} />
                 <span className="font-medium max-w-[100px] truncate">
                   {m.id === euMesmoId ? 'Eu mesmo' : m.name}
                 </span>
@@ -179,12 +213,7 @@ export function MembroMultiSelect({
                     background: ativo ? 'rgba(212,175,55,0.12)' : 'transparent',
                   }}
                 >
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-                    style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
-                  >
-                    {iniciais(m.name)}
-                  </div>
+                  <AvatarMembro membro={m} cor={cor} size={32} />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold truncate" style={{ color: text }}>
                       {m.id === euMesmoId ? 'Eu mesmo' : m.name}

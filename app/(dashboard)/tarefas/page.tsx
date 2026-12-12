@@ -28,7 +28,12 @@ import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompleto
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
-import { NovaTarefaModal, taskRowToFormState } from '@/components/tarefas/NovaTarefaModal'
+import {
+  NovaTarefaModal,
+  emptyTarefaForm,
+  taskRowToFormState,
+  type TarefaFormState,
+} from '@/components/tarefas/NovaTarefaModal'
 import {
   IconesPrivacidade,
   TarefaDetalhePanel,
@@ -46,15 +51,13 @@ import {
   TIPO_TAREFA_ROTULO,
   TIPO_TAREFA_VISUAL,
   diasAtePrazo,
-  type TaskChecklistItem,
-  type TaskPrioridade,
   type TaskRow,
   type TaskStatus,
   type TaskTipo,
 } from '@/lib/tasks'
-import { carregarMembrosEscritorio } from '@/lib/equipe'
+import { carregarMembrosEscritorio, officeIdsComFiliais } from '@/lib/equipe'
+import { isTaskCategoria } from '@/lib/tarefas/checklists'
 import { listarCargosEscritorio, type OfficeRoleRow } from '@/lib/permissions/office-roles'
-import { GRUPOS_AGENTES } from '@/lib/agentes/catalogo'
 import { rotuloCargo } from '@/lib/permissions/cargos'
 import { ListScopeSelector } from '@/components/office/ListScopeSelector'
 import { OfficeBadge } from '@/components/office/OfficeBadge'
@@ -74,10 +77,6 @@ const supabase = createBrowserClient(
 type ClienteOpt = { id: string; name: string }
 type Visao = 'minhas' | 'equipe'
 type Modo = 'lista' | 'quadro'
-
-const AGENTES = GRUPOS_AGENTES.flatMap((g) =>
-  g.agentes.map((a) => ({ key: a.key, nome: a.nome }))
-)
 
 const TIPO_ICONS: Record<string, LucideIcon> = {
   FileText,
@@ -133,15 +132,26 @@ function AvatarCargo({
     (membro?.cargo ? rotuloCargo(membro.cargo) : null) ||
     'Membro'
   const nomeExibir = comoEu ? 'Eu' : membro?.name || '—'
+  const foto = membro?.selfie_url || membro?.logo_url
   const inner = (
     <>
-      <div
-        className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-        style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
-        title={membro?.name || ''}
-      >
-        {iniciais(comoEu ? 'Eu' : membro?.name)}
-      </div>
+      {foto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={foto}
+          alt=""
+          className="w-8 h-8 rounded-full object-cover shrink-0"
+          title={membro?.name || ''}
+        />
+      ) : (
+        <div
+          className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
+          style={{ background: `linear-gradient(135deg, ${cor}, #B8941F)`, color: '#000' }}
+          title={membro?.name || ''}
+        >
+          {iniciais(comoEu ? 'Eu' : membro?.name)}
+        </div>
+      )}
       <div className="min-w-0">
         <div
           className="text-xs font-semibold truncate"
@@ -207,6 +217,7 @@ function AvataresResponsaveis({
       {list.slice(0, 4).map((id) => {
         const m = membroMap.get(id)
         const cor = m?.roleCor || '#D4AF37'
+        const foto = m?.selfie_url || m?.logo_url
         return (
           <button
             key={id}
@@ -216,14 +227,22 @@ function AvataresResponsaveis({
               e.stopPropagation()
               onOpen(id)
             }}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold cursor-pointer hover:opacity-80 -ml-1 first:ml-0 border-2"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[9px] font-bold cursor-pointer hover:opacity-80 -ml-1 first:ml-0 border-2 overflow-hidden"
             style={{
-              background: `linear-gradient(135deg, ${cor}, #B8941F)`,
+              background: foto
+                ? undefined
+                : `linear-gradient(135deg, ${cor}, #B8941F)`,
               color: '#000',
               borderColor: isLight ? '#fff' : '#141410',
+              padding: 0,
             }}
           >
-            {iniciais(m?.name)}
+            {foto ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={foto} alt="" className="w-full h-full object-cover" />
+            ) : (
+              iniciais(m?.name)
+            )}
           </button>
         )
       })}
@@ -282,6 +301,7 @@ function TarefasPageInner() {
   const {
     progresso: progressoCadastro,
     atuarSemEscritorio,
+    podeAtuarSemEscritorio,
     refresh: refreshCadastro,
   } = useCadastroIncompleto()
   const { refreshOffices } = useOfficeScope()
@@ -315,20 +335,8 @@ function TarefasPageInner() {
   const [meuRoleCor, setMeuRoleCor] = useState<string | null>(null)
   const [isDono, setIsDono] = useState(false)
 
-  const [form, setForm] = useState({
-    titulo: '',
-    descricao: '',
-    responsavel_ids: [] as string[],
-    observador_ids: [] as string[],
-    prioridade: 'normal' as TaskPrioridade,
-    prazo: '',
-    cliente_id: '',
-    tipo_tarefa: 'outro' as TaskTipo,
-    tipo_peticao: '',
-    checklist: [] as TaskChecklistItem[],
-    ocultar_criador: false,
-    visibilidade: 'equipe' as 'equipe' | 'responsavel',
-  })
+  const [form, setForm] = useState<TarefaFormState>(() => emptyTarefaForm(null))
+  const [salvandoModelo, setSalvandoModelo] = useState(false)
 
   const {
     selectedOfficeId,
@@ -365,7 +373,7 @@ function TarefasPageInner() {
 
     const { data: me } = await supabase
       .from('lawyers')
-      .select('id, office_id, name, cargo')
+      .select('id, office_id, name, selfie_url')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -379,65 +387,31 @@ function TarefasPageInner() {
           me?.office_id ||
           null
     const scopeOfficeIds = scope.officeIds.length > 0 ? scope.officeIds : oid ? [oid] : []
+    // Responsável / Acompanhar: escritório atual + sub-escritórios
+    const memberOfficeIds = await officeIdsComFiliais(supabase, scopeOfficeIds)
 
     setOfficeId(oid)
     setDicaEscritorio(scopeOfficeIds.length === 0 && accessible.length === 0)
 
     let membrosUI: MembroOpt[] = []
-    if (scopeOfficeIds.length > 0) {
-      const time = await carregarMembrosEscritorio(supabase, user.id, scopeOfficeIds)
-      const { data: memIds } = await supabase
-        .from('office_members')
-        .select('lawyer_id, role_id, role')
-        .in('office_id', scopeOfficeIds)
-
-      const lawyerIds = [
-        ...new Set([
-          ...(memIds || []).map((m) => m.lawyer_id as string),
-          ...time.map((t) => t.id),
-        ]),
-      ]
-
-      const { data: lawyersExtra } = await supabase
-        .from('lawyers')
-        .select('id, name, cargo')
-        .in('id', lawyerIds.length ? lawyerIds : [user.id])
-
+    if (memberOfficeIds.length > 0) {
+      const time = await carregarMembrosEscritorio(supabase, user.id, memberOfficeIds)
       const roles = oid ? await listarCargosEscritorio(supabase, oid) : []
       setCargos(roles)
 
-      const roleByLawyer = new Map<string, string>()
-      const officeRoleByLawyer = new Map<string, string>()
-      for (const m of memIds || []) {
-        if (m.role_id) roleByLawyer.set(m.lawyer_id, m.role_id)
-        if (m.role) officeRoleByLawyer.set(m.lawyer_id, m.role as string)
-      }
-      const roleMap = new Map(roles.map((r) => [r.id, r]))
+      membrosUI = time.map((t) => ({
+        id: t.id,
+        name: t.name,
+        roleNome: t.role_nome || null,
+        roleCor: t.role_cor || null,
+        selfie_url: t.selfie_url || null,
+      }))
 
-      membrosUI = (lawyersExtra || []).map((m) => {
-        const rid = roleByLawyer.get(m.id)
-        const role = rid ? roleMap.get(rid) : undefined
-        const isDonoMem = officeRoleByLawyer.get(m.id) === 'dono'
-        return {
-          id: m.id,
-          name: m.name,
-          cargo: m.cargo ?? null,
-          roleNome: role?.nome || (isDonoMem ? 'CEO / Dono' : null),
-          roleCor: role?.cor || (isDonoMem ? '#D4AF37' : null),
-        }
-      })
-
-      // Garante o usuário atual na lista
       if (!membrosUI.some((m) => m.id === user.id)) {
-        const rid = roleByLawyer.get(user.id)
-        const role = rid ? roleMap.get(rid) : undefined
-        const isDonoMem = officeRoleByLawyer.get(user.id) === 'dono'
         membrosUI.unshift({
           id: user.id,
           name: me?.name || 'Eu',
-          cargo: me?.cargo || null,
-          roleNome: role?.nome || (isDonoMem ? 'CEO / Dono' : null),
-          roleCor: role?.cor || '#D4AF37',
+          selfie_url: me?.selfie_url || null,
         })
       }
     } else {
@@ -445,7 +419,7 @@ function TarefasPageInner() {
         {
           id: user.id,
           name: me?.name || 'Eu',
-          cargo: me?.cargo || null,
+          selfie_url: me?.selfie_url || null,
         },
       ]
       setCargos([])
@@ -574,20 +548,7 @@ function TarefasPageInner() {
 
   function abrirNova() {
     setEditingTaskId(null)
-    const inicial = {
-      titulo: '',
-      descricao: '',
-      responsavel_ids: userId ? [userId] : [],
-      observador_ids: [] as string[],
-      prioridade: 'normal' as TaskPrioridade,
-      prazo: '',
-      cliente_id: '',
-      tipo_tarefa: 'outro' as TaskTipo,
-      tipo_peticao: '',
-      checklist: [] as TaskChecklistItem[],
-      ocultar_criador: false,
-      visibilidade: 'equipe' as 'equipe' | 'responsavel',
-    }
+    const inicial = emptyTarefaForm(userId)
     setForm(inicial)
     setFormBaseline(JSON.stringify(inicial))
     setShowForm(true)
@@ -611,10 +572,13 @@ function TarefasPageInner() {
     setShowForm(true)
   }
 
-  function payloadDoForm(includePrivacidade: boolean) {
-    const base = {
+  function payloadDoForm() {
+    const categoria = isTaskCategoria(form.categoria) ? form.categoria : null
+    return {
       titulo: form.titulo,
       descricao: form.descricao || null,
+      categoria,
+      beneficio: form.beneficio || null,
       responsavel_ids: form.responsavel_ids.length
         ? form.responsavel_ids
         : userId
@@ -627,30 +591,44 @@ function TarefasPageInner() {
       tipo_tarefa: form.tipo_tarefa,
       tipo_peticao: form.tipo_tarefa === 'peticao' ? form.tipo_peticao || null : null,
       checklist: form.checklist,
-    }
-    if (!includePrivacidade) return base
-    return {
-      ...base,
-      ocultar_criador: form.ocultar_criador,
-      visibilidade: form.visibilidade,
+      // Visível para a equipe — UI de privacidade removida; colunas permanecem no banco.
+      ocultar_criador: false,
+      visibilidade: 'equipe' as const,
     }
   }
 
-  const tarefaEmEdicao = useMemo(() => {
-    if (!editingTaskId) return null
-    return tarefas.find((t) => t.id === editingTaskId) ?? (detalhe?.id === editingTaskId ? detalhe : null)
-  }, [editingTaskId, tarefas, detalhe])
-
-  const podeEditarPrivacidadeForm =
-    !editingTaskId || (userId != null && userId === tarefaEmEdicao?.criado_por)
+  async function salvarChecklistModelo() {
+    if (!officeId || !isTaskCategoria(form.categoria) || !form.beneficio) return
+    setSalvandoModelo(true)
+    try {
+      const res = await fetch('/api/tarefas/checklist-modelo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-office-id': officeId,
+        },
+        body: JSON.stringify({
+          office_id: officeId,
+          categoria: form.categoria,
+          beneficio: form.beneficio,
+          itens: form.checklist,
+        }),
+      })
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}))
+        setErro(j.error || 'Não foi possível salvar o checklist do escritório')
+      }
+    } finally {
+      setSalvandoModelo(false)
+    }
+  }
 
   async function salvarFormTarefa() {
-    if (!form.titulo.trim()) return
+    if (!form.titulo.trim() || !form.categoria || !form.beneficio) return
     setSalvando(true)
-    const includePrivacidade = podeEditarPrivacidadeForm
     if (editingTaskId) {
       const ok = await atualizar(editingTaskId, {
-        ...payloadDoForm(includePrivacidade),
+        ...payloadDoForm(),
         office_id: officeId,
       })
       setSalvando(false)
@@ -666,7 +644,7 @@ function TarefasPageInner() {
         ...(officeId ? { 'x-office-id': officeId } : {}),
       },
       body: JSON.stringify({
-        ...payloadDoForm(true),
+        ...payloadDoForm(),
         office_id: officeId,
       }),
     })
@@ -864,13 +842,17 @@ function TarefasPageInner() {
             nomeArea="Tarefas em equipe"
             isLight={isLight}
             compact
-            onAtuarSemEscritorio={async () => {
-              const ok = await atuarSemEscritorio()
-              if (ok) {
-                await refreshOffices()
-                await refreshCadastro()
-              }
-            }}
+            onAtuarSemEscritorio={
+              podeAtuarSemEscritorio
+                ? async () => {
+                    const ok = await atuarSemEscritorio()
+                    if (ok) {
+                      await refreshOffices()
+                      await refreshCadastro()
+                    }
+                  }
+                : undefined
+            }
           />
         </div>
       )}
@@ -1138,11 +1120,11 @@ function TarefasPageInner() {
         dirty={formDirty}
         membros={membros}
         clientes={clientes}
-        agentes={AGENTES}
         officeId={officeId}
         podeAtribuir={podeAtribuir}
         userId={userId}
-        podeEditarPrivacidade={podeEditarPrivacidadeForm}
+        onSalvarChecklistModelo={() => void salvarChecklistModelo()}
+        salvandoModelo={salvandoModelo}
       />
 
       {detalhe && (

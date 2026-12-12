@@ -7,18 +7,41 @@ type Db = SupabaseClient<any, any, any>
 export interface MembroEquipe {
   id: string
   name: string | null
+  email?: string | null
   office_role?: string | null
   role_id?: string | null
   role_nome?: string | null
   role_cor?: string | null
   display_name?: string | null
+  /** Foto: lawyers.selfie_url (não existe lawyers.avatar / logo como cargo). */
+  selfie_url?: string | null
 }
 
 export const ROTULO_SEM_RESPONSAVEL = 'Sem responsável'
 
+const LAWYER_TEAM_SELECT = 'id, name, email, office_role, office_id, office_name, selfie_url'
+
 /**
- * Membros do(s) escritório(s) do escopo atual.
- * Usa display_name do membership (nunca o nome do escritório como fallback).
+ * Inclui o escritório atual + filiais (parent_office_id ∈ officeIds).
+ */
+export async function officeIdsComFiliais(
+  db: Db,
+  officeIds: string[] | null | undefined,
+): Promise<string[]> {
+  const base = Array.from(new Set((officeIds || []).filter(Boolean)))
+  if (base.length === 0) return []
+  const { data: children } = await db
+    .from('offices')
+    .select('id')
+    .in('parent_office_id', base)
+  const childIds = (children || []).map((c) => c.id as string)
+  return Array.from(new Set([...base, ...childIds]))
+}
+
+/**
+ * Membros do(s) escritório(s) do escopo atual (e sub-escritórios se incluídos nos IDs).
+ * Fonte: office_members → lawyers (name, email, selfie_url) + office_roles (cargo).
+ * Não usa lawyers.cargo / lawyers.nome / lawyers.avatar.
  */
 export async function carregarMembrosEscritorio(
   db: Db,
@@ -27,7 +50,7 @@ export async function carregarMembrosEscritorio(
 ): Promise<MembroEquipe[]> {
   const { data: eu } = await db
     .from('lawyers')
-    .select('id, name, email, office_id, office_role, office_name')
+    .select(LAWYER_TEAM_SELECT)
     .eq('id', userId)
     .maybeSingle()
   if (!eu) return []
@@ -48,7 +71,9 @@ export async function carregarMembrosEscritorio(
           email: eu.email,
           office_name: eu.office_name,
         }),
+        email: eu.email,
         office_role: eu.office_role,
+        selfie_url: (eu.selfie_url as string) || null,
       },
     ]
   }
@@ -92,22 +117,23 @@ export async function carregarMembrosEscritorio(
     office_role: string | null
     office_id: string | null
     office_name: string | null
+    selfie_url: string | null
   }[] = []
 
   if (lawyerIds.length > 0) {
     const { data: time } = await db
       .from('lawyers')
-      .select('id, name, email, office_role, office_id, office_name')
+      .select(LAWYER_TEAM_SELECT)
       .in('id', lawyerIds)
       .order('name')
-    lawyers = time || []
+    lawyers = (time || []) as typeof lawyers
   } else {
     const { data: time } = await db
       .from('lawyers')
-      .select('id, name, email, office_role, office_id, office_name')
+      .select(LAWYER_TEAM_SELECT)
       .in('office_id', ids)
       .order('name')
-    lawyers = time || []
+    lawyers = (time || []) as typeof lawyers
   }
 
   const membros: MembroEquipe[] = lawyers.map((l) => {
@@ -118,7 +144,7 @@ export async function carregarMembrosEscritorio(
       (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
       l.office_name ||
       null
-    // Cargo: só offices.owner_id é CEO/Dono; demais usam cargo real.
+    // Cargo: só offices.owner_id é CEO/Dono; demais usam office_roles.nome.
     const isDonoMem = ownerIds.has(l.id)
     const roleNome = isDonoMem
       ? 'CEO / Dono'
@@ -143,11 +169,13 @@ export async function carregarMembrosEscritorio(
         email: l.email,
         office_name: officeName,
       }),
+      email: l.email,
       office_role: membershipRole || l.office_role,
       role_id: (mem?.role_id as string) || null,
       role_nome: roleNome,
-      role_cor: role?.cor || null,
+      role_cor: role?.cor || (isDonoMem ? '#D4AF37' : null),
       display_name: (mem?.display_name as string) || null,
+      selfie_url: l.selfie_url || null,
     }
   })
 
@@ -159,7 +187,9 @@ export async function carregarMembrosEscritorio(
         email: eu.email,
         office_name: eu.office_name,
       }),
+      email: eu.email,
       office_role: eu.office_role,
+      selfie_url: (eu.selfie_url as string) || null,
     })
   }
   return membros
@@ -200,5 +230,118 @@ export function rotuloResponsavel(
     texto: nome ? `${nome} (fora da equipe)` : 'Responsável fora da equipe',
     foraDaEquipe: true,
     atribuido: true,
+  }
+}
+
+/** Resultado da regra “faz parte de equipe” (esconde opção autônomo). */
+export type FazParteDeEquipeInfo = {
+  fazParte: boolean
+  officeId: string | null
+  officeNome: string | null
+}
+
+/**
+ * Escritório “de equipe” se o usuário não é o owner (entrou por convite)
+ * ou se há outros membros além dele.
+ */
+export function isEscritorioDeEquipe(opts: {
+  lawyerId: string
+  ownerId: string | null | undefined
+  memberCount: number
+}): boolean {
+  if (opts.ownerId && opts.ownerId !== opts.lawyerId) return true
+  if (opts.memberCount > 1) return true
+  return false
+}
+
+export function textoFazParteDoEscritorio(nome: string | null | undefined): string {
+  const n = String(nome || '').trim()
+  return n ? `Você faz parte do escritório ${n}` : 'Você faz parte de um escritório'
+}
+
+/**
+ * Faz parte de equipe se tiver ≥1 vínculo em office_members com escritório
+ * que NÃO é só dele (outros membros, ou não é owner / entrou por convite).
+ * Sem vínculo ou sozinho no próprio escritório individual → não faz parte
+ * (opção “Advogado autônomo” continua disponível).
+ */
+export async function avaliarFazParteDeEquipe(
+  db: Db,
+  lawyerId: string,
+): Promise<FazParteDeEquipeInfo> {
+  const vazio: FazParteDeEquipeInfo = {
+    fazParte: false,
+    officeId: null,
+    officeNome: null,
+  }
+  if (!lawyerId) return vazio
+
+  const { data: mems } = await db
+    .from('office_members')
+    .select('office_id')
+    .eq('lawyer_id', lawyerId)
+
+  const officeIds = Array.from(
+    new Set((mems || []).map((m) => m.office_id as string).filter(Boolean)),
+  )
+  if (officeIds.length === 0) return vazio
+
+  const [{ data: offices }, { data: allMems }] = await Promise.all([
+    db.from('offices').select('id, nome, owner_id').in('id', officeIds),
+    db.from('office_members').select('office_id, lawyer_id').in('office_id', officeIds),
+  ])
+
+  const countByOffice = new Map<string, number>()
+  for (const m of allMems || []) {
+    const oid = m.office_id as string
+    countByOffice.set(oid, (countByOffice.get(oid) || 0) + 1)
+  }
+
+  for (const of of offices || []) {
+    const oid = of.id as string
+    const count = countByOffice.get(oid) || 0
+    if (
+      isEscritorioDeEquipe({
+        lawyerId,
+        ownerId: (of.owner_id as string | null) || null,
+        memberCount: count,
+      })
+    ) {
+      return {
+        fazParte: true,
+        officeId: oid,
+        officeNome: String(of.nome || '').trim() || null,
+      }
+    }
+  }
+
+  // Só vínculos solo no próprio escritório — usa o primeiro para nome se útil.
+  const primeiro = (offices || [])[0]
+  return {
+    fazParte: false,
+    officeId: (primeiro?.id as string) || officeIds[0] || null,
+    officeNome: String(primeiro?.nome || '').trim() || null,
+  }
+}
+
+/**
+ * Alias estável para UIs (onboarding / institucional).
+ * Mesma regra de `avaliarFazParteDeEquipe`.
+ */
+export type SituacaoEquipe = {
+  fazParteDeEquipe: boolean
+  nomeEscritorio: string | null
+  officeId: string | null
+}
+
+export async function avaliarSituacaoEquipe(
+  db: Db,
+  userId: string,
+): Promise<SituacaoEquipe> {
+  const info = await avaliarFazParteDeEquipe(db, userId)
+  return {
+    fazParteDeEquipe: info.fazParte,
+    nomeEscritorio: info.officeNome,
+    officeId: info.officeId,
   }
 }

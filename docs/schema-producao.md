@@ -35,7 +35,7 @@ CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em ca
 | `oab_number`, `oab_uf` | |
 | `whatsapp`, `phone` | |
 | `is_super_admin` | |
-| `cargo` | Dimensão de acesso a dados (socio/advogado/…) |
+| `cargo` | **Pode não existir em produção.** Não selecionar. Cargo de equipe = `office_members.role_id` → `office_roles.nome`. |
 | `tutorial_concluido` | |
 | `asaas_customer_id`, `asaas_subscription_id` | Checkout |
 | endereço pessoal | `endereco_*`, `endereco_mesmo_escritorio` |
@@ -89,10 +89,22 @@ CEO/Dono do escritório: só quem for `offices.owner_id` (não confiar só em ca
 | `prioridade` | `baixa` \| `normal` \| `alta` \| `urgente` |
 | `prazo`, `cliente_id`, `tipo_peticao`, `document_id`, `checklist` | |
 | `tipo_tarefa` | peticao, protocolo, outro, … |
+| `categoria` | `administrativo` \| `judicial` (migration 20270111) |
+| `beneficio` | texto do benefício (migration 20270111) |
 | `created_at`, `concluida_em`, `iniciada_em` | |
-| `ocultar_criador`, `visibilidade` | `equipe` \| `responsavel` |
+| `ocultar_criador`, `visibilidade` | `equipe` \| `responsavel` (UI não expõe; default equipe) |
 
 **Não existe:** `assignee_id`.
+
+### `office_checklist_templates`
+
+| Coluna | Notas |
+|--------|--------|
+| `office_id`, `categoria`, `beneficio` | unique |
+| `itens` | jsonb checklist |
+| `created_by`, `updated_at` | |
+
+Migration: `20270111_tasks_categoria_beneficio_checklist_templates.sql` (+ `_COPIAR_NO_SUPABASE_TASKS_CATEGORIA_BENEFICIO.sql`).
 
 ### `task_assignees` (responsáveis múltiplos)
 

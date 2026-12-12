@@ -11,8 +11,6 @@ import {
   Bell,
   BellOff,
   Camera,
-  Shield,
-  ShieldOff,
   Pencil,
   Lock,
   Unlock,
@@ -33,7 +31,6 @@ import {
   rpcExcluirGrupo,
   rpcFecharGrupo,
   rpcRemoverMembro,
-  rpcSetAdmin,
   rpcSetSilenciada,
   silenciadaAteDeOpcao,
   type OpcaoSilencio,
@@ -125,7 +122,6 @@ export function ConversaInfoPainel({
 }) {
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [membroMenu, setMembroMenu] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addBusca, setAddBusca] = useState('')
   const [addSel, setAddSel] = useState<string[]>([])
@@ -144,7 +140,6 @@ export function ConversaInfoPainel({
   const isGroup = active.type === 'group'
   const isGeneral = active.type === 'general'
   const grupoGerenciavel = isGroup || isGeneral
-  const adminPodeGerir = souAdmin && (isGroup || isGeneral)
   const membros: ConvMember[] = active.members.length
     ? active.members
     : team.map((t) => ({
@@ -181,6 +176,8 @@ export function ConversaInfoPainel({
     <div
       className="absolute inset-0 md:static md:inset-auto z-20 flex flex-col min-h-0 h-full w-full md:w-[340px] md:flex-shrink-0 border-l"
       style={{ background: panelBg, borderColor: border }}
+      data-marple-fixed-actions
+      data-conversa-info-painel
     >
       <div className="flex items-center gap-2 px-3 h-14 flex-shrink-0" style={{ borderBottom: `1px solid ${border}` }}>
         <button
@@ -198,20 +195,29 @@ export function ConversaInfoPainel({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="flex flex-col items-center py-6 px-4" style={{ borderBottom: `1px solid ${border}` }}>
-          <div className="relative">
-            <Avatar
-              nome={active.name || 'Grupo'}
-              logo={active.photo_url || (active.type === 'private' ? active.members.find((m) => m.user_id !== meId)?.logo_url : null)}
-              size={88}
-              cor="#D4AF37"
-            />
+        <div
+          className="flex flex-col items-center pt-10 pb-6 px-4"
+          style={{ borderBottom: `1px solid ${border}` }}
+        >
+          {/* Wrapper com folga para a foto inteira + botão da câmera não serem cortados pelo overflow */}
+          <div
+            className="relative flex-shrink-0"
+            style={{ width: 100, height: 100 }}
+          >
+            <div className="absolute left-1/2 top-1 -translate-x-1/2">
+              <Avatar
+                nome={active.name || 'Grupo'}
+                logo={active.photo_url || (active.type === 'private' ? active.members.find((m) => m.user_id !== meId)?.logo_url : null)}
+                size={88}
+                cor="#D4AF37"
+              />
+            </div>
             {isGroup && souAdmin && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => fotoRef.current?.click()}
-                className="absolute bottom-0 right-0 w-8 h-8 rounded-full flex items-center justify-center"
+                className="absolute bottom-0 right-0 w-8 h-8 rounded-full flex items-center justify-center z-[1]"
                 style={{ background: '#D4AF37', color: '#1A1A1A' }}
                 aria-label="Alterar foto"
               >
@@ -632,18 +638,11 @@ export function ConversaInfoPainel({
                 const nome = nomeExibir(m.user_id, t?.name || m.name)
                 const cargo = cargoDe(m.user_id, m.cargo)
                 const isAdmin = m.role === 'admin'
-                const menuAberto = membroMenu === m.user_id
                 return (
                   <div key={m.user_id} className="relative">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        if (isGroup && adminPodeGerir && m.user_id !== meId && !isGeneral) {
-                          setMembroMenu(menuAberto ? null : m.user_id)
-                          return
-                        }
-                        onOpenMember(m.user_id, e.currentTarget)
-                      }}
+                      onClick={(e) => onOpenMember(m.user_id, e.currentTarget)}
                       className="w-full flex items-center gap-3 p-2 rounded-xl text-left transition-colors hover:bg-black/5"
                       style={{
                         background: m.user_id === meId ? 'rgba(212,175,55,0.1)' : 'transparent',
@@ -670,51 +669,6 @@ export function ConversaInfoPainel({
                         </div>
                       </div>
                     </button>
-                    {menuAberto && (
-                      <div
-                        className="absolute right-2 top-12 z-10 min-w-[180px] rounded-xl py-1 shadow-lg"
-                        style={{ background: surface, border: `1px solid ${border}` }}
-                      >
-                        <button
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-black/5 flex items-center gap-2"
-                          style={{ color: text }}
-                          onClick={() =>
-                            void run(async () => {
-                              const { error } = await rpcSetAdmin(supabase, active.id, m.user_id, !isAdmin)
-                              if (error) throw new Error(erroChatGrupo(error, 'Não foi possível alterar o admin.'))
-                              setMembroMenu(null)
-                            })
-                          }
-                        >
-                          {isAdmin ? <ShieldOff size={14} /> : <Shield size={14} />}
-                          {isAdmin ? 'Remover admin' : 'Tornar admin'}
-                        </button>
-                        <button
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
-                          style={{ color: '#F87171' }}
-                          onClick={() => {
-                            if (!confirm(`Remover ${nome} do grupo?`)) return
-                            void run(async () => {
-                              const { error } = await rpcRemoverMembro(supabase, active.id, m.user_id)
-                              if (error) throw new Error(erroChatGrupo(error, 'Não foi possível remover.'))
-                              setMembroMenu(null)
-                            })
-                          }}
-                        >
-                          Remover do grupo
-                        </button>
-                        <button
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-black/5"
-                          style={{ color: muted }}
-                          onClick={() => setMembroMenu(null)}
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    )}
                   </div>
                 )
               })}
@@ -726,10 +680,9 @@ export function ConversaInfoPainel({
           )}
           {isGroup && souAdmin && (
             <p className="text-[10px] mt-3" style={{ color: muted }}>
-              Toque em um participante para promover, rebaixar ou remover.
+              Toque em um participante para ver o cartão e gerenciar admin ou remoção.
             </p>
           )}
-          {!isLight && null}
         </div>
       </div>
     </div>

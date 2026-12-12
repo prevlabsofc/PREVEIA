@@ -1,7 +1,7 @@
 /**
  * Progresso do perfil do advogado para o banner "Complete seu cadastro" (Marple).
- * Considera apenas os 5 obrigatórios da petição.
- * CPF, cidade/estado pessoal, RG, selfie, honorários, TRF/região/vara padrão NÃO entram
+ * Obrigatórios para petição: nome, CPF, OAB, nome do escritório (ou autônomo).
+ * Logo e endereço NÃO bloqueiam. Selfie, honorários, TRF/região/vara padrão NÃO entram
  * (competência da petição vem do endereço do cliente).
  */
 
@@ -37,6 +37,7 @@ export type DadosProgressoCadastro = {
 
 const HREF_POR_CAMPO: Record<string, string> = {
   nome_advogado: '/institucional?tab=advogado&campo=name',
+  cpf: '/institucional?tab=advogado&campo=cpf',
   oab: '/institucional?tab=advogado&campo=oab',
   endereco: '/institucional?tab=escritorio&campo=cep',
   email_intimacao: '/institucional?tab=escritorio&campo=email_intimacao',
@@ -69,7 +70,7 @@ function formFromInput(input: DadosProgressoCadastro | LawyerLike): PeticaoPrere
   })
 }
 
-/** Campos obrigatórios Marple (5) para banner / completude. */
+/** Campos obrigatórios Marple para banner / completude (sem logo nem endereço). */
 export function calcularProgressoCadastro(
   input: DadosProgressoCadastro | LawyerLike,
 ): ProgressoCadastro {
@@ -81,11 +82,8 @@ export function calcularProgressoCadastro(
     .filter((c) => !c.preenchido)
     .map((c) => {
       let href = HREF_POR_CAMPO[c.id] || '/institucional'
-      // Autônomo: endereço/contato ficam nos dados do advogado
-      if (
-        autonomo &&
-        (c.id === 'endereco' || c.id === 'email_intimacao' || c.id === 'nome_escritorio')
-      ) {
+      // Autônomo: nome do escritório dispensado; demais dados no advogado
+      if (autonomo && c.id === 'nome_escritorio') {
         href = '/institucional?tab=advogado'
       }
       return { id: c.id, label: c.label, href }

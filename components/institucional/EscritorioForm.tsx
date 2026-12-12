@@ -1,22 +1,27 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Building2, Check, Loader2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Building2, Check, Loader2 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
   buscarCnpjBrasilApi,
   cnpjSomenteDigitos,
-  logoEscritorioUsuario,
   mascaraCNPJ,
 } from '@/lib/escritorio'
 import { validarCnpj } from '@/lib/pagamentos/validacao'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
+import {
+  FORM_ERROR_BORDER,
+  FORM_ERROR_MSG,
+  useSubmitValidation,
+} from '@/lib/ui/form-validation'
 
 export type EscritorioFormState = {
   nome: string
   cnpj: string
   oab_sociedade: string
+  /** Mantido no estado para compat; UI de logo fica só na aba Advogado. */
   logo_url: string
   cep: string
   logradouro: string
@@ -38,8 +43,6 @@ type Props = {
   setMesmoEmail: (v: boolean) => void
   readOnly: boolean
   isLight: boolean
-  uploading: boolean
-  onUploadLogo: (file: File) => void
   saving: boolean
   saved: boolean
   onSalvar: () => void
@@ -47,6 +50,10 @@ type Props = {
   /** Esconde o botão Salvar (quando o rodapé sticky da Institucional assume). */
   hideSalvar?: boolean
   highlightCampo?: string | null
+  /** Expõe validação submit-first para o pai (rodapé sticky). */
+  onBindValidar?: (fn: () => boolean) => void
+  /** Texto para membro de equipe (campo travado). */
+  avisoEquipe?: string | null
 }
 
 export function EscritorioForm({
@@ -57,21 +64,20 @@ export function EscritorioForm({
   setMesmoEmail,
   readOnly,
   isLight,
-  uploading,
-  onUploadLogo,
   saving,
   saved,
   onSalvar,
   canEdit,
   hideSalvar,
   highlightCampo,
+  onBindValidar,
+  avisoEquipe,
 }: Props) {
   const [cnpjBuscando, setCnpjBuscando] = useState(false)
   const [cnpjMsg, setCnpjMsg] = useState('')
   const [cepBuscando, setCepBuscando] = useState(false)
-  const [dragOver, setDragOver] = useState(false)
-  const logoInputRef = useRef<HTMLInputElement>(null)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
+  const { fieldRefs, trySubmit, hasError, asteriskColor } = useSubmitValidation()
 
   useEffect(() => {
     if (!highlightCampo) return
@@ -86,6 +92,20 @@ export function EscritorioForm({
   }, [highlightCampo])
   const lastCnpjBuscado = useRef('')
 
+  const validarObrigatorios = useCallback((): boolean => {
+    fieldRefs.current.nome = campoRefs.current.nome
+    return trySubmit({ nome: form.nome })
+  }, [form.nome, trySubmit, fieldRefs])
+
+  useEffect(() => {
+    onBindValidar?.(validarObrigatorios)
+  }, [onBindValidar, validarObrigatorios])
+
+  function handleSalvar() {
+    if (!validarObrigatorios()) return
+    onSalvar()
+  }
+
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const inputCls = 'w-full px-4 rounded-xl text-sm outline-none disabled:opacity-70'
@@ -96,7 +116,6 @@ export function EscritorioForm({
     color: title,
   }
   const labelCls = 'block text-xs font-medium mb-1.5'
-  const logoUrl = logoEscritorioUsuario(form.logo_url)
 
   async function onCnpjChange(raw: string) {
     const masked = mascaraCNPJ(raw)
@@ -176,18 +195,33 @@ export function EscritorioForm({
         </h2>
       </div>
 
+      {avisoEquipe ? (
+        <p className="text-sm mb-4" style={{ color: muted }}>
+          {avisoEquipe}
+        </p>
+      ) : null}
+
       <div className="space-y-4">
-        <div ref={(el) => { campoRefs.current.nome = el }}>
+        <div ref={(el) => { campoRefs.current.nome = el; fieldRefs.current.nome = el }}>
           <label className={labelCls} style={{ color: muted }}>
-            Nome do escritório
+            Nome do escritório{' '}
+            <span style={{ color: asteriskColor(form.nome) }}>*</span>
           </label>
           <input
             className={inputCls}
-            style={inputStyle}
+            style={{
+              ...inputStyle,
+              border: hasError(form.nome) ? FORM_ERROR_BORDER : inputStyle.border,
+            }}
             value={form.nome}
             disabled={readOnly}
             onChange={(e) => setField('nome', e.target.value)}
           />
+          {hasError(form.nome) && (
+            <p className="text-[11px] mt-1.5" style={{ color: '#EF4444' }}>
+              {FORM_ERROR_MSG}
+            </p>
+          )}
         </div>
 
         <div className="grid md:grid-cols-2 gap-4">
@@ -221,90 +255,6 @@ export function EscritorioForm({
               placeholder="Ex.: 12345/SP"
               onChange={(e) => setField('oab_sociedade', e.target.value)}
             />
-          </div>
-        </div>
-
-        <div>
-          <label className={labelCls} style={{ color: muted }}>
-            Logo
-          </label>
-          <div
-            onDragOver={(e) => {
-              if (readOnly) return
-              e.preventDefault()
-              setDragOver(true)
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              if (readOnly) return
-              e.preventDefault()
-              setDragOver(false)
-              const file = e.dataTransfer.files?.[0]
-              if (file) onUploadLogo(file)
-            }}
-            className="rounded-2xl p-5 flex items-center gap-5 transition-colors"
-            style={{
-              background: dragOver
-                ? 'rgba(212,175,55,0.12)'
-                : isLight
-                  ? '#F8F8F8'
-                  : 'rgba(255,255,255,0.03)',
-              border: `1px dashed ${dragOver ? '#D4AF37' : isLight ? '#E0E0E0' : 'rgba(212,175,55,0.25)'}`,
-            }}
-          >
-            <div
-              className="w-20 h-20 rounded-2xl flex items-center justify-center overflow-hidden flex-shrink-0"
-              style={{ background: '#fff', border: '1px solid rgba(212,175,55,0.25)' }}
-            >
-              {logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={logoUrl}
-                  alt="Logo do escritório"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                />
-              ) : (
-                <Upload size={26} color="#D4AF37" strokeWidth={1.75} />
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm mb-2" style={{ color: title }}>
-                {readOnly
-                  ? 'Logo do escritório'
-                  : 'Arraste e solte uma imagem ou clique para enviar'}
-              </p>
-              {!readOnly && (
-                <>
-                  <input
-                    ref={logoInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0]
-                      e.target.value = ''
-                      if (f) onUploadLogo(f)
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={uploading}
-                    onClick={() => logoInputRef.current?.click()}
-                    className="btn-gold flex items-center gap-2 px-4 py-2 rounded-xl text-sm"
-                  >
-                    {uploading ? (
-                      <>
-                        <Loader2 size={15} className="animate-spin" /> Enviando...
-                      </>
-                    ) : (
-                      <>
-                        <Upload size={15} /> Enviar logo
-                      </>
-                    )}
-                  </button>
-                </>
-              )}
-            </div>
           </div>
         </div>
 
@@ -465,7 +415,7 @@ export function EscritorioForm({
         {canEdit && !hideSalvar && (
           <button
             type="button"
-            onClick={onSalvar}
+            onClick={handleSalvar}
             disabled={saving}
             className="btn-gold flex items-center gap-2 px-6 py-3 rounded-xl text-sm mt-2"
           >

@@ -7,8 +7,12 @@ import {
   parseChecklist,
   type TaskStatus,
   type TaskTipo,
-  type TaskVisibilidade,
 } from '@/lib/tasks'
+import {
+  isTaskCategoria,
+  tipoTarefaDaCategoria,
+  type TaskCategoria,
+} from '@/lib/tarefas/checklists'
 import {
   carregarParticipantes,
   notificarParticipantes,
@@ -239,6 +243,14 @@ export async function POST(req: Request) {
   const titulo = String(body.titulo || '').trim()
   if (!titulo) return Response.json({ error: 'titulo_obrigatorio' }, { status: 400 })
 
+  const categoria: TaskCategoria | null = isTaskCategoria(body.categoria)
+    ? body.categoria
+    : null
+  const beneficio =
+    body.beneficio != null && String(body.beneficio).trim()
+      ? String(body.beneficio).trim()
+      : null
+
   const podeAtribuir = perms.officeId ? usuarioPode(perms, 'create_assign_tasks') : false
   const officeId = perms.officeId || null
 
@@ -253,10 +265,19 @@ export async function POST(req: Request) {
   } else if (!podeAtribuir) {
     responsavelIds = [sessao.user.id]
   } else {
+    // Aceita membros do escritório e filiais (parent_office_id)
+    const { data: filiais } = await sessao.supabase
+      .from('offices')
+      .select('id')
+      .eq('parent_office_id', officeId)
+    const officeScope = [
+      officeId,
+      ...((filiais || []).map((f: { id: string }) => f.id) as string[]),
+    ]
     const { data: membros } = await sessao.supabase
       .from('office_members')
       .select('lawyer_id')
-      .eq('office_id', officeId)
+      .in('office_id', officeScope)
       .in('lawyer_id', responsavelIds)
     const ok = new Set((membros || []).map((m: { lawyer_id: string }) => m.lawyer_id))
     const faltando = responsavelIds.filter((id) => !ok.has(id))
@@ -264,7 +285,7 @@ export async function POST(req: Request) {
       const { data: laws } = await sessao.supabase
         .from('lawyers')
         .select('id')
-        .eq('office_id', officeId)
+        .in('office_id', officeScope)
         .in('id', faltando)
       for (const l of laws || []) ok.add((l as { id: string }).id)
     }
@@ -287,7 +308,10 @@ export async function POST(req: Request) {
 
   const status: TaskStatus = isTaskStatus(body.status) ? body.status : 'a_fazer'
   const prioridade = isTaskPrioridade(body.prioridade) ? body.prioridade : 'normal'
-  const tipoTarefa: TaskTipo = isTaskTipo(body.tipo_tarefa) ? body.tipo_tarefa : 'outro'
+  let tipoTarefa: TaskTipo = isTaskTipo(body.tipo_tarefa) ? body.tipo_tarefa : 'outro'
+  if (categoria) {
+    tipoTarefa = tipoTarefaDaCategoria(categoria)
+  }
   const tipoPeticao =
     tipoTarefa === 'peticao' && body.tipo_peticao
       ? String(body.tipo_peticao).trim() || null
@@ -305,9 +329,9 @@ export async function POST(req: Request) {
       ? String(body.prazo).slice(0, 10)
       : null
 
-  const ocultarCriador = body.ocultar_criador === true
-  const visibilidade: TaskVisibilidade =
-    body.visibilidade === 'responsavel' ? 'responsavel' : 'equipe'
+  // Tarefa sempre visível para a equipe (UI de privacidade removida).
+  const ocultarCriador = false
+  const visibilidade = 'equipe' as const
 
   const responsavelPrincipal = responsavelIds[0]
   const agora = new Date().toISOString()
@@ -326,6 +350,8 @@ export async function POST(req: Request) {
     checklist,
     ocultar_criador: ocultarCriador,
     visibilidade,
+    categoria,
+    beneficio,
   }
 
   if (status === 'em_andamento') {
@@ -344,11 +370,21 @@ export async function POST(req: Request) {
     .select('*')
     .maybeSingle()
 
-  if (error && (error.message?.includes('tipo_tarefa') || error.message?.includes('ocultar_criador') || error.message?.includes('visibilidade') || error.message?.includes('iniciada_em'))) {
+  if (
+    error &&
+    (error.message?.includes('tipo_tarefa') ||
+      error.message?.includes('ocultar_criador') ||
+      error.message?.includes('visibilidade') ||
+      error.message?.includes('iniciada_em') ||
+      error.message?.includes('categoria') ||
+      error.message?.includes('beneficio'))
+  ) {
     delete insert.tipo_tarefa
     delete insert.ocultar_criador
     delete insert.visibilidade
     delete insert.iniciada_em
+    delete insert.categoria
+    delete insert.beneficio
     const retry = await sessao.supabase.from('tasks').insert(insert).select('*').maybeSingle()
     data = retry.data
     error = retry.error

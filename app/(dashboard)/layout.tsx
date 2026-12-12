@@ -681,6 +681,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         [
           { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
           { href: '/institucional', icon: Building2, label: 'Institucional' },
+          { href: '/escritorio', icon: Building2, label: 'Escritório' },
           { href: '/documentos', icon: FileText, label: 'Documentos' },
           { href: '/clientes', icon: Users, label: 'Clientes' },
           { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
@@ -738,6 +739,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/institucional', label: 'Institucional', tour: 'institucional' },
       { href: '/ia', label: 'IA Geral', tour: 'ia-geral' },
       { href: '/agentes', label: 'Petição', tour: 'peticao' },
+      { href: '/escritorio', label: 'Escritório', tour: 'escritorio' },
       { href: '/clientes', label: 'Clientes', tour: 'clientes' },
       { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
     ],

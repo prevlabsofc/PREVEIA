@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
+  Building2,
   CreditCard,
   Headphones,
   LogOut,
@@ -178,19 +179,22 @@ export function UserAvatarMenu({
         </div>
       </div>
 
-      <div className="space-y-1 text-xs mb-3">
-        <div className="flex justify-between gap-2">
-          <span style={{ color: muted }}>Escritório</span>
-          <span className="truncate text-right" style={{ color: title }}>
-            {escritorioAtual}
-          </span>
-        </div>
-      </div>
-
       <div
         className="pt-2 mb-1 space-y-0.5"
         style={{ borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
       >
+        <Link
+          href="/escritorio"
+          onClick={close}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <Building2 size={14} />
+          <span className="truncate">
+            Escritório atual: {escritorioAtual} · Trocar
+          </span>
+        </Link>
         <Link
           href="/configuracoes?tab=pessoal"
           onClick={close}

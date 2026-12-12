@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown } from 'lucide-react'
-import { OfficeSelector } from '@/components/office/OfficeSelector'
 import { useEscapeKey } from '@/lib/use-escape-key'
 
 export type TopNavItem = {
@@ -21,10 +20,15 @@ type Props = {
   isLight: boolean
 }
 
+function isNavActive(pathname: string, href: string) {
+  if (href === '/escritorio') {
+    return pathname === '/escritorio' || pathname.startsWith('/escritorio/')
+  }
+  return pathname === href
+}
+
 /**
- * Menu do topo: primários na linha + seletor de Escritório após Petição.
- * Secundários sempre em "Mais ▾". Se a largura não couber, overflow dos
- * primários também cai em Mais.
+ * Menu do topo: primários na linha + "Mais ▾" para overflow e secundários.
  */
 export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
   const wrapRef = useRef<HTMLElement>(null)
@@ -58,17 +62,15 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
         return
       }
 
-      const officeEl = measure.querySelector<HTMLElement>('[data-measure-office]')
-      const officeW = officeEl ? officeEl.offsetWidth + 4 : 0
       const needMaisAlways = mais.length > 0
       const maisBtnWidth = 88
       const gap = 4
-      let used = officeW
+      let used = 0
       let count = 0
 
       for (let i = 0; i < kids.length; i++) {
         const w = kids[i]!.offsetWidth
-        const next = used + (count > 0 || officeW > 0 ? gap : 0) + w
+        const next = used + (count > 0 ? gap : 0) + w
         const remainingPrimary = kids.length - (i + 1)
         const needMais = needMaisAlways || remainingPrimary > 0
         const limit = needMais ? available - maisBtnWidth - gap : available
@@ -80,7 +82,7 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
         }
       }
 
-      if (count === 0 && kids.length > 0 && kids[0]!.offsetWidth + officeW <= available) {
+      if (count === 0 && kids.length > 0 && kids[0]!.offsetWidth <= available) {
         count = 1
       }
       setVisibleCount(Math.min(count, primary.length))
@@ -99,12 +101,6 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
   const visible = primary.slice(0, visibleCount)
   const overflowPrimary = primary.slice(visibleCount)
   const dropdownItems = [...overflowPrimary, ...mais]
-  const officeAfterHref = '/agentes'
-  const showOfficeInBar =
-    visible.some((i) => i.href === officeAfterHref) ||
-    overflowPrimary.some((i) => i.href === officeAfterHref) ||
-    // Petição filtrada por módulo: ainda mostra o seletor na barra
-    !primary.some((i) => i.href === officeAfterHref)
 
   return (
     <nav
@@ -129,40 +125,29 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
             {item.label}
           </span>
         ))}
-        <span data-measure-office className="inline-flex px-2.5 py-1.5 text-xs">
-          Escritório ▾
-        </span>
       </div>
 
       {visible.map((item) => {
-        const active = pathname === item.href
-        const afterPeticao = item.href === officeAfterHref
+        const active = isNavActive(pathname, item.href)
         return (
-          <span key={item.href} className="contents">
-            <Link
-              href={item.href}
-              data-tour={item.tour}
-              className={`marple-nav-item px-2.5 xl:px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 whitespace-nowrap flex-shrink-0 ${
-                active ? 'marple-nav-item--active' : ''
-              }`}
-              style={{
-                background: active
-                  ? 'linear-gradient(135deg, rgba(212,175,55,0.25), rgba(212,175,55,0.1))'
-                  : 'transparent',
-                color: active ? '#D4AF37' : '#999',
-              }}
-            >
-              {item.label}
-            </Link>
-            {afterPeticao ? <OfficeSelector isLight={isLight} compactBelow="xl" /> : null}
-          </span>
+          <Link
+            key={item.href}
+            href={item.href}
+            data-tour={item.tour}
+            className={`marple-nav-item px-2.5 xl:px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 whitespace-nowrap flex-shrink-0 ${
+              active ? 'marple-nav-item--active' : ''
+            }`}
+            style={{
+              background: active
+                ? 'linear-gradient(135deg, rgba(212,175,55,0.25), rgba(212,175,55,0.1))'
+                : 'transparent',
+              color: active ? '#D4AF37' : '#999',
+            }}
+          >
+            {item.label}
+          </Link>
         )
       })}
-
-      {/* Petição no overflow ou sem Petição no primary: seletor na linha */}
-      {showOfficeInBar && !visible.some((i) => i.href === officeAfterHref) && (
-        <OfficeSelector isLight={isLight} compactBelow="xl" />
-      )}
 
       {dropdownItems.length > 0 && (
         <div ref={maisRef} className="relative flex-shrink-0">
@@ -186,7 +171,7 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
               }}
             >
               {dropdownItems.map((item) => {
-                const active = pathname === item.href
+                const active = isNavActive(pathname, item.href)
                 return (
                   <Link
                     key={item.href}

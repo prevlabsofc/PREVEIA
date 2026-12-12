@@ -42,6 +42,12 @@ import {
   validarCpfCnpj,
   validarEmail,
 } from '@/lib/pagamentos/validacao'
+import {
+  FORM_ASTERISK_MUTED,
+  FORM_ERROR_BORDER,
+  FORM_ERROR_MSG,
+  useSubmitValidation,
+} from '@/lib/ui/form-validation'
 
 /** Tokens Marple (Hotmart orange → gold) */
 const GOLD = '#D9A21B'
@@ -166,21 +172,44 @@ function IconCardOutline({ size = 22 }: { size?: number }) {
   )
 }
 
-function FieldLabel({ children }: { children: ReactNode }) {
+function FieldLabel({
+  children,
+  required,
+  asteriskColor,
+}: {
+  children: ReactNode
+  required?: boolean
+  asteriskColor?: string
+}) {
   return (
     <label
       className="mb-1.5 block text-[12px] font-semibold leading-none"
       style={{ color: MUTED }}
     >
       {children}
+      {required ? (
+        <span style={{ color: asteriskColor || FORM_ASTERISK_MUTED }}> *</span>
+      ) : null}
     </label>
   )
 }
 
+function FieldError({ message }: { message?: string | null }) {
+  if (!message) return null
+  return (
+    <p className="mt-1.5 text-[11px]" style={{ color: '#EF4444' }}>
+      {message}
+    </p>
+  )
+}
+
 function TextField(
-  props: InputHTMLAttributes<HTMLInputElement> & { className?: string },
+  props: InputHTMLAttributes<HTMLInputElement> & {
+    className?: string
+    hasError?: boolean
+  },
 ) {
-  const { className = '', style, ...rest } = props
+  const { className = '', style, hasError, ...rest } = props
   return (
     <input
       {...rest}
@@ -189,7 +218,7 @@ function TextField(
         height: FIELD_H,
         borderRadius: 4,
         background: CARD,
-        border: `1px solid ${BORDER}`,
+        border: hasError ? FORM_ERROR_BORDER : `1px solid ${BORDER}`,
         color: TINTA,
         ['--ck-focus' as string]: GOLD,
         ...style,
@@ -426,6 +455,9 @@ function CheckoutInner() {
   const [cardExp, setCardExp] = useState('')
   const [cardCvv, setCardCvv] = useState('')
   const [parcelas, setParcelas] = useState(1)
+  const { submitted, fieldRefs, trySubmit, asteriskColor, focusField } =
+    useSubmitValidation()
+  const [cardAttempted, setCardAttempted] = useState(false)
 
   const [bumpPet, setBumpPet] = useState(false)
   const [bumpMsg, setBumpMsg] = useState(false)
@@ -536,11 +568,51 @@ function CheckoutInner() {
   const precoPacotes = pacotes.reduce((s, p) => s + p.precoBrl, 0)
   const total = precoPlano + precoPacotes
 
-  function validarDados(): string | null {
-    if (!nome.trim()) return 'Informe o nome completo'
-    if (!validarEmail(email)) return 'E-mail inválido'
-    if (!validarCpfCnpj(cpfCnpj)) return 'CPF/CNPJ inválido'
+  function msgCampoPessoal(
+    key: 'email' | 'nome' | 'cpfCnpj' | 'celular',
+  ): string | null {
+    if (!submitted) return null
+    if (key === 'email') {
+      if (!email.trim()) return FORM_ERROR_MSG
+      if (!validarEmail(email)) return 'E-mail inválido'
+      return null
+    }
+    if (key === 'nome') {
+      return !nome.trim() ? FORM_ERROR_MSG : null
+    }
+    if (key === 'cpfCnpj') {
+      if (!cpfCnpj.trim()) return FORM_ERROR_MSG
+      if (!validarCpfCnpj(cpfCnpj)) return 'CPF/CNPJ inválido'
+      return null
+    }
+    if (!celular.trim()) return FORM_ERROR_MSG
     if (soDigitos(celular).length < 10) return 'Celular inválido'
+    return null
+  }
+
+  function validarDados(): string | null {
+    if (
+      !trySubmit({
+        email,
+        nome,
+        cpfCnpj,
+        celular,
+      })
+    ) {
+      return 'missing'
+    }
+    if (!validarEmail(email)) {
+      focusField('email')
+      return 'E-mail inválido'
+    }
+    if (!validarCpfCnpj(cpfCnpj)) {
+      focusField('cpfCnpj')
+      return 'CPF/CNPJ inválido'
+    }
+    if (soDigitos(celular).length < 10) {
+      focusField('celular')
+      return 'Celular inválido'
+    }
     if (soPacote && pacotes.length === 0) return 'Selecione ao menos um pacote'
     if (!soPacote && !planoValido) return 'Plano inválido'
     return null
@@ -548,28 +620,28 @@ function CheckoutInner() {
 
   async function finalizarCartao() {
     const v = validarDados()
+    if (v === 'missing') {
+      setErro('')
+      return
+    }
     if (v) {
       setErro(v)
       return
     }
-    if (soDigitos(cardNumber).length < 13) {
-      setErro('Número do cartão inválido')
-      return
-    }
-    if (!cardName.trim()) {
-      setErro('Nome no cartão obrigatório')
-      return
-    }
-    const exp = soDigitos(cardExp)
-    if (exp.length !== 4) {
-      setErro('Validade inválida (MM/AA)')
-      return
-    }
-    if (soDigitos(cardCvv).length < 3) {
-      setErro('CVV inválido')
+    setCardAttempted(true)
+    if (
+      !trySubmit({
+        cardNumber: soDigitos(cardNumber).length >= 13 ? 'ok' : '',
+        cardName,
+        cardExp: soDigitos(cardExp).length === 4 ? 'ok' : '',
+        cardCvv: soDigitos(cardCvv).length >= 3 ? 'ok' : '',
+      })
+    ) {
+      setErro('')
       return
     }
 
+    const exp = soDigitos(cardExp)
     setLoading(true)
     setErro('')
     try {
@@ -620,6 +692,10 @@ function CheckoutInner() {
 
   async function gerarPixCheckout() {
     const v = validarDados()
+    if (v === 'missing') {
+      setErro('')
+      return
+    }
     if (v) {
       setErro(v)
       return
@@ -755,43 +831,59 @@ function CheckoutInner() {
           >
             <SectionTitle>Informações pessoais</SectionTitle>
             <div className="space-y-3">
-              <div>
-                <FieldLabel>E-mail</FieldLabel>
+              <div ref={(el) => { fieldRefs.current.email = el }}>
+                <FieldLabel required asteriskColor={asteriskColor(email)}>
+                  E-mail
+                </FieldLabel>
                 <TextField
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   type="email"
                   autoComplete="email"
+                  hasError={!!msgCampoPessoal('email')}
                 />
+                <FieldError message={msgCampoPessoal('email')} />
               </div>
-              <div>
-                <FieldLabel>Nome completo</FieldLabel>
+              <div ref={(el) => { fieldRefs.current.nome = el }}>
+                <FieldLabel required asteriskColor={asteriskColor(nome)}>
+                  Nome completo
+                </FieldLabel>
                 <TextField
                   value={nome}
                   onChange={(e) => setNome(e.target.value)}
                   autoComplete="name"
+                  hasError={!!msgCampoPessoal('nome')}
                 />
+                <FieldError message={msgCampoPessoal('nome')} />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <FieldLabel>CPF / CNPJ</FieldLabel>
+                <div ref={(el) => { fieldRefs.current.cpfCnpj = el }}>
+                  <FieldLabel required asteriskColor={asteriskColor(cpfCnpj)}>
+                    CPF / CNPJ
+                  </FieldLabel>
                   <TextField
                     value={cpfCnpj}
                     onChange={(e) =>
                       setCpfCnpj(mascararCpfCnpj(e.target.value))
                     }
                     inputMode="numeric"
+                    hasError={!!msgCampoPessoal('cpfCnpj')}
                   />
+                  <FieldError message={msgCampoPessoal('cpfCnpj')} />
                 </div>
-                <div>
-                  <FieldLabel>Celular</FieldLabel>
+                <div ref={(el) => { fieldRefs.current.celular = el }}>
+                  <FieldLabel required asteriskColor={asteriskColor(celular)}>
+                    Celular
+                  </FieldLabel>
                   <TextField
                     value={celular}
                     onChange={(e) =>
                       setCelular(mascararCelular(e.target.value))
                     }
                     inputMode="tel"
+                    hasError={!!msgCampoPessoal('celular')}
                   />
+                  <FieldError message={msgCampoPessoal('celular')} />
                 </div>
               </div>
             </div>
@@ -888,8 +980,17 @@ function CheckoutInner() {
 
             {aba === 'cartao' ? (
               <div className="space-y-3">
-                <div>
-                  <FieldLabel>Número do cartão</FieldLabel>
+                <div ref={(el) => { fieldRefs.current.cardNumber = el }}>
+                  <FieldLabel
+                    required
+                    asteriskColor={
+                      cardAttempted && soDigitos(cardNumber).length < 13
+                        ? '#EF4444'
+                        : FORM_ASTERISK_MUTED
+                    }
+                  >
+                    Número do cartão
+                  </FieldLabel>
                   <div className="relative">
                     <TextField
                       value={cardNumber}
@@ -900,6 +1001,7 @@ function CheckoutInner() {
                       autoComplete="cc-number"
                       placeholder="0000 0000 0000 0000"
                       className="pr-28"
+                      hasError={cardAttempted && soDigitos(cardNumber).length < 13}
                     />
                     <span className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-1">
                       <IconVisa h={12} />
@@ -907,9 +1009,25 @@ function CheckoutInner() {
                       <IconElo h={12} />
                     </span>
                   </div>
+                  <FieldError
+                    message={
+                      cardAttempted && soDigitos(cardNumber).length < 13
+                        ? FORM_ERROR_MSG
+                        : null
+                    }
+                  />
                 </div>
-                <div>
-                  <FieldLabel>Nome impresso no cartão</FieldLabel>
+                <div ref={(el) => { fieldRefs.current.cardName = el }}>
+                  <FieldLabel
+                    required
+                    asteriskColor={
+                      cardAttempted && !cardName.trim()
+                        ? '#EF4444'
+                        : FORM_ASTERISK_MUTED
+                    }
+                  >
+                    Nome impresso no cartão
+                  </FieldLabel>
                   <TextField
                     value={cardName}
                     onChange={(e) =>
@@ -917,11 +1035,26 @@ function CheckoutInner() {
                     }
                     autoComplete="cc-name"
                     placeholder="Como está no cartão"
+                    hasError={cardAttempted && !cardName.trim()}
+                  />
+                  <FieldError
+                    message={
+                      cardAttempted && !cardName.trim() ? FORM_ERROR_MSG : null
+                    }
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <FieldLabel>Validade</FieldLabel>
+                  <div ref={(el) => { fieldRefs.current.cardExp = el }}>
+                    <FieldLabel
+                      required
+                      asteriskColor={
+                        cardAttempted && soDigitos(cardExp).length !== 4
+                          ? '#EF4444'
+                          : FORM_ASTERISK_MUTED
+                      }
+                    >
+                      Validade
+                    </FieldLabel>
                     <TextField
                       value={cardExp}
                       onChange={(e) =>
@@ -930,10 +1063,27 @@ function CheckoutInner() {
                       placeholder="MM/AA"
                       inputMode="numeric"
                       autoComplete="cc-exp"
+                      hasError={cardAttempted && soDigitos(cardExp).length !== 4}
+                    />
+                    <FieldError
+                      message={
+                        cardAttempted && soDigitos(cardExp).length !== 4
+                          ? FORM_ERROR_MSG
+                          : null
+                      }
                     />
                   </div>
-                  <div>
-                    <FieldLabel>CVV</FieldLabel>
+                  <div ref={(el) => { fieldRefs.current.cardCvv = el }}>
+                    <FieldLabel
+                      required
+                      asteriskColor={
+                        cardAttempted && soDigitos(cardCvv).length < 3
+                          ? '#EF4444'
+                          : FORM_ASTERISK_MUTED
+                      }
+                    >
+                      CVV
+                    </FieldLabel>
                     <TextField
                       value={cardCvv}
                       onChange={(e) =>
@@ -942,6 +1092,14 @@ function CheckoutInner() {
                       inputMode="numeric"
                       autoComplete="cc-csc"
                       placeholder="000"
+                      hasError={cardAttempted && soDigitos(cardCvv).length < 3}
+                    />
+                    <FieldError
+                      message={
+                        cardAttempted && soDigitos(cardCvv).length < 3
+                          ? FORM_ERROR_MSG
+                          : null
+                      }
                     />
                   </div>
                 </div>
