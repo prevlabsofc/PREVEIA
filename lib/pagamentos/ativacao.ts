@@ -184,6 +184,31 @@ export async function registrarPagamentoEAtivar(opts: {
       precoCentavos: Math.round(p.precoBrl * 100),
       paymentRef: ref,
     })
+
+    try {
+      const { trackServerEvent } = await import('@/lib/analytics/server')
+      trackServerEvent(opts.meta.lawyerId, 'pacote_comprado', {
+        pacote_id: p.pacoteId,
+        quantidade: p.quantidade,
+      })
+    } catch {
+      /* analytics opcional */
+    }
+  }
+
+  if (
+    (opts.meta.tipo === 'assinatura' ||
+      opts.meta.tipo === 'assinatura_com_pacotes') &&
+    opts.meta.plano
+  ) {
+    try {
+      const { trackServerEvent } = await import('@/lib/analytics/server')
+      trackServerEvent(opts.meta.lawyerId, 'upgrade', {
+        plano: normalizarPlano(opts.meta.plano),
+      })
+    } catch {
+      /* analytics opcional */
+    }
   }
 
   return { ok: true }

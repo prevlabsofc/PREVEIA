@@ -1408,7 +1408,10 @@ export function corpoCotaEsgotada(resultado: CotaErro): CotaErroBody {
   }
 }
 
-export function respostaCotaEsgotada(resultado: CotaErro): Response {
+export function respostaCotaEsgotada(
+  resultado: CotaErro,
+  distinctId?: string | null,
+): Response {
   const body = corpoCotaEsgotada(resultado)
   const status =
     resultado.codigo === 'trial_expirado' ||
@@ -1422,6 +1425,16 @@ export function respostaCotaEsgotada(resultado: CotaErro): Response {
             resultado.codigo === 'config_ausente'
           ? 503
           : 400
+  try {
+    void import('@/lib/analytics/server').then(({ trackServerEvent }) => {
+      trackServerEvent(distinctId || 'anonymous', 'limite_atingido', {
+        tipo: resultado.tipo,
+        codigo: resultado.codigo,
+      })
+    })
+  } catch {
+    /* analytics opcional */
+  }
   return Response.json(body, { status })
 }
 

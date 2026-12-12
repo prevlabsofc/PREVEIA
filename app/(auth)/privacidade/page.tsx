@@ -175,6 +175,10 @@ export default function PrivacidadePage() {
               Utilizamos apenas cookies e armazenamento local estritamente necessários ao funcionamento (sessão,
               preferências de interface). Não usamos cookies de publicidade de terceiros.
             </p>
+            <p className="mt-3">
+              Usamos ferramentas de monitoramento de erros e analytics de uso (Sentry e PostHog), configuradas para
+              não coletar dados pessoais de clientes.
+            </p>
           </section>
 
         </div>

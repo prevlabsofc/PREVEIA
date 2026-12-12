@@ -36,6 +36,14 @@
     {
       "path": "/api/cron/cobranca-pix",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/intimacoes",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/alerta-custo-ia",
+      "schedule": "0 14 * * *"
     }
   ]
 }

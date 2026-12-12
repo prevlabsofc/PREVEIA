@@ -9,6 +9,13 @@ const TOAST_ID = 'marple-toast-sistema'
 export function showToast(msg: string, tipo: ToastTipo = 'aviso'): void {
   if (typeof document === 'undefined') return
   const texto = String(msg || '').trim() || 'Algo deu errado.'
+  if (tipo === 'erro') {
+    void import('@/lib/analytics/client')
+      .then(({ trackEvent }) => {
+        trackEvent('erro_exibido', { fonte: 'toast' })
+      })
+      .catch(() => {})
+  }
   const existing = document.getElementById(TOAST_ID)
   if (existing) existing.remove()
 

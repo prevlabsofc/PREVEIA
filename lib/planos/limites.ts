@@ -74,6 +74,11 @@ export type LimitesPlano = {
   suporteDedicado: boolean
   /** Onboarding assistido (Enterprise). */
   onboardingAssistido: boolean
+  /**
+   * Conversas WhatsApp Cloud API por mês (Meta cobra por conversa).
+   * 0 = desabilitado no plano. Override por offices.whatsapp_limite_mensal.
+   */
+  whatsappConversasMes: number
 }
 
 const MB = 1024 * 1024
@@ -150,6 +155,7 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     suportePrioritario: false,
     suporteDedicado: false,
     onboardingAssistido: false,
+    whatsappConversasMes: 20,
   },
   starter: {
     nome: 'Autônomo',
@@ -168,6 +174,7 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     suportePrioritario: false,
     suporteDedicado: false,
     onboardingAssistido: false,
+    whatsappConversasMes: 50,
   },
   plus: {
     nome: 'Pequeno',
@@ -186,6 +193,7 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     suportePrioritario: false,
     suporteDedicado: false,
     onboardingAssistido: false,
+    whatsappConversasMes: 150,
   },
   premium: {
     nome: 'Médio',
@@ -204,6 +212,7 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     suportePrioritario: true,
     suporteDedicado: false,
     onboardingAssistido: false,
+    whatsappConversasMes: 400,
   },
   enterprise: {
     nome: 'Enterprise',
@@ -222,6 +231,7 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     suportePrioritario: true,
     suporteDedicado: true,
     onboardingAssistido: true,
+    whatsappConversasMes: 2000,
   },
 }
 

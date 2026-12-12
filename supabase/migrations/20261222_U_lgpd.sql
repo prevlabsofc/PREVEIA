@@ -80,9 +80,10 @@ create trigger clients_caso_encerrado
   for each row
   execute function public.trg_clients_caso_encerrado();
 
--- Backfill: arquivados sem data → updated_at ou created_at
+-- Backfill: arquivados sem data → created_at
+-- (clients não tem updated_at em produção)
 update public.clients
-   set caso_encerrado_em = coalesce(updated_at, created_at, now())
+   set caso_encerrado_em = coalesce(created_at, now())
  where lower(coalesce(status, '')) = 'archived'
    and caso_encerrado_em is null;
 

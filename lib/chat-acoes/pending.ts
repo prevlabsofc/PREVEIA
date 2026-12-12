@@ -125,11 +125,14 @@ export async function cancelarAcaoPendente(
   supabase: SupabaseClient,
   token: string,
   userId: string,
-): Promise<{ ok: true } | { ok: false; mensagem: string }> {
+): Promise<
+  | { ok: true; acao: string }
+  | { ok: false; mensagem: string }
+> {
   const row = await obterAcaoPendente(supabase, token, userId)
   if (!row) return { ok: false, mensagem: 'Ação pendente não encontrada.' }
   if (row.used_at) return { ok: false, mensagem: 'Esta ação já foi confirmada.' }
-  if (row.cancelled_at) return { ok: true }
+  if (row.cancelled_at) return { ok: true, acao: row.acao }
 
   const { error } = await supabase
     .from('chat_acoes_pendentes')
@@ -137,7 +140,7 @@ export async function cancelarAcaoPendente(
     .eq('id', row.id)
 
   if (error) return { ok: false, mensagem: error.message }
-  return { ok: true }
+  return { ok: true, acao: row.acao }
 }
 
 export function pendenteValida(row: AcaoPendenteRow): {

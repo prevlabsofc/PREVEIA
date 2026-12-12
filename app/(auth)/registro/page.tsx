@@ -24,6 +24,7 @@ import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
 import { TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
 import type { TablesInsert } from '@/lib/supabase/database.types'
+import { trackEvent } from '@/lib/analytics/client'
 
 type ConviteStatus = 'nenhum' | 'verificando' | 'valido' | 'invalido'
 type ConviteMotivo = 'invalido' | 'usado' | 'revogado' | 'expirado' | null
@@ -249,6 +250,11 @@ export default function RegistroPage() {
           escritorio,
         }),
       }).catch(() => {})
+
+      trackEvent('cadastro', { com_convite: temConvite })
+      if (temConvite) {
+        trackEvent('convite_aceito', { via: 'registro' })
+      }
 
       // Dono: etapa "Como você atua?". Convidado já faz parte de um escritório.
       router.push(temConvite ? '/ia' : '/onboarding')

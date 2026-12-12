@@ -20,6 +20,7 @@ import {
   Pilcrow,
   Sparkles,
 } from 'lucide-react'
+import { VoiceDictationButton } from '@/components/ui/VoiceDictationButton'
 import {
   labelMarcador,
   marcadorVisivelNoEditor,
@@ -367,6 +368,34 @@ export function PeticaoRichEditor({
           >
             <Pilcrow size={14} />
           </button>
+          <VoiceDictationButton
+            isLight={isLight}
+            size={14}
+            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/5"
+            title="Ditado por voz (pt-BR)"
+            onTexto={(texto) => {
+              const idx = indiceTextoAtivo()
+              if (idx < 0) {
+                onChange(value ? `${value} ${texto}` : texto)
+                return
+              }
+              const el = textoRefs.current.get(idx)
+              const seg = localSegs[idx]
+              if (!el || !seg || seg.tipo !== 'texto') {
+                onChange(value ? `${value} ${texto}` : texto)
+                return
+              }
+              const start = el.selectionStart ?? seg.texto.length
+              const end = el.selectionEnd ?? start
+              const before = seg.texto.slice(0, start)
+              const after = seg.texto.slice(end)
+              const espaco =
+                before && !/\s$/.test(before) && texto ? ' ' : ''
+              const next = [...localSegs]
+              next[idx] = { ...seg, texto: `${before}${espaco}${texto}${after}` }
+              emitir(next)
+            }}
+          />
           <button
             type="button"
             title="Lista com marcadores"

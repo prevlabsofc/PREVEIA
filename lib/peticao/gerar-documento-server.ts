@@ -1247,6 +1247,26 @@ ${JSON.stringify(formComSexo ?? {})}`
             }
           }
 
+          try {
+            const { trackServerEvent } = await import('@/lib/analytics/server')
+            const tempoMs =
+              typeof timings.wall_ms === 'number' ? timings.wall_ms : undefined
+            if (ehContratoDocumento(agentType)) {
+              trackServerEvent(userId, 'contrato_gerado', {
+                origem: 'api',
+                modo: geracaoModo,
+              })
+            } else if (!ehProcuracaoDocumento(agentType)) {
+              trackServerEvent(userId, 'peticao_gerada', {
+                modo: geracaoModo,
+                tempo_ms: tempoMs,
+                agent_type: agentType,
+              })
+            }
+          } catch {
+            /* analytics opcional */
+          }
+
           emit({
             type: 'done',
             timings,
@@ -1257,6 +1277,8 @@ ${JSON.stringify(formComSexo ?? {})}`
           })
         } catch (err) {
           console.error('ERRO GERAR-DOCUMENTO (stream):', err)
+          const { captureException } = await import('@/lib/monitoring/sentry')
+          captureException(err, { tags: { rota: 'gerar_documento_stream' } })
           const msg =
             err instanceof Error && err.message === ERRO_GERACAO_INTERROMPIDA
               ? ERRO_GERACAO_INTERROMPIDA
@@ -1281,6 +1303,8 @@ ${JSON.stringify(formComSexo ?? {})}`
   } catch (err) {
     console.error('ERRO GERAR-DOCUMENTO:', err)
     console.timeEnd('[GERAR_DOCUMENTO] request_total')
+    const { captureException } = await import('@/lib/monitoring/sentry')
+    captureException(err, { tags: { rota: 'gerar_documento' } })
     return Response.json({ error: String(err) }, { status: 500 })
   }
 }

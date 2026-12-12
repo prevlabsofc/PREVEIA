@@ -193,8 +193,11 @@ export async function POST(req: Request) {
           { status: 503 },
         )
       }
-      return respostaCotaEsgotada(err)
+      return respostaCotaEsgotada(err, userId)
     }
+
+    const { trackServerEvent } = await import('@/lib/analytics/server')
+    trackServerEvent(userId, 'chat_mensagem', { ok: true })
 
     const body = await req.json()
     const rawMessages = Array.isArray(body.messages) ? body.messages : []
@@ -497,6 +500,8 @@ export async function POST(req: Request) {
     })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : 'Erro'
+    const { captureException } = await import('@/lib/monitoring/sentry')
+    captureException(e, { tags: { rota: 'ia_consultora' } })
     return Response.json({ error: msg }, { status: 500 })
   }
 }

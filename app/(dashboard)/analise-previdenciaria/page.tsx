@@ -7,6 +7,8 @@ import { GlassCard } from '@/components/GlassCard'
 import { ParecerAccordion } from '@/components/ParecerAccordion'
 import { ScrollFade } from '@/components/ScrollFade'
 import { ConsultaProcessoDatajud } from '@/components/ConsultaProcessoDatajud'
+import { CnisUploadRevisao } from '@/components/cnis/CnisUploadRevisao'
+import type { VinculoCnis } from '@/lib/calculos-previdenciarios'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -160,6 +162,8 @@ export default function AnalisePrevidenciariaPage() {
   const [autoPreenchido, setAutoPreenchido] = useState(false)
   const [numeroProcessoSugerido, setNumeroProcessoSugerido] = useState('')
   const [form, setForm] = useState(FORM_VAZIO)
+  const [vinculosCnis, setVinculosCnis] = useState<VinculoCnis[] | null>(null)
+  const [cnisAplicadoLabel, setCnisAplicadoLabel] = useState('')
 
   // O atributo `disabled` só bloqueia cliques depois do próximo render; o ref
   // barra o segundo clique imediato antes de qualquer requisição sair.
@@ -363,6 +367,7 @@ Nota: Esta análise é baseada em legislação pública. Para verificação de a
           zona: clienteSelecionado?.zone === 'rural' ? 'rural' : clienteSelecionado ? 'urbana' : null,
           profissao: clienteSelecionado?.profession || null,
           peticoesAnteriores: historicoPeticoes.length,
+          vinculos: vinculosCnis,
         }),
         signal: controller.signal,
       })
@@ -489,6 +494,22 @@ Nota: Esta análise é baseada em legislação pública. Para verificação de a
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>Observações</label>
                 <textarea value={form.observacoes} onChange={e => set('observacoes', e.target.value)} placeholder="Informações adicionais relevantes para a análise..." className={inputCls} style={{ height: 70, resize: 'none', paddingTop: 10 }} spellCheck={true} />
               </div>
+
+              <CnisUploadRevisao
+                clientId={clienteSelecionado?.id || null}
+                der={form.dataRequerimento || null}
+                isLight={isLight}
+                onAplicar={({ vinculos, tempoTexto }) => {
+                  setVinculosCnis(vinculos)
+                  set('tempoContribuicao', tempoTexto)
+                  setCnisAplicadoLabel(
+                    `${vinculos.length} vínculo(s) do CNIS aplicados — revise e gere a análise.`,
+                  )
+                }}
+              />
+              {cnisAplicadoLabel && (
+                <p className="text-[11px]" style={{ color: '#D4AF37' }}>{cnisAplicadoLabel}</p>
+              )}
 
               {isEmptyAnalise && (
                 <div className="pt-1">

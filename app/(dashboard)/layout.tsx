@@ -59,6 +59,7 @@ import { TourProvider } from '@/components/tutorial/TourProvider'
 import { OfficeProvider, useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import { CadastroIncompletoProvider, useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { QueryProvider } from '@/components/providers/QueryProvider'
+import { AnalyticsIdentity } from '@/components/providers/AnalyticsIdentity'
 import { TopNavLinks } from '@/components/layout/TopNavLinks'
 import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
@@ -68,6 +69,7 @@ import { VersionUpdateNotice } from '@/components/VersionUpdateNotice'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import { TrialExpiradoBanner } from '@/components/planos/TrialExpiradoBanner'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
+import { FeedbackProvider } from '@/components/feedback/FeedbackProvider'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
 import {
   buildCadastroNotice,
@@ -121,7 +123,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <ProfileProvider>
           <OfficeProvider>
             <CadastroIncompletoProvider>
-              <DashboardLayoutInner>{children}</DashboardLayoutInner>
+              <FeedbackProvider>
+                <AnalyticsIdentity />
+                <DashboardLayoutInner>{children}</DashboardLayoutInner>
+              </FeedbackProvider>
             </CadastroIncompletoProvider>
           </OfficeProvider>
         </ProfileProvider>

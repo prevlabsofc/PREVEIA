@@ -446,6 +446,16 @@ export async function gerarContratoChat(
     )
   }
 
+  try {
+    const { trackServerEvent } = await import('@/lib/analytics/server')
+    trackServerEvent(opts.userId, 'contrato_gerado', {
+      origem: 'chat',
+      modo: querIa ? 'ia_personalizada' : 'modelo',
+    })
+  } catch {
+    /* analytics opcional */
+  }
+
   return {
     ok: true,
     documentId: doc.id,

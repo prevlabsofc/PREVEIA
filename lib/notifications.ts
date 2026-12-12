@@ -38,6 +38,11 @@ export const NOTIFICATION_TYPES = [
   'error',
   'cota',
   'aprovacao_cliente',
+  'intimacao_nova',
+  'intimacao_lembrete',
+  'portal_documento',
+  'whatsapp_inbound',
+  'whatsapp_limite',
 ] as const
 
 export type NotifTipoCanonico = (typeof NOTIFICATION_TYPES)[number]
@@ -65,6 +70,11 @@ export const NOTIF_TIPO = {
   error: 'error',
   cota: 'cota',
   aprovacaoCliente: 'aprovacao_cliente',
+  intimacaoNova: 'intimacao_nova',
+  intimacaoLembrete: 'intimacao_lembrete',
+  portalDocumento: 'portal_documento',
+  whatsappInbound: 'whatsapp_inbound',
+  whatsappLimite: 'whatsapp_limite',
 } as const satisfies Record<string, NotifTipoCanonico>
 
 export function normalizarNotifTipo(tipo?: string | null): NotifTipoCanonico {
@@ -135,7 +145,9 @@ export function categoriaDeTipo(tipo?: string | null): NotifCategoria {
   if (
     tipo === 'prazo_tarefa' ||
     tipo.startsWith('task_') ||
-    tipo === 'task'
+    tipo === 'task' ||
+    tipo === 'intimacao_nova' ||
+    tipo === 'intimacao_lembrete'
   ) {
     return 'tarefas'
   }

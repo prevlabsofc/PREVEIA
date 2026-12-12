@@ -76,6 +76,10 @@ export type Database = {
         termos_versao: string | null
         termos_aceito_em: string | null
         termos_aceito_ip: string | null
+        /** PROMPT Y — NPS */
+        nps_ultimo_em: string | null
+        nps_dispensado_em: string | null
+        nps_apos_3_peticoes: boolean | null
       }
       Insert: {
         id?: string
@@ -129,6 +133,9 @@ export type Database = {
         termos_versao?: string | null
         termos_aceito_em?: string | null
         termos_aceito_ip?: string | null
+        nps_ultimo_em?: string | null
+        nps_dispensado_em?: string | null
+        nps_apos_3_peticoes?: boolean | null
       }
       Update: {
         id?: string
@@ -182,6 +189,9 @@ export type Database = {
         termos_versao?: string | null
         termos_aceito_em?: string | null
         termos_aceito_ip?: string | null
+        nps_ultimo_em?: string | null
+        nps_dispensado_em?: string | null
+        nps_apos_3_peticoes?: boolean | null
       }
       Relationships: []
     }
@@ -217,6 +227,8 @@ export type Database = {
         lawyer_snapshot: Json | null
         created_at: string | null
         updated_at: string | null
+        /** PROMPT Y — documento fictício de exemplo */
+        is_exemplo: boolean | null
       }
       Insert: {
         id?: string
@@ -247,6 +259,7 @@ export type Database = {
         lawyer_snapshot?: Json | null
         created_at?: string | null
         updated_at?: string | null
+        is_exemplo?: boolean | null
       }
       Update: {
         id?: string
@@ -277,6 +290,7 @@ export type Database = {
         lawyer_snapshot?: Json | null
         created_at?: string | null
         updated_at?: string | null
+        is_exemplo?: boolean | null
       }
       Relationships: []
     }
@@ -448,6 +462,11 @@ export type Database = {
         updated_at: string | null
         /** Base da retenção de anexos (migration 20261222_U) */
         caso_encerrado_em: string | null
+        /** PROMPT Y — cliente fictício de exemplo */
+        is_exemplo: boolean | null
+        /** Opt-in WhatsApp (migration 20261227_Z3) */
+        whatsapp_opt_in_em: string | null
+        whatsapp_opt_out_em: string | null
       }
       Insert: {
         id?: string
@@ -477,6 +496,9 @@ export type Database = {
         created_at?: string | null
         updated_at?: string | null
         caso_encerrado_em?: string | null
+        is_exemplo?: boolean | null
+        whatsapp_opt_in_em?: string | null
+        whatsapp_opt_out_em?: string | null
       }
       Update: {
         id?: string
@@ -506,6 +528,9 @@ export type Database = {
         created_at?: string | null
         updated_at?: string | null
         caso_encerrado_em?: string | null
+        is_exemplo?: boolean | null
+        whatsapp_opt_in_em?: string | null
+        whatsapp_opt_out_em?: string | null
       }
       Relationships: []
     }
@@ -535,6 +560,10 @@ export type Database = {
         peticao_modo: string | null
         /** Meses após encerramento do caso (migration 20261222_U); padrão 12 */
         retencao_anexos_meses: number | null
+        /** zapsign | clicksign — Prompt Z5; null = não aprovado */
+        assinatura_provedor: string | null
+        /** Override limite conversas WhatsApp/mês (migration 20261227_Z3) */
+        whatsapp_limite_mensal: number | null
       }
       Insert: {
         id?: string
@@ -559,6 +588,8 @@ export type Database = {
         is_active?: boolean | null
         peticao_modo?: string | null
         retencao_anexos_meses?: number | null
+        assinatura_provedor?: string | null
+        whatsapp_limite_mensal?: number | null
       }
       Update: {
         id?: string
@@ -583,6 +614,8 @@ export type Database = {
         is_active?: boolean | null
         peticao_modo?: string | null
         retencao_anexos_meses?: number | null
+        assinatura_provedor?: string | null
+        whatsapp_limite_mensal?: number | null
       }
       Relationships: []
     }
@@ -1497,6 +1530,255 @@ export type Database = {
       Update: { [key: string]: any }
       Relationships: []
     }
+      portal_cliente_links: {
+      Row: {
+        id: string
+        client_id: string
+        office_id: string | null
+        token_hash: string
+        status: string
+        expires_at: string
+        created_by: string | null
+        created_at: string
+        revoked_at: string | null
+        identity_confirmed_at: string | null
+        identity_method: string | null
+        lgpd_aceito_em: string | null
+        lgpd_aceito_ip: string | null
+        lgpd_versao: string | null
+        snapshot: Record<string, unknown>
+      }
+      Insert: {
+        id?: string
+        client_id: string
+        office_id?: string | null
+        token_hash: string
+        status?: string
+        expires_at: string
+        created_by?: string | null
+        created_at?: string
+        revoked_at?: string | null
+        identity_confirmed_at?: string | null
+        identity_method?: string | null
+        lgpd_aceito_em?: string | null
+        lgpd_aceito_ip?: string | null
+        lgpd_versao?: string | null
+        snapshot?: Record<string, unknown>
+      }
+      Update: {
+        id?: string
+        client_id?: string
+        office_id?: string | null
+        token_hash?: string
+        status?: string
+        expires_at?: string
+        created_by?: string | null
+        created_at?: string
+        revoked_at?: string | null
+        identity_confirmed_at?: string | null
+        identity_method?: string | null
+        lgpd_aceito_em?: string | null
+        lgpd_aceito_ip?: string | null
+        lgpd_versao?: string | null
+        snapshot?: Record<string, unknown>
+      }
+      Relationships: []
+    }
+      portal_cliente_acessos: {
+      Row: {
+        id: string
+        link_id: string
+        client_id: string
+        office_id: string | null
+        acao: string
+        ip: string | null
+        user_agent: string | null
+        meta: Record<string, unknown>
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        link_id: string
+        client_id: string
+        office_id?: string | null
+        acao?: string
+        ip?: string | null
+        user_agent?: string | null
+        meta?: Record<string, unknown>
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        link_id?: string
+        client_id?: string
+        office_id?: string | null
+        acao?: string
+        ip?: string | null
+        user_agent?: string | null
+        meta?: Record<string, unknown>
+        created_at?: string
+      }
+      Relationships: []
+    }
+      portal_checklist_itens: {
+      Row: {
+        id: string
+        client_id: string
+        office_id: string | null
+        titulo: string
+        descricao: string | null
+        ordem: number
+        obrigatorio: boolean
+        status: string
+        created_by: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        client_id: string
+        office_id?: string | null
+        titulo: string
+        descricao?: string | null
+        ordem?: number
+        obrigatorio?: boolean
+        status?: string
+        created_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        client_id?: string
+        office_id?: string | null
+        titulo?: string
+        descricao?: string | null
+        ordem?: number
+        obrigatorio?: boolean
+        status?: string
+        created_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+      portal_uploads: {
+      Row: {
+        id: string
+        client_id: string
+        office_id: string | null
+        link_id: string | null
+        checklist_item_id: string | null
+        armazenamento_arquivo_id: string | null
+        document_id: string | null
+        bucket: string
+        path: string
+        nome: string
+        mime: string | null
+        size_bytes: number
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        client_id: string
+        office_id?: string | null
+        link_id?: string | null
+        checklist_item_id?: string | null
+        armazenamento_arquivo_id?: string | null
+        document_id?: string | null
+        bucket?: string
+        path: string
+        nome: string
+        mime?: string | null
+        size_bytes?: number
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        client_id?: string
+        office_id?: string | null
+        link_id?: string | null
+        checklist_item_id?: string | null
+        armazenamento_arquivo_id?: string | null
+        document_id?: string | null
+        bucket?: string
+        path?: string
+        nome?: string
+        mime?: string | null
+        size_bytes?: number
+        created_at?: string
+      }
+      Relationships: []
+    }
+      portal_etapas: {
+      Row: {
+        id: string
+        client_id: string
+        office_id: string | null
+        chave: string
+        titulo: string
+        ordem: number
+        status: string
+        updated_by: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        client_id: string
+        office_id?: string | null
+        chave: string
+        titulo: string
+        ordem?: number
+        status?: string
+        updated_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        client_id?: string
+        office_id?: string | null
+        chave?: string
+        titulo?: string
+        ordem?: number
+        status?: string
+        updated_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+      portal_recados: {
+      Row: {
+        id: string
+        client_id: string
+        office_id: string | null
+        texto: string
+        created_by: string | null
+        created_at: string
+        lido_em: string | null
+      }
+      Insert: {
+        id?: string
+        client_id: string
+        office_id?: string | null
+        texto: string
+        created_by?: string | null
+        created_at?: string
+        lido_em?: string | null
+      }
+      Update: {
+        id?: string
+        client_id?: string
+        office_id?: string | null
+        texto?: string
+        created_by?: string | null
+        created_at?: string
+        lido_em?: string | null
+      }
+      Relationships: []
+    }
       artigos: {
       Row: { [key: string]: any }
       Insert: { [key: string]: any }
@@ -1836,6 +2118,144 @@ export type Database = {
         office_id?: string | null
         avisado_em?: string
         exclusao_prevista_em?: string
+      }
+      Relationships: []
+    }
+      cnis_extracoes: {
+      Row: {
+        id: string
+        office_id: string
+        client_id: string | null
+        lawyer_id: string
+        document_id: string | null
+        storage_path: string | null
+        nome_arquivo: string | null
+        nit: string | null
+        cpf_segurado: string | null
+        nome_segurado: string | null
+        vinculos: Json
+        remuneracoes: Json
+        indicadores: Json
+        calculos_resumo: Json
+        texto_bruto_chars: number | null
+        usou_haiku: boolean
+        status: string
+        revisado_em: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        office_id: string
+        client_id?: string | null
+        lawyer_id: string
+        document_id?: string | null
+        storage_path?: string | null
+        nome_arquivo?: string | null
+        nit?: string | null
+        cpf_segurado?: string | null
+        nome_segurado?: string | null
+        vinculos?: Json
+        remuneracoes?: Json
+        indicadores?: Json
+        calculos_resumo?: Json
+        texto_bruto_chars?: number | null
+        usou_haiku?: boolean
+        status?: string
+        revisado_em?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        office_id?: string
+        client_id?: string | null
+        lawyer_id?: string
+        document_id?: string | null
+        storage_path?: string | null
+        nome_arquivo?: string | null
+        nit?: string | null
+        cpf_segurado?: string | null
+        nome_segurado?: string | null
+        vinculos?: Json
+        remuneracoes?: Json
+        indicadores?: Json
+        calculos_resumo?: Json
+        texto_bruto_chars?: number | null
+        usou_haiku?: boolean
+        status?: string
+        revisado_em?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+      assinaturas_digitais: {
+      Row: {
+        id: string
+        office_id: string
+        client_id: string | null
+        lawyer_id: string
+        document_id: string | null
+        tipo_documento: string
+        titulo: string | null
+        provedor: string
+        status: string
+        external_doc_id: string | null
+        external_envelope_id: string | null
+        signers: Json
+        webhook_events: Json
+        signed_pdf_path: string | null
+        signed_pdf_url: string | null
+        erro_mensagem: string | null
+        enviado_em: string | null
+        assinado_em: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        office_id: string
+        client_id?: string | null
+        lawyer_id: string
+        document_id?: string | null
+        tipo_documento?: string
+        titulo?: string | null
+        provedor?: string
+        status?: string
+        external_doc_id?: string | null
+        external_envelope_id?: string | null
+        signers?: Json
+        webhook_events?: Json
+        signed_pdf_path?: string | null
+        signed_pdf_url?: string | null
+        erro_mensagem?: string | null
+        enviado_em?: string | null
+        assinado_em?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        office_id?: string
+        client_id?: string | null
+        lawyer_id?: string
+        document_id?: string | null
+        tipo_documento?: string
+        titulo?: string | null
+        provedor?: string
+        status?: string
+        external_doc_id?: string | null
+        external_envelope_id?: string | null
+        signers?: Json
+        webhook_events?: Json
+        signed_pdf_path?: string | null
+        signed_pdf_url?: string | null
+        erro_mensagem?: string | null
+        enviado_em?: string | null
+        assinado_em?: string | null
+        created_at?: string
+        updated_at?: string
       }
       Relationships: []
     }
@@ -2321,6 +2741,304 @@ export type Database = {
         Row: { [key: string]: unknown }
         Insert: { [key: string]: unknown }
         Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      /** PROMPT Y — relatos de problema */
+      feedback_problemas: {
+        Row: {
+          id: string
+          lawyer_id: string
+          office_id: string | null
+          descricao: string
+          pagina_atual: string | null
+          navegador: string | null
+          screenshot_data: string | null
+          console_erros: Json
+          meta: Json
+          status: string
+          admin_resposta: string | null
+          resolvido_em: string | null
+          resolvido_por: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          lawyer_id: string
+          office_id?: string | null
+          descricao: string
+          pagina_atual?: string | null
+          navegador?: string | null
+          screenshot_data?: string | null
+          console_erros?: Json
+          meta?: Json
+          status?: string
+          admin_resposta?: string | null
+          resolvido_em?: string | null
+          resolvido_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          lawyer_id?: string
+          office_id?: string | null
+          descricao?: string
+          pagina_atual?: string | null
+          navegador?: string | null
+          screenshot_data?: string | null
+          console_erros?: Json
+          meta?: Json
+          status?: string
+          admin_resposta?: string | null
+          resolvido_em?: string | null
+          resolvido_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      /** PROMPT Y — NPS 0–10 */
+      feedback_nps: {
+        Row: {
+          id: string
+          lawyer_id: string
+          office_id: string | null
+          nota: number
+          comentario: string | null
+          gatilho: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          lawyer_id: string
+          office_id?: string | null
+          nota: number
+          comentario?: string | null
+          gatilho?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          lawyer_id?: string
+          office_id?: string | null
+          nota?: number
+          comentario?: string | null
+          gatilho?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+      /** PROMPT Y — log de alertas de custo IA */
+      ia_custo_alertas: {
+        Row: {
+          id: string
+          tipo: string
+          office_id: string | null
+          lawyer_id: string | null
+          referencia: string
+          detalhe: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          tipo: string
+          office_id?: string | null
+          lawyer_id?: string | null
+          referencia: string
+          detalhe?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          tipo?: string
+          office_id?: string | null
+          lawyer_id?: string | null
+          referencia?: string
+          detalhe?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
+      /** PROMPT Z3 — WhatsApp Cloud API */
+      whatsapp_consentimentos: {
+        Row: {
+          id: string
+          client_id: string
+          office_id: string | null
+          telefone_e164: string
+          status: string
+          origem: string
+          registrado_em: string
+          ip: string | null
+          user_agent: string | null
+          meta: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          office_id?: string | null
+          telefone_e164: string
+          status: string
+          origem?: string
+          registrado_em?: string
+          ip?: string | null
+          user_agent?: string | null
+          meta?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          office_id?: string | null
+          telefone_e164?: string
+          status?: string
+          origem?: string
+          registrado_em?: string
+          ip?: string | null
+          user_agent?: string | null
+          meta?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
+      whatsapp_conversas: {
+        Row: {
+          id: string
+          office_id: string
+          client_id: string | null
+          telefone_e164: string
+          meta_conversation_id: string | null
+          categoria: string
+          iniciada_em: string
+          expira_em: string | null
+          mes_ref: string
+          custo_estimado_usd: number
+          custo_estimado_brl: number
+          billable: boolean
+          meta: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          office_id: string
+          client_id?: string | null
+          telefone_e164: string
+          meta_conversation_id?: string | null
+          categoria?: string
+          iniciada_em?: string
+          expira_em?: string | null
+          mes_ref: string
+          custo_estimado_usd?: number
+          custo_estimado_brl?: number
+          billable?: boolean
+          meta?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string
+          client_id?: string | null
+          telefone_e164?: string
+          meta_conversation_id?: string | null
+          categoria?: string
+          iniciada_em?: string
+          expira_em?: string | null
+          mes_ref?: string
+          custo_estimado_usd?: number
+          custo_estimado_brl?: number
+          billable?: boolean
+          meta?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
+      whatsapp_mensagens: {
+        Row: {
+          id: string
+          office_id: string
+          client_id: string | null
+          conversa_id: string | null
+          wamid: string | null
+          direcao: string
+          template_nome: string | null
+          corpo: string | null
+          status: string
+          status_em: string | null
+          erro_codigo: string | null
+          erro_mensagem: string | null
+          telefone_e164: string | null
+          meta: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          office_id: string
+          client_id?: string | null
+          conversa_id?: string | null
+          wamid?: string | null
+          direcao: string
+          template_nome?: string | null
+          corpo?: string | null
+          status?: string
+          status_em?: string | null
+          erro_codigo?: string | null
+          erro_mensagem?: string | null
+          telefone_e164?: string | null
+          meta?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string
+          client_id?: string | null
+          conversa_id?: string | null
+          wamid?: string | null
+          direcao?: string
+          template_nome?: string | null
+          corpo?: string | null
+          status?: string
+          status_em?: string | null
+          erro_codigo?: string | null
+          erro_mensagem?: string | null
+          telefone_e164?: string | null
+          meta?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
+      whatsapp_uso_mensal: {
+        Row: {
+          id: string
+          office_id: string
+          mes_ref: string
+          conversas_count: number
+          custo_estimado_brl: number
+          aviso_80_enviado_em: string | null
+          limite_atingido_em: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          office_id: string
+          mes_ref: string
+          conversas_count?: number
+          custo_estimado_brl?: number
+          aviso_80_enviado_em?: string | null
+          limite_atingido_em?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string
+          mes_ref?: string
+          conversas_count?: number
+          custo_estimado_brl?: number
+          aviso_80_enviado_em?: string | null
+          limite_atingido_em?: string | null
+          updated_at?: string
+        }
         Relationships: []
       }
     }

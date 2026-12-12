@@ -11,6 +11,7 @@ import { logAudit } from '@/lib/audit'
 import { MSG_CREDENCIAIS, mensagemErroAuth } from '@/lib/auth/auth-errors'
 import { resolvePostLoginPath } from '@/lib/auth/post-login'
 import { clearPanelPreference } from '@/lib/auth/panel-preference'
+import { trackEvent } from '@/lib/analytics/client'
 
 export default function LoginPage() {
   const supabase = createClientComponentClient()
@@ -72,6 +73,7 @@ export default function LoginPage() {
     console.log('Lawyer:', { role: lawyer?.role, onboarding: lawyer?.onboarding_done, id: data?.user?.id })
     if (lawyerErr) console.error('lawyers query:', null, lawyerErr)
     await logAudit('LOGIN', 'auth', { email: email.trim() })
+    trackEvent('login', { metodo: 'password' })
     // Novo login: limpa preferência anterior para o seletor /escolha funcionar de novo.
     clearPanelPreference()
     const nextParam = new URLSearchParams(window.location.search).get('next')

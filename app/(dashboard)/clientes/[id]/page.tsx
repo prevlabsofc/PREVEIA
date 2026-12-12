@@ -12,7 +12,10 @@ import HistoricoAprovacoesCliente from '@/components/clientes/HistoricoAprovacoe
 import EtapaFunilCliente from '@/components/clientes/EtapaFunilCliente'
 import { ResumoDocumentosCliente } from '@/components/clientes/ResumoDocumentosCliente'
 import LinkAceiteCliente from '@/components/clientes/LinkAceiteCliente'
+import LinkPortalCliente from '@/components/clientes/LinkPortalCliente'
+import WhatsAppConsentimento from '@/components/clientes/WhatsAppConsentimento'
 import { ApagarDadosCliente } from '@/components/clientes/ApagarDadosCliente'
+import { ClienteExemploBadge } from '@/components/feedback/ClienteExemploBadge'
 import { BadgeQualidadePendente } from '@/components/clientes/ValidacaoQualidadeImagem'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
@@ -450,6 +453,11 @@ export default function ClienteDetalhesPage() {
                   isPersonal={!client.office_id}
                   isLight={isLight}
                 />
+                <ClienteExemploBadge
+                  clientId={String(client.id)}
+                  isExemplo={Boolean(client.is_exemplo) || /maria exemplo.*fictíc/i.test(String(client.name || ''))}
+                  isLight={isLight}
+                />
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -733,7 +741,36 @@ export default function ClienteDetalhesPage() {
           </Link>
         </div>
 
+        <LinkPortalCliente clientId={id as string} isLight={isLight} />
+
         <LinkAceiteCliente clientId={id as string} isLight={isLight} />
+
+        <WhatsAppConsentimento
+          clientId={id as string}
+          optInEm={client?.whatsapp_opt_in_em}
+          optOutEm={client?.whatsapp_opt_out_em}
+          isLight={isLight}
+          onChange={() => {
+            void (async () => {
+              const { data } = await supabase
+                .from('clients')
+                .select('whatsapp_opt_in_em, whatsapp_opt_out_em')
+                .eq('id', id)
+                .maybeSingle()
+              if (data) {
+                setClient((c: Record<string, unknown> | null) =>
+                  c
+                    ? {
+                        ...c,
+                        whatsapp_opt_in_em: data.whatsapp_opt_in_em,
+                        whatsapp_opt_out_em: data.whatsapp_opt_out_em,
+                      }
+                    : c,
+                )
+              }
+            })()
+          }}
+        />
 
         <GlassCard intensity={0.3} style={{ padding: 24, marginBottom: 20 }}>
           <h3 className="font-bold mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>

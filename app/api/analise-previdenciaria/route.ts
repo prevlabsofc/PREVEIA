@@ -19,6 +19,7 @@ import {
 } from '@/lib/planos/anti-abuso'
 import { obterPerfilAdvogado } from '@/lib/perfil/obterPerfilAdvogado'
 import { createAdminClient } from '@/lib/supabase/admin'
+import type { VinculoCnis } from '@/lib/calculos-previdenciarios'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -30,6 +31,25 @@ function numOrNull(v: unknown): number | null {
   if (v == null || v === '') return null
   const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'))
   return Number.isFinite(n) ? n : null
+}
+
+function parseVinculos(raw: unknown): VinculoCnis[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const out: VinculoCnis[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const o = item as Record<string, unknown>
+    const inicio = o.inicio != null ? String(o.inicio) : ''
+    if (!inicio) continue
+    out.push({
+      inicio,
+      fim: o.fim != null && o.fim !== '' ? String(o.fim) : null,
+      rotulo: o.rotulo != null ? String(o.rotulo) : null,
+      contaCarencia: o.contaCarencia !== false,
+      contaTempo: o.contaTempo !== false,
+    })
+  }
+  return out.length ? out : null
 }
 
 function parseEntrada(body: Record<string, unknown>): EntradaAnalise | null {
@@ -60,6 +80,7 @@ function parseEntrada(body: Record<string, unknown>): EntradaAnalise | null {
     zona,
     profissao: body.profissao ? String(body.profissao) : null,
     sexo,
+    vinculos: parseVinculos(body.vinculos),
     peticoesAnteriores: numOrNull(body.peticoesAnteriores) ?? 0,
   }
 }
@@ -133,7 +154,7 @@ export async function POST(req: Request) {
           { status: 503 },
         )
       }
-      return respostaCotaEsgotada(err)
+      return respostaCotaEsgotada(err, userId)
     }
 
     const body = (await req.json()) as Record<string, unknown>
@@ -164,12 +185,17 @@ export async function POST(req: Request) {
                 'Não foi possível gerar o parecer. Tente novamente.',
               ),
             )
+          } else {
+            const { trackServerEvent } = await import('@/lib/analytics/server')
+            trackServerEvent(userId, 'analise_gerada', { ok: true })
           }
           controller.close()
         } catch (e) {
           const msg =
             e instanceof Error ? e.message : 'Erro ao gerar análise'
           console.error('[analise-previdenciaria]', msg)
+          const { captureException } = await import('@/lib/monitoring/sentry')
+          captureException(e, { tags: { rota: 'analise_previdenciaria_stream' } })
           try {
             controller.enqueue(
               encoder.encode(`\n\n[Erro] ${msg}`),
@@ -190,6 +216,8 @@ export async function POST(req: Request) {
     })
   } catch (e) {
     console.error('[analise-previdenciaria]', e)
+    const { captureException } = await import('@/lib/monitoring/sentry')
+    captureException(e, { tags: { rota: 'analise_previdenciaria' } })
     return Response.json(
       { error: e instanceof Error ? e.message : 'Erro interno' },
       { status: 500 },

@@ -39,9 +39,14 @@ export async function POST(req: Request) {
       return Response.json(result, { status })
     }
 
+    const { trackServerEvent } = await import('@/lib/analytics/server')
+    trackServerEvent(sessao.user.id, 'convite_aceito', { via: 'api' })
+
     return Response.json(result)
   } catch (e) {
     console.error('[convites/aceitar]', e)
+    const { captureException } = await import('@/lib/monitoring/sentry')
+    captureException(e, { tags: { rota: 'convites_aceitar' } })
     return Response.json(
       { ok: false, erro: 'Falha ao aceitar convite', codigo: 'falha' },
       { status: 500 },

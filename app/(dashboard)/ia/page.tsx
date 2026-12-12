@@ -6,7 +6,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Send, Plus, Loader2, ArrowDown, FileText, Eye, Paperclip, Wand2,
-  SquarePen, MoreHorizontal, Mic, MicOff, Camera, Image as ImageIcon, Square, ArrowLeft,
+  SquarePen, MoreHorizontal, Camera, Image as ImageIcon, Square, ArrowLeft,
   FilePenLine, MessageCircle, MessageSquare, Folder, DollarSign, ListChecks,
   Search, PanelLeftOpen, History,
 } from 'lucide-react'
@@ -117,6 +117,14 @@ import { parseListaTextoLivre } from '@/lib/clientes-import/parse'
 import { validarLinhasImport } from '@/lib/clientes-import/validate'
 import type { LinhaImportCliente, MapeamentoColunas } from '@/lib/clientes-import/tipos'
 import type { Database } from '@/lib/supabase/database.types'
+import { VoiceDictationButton } from '@/components/ui/VoiceDictationButton'
+import { ChatSlashMenu } from '@/components/chat/ChatSlashMenu'
+import {
+  filtrarAtalhos,
+  prefixoSlashAtalho,
+  resolverAtalhoExato,
+  type ChatAtalho,
+} from '@/lib/chat-atalhos'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -282,15 +290,20 @@ export default function IAPage() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
   const [mobileAttachOpen, setMobileAttachOpen] = useState(false)
   const [mobileHeaderMenu, setMobileHeaderMenu] = useState<{ x: number; y: number } | null>(null)
-  const [dictando, setDictando] = useState(false)
   const [historicoRecolhido, setHistoricoRecolhido] = useState(false)
   const [historicoStoragePronto, setHistoricoStoragePronto] = useState(false)
   const [focarBuscaTick, setFocarBuscaTick] = useState(0)
+  const [slashIdx, setSlashIdx] = useState(0)
   const mobileInputRef = useRef<HTMLTextAreaElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
-  const recognitionRef = useRef<{ stop: () => void } | null>(null)
   const reduceMotion = useReducedMotion()
   const { isMobile, composerSafePad } = useChatLayoutMobile()
+
+  const slashPrefix = prefixoSlashAtalho(input)
+  const slashAtalhos = useMemo(
+    () => (slashPrefix != null ? filtrarAtalhos(slashPrefix) : []),
+    [slashPrefix],
+  )
 
   useEffect(() => {
     try {
@@ -364,8 +377,6 @@ export default function IAPage() {
     document.body.classList.add('marple-ia-mobile')
     return () => {
       document.body.classList.remove('marple-ia-mobile')
-      recognitionRef.current?.stop()
-      recognitionRef.current = null
     }
   }, [])
 
@@ -373,6 +384,10 @@ export default function IAPage() {
     if (!isMobile || loadingConversas || activeId) return
     if (conversas.length > 0) setActiveId(conversas[0].id)
   }, [isMobile, loadingConversas, activeId, conversas])
+
+  useEffect(() => {
+    setSlashIdx(0)
+  }, [slashPrefix])
 
   const saudacaoMobile = useMemo(() => {
     const nome = primeiroNomeExibicao(autorNomeIa)
@@ -387,56 +402,6 @@ export default function IAPage() {
     })
     return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'))
   }, [conversas])
-
-  const toggleDictacao = useCallback(() => {
-    type Rec = {
-      lang: string
-      interimResults: boolean
-      continuous: boolean
-      onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null
-      onerror: (() => void) | null
-      onend: (() => void) | null
-      start: () => void
-      stop: () => void
-    }
-    const w = window as Window & {
-      SpeechRecognition?: new () => Rec
-      webkitSpeechRecognition?: new () => Rec
-    }
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition
-    if (!SR) {
-      showToast('Ditamento não disponível neste navegador', 'erro')
-      return
-    }
-    if (dictando && recognitionRef.current) {
-      recognitionRef.current.stop()
-      recognitionRef.current = null
-      setDictando(false)
-      return
-    }
-    const rec = new SR()
-    rec.lang = 'pt-BR'
-    rec.interimResults = true
-    rec.continuous = false
-    rec.onresult = (ev) => {
-      let texto = ''
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        texto += ev.results[i][0]?.transcript || ''
-      }
-      if (texto) setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
-    }
-    rec.onerror = () => {
-      setDictando(false)
-      recognitionRef.current = null
-    }
-    rec.onend = () => {
-      setDictando(false)
-      recognitionRef.current = null
-    }
-    recognitionRef.current = rec
-    setDictando(true)
-    rec.start()
-  }, [dictando])
 
   const autoResizeMobileInput = useCallback(() => {
     const el = mobileInputRef.current
@@ -1970,6 +1935,38 @@ export default function IAPage() {
     const temAnexos = anexos.pending.length > 0
     if ((!msg && !temAnexos) || loading || petStreaming) return
 
+    // Atalhos /peticao /contrato /cliente /prazo /tarefa /analise
+    const atalhoExato = msg && !temAnexos ? resolverAtalhoExato(msg) : null
+    if (atalhoExato) {
+      setInput('')
+      if (atalhoExato.id === 'peticao') {
+        await iniciarFluxoPeticao(CHIP_GERAR_PETICAO)
+        return
+      }
+      if (
+        atalhoExato.href &&
+        (atalhoExato.id === 'analise' ||
+          atalhoExato.id === 'prazo' ||
+          atalhoExato.id === 'tarefa' ||
+          atalhoExato.id === 'contrato' ||
+          atalhoExato.id === 'cliente')
+      ) {
+        // Contrato/cliente: navega E deixa rastro no chat se houver prompt
+        if (atalhoExato.promptChat && (atalhoExato.id === 'contrato' || atalhoExato.id === 'cliente')) {
+          // Continua abaixo com o prompt — mas abre a página em nova aba de fluxo via push após
+          router.push(atalhoExato.href)
+          return
+        }
+        router.push(atalhoExato.href)
+        return
+      }
+      if (atalhoExato.promptChat) {
+        await enviar(atalhoExato.promptChat)
+        return
+      }
+      return
+    }
+
     // Bloqueia balões vazios / só pontuação (ex.: ".")
     if (msg && mensagemSemConteudoUtil(msg) && !temAnexos) {
       setInput('')
@@ -2382,6 +2379,10 @@ export default function IAPage() {
       setLoading(false)
       abortRef.current = null
     }
+  }
+
+  function aplicarAtalho(atalho: ChatAtalho) {
+    void enviar(atalho.comando)
   }
 
   function patchToolCard(pred: (m: IaMessage, idx: number) => boolean, patch: (card: NonNullable<IaMessage['toolCard']>) => NonNullable<IaMessage['toolCard']>) {
@@ -3698,26 +3699,66 @@ export default function IAPage() {
               >
                 <Wand2 size={18} />
               </button>
-              <input
-                ref={inputRef}
-                data-tour="ia-input"
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') enviar()
-                }}
-                placeholder={
-                  fluxoAtivo
-                    ? 'Envie dados em texto livre (ex.: cliente Maria, CPF…) ou continue nas caixinhas'
-                    : 'Digite, solte arquivos ou peça “busque as petições da Ana”…'
-                }
-                className="input-glass flex-1 px-4 text-sm"
-                style={{
-                  height: 48,
-                  ...(isEmptyState ? { borderColor: 'rgba(212,175,55,0.35)' } : {}),
-                }}
-                spellCheck={true}
-              />
+              <div className="relative flex-1 flex items-center gap-1 min-w-0">
+                {slashAtalhos.length > 0 && (
+                  <ChatSlashMenu
+                    atalhos={slashAtalhos}
+                    ativoIdx={Math.min(slashIdx, slashAtalhos.length - 1)}
+                    isLight={isLight}
+                    onEscolher={aplicarAtalho}
+                  />
+                )}
+                <input
+                  ref={inputRef}
+                  data-tour="ia-input"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (slashAtalhos.length > 0) {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault()
+                        setSlashIdx((i) => (i + 1) % slashAtalhos.length)
+                        return
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault()
+                        setSlashIdx((i) => (i - 1 + slashAtalhos.length) % slashAtalhos.length)
+                        return
+                      }
+                      if (e.key === 'Tab' || (e.key === 'Enter' && slashPrefix != null)) {
+                        e.preventDefault()
+                        aplicarAtalho(slashAtalhos[Math.min(slashIdx, slashAtalhos.length - 1)])
+                        return
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault()
+                        setInput((v) => v.replace(/(^|\s)\/[a-zA-Z]*$/, '$1').trimEnd())
+                        return
+                      }
+                    }
+                    if (e.key === 'Enter') void enviar()
+                  }}
+                  placeholder={
+                    fluxoAtivo
+                      ? 'Envie dados em texto livre (ex.: cliente Maria, CPF…) ou continue nas caixinhas'
+                      : 'Digite / para atalhos, solte arquivos ou peça “busque as petições da Ana”…'
+                  }
+                  className="input-glass flex-1 px-4 text-sm"
+                  style={{
+                    height: 48,
+                    ...(isEmptyState ? { borderColor: 'rgba(212,175,55,0.35)' } : {}),
+                  }}
+                  spellCheck={true}
+                />
+                <VoiceDictationButton
+                  isLight={isLight}
+                  size={18}
+                  className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                  onTexto={(texto) =>
+                    setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
+                  }
+                />
+              </div>
               <motion.button
                 data-tour="ia-enviar"
                 onClick={() => enviar()}
@@ -3903,7 +3944,7 @@ export default function IAPage() {
               onChange={(e) => void onAnexoSelecionado(e.target.files)}
             />
             <div
-              className="flex items-end gap-1.5 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
+              className="relative flex items-end gap-1.5 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
               style={{
                 background: isLight ? '#FFFFFF' : '#16181D',
                 border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -3925,6 +3966,16 @@ export default function IAPage() {
               >
                 <Plus size={20} />
               </button>
+              {slashAtalhos.length > 0 && (
+                <div className="absolute left-3 right-3 bottom-full z-30">
+                  <ChatSlashMenu
+                    atalhos={slashAtalhos}
+                    ativoIdx={Math.min(slashIdx, slashAtalhos.length - 1)}
+                    isLight={isLight}
+                    onEscolher={aplicarAtalho}
+                  />
+                </div>
+              )}
               <textarea
                 ref={mobileInputRef}
                 data-tour="ia-input"
@@ -3935,12 +3986,17 @@ export default function IAPage() {
                   autoResizeMobileInput()
                 }}
                 onKeyDown={(e) => {
+                  if (slashAtalhos.length > 0 && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && slashPrefix != null))) {
+                    e.preventDefault()
+                    aplicarAtalho(slashAtalhos[Math.min(slashIdx, slashAtalhos.length - 1)])
+                    return
+                  }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
                     void enviar()
                   }
                 }}
-                placeholder="Pergunte ao Marple…"
+                placeholder="Pergunte ao Marple… (/ atalhos)"
                 className="flex-1 min-w-0 bg-transparent outline-none resize-none py-2.5 px-1 leading-6"
                 style={{
                   color: isLight ? '#18213A' : '#F5F0E6',
@@ -3949,17 +4005,14 @@ export default function IAPage() {
                 }}
                 spellCheck
               />
-              <button
-                type="button"
-                aria-label={dictando ? 'Parar ditado' : 'Ditado'}
-                onClick={toggleDictacao}
+              <VoiceDictationButton
+                isLight={isLight}
+                size={18}
                 className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
-                style={{
-                  color: dictando ? '#D4AF37' : isLight ? '#6B6457' : '#9CA3AF',
-                }}
-              >
-                {dictando ? <MicOff size={18} /> : <Mic size={18} />}
-              </button>
+                onTexto={(texto) =>
+                  setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
+                }
+              />
               {(loading || petStreaming) ? (
                 <button
                   type="button"

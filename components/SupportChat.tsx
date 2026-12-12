@@ -5,6 +5,8 @@ import { Headphones, X, Send, Loader2 } from 'lucide-react'
 import { createBrowserClient } from '@supabase/ssr'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import type { Database } from '@/lib/supabase/database.types'
+import { ReportarProblemaBotao } from '@/components/feedback/ReportarProblemaBotao'
+import { useFeedback } from '@/components/feedback/FeedbackProvider'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -31,6 +33,7 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const [hideFab, setHideFab] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const { abrirReportarProblema } = useFeedback()
 
   useEffect(() => {
     if (defaultOpen) setOpen(true)
@@ -160,7 +163,16 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
                 <Headphones size={16} color="#D4AF37"/>
                 <span className="text-sm font-bold text-white">Suporte Marple</span>
               </div>
-              <button onClick={() => setOpen(false)} className="text-gray-500 hover:text-white" aria-label="Fechar suporte"><X size={18}/></button>
+              <div className="flex items-center gap-3">
+                <ReportarProblemaBotao
+                  variant="suporte"
+                  onClick={() => {
+                    setOpen(false)
+                    abrirReportarProblema()
+                  }}
+                />
+                <button onClick={() => setOpen(false)} className="text-gray-500 hover:text-white" aria-label="Fechar suporte"><X size={18}/></button>
+              </div>
             </div>
             <div className="flex-1 overflow-auto p-3 space-y-2">
               {messages.map((m, i) => (

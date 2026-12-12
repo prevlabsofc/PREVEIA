@@ -751,6 +751,9 @@ export function DownloadButtons({
     try {
       const blob = await gerarPdfBlob(text, advogado, estilo, agentType)
       saveAs(blob, `${fileName}.pdf`)
+      void import('@/lib/analytics/client').then(({ trackEvent }) => {
+        trackEvent('download', { formato: 'pdf' })
+      })
     } catch (err) {
       console.error('Falha ao gerar PDF:', err)
       const msg = err instanceof Error ? err.message : ''
@@ -769,6 +772,9 @@ export function DownloadButtons({
     setBaixando(true)
     try {
       saveAs(pdfBlob, `${fileName}.pdf`)
+      void import('@/lib/analytics/client').then(({ trackEvent }) => {
+        trackEvent('download', { formato: 'pdf' })
+      })
     } finally {
       setBaixando(false)
     }
@@ -822,6 +828,9 @@ export function DownloadButtons({
 
       const blob = await res.blob()
       saveAs(blob, `${fileName}.docx`)
+      void import('@/lib/analytics/client').then(({ trackEvent }) => {
+        trackEvent('download', { formato: 'docx' })
+      })
     } catch (err) {
       console.error('Falha ao gerar DOCX:', err)
       const msg =

@@ -30,6 +30,8 @@ import { isAllOfficesSelection } from '@/lib/office-scope'
 import { NOME_CARGO_DONO, resolverAparenciaCargo } from '@/lib/role-color'
 import { formatarNome } from '@/lib/texto'
 import { createClientComponentClient } from '@/lib/supabase/client'
+import { ReportarProblemaBotao } from '@/components/feedback/ReportarProblemaBotao'
+import { useFeedback } from '@/components/feedback/FeedbackProvider'
 
 type Props = {
   isLight: boolean
@@ -89,6 +91,7 @@ export function UserAvatarMenu({
   const isMobile = useIsMobileMd()
   const { user } = useAuth()
   const userId = user?.id ?? null
+  const { abrirReportarProblema } = useFeedback()
   const { currentOffice, accessible, selectedOfficeId } = useOfficeScope()
   const officeIdForPerms =
     selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
@@ -321,6 +324,15 @@ export function UserAvatarMenu({
         >
           <Headphones size={14} /> Suporte
         </button>
+
+        <ReportarProblemaBotao
+          onClick={() => {
+            close()
+            abrirReportarProblema()
+          }}
+          className={itemCls}
+          style={{ color: itemColor }}
+        />
       </div>
 
       <button

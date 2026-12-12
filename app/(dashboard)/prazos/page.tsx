@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Clock, Plus, Trash2, AlertTriangle, CheckCircle, Calendar, Search, UserSearch, Loader2 } from 'lucide-react'
+import { Clock, Plus, Trash2, AlertTriangle, CheckCircle, Calendar, Search, UserSearch, Loader2, Check, X, Pencil } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
@@ -33,6 +33,11 @@ interface Prazo {
   assigned_lawyer_id?: string | null
   origem?: string | null
   observacao?: string | null
+  confirmacao_status?: string | null
+  resumo_ia?: string | null
+  conta_prazo?: string | null
+  vinculo?: string | null
+  data_prazo_sugerida?: string | null
 }
 
 const ROTULO_TODOS_RESPONSAVEIS = 'todos'
@@ -46,12 +51,15 @@ export default function PrazosPage() {
   const [showForm, setShowForm] = useState(false)
   const [showBusca, setShowBusca] = useState(false)
   const [salvando, setSalvando] = useState(false)
-  const [filtro, setFiltro] = useState<'todos' | 'pendentes' | 'urgentes' | 'concluidos'>('pendentes')
+  const [filtro, setFiltro] = useState<'todos' | 'pendentes' | 'urgentes' | 'concluidos' | 'a_confirmar'>('pendentes')
   const [membros, setMembros] = useState<MembroEquipe[]>([])
   const [nomesExtras, setNomesExtras] = useState<Record<string, string>>({})
   const [filtroResponsavel, setFiltroResponsavel] = useState<string>(ROTULO_TODOS_RESPONSAVEIS)
   const [salvandoResponsavelId, setSalvandoResponsavelId] = useState<string | null>(null)
   const [erroResponsavelId, setErroResponsavelId] = useState<string | null>(null)
+  const [ajustandoId, setAjustandoId] = useState<string | null>(null)
+  const [dataAjuste, setDataAjuste] = useState('')
+  const [acaoIntimacaoId, setAcaoIntimacaoId] = useState<string | null>(null)
   const [form, setForm] = useState({
     titulo: '', tipo: '', data_prazo: '', processo: '',
     cliente: '', prioridade: 'normal',
@@ -99,6 +107,8 @@ export default function PrazosPage() {
         listaPrazos = (p2 as Prazo[]) || []
         listaCli = c2 || []
       }
+      // Descarta intimações rejeitadas da lista principal
+      listaPrazos = listaPrazos.filter((pr) => pr.confirmacao_status !== 'descartado')
       setPrazos(listaPrazos)
       setClientes(listaCli)
 
@@ -107,6 +117,16 @@ export default function PrazosPage() {
         .filter((id): id is string => Boolean(id) && !time.some((m) => m.id === id))
       if (idsForaDaEquipe.length > 0) {
         setNomesExtras(await carregarNomesForaDaEquipe(supabase, idsForaDaEquipe))
+      }
+
+      if (typeof window !== 'undefined') {
+        const foco = new URLSearchParams(window.location.search).get('foco')
+        if (foco) {
+          const temPendencia = listaPrazos.some(
+            (pr) => pr.id === foco && pr.confirmacao_status === 'a_confirmar',
+          )
+          if (temPendencia) setFiltro('a_confirmar')
+        }
       }
     }
     void load()
@@ -174,17 +194,67 @@ export default function PrazosPage() {
     setPrazos(prev => prev.filter(p => p.id !== id))
   }
 
+  async function confirmarIntimacao(id: string) {
+    setAcaoIntimacaoId(id)
+    const { error } = await supabase
+      .from('prazos')
+      .update({ confirmacao_status: 'confirmado' })
+      .eq('id', id)
+    if (!error) {
+      setPrazos((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, confirmacao_status: 'confirmado' } : p)),
+      )
+    }
+    setAcaoIntimacaoId(null)
+  }
+
+  async function descartarIntimacao(id: string) {
+    setAcaoIntimacaoId(id)
+    const { error } = await supabase
+      .from('prazos')
+      .update({ confirmacao_status: 'descartado', concluido: true })
+      .eq('id', id)
+    if (!error) {
+      setPrazos((prev) => prev.filter((p) => p.id !== id))
+    }
+    setAcaoIntimacaoId(null)
+    setAjustandoId(null)
+  }
+
+  async function ajustarDataIntimacao(id: string) {
+    if (!dataAjuste) return
+    setAcaoIntimacaoId(id)
+    const { error } = await supabase
+      .from('prazos')
+      .update({ data_prazo: dataAjuste, confirmacao_status: 'ajustado' })
+      .eq('id', id)
+    if (!error) {
+      setPrazos((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? { ...p, data_prazo: dataAjuste, confirmacao_status: 'ajustado' }
+            : p,
+        ),
+      )
+      setAjustandoId(null)
+      setDataAjuste('')
+    }
+    setAcaoIntimacaoId(null)
+  }
+
   const prazosFiltrados = prazos.filter(p => {
+    if (filtro === 'a_confirmar') return p.confirmacao_status === 'a_confirmar' && !p.concluido
     if (filtro === 'concluidos' && !p.concluido) return false
-    if (filtro === 'pendentes' && p.concluido) return false
-    if (filtro === 'urgentes' && (p.concluido || diasRestantes(p.data_prazo) > 7)) return false
+    if (filtro === 'pendentes' && (p.concluido || p.confirmacao_status === 'a_confirmar')) return false
+    if (filtro === 'urgentes' && (p.concluido || p.confirmacao_status === 'a_confirmar' || diasRestantes(p.data_prazo) > 7)) return false
     if (filtroResponsavel === ROTULO_FILTRO_SEM_RESPONSAVEL) return !p.assigned_lawyer_id
     if (filtroResponsavel !== ROTULO_TODOS_RESPONSAVEIS) return p.assigned_lawyer_id === filtroResponsavel
     return true
   })
 
-  const urgentes = prazos.filter(p => !p.concluido && diasRestantes(p.data_prazo) <= 3).length
-  const pendentes = prazos.filter(p => !p.concluido).length
+  const urgentes = prazos.filter(p => !p.concluido && p.confirmacao_status !== 'a_confirmar' && diasRestantes(p.data_prazo) <= 3).length
+  const pendentes = prazos.filter(p => !p.concluido && p.confirmacao_status !== 'a_confirmar').length
+  const aConfirmar = prazos.filter(p => !p.concluido && p.confirmacao_status === 'a_confirmar').length
   const inputCls = "input-glass w-full px-4 text-sm"
   // Mantém visível o responsável que já não está mais na equipe, senão o
   // <select> trocaria a atribuição sozinho ao abrir a tela (mesmo cuidado de
@@ -204,7 +274,7 @@ export default function PrazosPage() {
           <span className="text-gradient-gold">Prazos</span>
         </span>
       }
-      subtitle="Gerencie prazos processuais e receba alertas de vencimento"
+      subtitle="Prazos processuais, intimações DJEN a confirmar e alertas de vencimento"
       actions={
         <div className="flex items-center gap-2">
           <button
@@ -235,9 +305,10 @@ export default function PrazosPage() {
       )}
 
       {/* STATS */}
-      <div className="grid grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
         {[
           { label: 'Total', value: prazos.length, color: '#D4AF37' },
+          { label: 'A confirmar', value: aConfirmar, color: '#F59E0B' },
           { label: 'Pendentes', value: pendentes, color: '#3B82F6' },
           { label: 'Urgentes (≤3d)', value: urgentes, color: '#EF4444' },
           { label: 'Concluídos', value: prazos.filter(p => p.concluido).length, color: '#22C55E' },
@@ -252,13 +323,14 @@ export default function PrazosPage() {
       {/* FILTROS */}
       <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
         <div className="flex items-center gap-2 flex-wrap">
-          {[
-            { id: 'pendentes', label: 'Pendentes' },
-            { id: 'urgentes', label: '🚨 Urgentes' },
-            { id: 'todos', label: 'Todos' },
-            { id: 'concluidos', label: '✅ Concluídos' },
-          ].map(({ id, label }) => (
-            <button key={id} onClick={() => setFiltro(id as any)}
+          {([
+            { id: 'pendentes' as const, label: 'Pendentes' },
+            { id: 'a_confirmar' as const, label: aConfirmar > 0 ? `A confirmar (${aConfirmar})` : 'A confirmar' },
+            { id: 'urgentes' as const, label: 'Urgentes' },
+            { id: 'todos' as const, label: 'Todos' },
+            { id: 'concluidos' as const, label: 'Concluídos' },
+          ]).map(({ id, label }) => (
+            <button key={id} onClick={() => setFiltro(id)}
               className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
               style={{ background: filtro === id ? 'rgba(212,175,55,0.15)' : 'transparent', color: filtro === id ? '#D4AF37' : '#888', border: filtro === id ? '1px solid rgba(212,175,55,0.3)' : '1px solid transparent' }}>
               {label}
@@ -310,13 +382,19 @@ export default function PrazosPage() {
                     {p.concluido && <CheckCircle size={14} color="#22C55E"/>}
                   </button>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5">
+                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                       <span className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff', textDecoration: p.concluido ? 'line-through' : 'none', opacity: p.concluido ? 0.5 : 1 }}>
                         {p.titulo}
                       </span>
                       {p.tipo && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(212,175,55,0.1)', color: '#D4AF37' }}>{p.tipo}</span>}
+                      {p.confirmacao_status === 'a_confirmar' && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(245,158,11,0.15)', color: '#F59E0B' }}>A confirmar</span>
+                      )}
+                      {p.vinculo === 'sem_vinculo' && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(239,68,68,0.12)', color: '#EF4444' }}>Sem vínculo</span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-3 text-[10px] text-gray-500">
+                    <div className="flex items-center gap-3 text-[10px] text-gray-500 flex-wrap">
                       {p.cliente && <span>👤 {p.cliente}</span>}
                       {p.processo && <span>📁 {p.processo}</span>}
                       <span>📅 {new Date(p.data_prazo + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
@@ -327,8 +405,77 @@ export default function PrazosPage() {
                         <span className="flex items-center gap-1" style={{ color: '#3B82F6' }}><Search size={9}/> DJEN</span>
                       )}
                     </div>
-                    {p.observacao && (
+                    {p.resumo_ia && (
+                      <p className="text-[10px] mt-1" style={{ color: isLight ? '#555' : '#999' }}>{p.resumo_ia}</p>
+                    )}
+                    {p.conta_prazo && (
+                      <p className="text-[10px] mt-0.5" style={{ color: '#888' }} title={p.conta_prazo}>
+                        Conta: {p.conta_prazo.length > 160 ? `${p.conta_prazo.slice(0, 160)}…` : p.conta_prazo}
+                      </p>
+                    )}
+                    {!p.resumo_ia && p.observacao && (
                       <p className="text-[10px] mt-1 truncate" style={{ color: '#666' }} title={p.observacao}>{p.observacao}</p>
+                    )}
+                    {p.confirmacao_status === 'a_confirmar' && (
+                      <div className="flex items-center gap-2 mt-2 flex-wrap">
+                        <button
+                          type="button"
+                          disabled={acaoIntimacaoId === p.id}
+                          onClick={() => confirmarIntimacao(p.id)}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
+                          style={{ background: 'rgba(34,197,94,0.15)', color: '#22C55E', border: '1px solid rgba(34,197,94,0.35)' }}
+                        >
+                          <Check size={11} /> Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={acaoIntimacaoId === p.id}
+                          onClick={() => {
+                            setAjustandoId(p.id)
+                            setDataAjuste(p.data_prazo)
+                          }}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
+                          style={{ background: 'rgba(59,130,246,0.12)', color: '#3B82F6', border: '1px solid rgba(59,130,246,0.3)' }}
+                        >
+                          <Pencil size={11} /> Ajustar data
+                        </button>
+                        <button
+                          type="button"
+                          disabled={acaoIntimacaoId === p.id}
+                          onClick={() => descartarIntimacao(p.id)}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
+                          style={{ background: 'rgba(239,68,68,0.1)', color: '#EF4444', border: '1px solid rgba(239,68,68,0.3)' }}
+                        >
+                          <X size={11} /> Descartar
+                        </button>
+                      </div>
+                    )}
+                    {ajustandoId === p.id && (
+                      <div className="flex items-center gap-2 mt-2">
+                        <input
+                          type="date"
+                          value={dataAjuste}
+                          onChange={(e) => setDataAjuste(e.target.value)}
+                          className="input-glass px-2 text-xs"
+                          style={{ height: 30 }}
+                        />
+                        <button
+                          type="button"
+                          disabled={!dataAjuste || acaoIntimacaoId === p.id}
+                          onClick={() => ajustarDataIntimacao(p.id)}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold btn-gold"
+                        >
+                          Salvar data
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setAjustandoId(null); setDataAjuste('') }}
+                          className="text-[10px]"
+                          style={{ color: '#888' }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">

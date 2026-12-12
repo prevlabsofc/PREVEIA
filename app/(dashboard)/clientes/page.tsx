@@ -25,6 +25,7 @@ import ClientesTabela from '@/components/clientes/ClientesTabela'
 import ClientesKanban from '@/components/clientes/ClientesKanban'
 import { ListScopeSelector } from '@/components/office/ListScopeSelector'
 import { OfficeBadge } from '@/components/office/OfficeBadge'
+import { ClienteExemploBadge } from '@/components/feedback/ClienteExemploBadge'
 import { OfficeMultiFilter } from '@/components/office/OfficeMultiFilter'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
@@ -107,7 +108,8 @@ export default function ClientesPage() {
   const [form, setForm] = useState({
     name: '', cpf: '', rg: '', birth_date: '', phone: '',
     whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
-    cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: ''
+    cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: '',
+    whatsapp_opt_in: false,
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [cepLoading, setCepLoading] = useState(false)
@@ -376,16 +378,49 @@ export default function ClientesPage() {
         setForm({
           name: '', cpf: '', rg: '', birth_date: '', phone: '',
           whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
-          cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: ''
+          cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: '',
+          whatsapp_opt_in: false,
         })
         setErrors({})
         setSaving(false)
-        if (retry.data?.id) window.location.href = `/clientes/${retry.data.id}`
+        if (retry.data?.id) {
+          if (form.whatsapp_opt_in) {
+            void fetch('/api/whatsapp/opt-in', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                client_id: retry.data.id,
+                origem: 'cadastro',
+                telefone: form.whatsapp || form.phone,
+              }),
+            })
+          }
+          window.location.href = `/clientes/${retry.data.id}`
+        }
         return
       }
       console.error('[clientes] insert falhou:', error.message)
       setSaving(false)
       return
+    }
+
+    if (inserted?.id && form.whatsapp_opt_in) {
+      const { data: sess } = await supabase.auth.getSession()
+      const token = sess.session?.access_token
+      void fetch('/api/whatsapp/opt-in', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          client_id: inserted.id,
+          origem: 'cadastro',
+          telefone: form.whatsapp || form.phone,
+        }),
+      }).catch(() => {
+        /* soft-fail */
+      })
     }
 
     if (user) {
@@ -409,7 +444,8 @@ export default function ClientesPage() {
     setForm({
       name: '', cpf: '', rg: '', birth_date: '', phone: '',
       whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
-      cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: ''
+      cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: '',
+      whatsapp_opt_in: false,
     })
     setErrors({})
     setSaving(false)
@@ -844,6 +880,15 @@ export default function ClientesPage() {
                             compact
                           />
                         )}
+                        <ClienteExemploBadge
+                          clientId={String(client.id)}
+                          isExemplo={
+                            Boolean((client as { is_exemplo?: boolean }).is_exemplo) ||
+                            /maria exemplo.*fictíc/i.test(String(client.name || ''))
+                          }
+                          isLight={isLight}
+                          podeApagar={false}
+                        />
                       </div>
                       <div className="text-xs" style={{ color: '#555' }}>
                         CPF {cpfMascarado(client.cpf)}
@@ -1085,6 +1130,20 @@ export default function ClientesPage() {
                       onChange={e => setForm(p => ({ ...p, whatsapp: e.target.value }))} spellCheck={true} />
                   </div>
                 </div>
+
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.whatsapp_opt_in}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, whatsapp_opt_in: e.target.checked }))
+                    }
+                    className="mt-0.5"
+                  />
+                  <span className="text-[11px] leading-relaxed" style={{ color: '#888' }}>
+                    Cliente autorizou receber WhatsApp sobre o caso (opt-in LGPD com data).
+                  </span>
+                </label>
 
                 {/* Email + Zona */}
                 <div className="grid grid-cols-2 gap-3">

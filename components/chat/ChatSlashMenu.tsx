@@ -1,0 +1,73 @@
+'use client'
+
+import type { ChatAtalho } from '@/lib/chat-atalhos'
+
+type Props = {
+  atalhos: ChatAtalho[]
+  ativoIdx: number
+  isLight?: boolean
+  onEscolher: (a: ChatAtalho) => void
+}
+
+export function ChatSlashMenu({
+  atalhos,
+  ativoIdx,
+  isLight = false,
+  onEscolher,
+}: Props) {
+  if (!atalhos.length) return null
+
+  return (
+    <div
+      role="listbox"
+      aria-label="Atalhos do chat"
+      className="absolute left-0 right-0 bottom-full mb-1 z-30 rounded-xl overflow-hidden shadow-lg"
+      style={{
+        background: isLight ? '#FFFFFF' : '#16181D',
+        border: `1px solid ${isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)'}`,
+      }}
+    >
+      {atalhos.map((a, i) => (
+        <button
+          key={a.id}
+          type="button"
+          role="option"
+          aria-selected={i === ativoIdx}
+          className="w-full flex items-start gap-3 px-3 py-2.5 text-left transition-colors"
+          style={{
+            background:
+              i === ativoIdx
+                ? isLight
+                  ? 'rgba(212,175,55,0.12)'
+                  : 'rgba(212,175,55,0.15)'
+                : 'transparent',
+            color: isLight ? '#18213A' : '#F5F0E6',
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault()
+            onEscolher(a)
+          }}
+        >
+          <code
+            className="text-[11px] font-bold px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5"
+            style={{
+              background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+              color: '#D4AF37',
+            }}
+          >
+            {a.comando}
+          </code>
+          <span className="min-w-0">
+            <span className="block text-[13px] font-semibold">{a.rotulo}</span>
+            <span
+              className="block text-[11px]"
+              style={{ color: isLight ? '#6B6457' : '#9CA3AF' }}
+            >
+              {a.descricao}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}

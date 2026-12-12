@@ -42,6 +42,7 @@ import { AdminOabTabelas } from '@/components/admin/AdminOabTabelas'
 import { AdminAbRegressao } from '@/components/admin/AdminAbRegressao'
 import { AdminBaseJuridica } from '@/components/admin/AdminBaseJuridica'
 import { AdminFaq } from '@/components/admin/AdminFaq'
+import { AdminFeedbacks } from '@/components/feedback/AdminFeedbacks'
 import { AdminSegurancaJuridica } from '@/components/admin/AdminSegurancaJuridica'
 import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
@@ -388,6 +389,7 @@ export default function AdminPanel() {
         { id: 'newsletter', label: 'Newsletters', icon: Mail },
         { id: 'lembretes', label: 'Lembretes', icon: Bell },
         { id: 'suporte', label: 'Suporte', icon: LifeBuoy },
+        { id: 'feedbacks', label: 'Feedbacks', icon: LifeBuoy },
         { id: 'alertas', label: 'Alertas', icon: Bell },
       ],
     },
@@ -1626,6 +1628,12 @@ export default function AdminPanel() {
 
         {tab === 'faq_chat' && (
           <AdminFaq isLight={isLight} />
+        )}
+
+        {tab === 'feedbacks' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <AdminFeedbacks isLight={isLight} />
+          </motion.div>
         )}
 
         {tab === 'seguranca_juridica' && (

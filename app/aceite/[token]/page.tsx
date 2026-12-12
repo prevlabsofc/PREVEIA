@@ -38,6 +38,7 @@ export default function AceitePublicoPage({
   const [estado, setEstado] = useState<Estado>({ fase: 'carregando' })
   const [enviando, setEnviando] = useState(false)
   const [confirmando, setConfirmando] = useState<'aceitar' | 'recusar' | null>(null)
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false)
 
   const carregar = useCallback(async (t: string) => {
     setEstado({ fase: 'carregando' })
@@ -91,6 +92,15 @@ export default function AceitePublicoPage({
         return
       }
       if (data.status === 'aceito') {
+        if (whatsappOptIn && acao === 'aceitar') {
+          void fetch('/api/whatsapp/opt-in', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ aceite_token: token, aceitar: true }),
+          }).catch(() => {
+            /* soft-fail: aceite já gravado */
+          })
+        }
         setEstado({
           fase: 'aceito',
           snapshot: data.snapshot || (estado.fase === 'pendente' ? estado.snapshot : {}),
@@ -242,6 +252,19 @@ export default function AceitePublicoPage({
                 </>
               )}
             </p>
+
+            <label className="flex items-start gap-3 px-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={whatsappOptIn}
+                onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                className="mt-1"
+              />
+              <span className="text-xs text-gray-400 leading-relaxed text-left">
+                Autorizo o escritório a me enviar mensagens WhatsApp sobre o caso (documentos,
+                prazos e andamentos). Posso pedir para parar a qualquer momento.
+              </span>
+            </label>
 
             {confirmando ? (
               <div

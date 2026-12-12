@@ -67,6 +67,8 @@ export async function GET(request: Request) {
   const { error } = await supabase.auth.exchangeCodeForSession(code)
   if (error) {
     console.error('[auth/callback] exchangeCodeForSession:', error.message)
+    const { captureException } = await import('@/lib/monitoring/sentry')
+    captureException(error, { tags: { rota: 'auth_callback' } })
     const login = new URL('/login', origin)
     login.searchParams.set('error', error.message)
     const loginRes = NextResponse.redirect(login)
@@ -76,30 +78,37 @@ export async function GET(request: Request) {
     return loginRes
   }
 
-  // Sem ?next= explícito (nem convite): resolve por flags do lawyer.
-  if (!next) {
+  {
     const {
       data: { user },
     } = await supabase.auth.getUser()
-    let lawyer: {
-      role?: string | null
-      is_super_admin?: boolean | null
-      onboarding_done?: boolean | null
-    } | null = null
-    if (user) {
-      const { data } = await supabase
-        .from('lawyers')
-        .select('role, is_super_admin, onboarding_done')
-        .eq('id', user.id)
-        .maybeSingle()
-      lawyer = data
+    if (user?.id) {
+      const { trackServerEvent } = await import('@/lib/analytics/server')
+      trackServerEvent(user.id, 'login', { metodo: 'google' })
     }
-    const dest = resolvePostLoginPath({ lawyer, next: null })
-    const destRes = NextResponse.redirect(new URL(dest, origin))
-    for (const c of response.cookies.getAll()) {
-      destRes.cookies.set(c.name, c.value)
+
+    // Sem ?next= explícito (nem convite): resolve por flags do lawyer.
+    if (!next) {
+      let lawyer: {
+        role?: string | null
+        is_super_admin?: boolean | null
+        onboarding_done?: boolean | null
+      } | null = null
+      if (user) {
+        const { data } = await supabase
+          .from('lawyers')
+          .select('role, is_super_admin, onboarding_done')
+          .eq('id', user.id)
+          .maybeSingle()
+        lawyer = data
+      }
+      const dest = resolvePostLoginPath({ lawyer, next: null })
+      const destRes = NextResponse.redirect(new URL(dest, origin))
+      for (const c of response.cookies.getAll()) {
+        destRes.cookies.set(c.name, c.value)
+      }
+      response = destRes
     }
-    response = destRes
   }
 
   clearInviteCookie(response)

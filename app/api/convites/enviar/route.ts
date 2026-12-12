@@ -215,6 +215,11 @@ export async function POST(req: Request) {
       }
     }
 
+    const { trackServerEvent } = await import('@/lib/analytics/server')
+    trackServerEvent(sessao.user.id, 'convite_enviado', {
+      tipo: tipo === 'email' ? 'email' : 'link',
+    })
+
     if (tipo === 'email' && emailAviso) {
       const extra = notificadoUsuarioExistente
         ? ' O convite também aparece no sininho de quem já tem conta.'
@@ -241,6 +246,8 @@ export async function POST(req: Request) {
   } catch (e: unknown) {
     const err = normalizeAdminSupabaseError(e)
     console.error('[convites/enviar] erro interno:', err.message)
+    const { captureException } = await import('@/lib/monitoring/sentry')
+    captureException(e, { tags: { rota: 'convites_enviar' } })
     const status =
       err.name === 'SupabaseAdminConfigError' ||
       err.name === 'SupabaseAdminKeyError'

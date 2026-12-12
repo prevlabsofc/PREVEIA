@@ -404,6 +404,7 @@ export function ResumoDocumentosCliente({
                 pendingDocs={resumo.pendentes}
                 phone={phone}
                 clientName={clientName}
+                clientId={clientId}
               />
             </div>
           ) : (

@@ -2,6 +2,7 @@
 import { Inter, Playfair_Display } from 'next/font/google'
 import './globals.css'
 import { DisableMotionAppear } from '@/components/DisableMotionAppear'
+import { PostHogProvider } from '@/components/providers/PostHogProvider'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const playfair = Playfair_Display({ subsets: ['latin'], variable: '--font-playfair' })
@@ -45,8 +46,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="apple-mobile-web-app-title" content="Marple"/>
       </head>
       <body className={`${inter.variable} ${playfair.variable} font-sans`}>
-        <DisableMotionAppear />
-        {children}
+        <PostHogProvider>
+          <DisableMotionAppear />
+          {children}
+        </PostHogProvider>
       </body>
     </html>
   )

@@ -11,6 +11,7 @@ import {
 } from '@/lib/escritorio'
 import { ensureDefaultRoles } from '@/lib/permissions/office-roles'
 import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
+import { garantirClienteExemplo } from '@/lib/cliente-exemplo'
 
 type LawyerSeed = {
   id: string
@@ -109,12 +110,26 @@ export async function criarEscritorioParaDono(
   if (updErr && /atuo_sem_sociedade/i.test(updErr.message || '')) {
     delete lawyerPatch.atuo_sem_sociedade
     const retry = await supabase.from('lawyers').update(lawyerPatch).eq('id', lawyer.id)
-    return { officeId: office.id, error: retry.error ? 'Não foi possível vincular o escritório.' : null }
+    if (retry.error) {
+      return { officeId: office.id, error: 'Não foi possível vincular o escritório.' }
+    }
+  } else if (updErr) {
+    return { officeId: office.id, error: 'Não foi possível vincular o escritório.' }
+  }
+
+  // PROMPT Y — cliente fictício de exemplo (não conta em cotas)
+  try {
+    await garantirClienteExemplo(supabase, {
+      lawyerId: lawyer.id,
+      officeId: office.id,
+    })
+  } catch (e) {
+    console.error('[criar-escritorio] cliente exemplo:', e)
   }
 
   return {
     officeId: office.id,
-    error: updErr ? 'Não foi possível vincular o escritório.' : null,
+    error: null,
   }
 }
 

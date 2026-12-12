@@ -160,13 +160,24 @@ export async function uploadAnexo(opts: {
 
   opts.onProgress?.(100)
 
+  const kind = kindDeArquivo(file)
+  try {
+    const { trackEvent } = await import('@/lib/analytics/client')
+    trackEvent('anexo_enviado', {
+      tipo: kind || mime.split('/')[0] || 'arquivo',
+      tamanho: file.size,
+    })
+  } catch {
+    /* analytics opcional */
+  }
+
   return {
     id: path.split('/').pop() || path,
     name: file.name,
     mime,
     size: file.size,
     path,
-    kind: kindDeArquivo(file),
+    kind,
     url: signed?.signedUrl || null,
   }
 }

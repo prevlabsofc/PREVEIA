@@ -569,6 +569,12 @@ export default function ContratosPage() {
       if (sync.aviso) {
         console.warn('[financeiro]', sync.aviso)
       }
+      void import('@/lib/analytics/client').then(({ trackEvent }) => {
+        trackEvent('contrato_gerado', {
+          origem: 'ui',
+          modo: instrucoesEfetivas(opts?.forcarIa) ? 'ia_personalizada' : 'modelo',
+        })
+      })
     } catch {
       setTextoContrato('Erro ao gerar contrato. Tente novamente.')
     } finally {
@@ -635,6 +641,9 @@ export default function ContratosPage() {
         })
         mostrarFeedback('sucesso', 'Contrato e procuração gerados (arquivos separados).')
       }
+      void import('@/lib/analytics/client').then(({ trackEvent }) => {
+        trackEvent('contrato_gerado', { origem: 'ui', modo: 'modelo' })
+      })
     } catch {
       mostrarFeedback('erro', 'Falha ao gerar contrato + procuração.')
     } finally {
