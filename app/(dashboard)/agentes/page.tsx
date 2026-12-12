@@ -434,14 +434,19 @@ function AgentesPageContent() {
     }
   }
 
-  function selecionarCliente(clienteId: string) {
+  async function selecionarCliente(clienteId: string) {
     setSelectedClientId(clienteId)
     if (!clienteId) {
       setSelectedClient('')
       return
     }
-    const cli = clientes.find(c => c.id === clienteId)
-    if (!cli) return
+    let cli = clientes.find(c => c.id === clienteId)
+    if (!cli) {
+      const { data } = await supabase.from('clients').select('*').eq('id', clienteId).maybeSingle()
+      if (!data) return
+      cli = data
+      setClientes((prev) => (prev.some((c) => c.id === clienteId) ? prev : [...prev, data]))
+    }
     setSelectedClient(clienteId)
     setClienteLinkErro(null)
     const validacaoManual = validarClienteParaPeticao(cli)

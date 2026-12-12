@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { GlassCard } from '@/components/GlassCard'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
@@ -732,21 +733,20 @@ export default function DocumentosPage() {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>Cliente cadastrado</label>
-                <select
+                <ClienteCombobox
                   value={linkClientId}
-                  onChange={e => {
-                    setLinkClientId(e.target.value)
-                    const c = clients.find(cl => cl.id === e.target.value)
-                    if (c) setLinkManualName(c.name)
+                  onChange={(id, cliente) => {
+                    setLinkClientId(id)
+                    if (cliente?.name) setLinkManualName(cliente.name)
+                    else if (!id) setLinkManualName('')
                   }}
-                  className="input-glass w-full px-3 text-sm"
+                  isLight={isLight}
+                  allowNone
+                  noneLabel="Selecionar cliente..."
+                  allowCreate
+                  className="input-glass w-full text-sm"
                   style={{ height: 44 }}
-                >
-                  <option value="">Selecionar cliente...</option>
-                  {clients.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}{c.cpf ? ` — ${c.cpf}` : ''}</option>
-                  ))}
-                </select>
+                />
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>Ou nome manual (sem cadastro)</label>

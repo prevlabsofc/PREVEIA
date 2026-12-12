@@ -46,6 +46,10 @@ import {
   ProvasChecklist,
   EstiloFormatacao,
 } from '@/components/ia/peticao/form'
+import {
+  ClienteCombobox,
+  type ClienteComboboxHandle,
+} from '@/components/clientes/ClienteCombobox'
 
 function chaveProfissao(v: string): string {
   const s = v.toLowerCase()
@@ -130,7 +134,7 @@ export function FormularioSmRural({
   subsecaoManual,
   setSubsecaoManual,
   selectedClientId,
-  clientes,
+  clientes: _clientes,
   onSelecionarCliente,
   optionStyle,
   abaixoCliente,
@@ -142,6 +146,7 @@ export function FormularioSmRural({
   progressoLabel,
   showFooter = true,
 }: FormularioSmRuralProps) {
+  void _clientes
   const avisoSexo = avisoNomeSexoIncompativel(
     formData.nome || '',
     formData.sexo_parte_autora || '',
@@ -149,7 +154,7 @@ export function FormularioSmRural({
   const profKey = chaveProfissao(
     formData.profession || formData.profissao || formData.atividade || '',
   )
-  const clienteSelectRef = useRef<HTMLSelectElement>(null)
+  const clienteSelectRef = useRef<ClienteComboboxHandle>(null)
   const modelos = getModelosByAgente(agentType)
   const [modeloId, setModeloIdState] = useState(formData._modelo_id || '')
 
@@ -206,28 +211,22 @@ export function FormularioSmRural({
       <FormSection title="Informações da mãe">
         <div className="peticao-form-grid-cliente">
           <FormField label="Cliente" required>
-            <select
+            <ClienteCombobox
               ref={clienteSelectRef}
               value={selectedClientId}
-              onChange={e => onSelecionarCliente(e.target.value)}
+              onChange={(id) => onSelecionarCliente(id)}
               className="input-glass w-full"
-            >
-              <option value="" style={optStyle}>
-                Sem cliente cadastrado — usar nome manual
-              </option>
-              {clientes.map(c => (
-                <option key={c.id} value={c.id} style={optStyle}>
-                  {c.name} {c.cpf ? `— ${c.cpf}` : ''}
-                </option>
-              ))}
-            </select>
+              isLight={isLight}
+              allowNone
+              noneLabel="Sem cliente cadastrado — usar nome manual"
+              allowCreate
+            />
           </FormField>
           <button
             type="button"
             className="peticao-btn-outline-gold"
             onClick={() => {
-              clienteSelectRef.current?.focus()
-              clienteSelectRef.current?.click()
+              clienteSelectRef.current?.open()
             }}
           >
             Selecionar cliente cadastrado

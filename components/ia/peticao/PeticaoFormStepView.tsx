@@ -28,6 +28,7 @@ import {
   buscarSubsecao,
 } from '@/lib/jurisdicao/subsecoes'
 import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import { PROVAS_OPCOES_SM_RURAL } from '@/lib/peticoes/provas-rurais-sm'
 import type { EstiloPeticao } from '@/lib/peticao-export'
@@ -495,7 +496,7 @@ function SecaoCampos({
   optStyle,
   form,
   errors,
-  clientes,
+  clientes: _clientes,
   selectedClientId,
   provas,
   contexto,
@@ -549,6 +550,7 @@ function SecaoCampos({
   }, [set])
 
   void isLight
+  void _clientes
 
   return (
     <div className="peticao-form space-y-3" style={{ background: 'transparent', gap: 12 }}>
@@ -564,18 +566,14 @@ function SecaoCampos({
       {(step === 'cliente' || step === 'mae' || step === 'dados_gerais') && (
         <>
           <FormField label="Cliente cadastrado">
-            <select
+            <ClienteCombobox
               className="input-glass w-full"
               value={selectedClientId}
-              onChange={e => handlers.onSelecionarCliente(e.target.value)}
-            >
-              <option value="" style={optStyle}>Sem cadastro — nome manual</option>
-              {clientes.map(c => (
-                <option key={c.id} value={c.id} style={optStyle}>
-                  {c.name}{c.cpf ? ` — ${c.cpf}` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={(id) => handlers.onSelecionarCliente(id)}
+              allowNone
+              noneLabel="Sem cadastro — nome manual"
+              allowCreate
+            />
           </FormField>
           <div className="peticao-form-grid-2">
             <FormField label="Nome completo" required error={errors.nome} fieldKey="nome">

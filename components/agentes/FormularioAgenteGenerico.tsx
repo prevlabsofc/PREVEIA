@@ -20,6 +20,7 @@ import {
   EstiloFormatacao,
 } from '@/components/ia/peticao/form'
 import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { getModelosByAgente } from '@/lib/modelos-peticao'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import {
@@ -85,7 +86,7 @@ export function FormularioAgenteGenerico({
   corPeticao,
   setCorPeticao,
   selectedClientId,
-  clientes,
+  clientes: _clientes,
   onSelecionarCliente,
   oabs = [],
   optionStyle,
@@ -94,6 +95,7 @@ export function FormularioAgenteGenerico({
   progressoLabel,
   showFooter = true,
 }: FormularioAgenteGenericoProps) {
+  void _clientes
   const isSm = agentKey.includes('salario-maternidade')
   const mostraProvas =
     agentKey.includes('rural') ||
@@ -125,20 +127,15 @@ export function FormularioAgenteGenerico({
               : 'Informe o nome do cliente no campo abaixo se ainda não estiver cadastrado'
           }
         >
-          <select
+          <ClienteCombobox
             value={selectedClientId}
-            onChange={e => onSelecionarCliente(e.target.value)}
+            onChange={(id) => onSelecionarCliente(id)}
             className="input-glass w-full"
-          >
-            <option value="" style={optStyle}>
-              Sem cliente cadastrado — usar nome manual
-            </option>
-            {clientes.map(c => (
-              <option key={c.id} value={c.id} style={optStyle}>
-                {c.name} {c.cpf ? `— ${c.cpf}` : ''}
-              </option>
-            ))}
-          </select>
+            isLight={isLight}
+            allowNone
+            noneLabel="Sem cliente cadastrado — usar nome manual"
+            allowCreate
+          />
         </FormField>
 
         <div className="peticao-form-grid-2">

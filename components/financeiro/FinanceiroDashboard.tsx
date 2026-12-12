@@ -32,6 +32,7 @@ import {
   YAxis,
 } from 'recharts'
 import { GlassCard } from '@/components/GlassCard'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
@@ -774,19 +775,15 @@ export function FinanceiroDashboard({ officeId }: Props) {
               <label className="text-[10px] font-bold tracking-widest block mb-1" style={{ color: muted }}>
                 CLIENTE
               </label>
-              <select
-                className="w-full px-3 rounded-xl text-sm outline-none"
-                style={inputStyle}
+              <ClienteCombobox
                 value={filtros.clientId || ''}
-                onChange={(e) => setFiltros((f) => ({ ...f, clientId: e.target.value }))}
-              >
-                <option value="">Todos</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name || c.id.slice(0, 8)}
-                  </option>
-                ))}
-              </select>
+                onChange={(id) => setFiltros((f) => ({ ...f, clientId: id }))}
+                isLight={isLight}
+                allowNone
+                noneLabel="Todos"
+                allowCreate={false}
+                style={inputStyle}
+              />
             </div>
             <div>
               <label className="text-[10px] font-bold tracking-widest block mb-1" style={{ color: muted }}>
@@ -1099,19 +1096,15 @@ export function FinanceiroDashboard({ officeId }: Props) {
                 <label className="text-[10px] font-bold tracking-widest block mb-1" style={{ color: muted }}>
                   CLIENTE
                 </label>
-                <select
-                  className="w-full px-3 rounded-xl text-sm outline-none"
-                  style={inputStyle}
+                <ClienteCombobox
                   value={form.client_id}
-                  onChange={(e) => setForm((f) => ({ ...f, client_id: e.target.value }))}
-                >
-                  <option value="">—</option>
-                  {clientes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(id) => setForm((f) => ({ ...f, client_id: id }))}
+                  isLight={isLight}
+                  allowNone
+                  noneLabel="—"
+                  allowCreate
+                  style={inputStyle}
+                />
               </div>
               <div>
                 <label className="text-[10px] font-bold tracking-widest block mb-1" style={{ color: muted }}>
@@ -1178,19 +1171,22 @@ export function FinanceiroDashboard({ officeId }: Props) {
                 <label className="text-[10px] font-bold tracking-widest block mb-1" style={{ color: muted }}>
                   CLIENTE
                 </label>
-                <select
-                  className="w-full px-3 rounded-xl text-sm outline-none"
-                  style={inputStyle}
+                <ClienteCombobox
                   value={exitoClientId}
-                  onChange={(e) => setExitoClientId(e.target.value)}
-                >
-                  <option value="">Selecione…</option>
-                  {clientesComFeeFinal.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(id) => setExitoClientId(id)}
+                  isLight={isLight}
+                  allowNone
+                  noneLabel="Selecione…"
+                  allowCreate={false}
+                  options={clientesComFeeFinal.map((c) => ({
+                    id: c.id,
+                    name: c.name || '',
+                    cpf: null,
+                    city: null,
+                    state: null,
+                  }))}
+                  style={inputStyle}
+                />
                 {clientesComFeeFinal.length === 0 && (
                   <p className="text-[10px] mt-1" style={{ color: '#EF4444' }}>
                     Nenhum cliente com honorários finais cadastrados.

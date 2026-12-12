@@ -3,13 +3,13 @@
 import { useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Loader2, Link2, Trash2 } from 'lucide-react'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
-type Cliente = { id: string; name: string }
 type Uso = {
   id: string
   client_id: string | null
@@ -25,7 +25,6 @@ export function VincularUso({
   jurisprudenciaId: string
   lawyerId: string | null
 }) {
-  const [clientes, setClientes] = useState<Cliente[]>([])
   const [usos, setUsos] = useState<Uso[]>([])
   const [clientId, setClientId] = useState('')
   const [nota, setNota] = useState('')
@@ -34,8 +33,7 @@ export function VincularUso({
 
   async function carregar() {
     if (!lawyerId) return
-    const [{ data: cli }, { data: usosData }, { data: me }] = await Promise.all([
-      supabase.from('clients').select('id, name').eq('lawyer_id', lawyerId).order('name').limit(200),
+    const [{ data: usosData }, { data: me }] = await Promise.all([
       supabase
         .from('jurisprudencia_uso')
         .select('id, client_id, nota, created_at, clients(name)')
@@ -43,7 +41,6 @@ export function VincularUso({
         .order('created_at', { ascending: false }),
       supabase.from('lawyers').select('office_id').eq('id', lawyerId).maybeSingle(),
     ])
-    setClientes((cli as Cliente[]) || [])
     setUsos((usosData as unknown as Uso[]) || [])
     setOfficeId((me?.office_id as string) || null)
   }
@@ -80,17 +77,15 @@ export function VincularUso({
         VINCULAR A CASO / CLIENTE
       </div>
       <div className="flex flex-col sm:flex-row gap-2">
-        <select
+        <ClienteCombobox
           value={clientId}
-          onChange={e => setClientId(e.target.value)}
-          className="flex-1 px-3 rounded-xl text-xs outline-none"
-          style={{ height: 40, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}
-        >
-          <option value="" style={{ background: '#111' }}>Selecionar cliente…</option>
-          {clientes.map(c => (
-            <option key={c.id} value={c.id} style={{ background: '#111' }}>{c.name}</option>
-          ))}
-        </select>
+          onChange={(id) => setClientId(id)}
+          allowNone
+          noneLabel="Selecionar cliente…"
+          allowCreate={false}
+          className="flex-1 text-xs"
+          style={{ height: 40, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)' }}
+        />
         <input
           value={nota}
           onChange={e => setNota(e.target.value)}

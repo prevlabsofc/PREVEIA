@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pencil, Scale, Briefcase } from 'lucide-react'
 import { LargeModal } from '@/components/ui/LargeModal'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import {
@@ -504,25 +505,21 @@ export function NovaTarefaModal({
 
           <div className="tf-order-7">
             <label className={MODAL_LABEL_CLASS}>Cliente</label>
-            <select
+            <ClienteCombobox
               value={form.cliente_id}
-              onChange={(e) =>
+              onChange={(id) =>
                 setForm((f) => ({
                   ...f,
-                  cliente_id: e.target.value,
+                  cliente_id: id,
                   titulo_manual: false,
                 }))
               }
+              isLight={isLight}
+              allowNone
+              noneLabel="Nenhum"
               className={MODAL_FIELD_CLASS}
               style={fieldStyle}
-            >
-              <option value="">Nenhum</option>
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            />
           </div>
         </div>
       </div>

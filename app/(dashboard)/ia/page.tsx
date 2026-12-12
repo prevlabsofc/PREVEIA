@@ -1103,11 +1103,16 @@ export default function IAPage() {
     setCepLoading(false)
   }
 
-  function selecionarCliente(clienteId: string) {
+  async function selecionarCliente(clienteId: string) {
     setPetClientId(clienteId)
     if (!clienteId) return
-    const cli = clientes.find(c => c.id === clienteId)
-    if (!cli) return
+    let cli = clientes.find(c => c.id === clienteId)
+    if (!cli) {
+      const { data } = await supabase.from('clients').select('*').eq('id', clienteId).maybeSingle()
+      if (!data) return
+      cli = data as Cliente
+      setClientes((prev) => (prev.some((c) => c.id === clienteId) ? prev : [...prev, cli as Cliente]))
+    }
     const validacao = validarClienteParaPeticao(cli)
     if (!validacao.ok) {
       showToast(validacao.mensagem || 'Cliente incompleto')

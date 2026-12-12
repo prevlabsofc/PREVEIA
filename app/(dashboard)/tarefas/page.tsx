@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
@@ -985,19 +986,16 @@ function TarefasPageInner() {
               ))}
             </select>
           )}
-          <select
+          <ClienteCombobox
             value={filtroCliente}
-            onChange={(e) => setFiltroCliente(e.target.value)}
-            className="text-xs rounded-lg px-2 py-2"
-            style={fieldStyle}
-          >
-            <option value="">Cliente</option>
-            {clientes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            onChange={(id) => setFiltroCliente(id)}
+            isLight={isLight}
+            allowNone
+            noneLabel="Cliente"
+            allowCreate={false}
+            className="text-xs rounded-lg"
+            style={{ ...fieldStyle, height: 36, minWidth: 160 }}
+          />
           <input
             type="date"
             value={filtroPrazoAte}

@@ -5,6 +5,7 @@ import {
   Search, ExternalLink, BookmarkPlus, Trash2, Scale, Bell, RefreshCw, Loader2, BellOff,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { FadeUp } from '@/components/motion/Stagger'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
@@ -428,10 +429,28 @@ Forneça:
               <div className="pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                 <p className="text-xs text-gray-500 mb-3">Salvar processo no monitoramento:</p>
                 <div className="space-y-2">
-                  <select value={clienteSel} onChange={e => setClienteSel(e.target.value)} className={inputCls} style={{ height: 40 }}>
-                    <option value="" style={{ background: '#111' }}>Vincular a cliente (opcional)</option>
-                    {clientes.map(c => <option key={c.id} value={c.id} style={{ background: '#111' }}>{c.name}</option>)}
-                  </select>
+                  <ClienteCombobox
+                    value={clienteSel}
+                    onChange={(id) => {
+                      setClienteSel(id)
+                      if (!id) return
+                      if (clientes.some((c) => c.id === id)) return
+                      void supabase
+                        .from('clients')
+                        .select('id, name, email')
+                        .eq('id', id)
+                        .maybeSingle()
+                        .then(({ data }) => {
+                          if (data) setClientes((prev) => [...prev, data])
+                        })
+                    }}
+                    isLight={isLight}
+                    allowNone
+                    noneLabel="Vincular a cliente (opcional)"
+                    allowCreate
+                    className={inputCls}
+                    style={{ height: 40 }}
+                  />
                   {clienteSemEmail && alertasNovos.length > 0 && (
                     <p className="text-[10px]" style={{ color: '#F59E0B' }}>
                       Este cliente não tem e-mail. Os avisos serão ignorados até cadastrar o e-mail.

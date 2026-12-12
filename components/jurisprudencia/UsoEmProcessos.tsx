@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Link2, Loader2, Plus } from 'lucide-react'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -20,7 +21,6 @@ type Uso = {
 /** A7 — painel de usos da jurisprudência em clientes/casos do escritório. */
 export function UsoEmProcessos({ jurisprudenciaId }: { jurisprudenciaId: string }) {
   const [usos, setUsos] = useState<Uso[]>([])
-  const [clientes, setClientes] = useState<{ id: string; name: string }[]>([])
   const [clienteId, setClienteId] = useState('')
   const [nota, setNota] = useState('')
   const [loading, setLoading] = useState(true)
@@ -32,18 +32,12 @@ export function UsoEmProcessos({ jurisprudenciaId }: { jurisprudenciaId: string 
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setLoading(false); return }
 
-    const [{ data: u }, { data: c }, { data: lawyer }] = await Promise.all([
-      supabase
-        .from('jurisprudencia_uso')
-        .select('id, nota, created_at, client_id, clients(name)')
-        .eq('jurisprudencia_id', jurisprudenciaId)
-        .order('created_at', { ascending: false }),
-      supabase.from('clients').select('id, name').eq('lawyer_id', user.id).order('name').limit(200),
-      supabase.from('lawyers').select('office_id').eq('id', user.id).maybeSingle(),
-    ])
-    void lawyer
+    const { data: u } = await supabase
+      .from('jurisprudencia_uso')
+      .select('id, nota, created_at, client_id, clients(name)')
+      .eq('jurisprudencia_id', jurisprudenciaId)
+      .order('created_at', { ascending: false })
     setUsos((u as unknown as Uso[]) || [])
-    setClientes(c || [])
     setLoading(false)
   }
 
@@ -112,17 +106,15 @@ export function UsoEmProcessos({ jurisprudenciaId }: { jurisprudenciaId: string 
       )}
 
       <div className="flex flex-col sm:flex-row gap-2">
-        <select
+        <ClienteCombobox
           value={clienteId}
-          onChange={e => setClienteId(e.target.value)}
-          className="flex-1 px-3 rounded-lg text-xs outline-none"
-          style={{ height: 36, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}
-        >
-          <option value="" style={{ background: '#111' }}>Vincular a um cliente…</option>
-          {clientes.map(c => (
-            <option key={c.id} value={c.id} style={{ background: '#111' }}>{c.name}</option>
-          ))}
-        </select>
+          onChange={(id) => setClienteId(id)}
+          allowNone
+          noneLabel="Vincular a um cliente…"
+          allowCreate={false}
+          className="flex-1 text-xs"
+          style={{ height: 36, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)' }}
+        />
         <input
           value={nota}
           onChange={e => setNota(e.target.value)}

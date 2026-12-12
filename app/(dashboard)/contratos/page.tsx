@@ -36,6 +36,7 @@ import {
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
 
@@ -233,14 +234,39 @@ export default function ContratosPage() {
     }
   }, [valorCausaDisplay])
 
-  function selecionarCliente(id: string) {
-    const cli = clientes.find(c => c.id === id)
-    if (!cli) return
-    setForm(f => ({
+  async function selecionarCliente(id: string, preview?: { name?: string | null; cpf?: string | null; city?: string | null; state?: string | null } | null) {
+    if (!id) {
+      setForm((f) => ({
+        ...f,
+        clienteId: '',
+        clienteNome: '',
+        clienteCPF: '',
+      }))
+      setAutoPreenchido(false)
+      return
+    }
+    let cli = clientes.find((c) => c.id === id) as Record<string, unknown> | undefined
+    if (!cli) {
+      const { data } = await supabase.from('clients').select('*').eq('id', id).maybeSingle()
+      cli = (data as Record<string, unknown> | null) || undefined
+    }
+    if (!cli) {
+      setForm((f) => ({
+        ...f,
+        clienteId: id,
+        clienteNome: preview?.name || '',
+        clienteCPF: preview?.cpf || '',
+        cidade: preview?.city || f.cidade,
+        estado: preview?.state || f.estado,
+      }))
+      setAutoPreenchido(true)
+      return
+    }
+    setForm((f) => ({
       ...f,
       clienteId: id,
-      clienteNome: cli.name,
-      clienteCPF: cli.cpf || '',
+      clienteNome: String(cli!.name || ''),
+      clienteCPF: String(cli!.cpf || ''),
       ...camposQualificacaoCliente(cli),
     }))
     setAutoPreenchido(true)
@@ -545,10 +571,16 @@ export default function ContratosPage() {
             <div className="space-y-3">
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Cliente</label>
-                <select onChange={e => selecionarCliente(e.target.value)} className={inputCls} style={{ height: 44 }}>
-                  <option value="" style={{ background: '#111' }}>Selecionar cliente...</option>
-                  {clientes.map(c => <option key={c.id} value={c.id} style={{ background: '#111' }}>{c.name}</option>)}
-                </select>
+                <ClienteCombobox
+                  value={form.clienteId || ''}
+                  onChange={(id, cliente) => void selecionarCliente(id, cliente)}
+                  isLight={isLight}
+                  allowNone
+                  noneLabel="Selecionar cliente..."
+                  allowCreate
+                  className={inputCls}
+                  style={{ height: 44 }}
+                />
               </div>
               {!form.clienteId && (
                 <div>

@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { Clock, Plus, Trash2, AlertTriangle, CheckCircle, Calendar, Search, UserSearch, Loader2 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ImportarPrazosDjen } from '@/components/prazos/ImportarPrazosDjen'
 import {
@@ -404,10 +405,18 @@ export default function PrazosPage() {
               </div>
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Cliente</label>
-                <select value={form.cliente} onChange={e => setForm(f => ({ ...f, cliente: e.target.value }))} className={inputCls} style={{ height: 44 }}>
-                  <option value="" style={{ background: '#111' }}>Selecionar cliente...</option>
-                  {clientes.map(c => <option key={c.id} value={c.name} style={{ background: '#111' }}>{c.name}</option>)}
-                </select>
+                <ClienteCombobox
+                  value={clientes.find((c) => c.name === form.cliente)?.id || ''}
+                  onChange={(_id, cliente) =>
+                    setForm((f) => ({ ...f, cliente: cliente?.name || '' }))
+                  }
+                  isLight={isLight}
+                  allowNone
+                  noneLabel="Selecionar cliente..."
+                  allowCreate
+                  className={inputCls}
+                  style={{ height: 44 }}
+                />
               </div>
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Prioridade</label>
