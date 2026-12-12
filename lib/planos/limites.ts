@@ -486,6 +486,34 @@ function planIdDeAssinatura(raw: string): PlanoLimiteId {
   return known ?? normalizarPlanoDeAssinaturaDesconhecida(raw)
 }
 
+/** `lawyers.plan` / texto gravado é teste? (aliases trial/teste). */
+export function planGravadoEhTeste(plan: string | null | undefined): boolean {
+  if (plan == null || String(plan).trim() === '') return true
+  const known = planoAliasConhecido(plan)
+  if (known === 'trial') return true
+  if (known != null) return false
+  const k = String(plan).trim().toLowerCase()
+  return k === 'trial' || k === 'teste'
+}
+
+/**
+ * Resolve `lawyers.plan` quando NÃO é teste.
+ * Alias conhecido → id; valor gravado desconhecido → heurística (nunca vira trial).
+ */
+function planIdDePlanGravadoNaoTeste(
+  plan: string,
+): { planId: PlanoLimiteId; planRaw: string } | null {
+  if (planGravadoEhTeste(plan)) return null
+  const known = planoAliasConhecido(plan)
+  if (known && known !== 'trial') {
+    return { planId: known, planRaw: plan }
+  }
+  return {
+    planId: normalizarPlanoDeAssinaturaDesconhecida(plan),
+    planRaw: plan,
+  }
+}
+
 /**
  * Plano efetivo do ESCRITÓRIO (membros herdam o do dono/matriz).
  *
@@ -558,18 +586,15 @@ export async function obterPlanoEfetivo(
   }
 
   if (ownerPlan) {
-    const known = planoAliasConhecido(ownerPlan)
-    if (known && known !== 'trial') {
+    const resolved = planIdDePlanGravadoNaoTeste(ownerPlan)
+    if (resolved) {
       return montarPlanoEfetivo({
-        planId: known,
-        planRaw: ownerPlan,
+        planId: resolved.planId,
+        planRaw: resolved.planRaw,
         officeIdRaiz,
         ownerId,
         origem: 'owner_plan',
       })
-    }
-    if (known === null) {
-      console.error('plano desconhecido', ownerPlan)
     }
   }
 
@@ -654,6 +679,24 @@ export async function obterPlanoEfetivoDoUsuario(
 
   if (officeId) {
     const efetivo = await obterPlanoEfetivo(officeId, admin)
+    // Escritório já tem assinatura ou plan pago do dono → herda.
+    if (efetivo.origem === 'assinatura' || efetivo.origem === 'owner_plan') {
+      return { ...efetivo, isSuperAdmin: false }
+    }
+    // Escritório em teste: assinatura pessoal do advogado ainda prevalece (prio 2).
+    const subSelf = await buscarAssinaturaAtiva(admin, {
+      lawyerIds: [opts.userId],
+    })
+    if (subSelf?.plano) {
+      const raw = String(subSelf.plano)
+      return montarPlanoEfetivo({
+        planId: planIdDeAssinatura(raw),
+        planRaw: raw,
+        officeIdRaiz: efetivo.officeIdRaiz,
+        ownerId: opts.userId,
+        origem: 'assinatura',
+      })
+    }
     return { ...efetivo, isSuperAdmin: false }
   }
 
@@ -671,18 +714,17 @@ export async function obterPlanoEfetivoDoUsuario(
     })
   }
 
-  const known = planoAliasConhecido(planSelf)
-  if (known && known !== 'trial') {
-    return montarPlanoEfetivo({
-      planId: known,
-      planRaw: String(planSelf),
-      officeIdRaiz: null,
-      ownerId: opts.userId,
-      origem: 'lawyer_plan',
-    })
-  }
-  if (planSelf && known === null) {
-    console.error('plano desconhecido', planSelf)
+  if (planSelf) {
+    const resolved = planIdDePlanGravadoNaoTeste(String(planSelf))
+    if (resolved) {
+      return montarPlanoEfetivo({
+        planId: resolved.planId,
+        planRaw: resolved.planRaw,
+        officeIdRaiz: null,
+        ownerId: opts.userId,
+        origem: 'lawyer_plan',
+      })
+    }
   }
 
   return montarPlanoEfetivo({
@@ -693,6 +735,23 @@ export async function obterPlanoEfetivoDoUsuario(
     origem: 'trial',
     trialExpiresAt: trialSelf ?? null,
   })
+}
+
+/**
+ * Front e servidor: bloqueio «Teste encerrado» só com plano efetivo = trial vencido.
+ * Nunca use `lawyers.trial_expires_at` isolado sem passar por `obterPlanoEfetivoDoUsuario`.
+ */
+export function ehAcessoBloqueadoPorTrial(
+  input: {
+    planId?: string | null
+    plan?: string | null
+    trialExpirado?: boolean | null
+  },
+): boolean {
+  if (!input.trialExpirado) return false
+  const raw = input.planId ?? input.plan
+  if (raw == null || String(raw).trim() === '') return true
+  return planGravadoEhTeste(String(raw))
 }
 
 /**

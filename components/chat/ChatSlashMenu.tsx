@@ -1,6 +1,7 @@
 'use client'
 
 import type { ChatAtalho } from '@/lib/chat-atalhos'
+import { ChatAtalhoIconeView } from '@/components/ia/ChatAtalhoIcone'
 
 type Props = {
   atalhos: ChatAtalho[]
@@ -21,7 +22,7 @@ export function ChatSlashMenu({
     <div
       role="listbox"
       aria-label="Atalhos do chat"
-      className="absolute left-0 right-0 bottom-full mb-1 z-30 rounded-xl overflow-hidden shadow-lg"
+      className="absolute left-0 right-0 bottom-full mb-1 z-30 rounded-xl overflow-hidden shadow-lg max-h-64 overflow-y-auto"
       style={{
         background: isLight ? '#FFFFFF' : '#16181D',
         border: `1px solid ${isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)'}`,
@@ -48,15 +49,14 @@ export function ChatSlashMenu({
             onEscolher(a)
           }}
         >
-          <code
-            className="text-[11px] font-bold px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5"
+          <span
+            className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
             style={{
-              background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
-              color: '#D4AF37',
+              background: isLight ? 'rgba(212,175,55,0.1)' : 'rgba(212,175,55,0.12)',
             }}
           >
-            {a.comando}
-          </code>
+            <ChatAtalhoIconeView id={a.icone} size={14} />
+          </span>
           <span className="min-w-0">
             <span className="block text-[13px] font-semibold">{a.rotulo}</span>
             <span

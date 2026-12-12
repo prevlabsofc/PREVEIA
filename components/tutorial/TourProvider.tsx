@@ -83,6 +83,7 @@ type TourContextValue = {
   startMain: (opts?: { fromStart?: boolean }) => void
   startMini: (id: MiniTourId) => void
   markMiniSeen: (id: MiniTourId) => Promise<void>
+  markChatTutorialDone: () => Promise<void>
   minis: TutorialMinisMap
   mainOpen: boolean
 }
@@ -96,6 +97,7 @@ export function useTour(): TourContextValue {
       startMain: () => {},
       startMini: () => {},
       markMiniSeen: async () => {},
+      markChatTutorialDone: async () => {},
       minis: {},
       mainOpen: false,
     }
@@ -106,6 +108,7 @@ export function useTour(): TourContextValue {
 type LawyerTourFields = {
   id: string
   tutorial_concluido?: boolean | null
+  tutorial_chat_concluido?: boolean | null
   tutorial_passo?: number | null
   tutorial_minis?: unknown
   onboarding_done?: boolean | null
@@ -266,10 +269,11 @@ export function TourProvider({
     }
   }, [lawyer?.id, lawyer?.docs_used_total, lawyer?.docs_count])
 
-  /** Só tutorial_concluido / tutorial_minis — NUNCA tutorial_passo. */
+  /** Só flags de conclusão / minis — NUNCA tutorial_passo. */
   const persist = useCallback(
     async (patch: {
       tutorial_concluido?: boolean
+      tutorial_chat_concluido?: boolean
       tutorial_minis?: TutorialMinisMap
     }) => {
       if (!lawyer?.id || saving.current) return
@@ -277,6 +281,15 @@ export function TourProvider({
       if (
         patch.tutorial_concluido === true &&
         lawyer.tutorial_concluido === true &&
+        patch.tutorial_minis === undefined &&
+        patch.tutorial_chat_concluido === undefined
+      ) {
+        return
+      }
+      if (
+        patch.tutorial_chat_concluido === true &&
+        lawyer.tutorial_chat_concluido === true &&
+        patch.tutorial_concluido === undefined &&
         patch.tutorial_minis === undefined
       ) {
         return
@@ -286,32 +299,51 @@ export function TourProvider({
       try {
         const body: {
           tutorial_concluido?: boolean
+          tutorial_chat_concluido?: boolean
           tutorial_minis?: TutorialMinisMap
         } = {}
         if (patch.tutorial_concluido !== undefined) {
           body.tutorial_concluido = patch.tutorial_concluido
+        }
+        if (patch.tutorial_chat_concluido !== undefined) {
+          body.tutorial_chat_concluido = patch.tutorial_chat_concluido
         }
         if (patch.tutorial_minis !== undefined) {
           body.tutorial_minis = patch.tutorial_minis
         }
         if (Object.keys(body).length === 0) return
 
-        // Cast: tutorial_minis pode não existir no tipagem gerada até a migration.
+        // Cast: colunas novas podem falhar até a migration no Dashboard.
         let { error } = await supabase
           .from('lawyers')
           .update(body as never)
           .eq('id', lawyer.id)
         if (error && body.tutorial_minis !== undefined) {
+          const fallback: {
+            tutorial_concluido?: boolean
+            tutorial_chat_concluido?: boolean
+          } = {}
           if (patch.tutorial_concluido !== undefined) {
+            fallback.tutorial_concluido = patch.tutorial_concluido
+          }
+          if (patch.tutorial_chat_concluido !== undefined) {
+            fallback.tutorial_chat_concluido = patch.tutorial_chat_concluido
+          }
+          if (Object.keys(fallback).length > 0) {
             ;({ error } = await supabase
               .from('lawyers')
-              .update({ tutorial_concluido: patch.tutorial_concluido } as never)
+              .update(fallback as never)
               .eq('id', lawyer.id))
           } else {
             error = null
           }
         }
-        if (error) {
+        if (error && body.tutorial_chat_concluido !== undefined) {
+          // Coluna ainda não existe — atualiza cache local mesmo assim.
+          console.warn('Falha ao salvar tutorial do chat:', error.message)
+          patchProfile(patch)
+          error = null
+        } else if (error) {
           console.warn('Falha ao salvar progresso do tutorial:', error.message)
         } else {
           patchProfile(patch)
@@ -321,7 +353,13 @@ export function TourProvider({
         saving.current = false
       }
     },
-    [lawyer?.id, lawyer?.tutorial_concluido, supabase, patchProfile],
+    [
+      lawyer?.id,
+      lawyer?.tutorial_concluido,
+      lawyer?.tutorial_chat_concluido,
+      supabase,
+      patchProfile,
+    ],
   )
 
   const enrichSteps = useCallback(
@@ -406,6 +444,17 @@ export function TourProvider({
     },
     [minis, persist],
   )
+
+  const markChatTutorialDone = useCallback(async () => {
+    if (lawyer?.id) {
+      try {
+        sessionStorage.setItem(`marple:tutorial_chat_shown:${lawyer.id}`, '1')
+      } catch {
+        /* ignora */
+      }
+    }
+    await persist({ tutorial_chat_concluido: true })
+  }, [lawyer?.id, persist])
 
   useEffect(() => {
     if (cadastro.modalAberto) sawCadastroModal.current = true
@@ -504,11 +553,16 @@ export function TourProvider({
         await persist({ tutorial_concluido: true })
         return
       }
-      // Guia do chat: só fecha — não marca mini-tour nem tutorial principal.
+      // Guia pontual do chat: só fecha — não marca progresso.
       if (mode === 'chat-guia') return
+      // Tutorial do chat IA: flag próprio (não tutorial_minis).
+      if (mode === 'ia') {
+        await markChatTutorialDone()
+        return
+      }
       await markMiniSeen(mode)
     },
-    [mode, persist, markMiniSeen, lawyer?.id],
+    [mode, persist, markMiniSeen, markChatTutorialDone, lawyer?.id],
   )
 
   const value = useMemo<TourContextValue>(
@@ -516,10 +570,11 @@ export function TourProvider({
       startMain,
       startMini,
       markMiniSeen,
+      markChatTutorialDone,
       minis,
       mainOpen: open && mode === 'main',
     }),
-    [startMain, startMini, markMiniSeen, minis, open, mode],
+    [startMain, startMini, markMiniSeen, markChatTutorialDone, minis, open, mode],
   )
 
   return (

@@ -67,7 +67,7 @@ import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import { VersionUpdateNotice } from '@/components/VersionUpdateNotice'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
-import { TrialExpiradoBanner } from '@/components/planos/TrialExpiradoBanner'
+import { AvisoPlano } from '@/components/planos/AvisoPlano'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { FeedbackProvider } from '@/components/feedback/FeedbackProvider'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
@@ -1019,7 +1019,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <TrialExpiradoBanner isLight={isLight} />
+        <AvisoPlano isLight={isLight} />
 
         <main
           className="marple-dashboard-main flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto pb-2"

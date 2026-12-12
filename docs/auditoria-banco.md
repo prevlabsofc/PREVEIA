@@ -406,21 +406,25 @@ Com `lib/dev/db-query-counter.ts` (1 usuário, 5 min): `tutorial_passo` **0** up
 
 ## Bloqueio indevido «Teste encerrado» (plano efetivo) — 2026-12-12
 
-### Causa raiz
+### Causa raiz (texto-chave)
 
-A checagem de cota/`checarEConsumirCota` (IA Geral, petições, etc.) tratava o usuário como **trial** mesmo com plano pago no escritório, por três falhas combinadas:
+**`lawyers.plan` gravado e diferente de teste (ou assinatura ativa) era ignorado/rebaixado a trial**, e o bloqueio lia `trial_expires_at` como se o plano efetivo fosse teste — daí o aviso «Teste encerrado» e o corte da IA em contas pagas/Enterprise.
 
-1. **`obterPlanoEfetivo` aceitava `lawyers.plan = 'trial'` como “plano do dono”** (`origem: owner_plan`) em vez de só usar `lawyers.plan` quando **não** for teste. Assim, com assinatura ausente/não casada e `plan` ainda em `trial` no cadastro do dono (mesmo após Enterprise manual/admin), o plano efetivo caía em teste.
-2. **Assinatura ativa sem validação de período** e sem busca unificada escritório+dono; falha em achar `assinaturas` status `ativa` fazia o fluxo cair no trial individual.
-3. **Bloqueio usava `trial_expires_at` do usuário logado** enquanto o `planId` vinha inconsistente — se o efetivo resolvesse como `trial`, a IA respondia *«Seu período de teste acabou…»* mesmo para dono com Enterprise esperado.
+Detalhe das falhas combinadas:
+
+1. **`lawyers.plan` desconhecido ou não-teste caía no passo “teste”** — alias não mapeado (ou plan pago sem linha em `assinaturas`) fazia o efetivo virar `trial`; com `trial_expires_at` no passado → bloqueio indevido.
+2. **Assinatura ativa sem validação de `current_period_end` / busca unificada** escritório+dono+advogado; falha em achar `assinaturas.status = ativa` empurrava o fluxo para o trial do cadastro.
+3. **Checagens duplicadas** usavam `trial_expires_at` do usuário logado sem a regra única — banner/cota/IA podiam divergir do plano real do escritório.
+4. **Aviso longo na sidebar recolhida** espremia «Teste encerrado» na barra estreita (72px) em vez de ícone+tooltip + banner no conteúdo.
 
 ### Correção
 
-Regra única em `lib/planos/limites.ts`:
+Regra única (`lib/planos/plano-efetivo.ts` → `obterPlanoEfetivoDoUsuario` em `limites.ts`):
 
 1. `is_super_admin` → Enterprise, sem trial  
-2. Assinatura `ativa` (escritório/dono ou advogado) com `current_period_end` no futuro (ou nulo = legado)  
-3. `lawyers.plan` **somente se não for trial**  
+2. Assinatura `ativa` (escritório/dono **ou** advogado) com `current_period_end` no futuro (ou nulo = legado)  
+3. `lawyers.plan` **somente se não for teste** (valor gravado desconhecido ≠ trial)  
 4. Só então trial (prazo do dono no escritório; do próprio se autônomo)
 
-Consumo/cota (`resolverContextoCota`), `/api/consumo`, pacotes e armazenamento leem `obterPlanoEfetivoDoUsuario`. Banner «Teste encerrado» saiu da sidebar estreita para o topo do conteúdo.
+Consumo/cota (`resolverContextoCota`), `/api/consumo`, pacotes e armazenamento leem `obterPlanoEfetivoDoUsuario`.  
+Banner: `<AvisoPlano/>` no topo da área de conteúdo do dashboard; sidebar recolhida → só ícone de alerta com tooltip.

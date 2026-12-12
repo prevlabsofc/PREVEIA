@@ -388,6 +388,10 @@ export function memoriaDaConversa(msgs: IaMessage[]): {
         })
       }
     }
+    if (isFormStepMessage(m) && m.formStep.documentId) {
+      const id = m.formStep.documentId
+      if (!documentoIds.includes(id)) documentoIds.unshift(id)
+    }
     if (isToolCardMessage(m)) {
       const c = m.toolCard
       if (

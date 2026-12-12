@@ -55,6 +55,7 @@ export type Database = {
         docs_count: number | null
         onboarding_done: boolean | null
         tutorial_concluido: boolean | null
+        tutorial_chat_concluido: boolean
         last_seen: string | null
         last_login: string | null
         created_at: string | null
@@ -113,6 +114,7 @@ export type Database = {
         docs_count?: number | null
         onboarding_done?: boolean | null
         tutorial_concluido?: boolean | null
+        tutorial_chat_concluido?: boolean
         last_seen?: string | null
         last_login?: string | null
         created_at?: string | null
@@ -169,6 +171,7 @@ export type Database = {
         docs_count?: number | null
         onboarding_done?: boolean | null
         tutorial_concluido?: boolean | null
+        tutorial_chat_concluido?: boolean
         last_seen?: string | null
         last_login?: string | null
         created_at?: string | null
@@ -564,6 +567,12 @@ export type Database = {
         assinatura_provedor: string | null
         /** Override limite conversas WhatsApp/mês (migration 20261227_Z3) */
         whatsapp_limite_mensal: number | null
+        /** Prompt V / T-04 — início da janela pós-cancelamento */
+        retencao_cancelamento_inicio: string | null
+        /** Data prevista da exclusão definitiva dos dados do escritório */
+        exclusao_programada_em: string | null
+        retencao_aviso_d7_em: string | null
+        retencao_aviso_d1_em: string | null
       }
       Insert: {
         id?: string
@@ -590,6 +599,10 @@ export type Database = {
         retencao_anexos_meses?: number | null
         assinatura_provedor?: string | null
         whatsapp_limite_mensal?: number | null
+        retencao_cancelamento_inicio?: string | null
+        exclusao_programada_em?: string | null
+        retencao_aviso_d7_em?: string | null
+        retencao_aviso_d1_em?: string | null
       }
       Update: {
         id?: string
@@ -616,6 +629,10 @@ export type Database = {
         retencao_anexos_meses?: number | null
         assinatura_provedor?: string | null
         whatsapp_limite_mensal?: number | null
+        retencao_cancelamento_inicio?: string | null
+        exclusao_programada_em?: string | null
+        retencao_aviso_d7_em?: string | null
+        retencao_aviso_d1_em?: string | null
       }
       Relationships: []
     }
@@ -2121,6 +2138,101 @@ export type Database = {
       }
       Relationships: []
     }
+      /** Prompt V — pedidos de Exportar tudo */
+      exportacao_solicitacoes: {
+        Row: {
+          id: string
+          office_id: string
+          lawyer_id: string
+          escopo: string
+          status: string
+          storage_bucket: string
+          storage_path: string | null
+          tamanho_bytes: number | null
+          itens_resumo: Json
+          erro_mensagem: string | null
+          link_expira_em: string | null
+          notificado_em: string | null
+          email_enviado_em: string | null
+          started_at: string | null
+          finished_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          office_id: string
+          lawyer_id: string
+          escopo?: string
+          status?: string
+          storage_bucket?: string
+          storage_path?: string | null
+          tamanho_bytes?: number | null
+          itens_resumo?: Json
+          erro_mensagem?: string | null
+          link_expira_em?: string | null
+          notificado_em?: string | null
+          email_enviado_em?: string | null
+          started_at?: string | null
+          finished_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string
+          lawyer_id?: string
+          escopo?: string
+          status?: string
+          storage_bucket?: string
+          storage_path?: string | null
+          tamanho_bytes?: number | null
+          itens_resumo?: Json
+          erro_mensagem?: string | null
+          link_expira_em?: string | null
+          notificado_em?: string | null
+          email_enviado_em?: string | null
+          started_at?: string | null
+          finished_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      /** Prompt V / T-04 — auditoria retenção pós-cancelamento */
+      retencao_cancelamento_log: {
+        Row: {
+          id: string
+          office_id: string | null
+          office_nome: string | null
+          owner_id: string | null
+          origem: string
+          acao: string
+          resumo: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          office_id?: string | null
+          office_nome?: string | null
+          owner_id?: string | null
+          origem?: string
+          acao: string
+          resumo?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string | null
+          office_nome?: string | null
+          owner_id?: string | null
+          origem?: string
+          acao?: string
+          resumo?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
       cnis_extracoes: {
       Row: {
         id: string

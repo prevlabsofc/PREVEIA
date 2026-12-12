@@ -13,6 +13,8 @@ import { PeticaoAssistente } from '@/components/peticao/PeticaoAssistente'
 import { PeticaoAvaliacao } from '@/components/peticao/PeticaoAvaliacao'
 import { PontosAtencaoRevisao } from '@/components/peticao/PontosAtencaoRevisao'
 import { SalvarAcessoPeticao } from '@/components/peticao/SalvarAcessoPeticao'
+import { VersoesPanel } from '@/components/editor/VersoesPanel'
+import { criarVersao } from '@/lib/editor/versoes'
 import type { RevisaoStatus } from '@/lib/documento-revisao'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import {
@@ -32,7 +34,7 @@ type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 const AUTOSAVE_MS = 3000
 const BREAKPOINT_PREVIEW_FIXA = 1280
 
-type LeftTab = 'texto' | 'dados' | 'assistente' | 'avaliar' | 'previa'
+type LeftTab = 'texto' | 'dados' | 'assistente' | 'avaliar' | 'versoes' | 'previa'
 
 type Props = {
   text: string
@@ -136,9 +138,13 @@ export function PeticaoEditorComPreview({
   const [dadosDirty, setDadosDirty] = useState(false)
   const [dadosLocais, setDadosLocais] = useState<Record<string, string>>(formData || {})
   const [ajustandoIndice, setAjustandoIndice] = useState<number | null>(null)
+  const [lawyerId, setLawyerId] = useState<string | null>(null)
+  const [officeId, setOfficeId] = useState<string | null>(null)
+  const [refreshVersoes, setRefreshVersoes] = useState(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const hydratedRef = useRef(false)
+  const lastVersaoContent = useRef<string>('')
 
   const previewFixaMedia = usePreviewFixa()
   const previewFixa = layoutMode === 'tabs' ? false : previewFixaMedia
@@ -187,16 +193,23 @@ export function PeticaoEditorComPreview({
   }, [editingTitle])
 
   useEffect(() => {
-    if (advProp) return
     async function load() {
       const {
         data: { user },
       } = await supabase.auth.getUser()
       if (!user) return
-      const { data } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
-      setAdvLoaded((data || {}) as DadosAdvogadoPeticao)
+      setLawyerId(user.id)
+      const { data } = await supabase
+        .from('lawyers')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle()
+      if (!advProp) setAdvLoaded((data || {}) as DadosAdvogadoPeticao)
+      const oid =
+        (data as { office_id?: string | null } | null)?.office_id || null
+      setOfficeId(oid)
     }
-    load()
+    void load()
   }, [advProp])
 
   useEffect(() => {
@@ -234,7 +247,11 @@ export function PeticaoEditorComPreview({
     draft.includes('<<<SM_RURAL_V2>>>') ||
     Boolean(formData || formSnapshot)
 
-  async function persist(nextTitle: string, nextContent: string) {
+  async function persist(
+    nextTitle: string,
+    nextContent: string,
+    opts?: { gravarVersao?: boolean },
+  ) {
     if (streaming) return
     gravarRascunhoPeticao(draftKey, { title: nextTitle, content: nextContent })
 
@@ -268,6 +285,24 @@ export function PeticaoEditorComPreview({
     setSaveStatus('saved')
     onSaved?.({ title: nextTitle.trim() || 'Petição', content: nextContent })
     window.setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 4000)
+
+    // Snapshot só em salvar explícito / restauração (não no autosave)
+    if (
+      opts?.gravarVersao &&
+      lawyerId &&
+      nextContent.trim() &&
+      nextContent !== lastVersaoContent.current
+    ) {
+      lastVersaoContent.current = nextContent
+      void criarVersao({
+        document_id: documentId,
+        lawyer_id: lawyerId,
+        office_id: officeId,
+        conteudo: nextContent,
+        origem: 'manual',
+        rotulo: `Salvo ${agora.toLocaleString('pt-BR')}`,
+      }).then(() => setRefreshVersoes((n) => n + 1))
+    }
   }
 
   function scheduleSave(nextTitle: string, nextContent: string) {
@@ -296,7 +331,7 @@ export function PeticaoEditorComPreview({
 
   async function salvarAgora() {
     if (saveTimer.current) clearTimeout(saveTimer.current)
-    await persist(titleDraft, draft)
+    await persist(titleDraft, draft, { gravarVersao: true })
   }
 
   function handleFormDataChange(data: Record<string, string>) {
@@ -323,6 +358,7 @@ export function PeticaoEditorComPreview({
     { id: 'dados', label: 'Dados do caso', dirty: dadosDirty, hide: !ehSm },
     { id: 'assistente', label: 'Assistente' },
     { id: 'avaliar', label: 'Avaliar' },
+    { id: 'versoes', label: 'Versões', hide: !documentId },
     { id: 'previa', label: 'Prévia', hide: previewFixa },
   ]
 
@@ -623,6 +659,37 @@ export function PeticaoEditorComPreview({
                 dadosCaso={dadosLocais}
                 isLight={isLight}
               />
+            )}
+
+            {leftTab === 'versoes' && (
+              <div className="p-3 overflow-auto max-h-[70vh]">
+                <VersoesPanel
+                  documentId={documentId}
+                  lawyerId={lawyerId}
+                  officeId={officeId}
+                  htmlAtual={draft}
+                  refreshKey={refreshVersoes}
+                  onRestaurar={(html) => {
+                    setDraft(html)
+                    onChange?.(html)
+                    lastVersaoContent.current = ''
+                    void persist(titleDraft, html, { gravarVersao: true })
+                    setLeftTab('texto')
+                  }}
+                />
+                <p className="mt-2 text-[11px]" style={{ color: isLight ? '#888' : '#777' }}>
+                  Cada salvamento cria um snapshot. Restaurar aplica o conteúdo e gera
+                  uma nova versão (o histórico não é apagado). Editor Word completo:{' '}
+                  <a
+                    href={documentId ? `/editor?id=${documentId}` : '/editor'}
+                    className="underline"
+                    style={{ color: '#D4AF37' }}
+                  >
+                    abrir no editor
+                  </a>
+                  .
+                </p>
+              </div>
             )}
 
             {streaming && editable && leftTab === 'texto' && (

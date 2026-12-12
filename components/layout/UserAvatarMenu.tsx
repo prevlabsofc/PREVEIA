@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import {
   Building2,
   CreditCard,
   Headphones,
   LogOut,
+  MessageSquare,
   Moon,
   Settings,
   Sparkles,
@@ -18,7 +20,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useAuth } from '@/components/providers/AuthProvider'
 import { useOfficeScope } from '@/components/providers/OfficeProvider'
 import { useEscapeKey } from '@/lib/use-escape-key'
-import { pedirTutorialNovamente } from '@/lib/tutorial'
+import { pedirTutorialChat, pedirTutorialNovamente } from '@/lib/tutorial'
 import {
   THEME_MENU_OPTIONS,
   themeMenuLabel,
@@ -84,6 +86,7 @@ export function UserAvatarMenu({
   roleNome = null,
   isOwner = false,
 }: Props) {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
@@ -310,6 +313,20 @@ export function UserAvatarMenu({
           role="menuitem"
         >
           <Sparkles size={14} /> Rever tutorial
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            close()
+            router.push('/ia')
+            window.setTimeout(() => pedirTutorialChat(), 700)
+          }}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <MessageSquare size={14} /> Rever tutorial do chat
         </button>
 
         <button

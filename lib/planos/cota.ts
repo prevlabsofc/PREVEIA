@@ -32,6 +32,7 @@ import {
   limitesDoPlano,
   memoriaItensDoPlano,
   normalizarPlano,
+  ehAcessoBloqueadoPorTrial,
   obterPlanoEfetivoDoUsuario,
   periodoAtualYm,
   type EscopoCota,
@@ -721,10 +722,14 @@ function montarResumo(opts: {
 }): CotaConsumoResumo {
   const limites = limitesDoPlano(opts.plan)
   const planId = normalizarPlano(opts.plan)
-  const trialExpirado =
-    planId === 'trial' &&
-    opts.trialExpiresAt != null &&
-    new Date(opts.trialExpiresAt).getTime() <= Date.now()
+  // Mesma regra de montarPlanoEfetivo: só trial + prazo vencido.
+  const trialExpirado = ehAcessoBloqueadoPorTrial({
+    planId,
+    trialExpirado:
+      planId === 'trial' &&
+      opts.trialExpiresAt != null &&
+      new Date(opts.trialExpiresAt).getTime() <= Date.now(),
+  })
 
   const peticoes = {
     usado: opts.peticoesUsadoEfetivo,

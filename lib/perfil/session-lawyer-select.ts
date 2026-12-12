@@ -35,6 +35,7 @@ export const SESSION_LAWYER_SELECT = [
   'onboarding_done',
   'is_super_admin',
   'tutorial_concluido',
+  'tutorial_chat_concluido',
   'endereco_mesmo_escritorio',
   'cor_peticao',
   'modulos_ativos',
@@ -74,6 +75,7 @@ export type SessionLawyer = {
   onboarding_done?: boolean | null
   is_super_admin?: boolean | null
   tutorial_concluido?: boolean | null
+  tutorial_chat_concluido?: boolean | null
   /** Campos locais / pós-migration — não vêm do SELECT canônico. */
   tutorial_passo?: number | null
   tutorial_minis?: unknown

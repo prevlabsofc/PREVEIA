@@ -6,7 +6,6 @@ import {
   ListFilter, Pencil, X, Check, Pin, MessageCircle, PanelLeftClose,
 } from 'lucide-react'
 import { ConversaContextMenu, type ClienteRef } from './ConversaContextMenu'
-import { ScrollFade } from '@/components/ScrollFade'
 import {
   ORDEM_GRUPO_DATA,
   LABEL_GRUPO_DATA,
@@ -400,7 +399,7 @@ export function HistoricoConversas({
   return (
     <div className="flex flex-1 flex-col min-h-0 h-full">
       <div className="flex items-center justify-between mb-2 px-1 gap-1 flex-shrink-0">
-        <div className="text-[10px] font-bold tracking-widest truncate" style={{ color: '#555' }}>HISTÓRICO SALVO</div>
+        <div className="text-[10px] font-bold tracking-widest truncate" style={{ color: '#555' }}>CHATS</div>
         <div className="flex items-center gap-0.5 flex-shrink-0">
           <button
             type="button"
@@ -486,13 +485,12 @@ export function HistoricoConversas({
       )}
 
       {filtroAberto && (
-        <ScrollFade
-          className="p-1 max-h-40 scroll-area-sm"
-          wrapperClassName="mb-2 flex-shrink-0"
-          wrapperStyle={{ background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)', border: '1px solid rgba(212,175,55,0.15)' }}
-          radius={8}
-          fadeSize={22}
-          chevron={false}
+        <div
+          className="mb-2 flex-shrink-0 p-1 max-h-40 overflow-y-auto scroll-area-sm rounded-lg"
+          style={{
+            background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)',
+            border: '1px solid rgba(212,175,55,0.15)',
+          }}
         >
           {[{ valor: null as string | null, rotulo: 'Todas' }, ...pastas.map(p => ({ valor: p, rotulo: p })), { valor: SEM_PASTA as string | null, rotulo: 'Sem pasta' }].map(op => (
             <button
@@ -531,7 +529,7 @@ export function HistoricoConversas({
               {filtroPasta === op.valor && <Check size={11} className="flex-shrink-0"/>}
             </button>
           ))}
-        </ScrollFade>
+        </div>
       )}
 
       {renomeandoPasta && (
@@ -556,11 +554,7 @@ export function HistoricoConversas({
         </div>
       )}
 
-      <ScrollFade
-        className="flex-1 min-h-0 pr-0.5 scroll-area-sm"
-        wrapperClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
-        fadeSize={36}
-      >
+      <div className="flex flex-1 flex-col min-h-0 overflow-y-auto pr-0.5 scroll-area-sm">
       {loading ? (
         <div className="flex justify-center py-4"><Loader2 size={16} className="animate-spin" color={OURO}/></div>
       ) : conversas.length === 0 ? (
@@ -585,7 +579,7 @@ export function HistoricoConversas({
           ))}
         </div>
       )}
-      </ScrollFade>
+      </div>
 
       {menu && conversaDoMenu && (
         <ConversaContextMenu

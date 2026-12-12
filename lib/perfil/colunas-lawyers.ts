@@ -50,6 +50,7 @@ export const LAWYERS_COLUNAS_REAIS = [
   'is_super_admin',
   'endereco_citacao_inss',
   'tutorial_concluido',
+  'tutorial_chat_concluido',
   'selfie_url',
   'endereco_mesmo_escritorio',
 ] as const

@@ -37,7 +37,7 @@ Colunas **reais confirmadas** em produção (usar SOMENTE estas em select/insert
 | `role`, `plan`, `status` | |
 | `trial_start`, `trial_expires_at` | |
 | `docs_trial_used`, `docs_limit`, `docs_used_total`, `docs_count` | Cotas legadas (`docs_used` **não existe** — usar `docs_used_total`) |
-| `onboarding_done`, `tutorial_concluido` | |
+| `onboarding_done`, `tutorial_concluido`, `tutorial_chat_concluido` | tutorial_chat: 1º uso do chat IA |
 | `last_seen`, `last_login`, `created_at`, `updated_at` | |
 | `office_id`, `office_role`, `office_name` | Escritório |
 | `specialty` | |
@@ -71,6 +71,7 @@ Itens aprendidos (estilo/teses/preferências/rejeições). Preferências boolean
 | `parent_office_id` | Matriz (sub-escritórios) |
 | `logo_url`, endereço, e-mails, `cnpj`, `oab_sociedade`, `team_name`, … | Ver migrations institucionais |
 | `retencao_anexos_meses` | Prompt U — meses após encerramento do caso (padrão 12); migration `20261222_U_lgpd` |
+| `retencao_cancelamento_inicio` / `exclusao_programada_em` / `retencao_aviso_d7_em` / `retencao_aviso_d1_em` | Prompt V / T-04 — janela de 30 dias pós-cancelamento/bloqueio |
 | `descricao_curta` | Frase/resumo opcional (até ~60 chars) no topo da sidebar; se preenchida, substitui a linha automática (migration 20270116) |
 
 ### LGPD (Prompt U — `20261222_U_lgpd`)
@@ -82,6 +83,16 @@ Itens aprendidos (estilo/teses/preferências/rejeições). Preferências boolean
 | `lgpd_exclusoes_log` | Auditoria de exclusões |
 | `lgpd_acesso_documentos_log` | Quem abriu laudos/perícias/CNIS |
 | `lgpd_retencao_avisos` | Aviso 7 dias antes do cron |
+
+### Exportação e retenção pós-cancelamento (Prompt V — `20261223_V_exportacao`)
+
+| Tabela / coluna | Notas |
+|--------|--------|
+| `exportacao_solicitacoes` | Pedidos de “Exportar tudo”; status `pendente`/`processando`/`pronto`/`erro`/`expirado`; zip no bucket `exportacoes`; link 7 dias |
+| `retencao_cancelamento_log` | Auditoria: agendada, aviso_d7, aviso_d1, exclusao, cancelada_reativacao |
+| Constante app | `DIAS_RETENCAO_POS_CANCELAMENTO = 30` (`lib/exportacao/constantes.ts`) |
+| Cron | Mesmo `/api/cron/retencao-lgpd` (não criar cron novo) |
+| Docs | `docs/backup.md` |
 
 ---
 

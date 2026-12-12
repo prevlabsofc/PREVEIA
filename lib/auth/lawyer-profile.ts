@@ -1,5 +1,11 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { SESSION_LAWYER_SELECT } from '@/lib/perfil/session-lawyer-select'
+import { isUndefinedColumnError } from '@/lib/supabase/query-errors'
+
+/** Select sem colunas novas até a migration ser aplicada no Dashboard. */
+const SESSION_LAWYER_SELECT_LEGACY = SESSION_LAWYER_SELECT.split(', ')
+  .filter((c) => c !== 'tutorial_chat_concluido')
+  .join(', ')
 
 /**
  * Busca o perfil em `lawyers` do usuário autenticado.
@@ -13,11 +19,21 @@ export async function fetchOwnLawyerProfile(
   supabase: SupabaseClient<any, 'public', any>,
   user: Pick<User, 'id' | 'email'>,
 ): Promise<{ data: Record<string, unknown> | null; error: { message: string; code?: string } | null }> {
-  const byId = await supabase
+  let selectCols = SESSION_LAWYER_SELECT
+  let byId = await supabase
     .from('lawyers')
-    .select(SESSION_LAWYER_SELECT)
+    .select(selectCols)
     .eq('id', user.id)
     .maybeSingle()
+
+  if (byId.error && isUndefinedColumnError(byId.error)) {
+    selectCols = SESSION_LAWYER_SELECT_LEGACY
+    byId = await supabase
+      .from('lawyers')
+      .select(selectCols)
+      .eq('id', user.id)
+      .maybeSingle()
+  }
 
   if (byId.data) {
     return { data: byId.data as unknown as Record<string, unknown>, error: null }
@@ -37,7 +53,7 @@ export async function fetchOwnLawyerProfile(
 
   const byEmail = await supabase
     .from('lawyers')
-    .select(SESSION_LAWYER_SELECT)
+    .select(selectCols)
     .ilike('email', email)
     .maybeSingle()
 

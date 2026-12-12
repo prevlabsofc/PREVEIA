@@ -1,9 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Shield, Eye, Save } from 'lucide-react'
+import { Loader2, Shield, Eye, Save, Download, Package } from 'lucide-react'
 import { showToast } from '@/lib/ui/toast'
 import { RETENCAO_MESES_PADRAO } from '@/lib/lgpd/constantes'
+import {
+  DIAS_RETENCAO_POS_CANCELAMENTO,
+  EXPORT_LINK_DIAS,
+} from '@/lib/exportacao/constantes'
 
 type Props = { isLight: boolean }
 
@@ -16,14 +20,28 @@ type AcessoItem = {
   client_id: string | null
 }
 
+type ExportItem = {
+  id: string
+  status: string
+  escopo: string
+  created_at: string
+  link_expira_em: string | null
+  erro_mensagem: string | null
+  itens_resumo?: Record<string, unknown> | null
+}
+
 export function PrivacidadeDadosTab({ isLight }: Props) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [isOwner, setIsOwner] = useState(false)
   const [meses, setMeses] = useState(RETENCAO_MESES_PADRAO)
   const [migrationPendente, setMigrationPendente] = useState(false)
+  const [migrationExport, setMigrationExport] = useState(false)
   const [acessos, setAcessos] = useState<AcessoItem[]>([])
   const [carregandoAcessos, setCarregandoAcessos] = useState(false)
+  const [exports, setExports] = useState<ExportItem[]>([])
+  const [exportando, setExportando] = useState(false)
+  const [baixandoId, setBaixandoId] = useState<string | null>(null)
 
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#888'
@@ -68,13 +86,37 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
     }
   }, [])
 
+  const carregarExports = useCallback(async () => {
+    try {
+      const res = await fetch('/api/exportar/tudo')
+      const json = (await res.json().catch(() => ({}))) as {
+        itens?: ExportItem[]
+        migrationPendente?: boolean
+      }
+      setExports(Array.isArray(json.itens) ? json.itens : [])
+      if (json.migrationPendente) setMigrationExport(true)
+    } catch {
+      // silencioso
+    }
+  }, [])
+
   useEffect(() => {
     void carregar()
-  }, [carregar])
+    void carregarExports()
+  }, [carregar, carregarExports])
 
   useEffect(() => {
     if (isOwner) void carregarAcessos()
   }, [isOwner, carregarAcessos])
+
+  useEffect(() => {
+    const emAndamento = exports.some(
+      (e) => e.status === 'pendente' || e.status === 'processando',
+    )
+    if (!emAndamento) return
+    const t = window.setInterval(() => void carregarExports(), 8000)
+    return () => window.clearInterval(t)
+  }, [exports, carregarExports])
 
   async function salvarRetencao() {
     setSaving(true)
@@ -106,6 +148,70 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
     }
   }
 
+  async function solicitarExport() {
+    setExportando(true)
+    try {
+      const res = await fetch('/api/exportar/tudo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        migrationPendente?: boolean
+      }
+      if (!res.ok || !json.ok) {
+        if (json.migrationPendente) {
+          setMigrationExport(true)
+          showToast(
+            'Aplique a migration 20261223_V_exportacao no Supabase.',
+            'erro',
+          )
+        } else {
+          showToast(json.error || 'Falha ao solicitar exportação', 'erro')
+        }
+        return
+      }
+      showToast(
+        'Exportação iniciada. Você receberá notificação e e-mail quando o zip estiver pronto.',
+        'ok',
+      )
+      void carregarExports()
+    } catch {
+      showToast('Falha de rede ao exportar', 'erro')
+    } finally {
+      setExportando(false)
+    }
+  }
+
+  async function baixarExport(id: string) {
+    setBaixandoId(id)
+    try {
+      const res = await fetch(`/api/exportar/tudo?id=${id}&download=1`)
+      const json = (await res.json().catch(() => ({}))) as {
+        url?: string
+        error?: string
+        expirado?: boolean
+      }
+      if (!res.ok || !json.url) {
+        showToast(
+          json.expirado
+            ? 'Link expirado. Solicite uma nova exportação.'
+            : json.error || 'Download indisponível',
+          'erro',
+        )
+        void carregarExports()
+        return
+      }
+      window.open(json.url, '_blank', 'noopener,noreferrer')
+    } catch {
+      showToast('Falha ao obter o link', 'erro')
+    } finally {
+      setBaixandoId(null)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 py-10" style={{ color: muted }}>
@@ -130,6 +236,116 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
           SQL Editor.
         </div>
       )}
+
+      {migrationExport && (
+        <div
+          className="rounded-xl px-4 py-3 text-sm"
+          style={{
+            background: 'rgba(212,175,55,0.08)',
+            border,
+            color: muted,
+          }}
+        >
+          Migration <code>20261223_V_exportacao</code> ainda não aplicada.
+          Cole <code>_COPIAR_NO_SUPABASE_20261223_V_exportacao.sql</code> no SQL
+          Editor.
+        </div>
+      )}
+
+      <div className="rounded-2xl p-5" style={{ background: cardBg, border }}>
+        <h3
+          className="font-bold flex items-center gap-2 mb-2"
+          style={{ color: title }}
+        >
+          <Package size={18} color="#D4AF37" /> Exportar tudo
+        </h3>
+        <p className="text-sm mb-4" style={{ color: muted }}>
+          Gera em segundo plano um arquivo .zip com petições e contratos
+          (.docx), modelos (.docx), clientes (.xlsx/.csv) e anexos. Quando
+          pronto, você recebe notificação no app e e-mail com link assinado
+          válido por {EXPORT_LINK_DIAS} dias. Dono exporta o escritório; membro,
+          só o que tem permissão. Após cancelamento ou bloqueio por falta de
+          pagamento, os dados ficam {DIAS_RETENCAO_POS_CANCELAMENTO} dias
+          disponíveis para exportação.
+        </p>
+        <button
+          type="button"
+          disabled={exportando}
+          onClick={() => void solicitarExport()}
+          className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold"
+          style={{
+            background: 'linear-gradient(135deg, #D4AF37, #F0D060)',
+            color: '#000',
+            opacity: exportando ? 0.7 : 1,
+          }}
+        >
+          {exportando ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Download size={14} />
+          )}
+          Exportar tudo
+        </button>
+
+        {exports.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wide" style={{ color: muted }}>
+              Solicitações recentes
+            </p>
+            {exports.slice(0, 5).map((e) => (
+              <div
+                key={e.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm"
+                style={{ border: '1px solid rgba(255,255,255,0.06)' }}
+              >
+                <div>
+                  <div style={{ color: title }}>
+                    {e.status === 'pronto'
+                      ? 'Pronto'
+                      : e.status === 'processando' || e.status === 'pendente'
+                        ? 'Em andamento…'
+                        : e.status === 'expirado'
+                          ? 'Expirado'
+                          : e.status === 'erro'
+                            ? 'Erro'
+                            : e.status}
+                    <span className="text-xs ml-2" style={{ color: muted }}>
+                      · {e.escopo === 'escritorio' ? 'escritório' : 'membro'}
+                    </span>
+                  </div>
+                  <div className="text-xs" style={{ color: muted }}>
+                    {new Date(e.created_at).toLocaleString('pt-BR')}
+                    {e.link_expira_em
+                      ? ` · link até ${new Date(e.link_expira_em).toLocaleDateString('pt-BR')}`
+                      : ''}
+                    {e.erro_mensagem ? ` · ${e.erro_mensagem}` : ''}
+                  </div>
+                </div>
+                {e.status === 'pronto' && (
+                  <button
+                    type="button"
+                    disabled={baixandoId === e.id}
+                    onClick={() => void baixarExport(e.id)}
+                    className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold"
+                    style={{
+                      background: 'rgba(212,175,55,0.15)',
+                      border: '1px solid rgba(212,175,55,0.35)',
+                      color: '#D4AF37',
+                    }}
+                  >
+                    {baixandoId === e.id ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Download size={12} />
+                    )}
+                    Baixar
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="rounded-2xl p-5" style={{ background: cardBg, border }}>
         <h3

@@ -9,6 +9,7 @@ import {
   fetchConsumoComLimite,
   resetConsumoTentativas,
 } from '@/lib/planos/consumo-fetch'
+import { ehAcessoBloqueadoPorTrial } from '@/lib/planos/plano-efetivo'
 import { invalidateConsumoCache } from '@/lib/session-cache'
 import { LimiteCotaModal, useLimiteCotaModal } from '@/components/planos/LimiteCotaModal'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
@@ -146,9 +147,13 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
     Boolean(consumo?.ilimitado) ||
     consumo?.plan === 'enterprise' ||
     consumo?.rotuloUso === 'Uso ilimitado'
+  const trialExpirado = ehAcessoBloqueadoPorTrial({
+    plan: consumo?.plan,
+    trialExpirado: consumo?.trialExpirado,
+  })
   const isUrgent =
     !ilimitado &&
-    (Boolean(consumo?.trialExpirado) ||
+    (trialExpirado ||
       (pet != null && pet.usado >= pet.limite) ||
       (msg != null && msg.usado >= msg.limite))
   const near =
@@ -188,8 +193,7 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const pct =
     pet && pet.limite > 0 ? Math.min((pet.usado / pet.limite) * 100, 100) : 0
 
-  const trialExpirado = Boolean(consumo?.trialExpirado)
-
+  // Sidebar recolhida: só ícone + tooltip — nunca texto «Teste encerrado» na barra estreita.
   if (collapsed) {
     const tooltip = trialExpirado
       ? 'Teste encerrado — ver planos'

@@ -302,6 +302,11 @@ export function pedirMiniTour(id: MiniTourId) {
   window.dispatchEvent(new CustomEvent(TUTORIAL_MINI_EVENT, { detail: { id } }))
 }
 
+/** Reabre o tutorial do chat IA (menu de ajuda). */
+export function pedirTutorialChat() {
+  pedirMiniTour('ia')
+}
+
 export type GuiaChatDef = {
   id: GuiaChatId
   titulo: string

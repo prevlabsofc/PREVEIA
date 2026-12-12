@@ -5,6 +5,41 @@
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
+-- 0) Pré-requisito DJEN (20260801_prazos_responsavel_e_djen pode não ter rodado)
+-- ---------------------------------------------------------------------------
+
+alter table public.prazos
+  add column if not exists origem text not null default 'manual';
+
+alter table public.prazos
+  add column if not exists origem_externo_id text;
+
+alter table public.prazos
+  add column if not exists observacao text;
+
+alter table public.prazos
+  add column if not exists assigned_lawyer_id uuid;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.prazos'::regclass
+      and conname = 'prazos_assigned_lawyer_id_fkey'
+  ) then
+    alter table public.prazos
+      add constraint prazos_assigned_lawyer_id_fkey
+      foreign key (assigned_lawyer_id) references public.lawyers(id) on delete set null;
+  end if;
+end $$;
+
+create index if not exists prazos_assigned_lawyer_idx on public.prazos (assigned_lawyer_id);
+
+create unique index if not exists prazos_origem_externo_unico
+  on public.prazos (lawyer_id, origem_externo_id)
+  where origem_externo_id is not null;
+
+-- ---------------------------------------------------------------------------
 -- 1) Colunas de intimações / confirmação em prazos
 -- ---------------------------------------------------------------------------
 

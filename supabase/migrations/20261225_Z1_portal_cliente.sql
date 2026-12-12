@@ -6,6 +6,31 @@
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
+-- 0) Pré-requisito: clients.assigned_lawyer_id
+--    (20260727_clients_crm… pode não ter rodado em produção)
+-- ---------------------------------------------------------------------------
+
+alter table public.clients
+  add column if not exists assigned_lawyer_id uuid;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.clients'::regclass
+      and conname = 'clients_assigned_lawyer_id_fkey'
+  ) then
+    alter table public.clients
+      add constraint clients_assigned_lawyer_id_fkey
+      foreign key (assigned_lawyer_id) references public.lawyers(id) on delete set null;
+  end if;
+end
+$$;
+
+create index if not exists clients_assigned_lawyer_idx
+  on public.clients (assigned_lawyer_id);
+
+-- ---------------------------------------------------------------------------
 -- 1) Links públicos do portal (token só em hash)
 -- ---------------------------------------------------------------------------
 

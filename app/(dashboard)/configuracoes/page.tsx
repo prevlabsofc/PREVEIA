@@ -3,7 +3,7 @@ import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
-import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText, Shield } from 'lucide-react'
+import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText, Shield, MessageSquare } from 'lucide-react'
 import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import {
   LOGO_MAX_H_PX,
@@ -16,7 +16,8 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { ScrollPills } from '@/components/layout/ScrollPills'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
-import { pedirTutorialNovamente } from '@/lib/tutorial'
+import { useRouter } from 'next/navigation'
+import { pedirTutorialChat, pedirTutorialNovamente } from '@/lib/tutorial'
 import { ModulosEscritorio } from '@/components/configuracoes/ModulosEscritorio'
 import { MeusDadosTab } from '@/components/configuracoes/MeusDadosTab'
 import { GoogleIcon } from '@/components/auth/GoogleSignInButton'
@@ -73,6 +74,7 @@ const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_
 const UFS = UFS_BRASIL
 
 export default function ConfiguracoesPage() {
+  const router = useRouter()
   const { refreshLawyer, patchLawyer } = useLawyerProfile()
   const officeScope = useOfficeScopeOptional()
   const [me, setMe] = useState<any>(null)
@@ -436,6 +438,15 @@ export default function ConfiguracoesPage() {
           label: 'Rever tutorial',
           icon: <Compass size={15} />,
           onClick: () => pedirTutorialNovamente(),
+        },
+        {
+          id: 'tutorial-chat',
+          label: 'Rever tutorial do chat',
+          icon: <MessageSquare size={15} />,
+          onClick: () => {
+            router.push('/ia')
+            window.setTimeout(() => pedirTutorialChat(), 700)
+          },
         },
       ]}
     >

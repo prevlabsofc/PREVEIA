@@ -47,6 +47,7 @@ export type Lawyer = {
   status: LawyerStatus | string | null;
   onboarding_done: boolean | null;
   tutorial_concluido: boolean | null;
+  tutorial_chat_concluido?: boolean | null;
   tutorial_passo?: number | null;
   tutorial_minis?: Record<string, boolean> | null;
   trial_start: string | null;

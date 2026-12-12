@@ -1,8 +1,6 @@
 'use client'
 
 import { useMemo, useCallback, type CSSProperties, type Dispatch, type SetStateAction } from 'react'
-import { FileText } from 'lucide-react'
-import Link from 'next/link'
 import {
   GRUPOS_AGENTES,
   type AgenteCatalogItem,
@@ -32,8 +30,7 @@ import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import { PROVAS_OPCOES_SM_RURAL } from '@/lib/peticoes/provas-rurais-sm'
 import type { EstiloPeticao } from '@/lib/peticao-export'
-import { DownloadButtons } from '@/components/DownloadButtons'
-import { MarkdownMessage } from '@/components/MarkdownMessage'
+import { DocumentoChatCard } from '@/components/ia/DocumentoChatCard'
 import { PeticaoChatCard, PeticaoContinuarBtn } from './PeticaoChatCard'
 import {
   FormSection,
@@ -228,69 +225,32 @@ export function PeticaoFormStepView({
       .replace(/^\s*juizo_digital\s*:\s*.+$/gim, '')
       .replace(/<<<[^>]*>>>/g, '')
       .trim()
+    const nomeCliente = liveForm.nome || null
     return (
-      <PeticaoChatCard isLight={isLight} title="Petição gerada" done={!streaming}>
-        {streaming && !textoLimpo ? (
-          <p className="text-xs" style={{ color: '#D4AF37' }}>Gerando petição… (ESC cancela)</p>
-        ) : null}
-        {textoLimpo ? (
-          <div className="max-h-80 overflow-y-auto text-sm">
-            <MarkdownMessage content={textoLimpo} isLight={isLight} streaming={streaming} />
-          </div>
-        ) : null}
-        {!streaming && textoLimpo && !data.error ? (
-          <div className="flex flex-col gap-2 pt-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButtons
-                text={textoLimpo}
-                fileName={`peticao-${(liveForm.nome || 'cliente').replace(/\s+/g, '-').toLowerCase()}`}
-                agentType={data.agentKey}
-                estiloOverride={liveEstilo}
-                documentId={data.documentId}
-                revisaoStatus={data.documentId ? 'revisado' : null}
-                previewFirst={false}
-                pedirConfirmacaoDados={false}
-                labelPdf="Baixar PDF"
-                labelDocx="Baixar .docx"
-              />
-              <Link
-                href="/documentos"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
-                style={{
-                  border: '1px solid rgba(212,175,55,0.35)',
-                  color: '#D4AF37',
-                  background: 'rgba(212,175,55,0.08)',
-                }}
-              >
-                <FileText size={14} /> Abrir em Documentos
-              </Link>
-              {handlers.onAvaliarPecaGerada && (
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
-                  style={{
-                    border: '1px solid rgba(212,175,55,0.35)',
-                    color: '#D4AF37',
-                    background: 'rgba(212,175,55,0.08)',
-                  }}
-                  onClick={() =>
-                    handlers.onAvaliarPecaGerada?.({
-                      documentId: data.documentId,
-                      textoPeticao: textoLimpo,
-                      agentKey: data.agentKey,
-                    })
-                  }
-                >
-                  Avaliar
-                </button>
-              )}
-            </div>
-          </div>
-        ) : null}
-        {data.error ? (
-          <p className="text-xs" style={{ color: '#ef4444' }}>{data.error}</p>
-        ) : null}
-      </PeticaoChatCard>
+      <DocumentoChatCard
+        documentId={data.documentId}
+        title="Petição gerada"
+        text={textoLimpo || null}
+        agentType={data.agentKey}
+        clientName={nomeCliente}
+        clientId={liveClientId || null}
+        fileName={`peticao-${(liveForm.nome || 'cliente').replace(/\s+/g, '-').toLowerCase()}`}
+        isLight={isLight}
+        streaming={streaming}
+        provisional={!data.documentId}
+        error={data.error || null}
+        revisaoStatus={data.documentId ? 'em_revisao' : null}
+        onAvaliar={
+          handlers.onAvaliarPecaGerada && !streaming && textoLimpo
+            ? () =>
+                handlers.onAvaliarPecaGerada?.({
+                  documentId: data.documentId,
+                  textoPeticao: textoLimpo,
+                  agentKey: data.agentKey,
+                })
+            : undefined
+        }
+      />
     )
   }
 

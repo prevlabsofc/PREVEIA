@@ -180,14 +180,14 @@ export function ToolCardView({
                     style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
                     onClick={() => handlers.onEscolherDocumento(d.id, 'abrir')}
                   >
-                    <Eye size={11} /> Abrir
+                    <Eye size={11} /> Ver documento
                   </button>
                   <Link
                     href={`/documentos?id=${d.id}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
                     style={{ background: 'rgba(255,255,255,0.06)', color: '#aaa' }}
                   >
-                    <Download size={11} /> PDF/DOCX
+                    <Download size={11} /> Editor / PDF
                   </Link>
                 </div>
               )}
@@ -201,43 +201,25 @@ export function ToolCardView({
   if (card.kind === 'documento_aberto') {
     const d = card.documento
     return (
-      <div className="space-y-2">
-        <DocumentoGeradoCard
-          documentId={d.id}
-          title={d.title || 'Documento'}
-          agentType={d.agentType}
-          fileName={(d.title || 'documento').replace(/\s+/g, '-').toLowerCase()}
-          isLight={isLight}
-        />
-        <div className="flex flex-wrap gap-2 px-1">
-          <Link
-            href={`/documentos?id=${d.id}`}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
-            style={{
-              background: 'var(--form-btn-primary-bg, #D9A21B)',
-              color: 'var(--form-btn-primary-text, #18213A)',
-            }}
-          >
-            Abrir no editor
-          </Link>
-          {handlers.onAvaliarPeca && (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
-              style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}
-              onClick={() =>
+      <DocumentoGeradoCard
+        documentId={d.id}
+        title={d.title || 'Documento'}
+        text={d.trecho || null}
+        agentType={d.agentType}
+        clientName={d.clientName}
+        fileName={(d.title || 'documento').replace(/\s+/g, '-').toLowerCase()}
+        isLight={isLight}
+        onAvaliar={
+          handlers.onAvaliarPeca
+            ? () =>
                 handlers.onAvaliarPeca?.({
                   documentId: d.id,
                   modo: 'avaliar',
                   agentType: d.agentType,
                 })
-              }
-            >
-              Avaliar
-            </button>
-          )}
-        </div>
-      </div>
+            : undefined
+        }
+      />
     )
   }
 
