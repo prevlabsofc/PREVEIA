@@ -1,19 +1,32 @@
-// REVISÃO JURÍDICA: Fernando
+// REVISÃO JURÍDICA: Fernando — Rascunho LGPD (Prompt U)
 'use client'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
+import { RASCUNHO_LGPD_BANNER, TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
 
 export default function TermosPage() {
   return (
     <div className="min-h-screen py-12 px-6 w-full" style={{ background: '#050505' }}>
       <div className="w-full max-w-3xl mx-auto rounded-2xl p-6 md:p-8" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
         <FadeUp index={0}>
-          <Link href="/registro" className="flex items-center gap-2 text-sm mb-8" style={{ color: '#D4AF37' }}>
+          <Link href="/registro" className="flex items-center gap-2 text-sm mb-6" style={{ color: '#D4AF37' }}>
             <ArrowLeft size={16}/> Voltar
           </Link>
+          <div
+            className="mb-6 rounded-xl px-4 py-3 text-sm font-semibold"
+            style={{
+              background: 'rgba(212,175,55,0.12)',
+              border: '1px solid rgba(212,175,55,0.4)',
+              color: '#F0D060',
+            }}
+          >
+            {RASCUNHO_LGPD_BANNER}
+          </div>
           <h1 className="text-3xl font-black text-white mb-2">Termos de Uso</h1>
-          <p className="text-gray-400 text-sm mb-8">Última atualização: 10 de dezembro de 2026</p>
+          <p className="text-gray-400 text-sm mb-8">
+            Versão {TERMOS_VERSAO_ATUAL} · Última atualização: 12 de dezembro de 2026
+          </p>
         </FadeUp>
 
         <div className="space-y-6 text-gray-300 text-sm leading-relaxed">
@@ -27,9 +40,19 @@ export default function TermosPage() {
 
           <FadeUp index={2}>
           <section>
-            <h2 className="text-white font-bold text-lg mb-3">2. Natureza do Serviço</h2>
-            <p>O Marple é uma ferramenta de <strong className="text-white">auxílio e aceleração</strong> para profissionais do direito. As petições, pareceres e análises geradas pela plataforma são <strong className="text-white">sugestões baseadas em IA</strong> e devem ser sempre revisadas, validadas e assinadas pelo advogado responsável antes de qualquer uso profissional.</p>
-            <p className="mt-3">O Marple não substitui o julgamento profissional do advogado e não se responsabiliza pelo uso indevido das peças geradas sem a devida revisão humana.</p>
+            <h2 className="text-white font-bold text-lg mb-3">2. Natureza do Serviço — ferramenta de apoio</h2>
+            <p>
+              O Marple é uma ferramenta de <strong className="text-white">apoio e aceleração</strong> para
+              profissionais do direito. As petições, pareceres, cálculos automáticos, citações verificadas e
+              análises geradas pela plataforma são <strong className="text-white">sugestões baseadas em IA</strong> e
+              devem ser sempre revisadas, validadas e assinadas pelo advogado responsável antes de qualquer uso
+              profissional.
+            </p>
+            <p className="mt-3">
+              <strong className="text-white">A responsabilidade pela peça jurídica é exclusivamente do advogado</strong> que
+              a utiliza. O Marple não substitui o julgamento profissional, não garante resultado processual e não
+              promete êxito em demandas judiciais ou administrativas.
+            </p>
           </section>
           </FadeUp>
 
@@ -39,8 +62,8 @@ export default function TermosPage() {
             <ul className="list-disc pl-5 space-y-2">
               <li>Uso exclusivo por advogados inscritos na OAB</li>
               <li>Geração de peças jurídicas para revisão e uso profissional</li>
-              <li>Pesquisa e consulta de jurisprudência</li>
-              <li>Gestão de clientes e processos do escritório</li>
+              <li>Pesquisa e consulta de jurisprudência com citações verificadas</li>
+              <li>Cálculos automáticos e gestão de clientes e processos do escritório</li>
             </ul>
           </section>
           </FadeUp>
@@ -67,61 +90,56 @@ export default function TermosPage() {
           <FadeUp index={6}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">6. Limitação de Responsabilidade</h2>
-            <p>O Marple não se responsabiliza por decisões judiciais desfavoráveis decorrentes do uso das peças geradas pela plataforma sem a devida revisão profissional.</p>
+            <p>
+              O Marple não se responsabiliza por decisões judiciais ou administrativas desfavoráveis decorrentes do
+              uso das peças geradas sem a devida revisão profissional. Não há garantia de êxito, de ausência de erros
+              ou de resultado específico.
+            </p>
           </section>
           </FadeUp>
 
-          {/* REVISÃO JURÍDICA: Fernando — seção de dados dos clientes do advogado */}
           <section>
-            <h2 className="text-white font-bold text-lg mb-3">7. Dados dos Clientes do Advogado</h2>
+            <h2 className="text-white font-bold text-lg mb-3">7. Dados dos Clientes — Controlador e Operador (LGPD)</h2>
             <p>
-              Ao cadastrar clientes, processos e documentos na plataforma, o advogado ou escritório atua como{' '}
-              <strong className="text-white">controlador</strong> dos dados pessoais de seus clientes (incluindo,
-              quando aplicável, dados sensíveis de saúde), nos termos da Lei 13.709/2018 (LGPD). O Marple, por sua
-              vez, atua exclusivamente como <strong className="text-white">operador</strong>, tratando esses dados
-              apenas para viabilizar a prestação dos serviços contratados.
+              Ao cadastrar clientes, processos e documentos na plataforma, o <strong className="text-white">escritório /
+              advogado atua como CONTROLADOR</strong> dos dados pessoais de seus clientes (incluindo, quando
+              aplicável, <strong className="text-white">dados sensíveis de saúde</strong>), nos termos da Lei 13.709/2018
+              (LGPD). O <strong className="text-white">Marple atua exclusivamente como OPERADOR</strong>, tratando esses
+              dados apenas para viabilizar a prestação dos serviços contratados.
             </p>
             <p className="mt-3">O Marple se compromete a:</p>
             <ul className="list-disc pl-5 space-y-2 mt-2">
               <li>
                 Tratar os dados dos clientes do advogado <strong className="text-white">somente conforme as
-                instruções</strong> documentadas nestes Termos e na Política de Privacidade, nunca para finalidade
-                própria ou diversa.
+                instruções</strong> documentadas nestes Termos e na Política de Privacidade.
               </li>
               <li>
-                Manter <strong className="text-white">sigilo e confidencialidade</strong> sobre os dados, impedindo
-                acesso por pessoas não autorizadas.
+                Manter <strong className="text-white">sigilo e confidencialidade</strong> e adotar medidas técnicas e
+                organizacionais adequadas (criptografia, controle de acesso por escritório, links assinados
+                temporários para arquivos de clientes).
               </li>
               <li>
-                Adotar <strong className="text-white">medidas técnicas e organizacionais</strong> de segurança
-                adequadas para proteger os dados contra acesso não autorizado, perda ou destruição (criptografia
-                em repouso e em trânsito, controle de acesso por escritório e por usuário).
+                Processar conteúdo por IA via subprocessador <strong className="text-white">Anthropic</strong> (e demais
+                listados na Política), sem uso para treino de modelos pelo Marple.
               </li>
               <li>
-                <strong className="text-white">Excluir ou devolver</strong> os dados a pedido do controlador,
-                conforme descrito na Política de Privacidade.
+                Permitir retenção configurável de anexos e exclusão a pedido do controlador (incluindo a ação
+                &quot;Apagar dados deste cliente&quot;).
               </li>
               <li>
-                Utilizar apenas os <strong className="text-white">subprocessadores listados</strong> na Política de
-                Privacidade (Supabase, Vercel, Anthropic, Resend, Stripe, Abacatepay), que operam sob obrigações
-                equivalentes de confidencialidade e proteção de dados.
-              </li>
-              <li>
-                Notificar o advogado controlador, sem demora injustificada, em caso de incidente de segurança que
-                possa afetar os dados dos seus clientes.
+                Notificar o controlador, sem demora injustificada, em caso de incidente de segurança relevante.
               </li>
             </ul>
             <p className="mt-3">
               O advogado, como controlador, é responsável por obter as bases legais adequadas para o tratamento dos
-              dados de seus clientes e por informá-los sobre o uso da plataforma, quando exigido pela legislação
-              aplicável.
+              dados de seus clientes e por informá-los sobre o uso da plataforma, quando exigido pela legislação.
             </p>
           </section>
 
           <section>
             <h2 className="text-white font-bold text-lg mb-3">8. Contato</h2>
-            <p>Para dúvidas sobre estes termos, entre em contato: <span style={{ color: '#D4AF37' }}>suporte@marple.com.br</span></p>
-            <p className="mt-2">Para questões sobre privacidade e dados: <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span></p>
+            <p>Para dúvidas sobre estes termos: <span style={{ color: '#D4AF37' }}>suporte@marple.com.br</span></p>
+            <p className="mt-2">Privacidade e dados: <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span></p>
           </section>
 
         </div>

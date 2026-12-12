@@ -22,6 +22,7 @@ import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { mensagemErroAuth, MSG_CREDENCIAIS } from '@/lib/auth/auth-errors'
 import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
+import { TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
 import { formatCountdown, OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
 import { OFFICE_STORAGE_KEY } from '@/lib/office-scope'
 import type { Database } from '@/lib/supabase/database.types'
@@ -285,7 +286,7 @@ export default function ConvitePage() {
       return
     }
 
-    await supabase.from('lawyers').insert({
+    const insertLawyer = {
       id: data.user.id,
       name: form.name.trim(),
       email: form.email.trim(),
@@ -293,15 +294,31 @@ export default function ConvitePage() {
       phone: form.whatsapp,
       cidade: form.cidade,
       estado: form.estado,
-      plan: 'trial',
-      role: 'lawyer',
+      plan: 'trial' as const,
+      role: 'lawyer' as const,
       trial_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
       docs_limit: 5,
       docs_trial_used: 0,
       onboarding_done: true,
-      office_id: null,
+      office_id: null as string | null,
       office_role: 'member',
-    })
+      termos_versao: TERMOS_VERSAO_ATUAL,
+      termos_aceito_em: new Date().toISOString(),
+    }
+    const { error: lawyerInsErr } = await supabase.from('lawyers').insert(insertLawyer)
+    if (
+      lawyerInsErr &&
+      /termos_versao|termos_aceito|schema cache|Could not find/i.test(lawyerInsErr.message)
+    ) {
+      const { termos_versao: _v, termos_aceito_em: _e, ...semTermos } = insertLawyer
+      await supabase.from('lawyers').insert(semTermos)
+    }
+
+    void fetch('/api/lgpd/aceite-termos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ versao: TERMOS_VERSAO_ATUAL }),
+    }).catch(() => {})
 
     void fetch('/api/trial/registrar-ip', { method: 'POST' }).catch(() => {})
 

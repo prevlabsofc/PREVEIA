@@ -11,6 +11,8 @@ export {
   type ModeloPessoalVersao,
   type ModeloPessoalUso,
   type OrigemArquivoModelo,
+  type OrigemCriacaoModelo,
+  type RegraSecaoModelo,
   type ResultadoClonagem,
 } from './tipos'
 

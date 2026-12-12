@@ -9,23 +9,27 @@ import {
   Loader2,
   Lock,
   Pencil,
+  Plus,
   Search,
   SearchCheck,
   Trash2,
   Users,
   Wand2,
+  X,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
 import { RevisarModeloModal } from '@/components/modelos/RevisarModeloModal'
 import { AvisoClonagemInfo } from '@/components/modelos/AvisoClonagemInfo'
+import { ModeloEditor } from '@/components/modelos/ModeloEditor'
 import {
   FLAG_REVISAO_VISUAL_PDF,
   precisaRevisaoVisual,
   rotuloAutorModelo,
   type ModeloPessoal,
   type ModeloPessoalUso,
+  type RegraSecaoModelo,
   type VariavelModeloPessoal,
 } from '@/lib/modelos-pessoais/client'
 import type { Database } from '@/lib/supabase/database.types'
@@ -58,6 +62,33 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
     modelo: ModeloPessoal
     usos: ModeloPessoalUso[]
   } | null>(null)
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualBusy, setManualBusy] = useState(false)
+  const [manualNome, setManualNome] = useState('')
+  const [manualBeneficio, setManualBeneficio] = useState('')
+  const [manualConteudo, setManualConteudo] = useState(
+    'EXCELENTÍSSIMO(A) SENHOR(A) DOUTOR(A) JUIZ(A)\n\n{{nome}}, CPF {{cpf}}, residente em {{endereco}}, NB {{nb}}, vem propor a presente ação.\n\nI — DOS FATOS\n\n[Narrar fatos do caso — a IA preenche com base nos documentos; não inventar.]\n\nII — DO DIREITO\n\n[Fundamentar com lei vigente.]\n\nIII — DOS PEDIDOS\n\n1. …\n\n{{comarca}}, {{data_hoje}}.\n\n{{nome_advogado}}\nOAB {{oab}}\n',
+  )
+  const [manualRegras, setManualRegras] = useState<RegraSecaoModelo[]>([
+    {
+      id: 'fatos',
+      titulo: 'Dos fatos',
+      deve: 'Narrar fatos com base nos documentos e campos {{nb}}, {{der}}.',
+      nao_deve: 'Inventar datas, NB, valores ou nomes.',
+    },
+    {
+      id: 'direito',
+      titulo: 'Do direito',
+      deve: 'Fundamentar com lei/jurisprudência vigente.',
+      nao_deve: 'Citar súmulas canceladas ou lei revogada sem avisar.',
+    },
+    {
+      id: 'pedidos',
+      titulo: 'Dos pedidos',
+      deve: 'Manter a estrutura de pedidos do escritório.',
+      nao_deve: 'Remover pedidos fixos nem inventar pedidos incompatíveis.',
+    },
+  ])
 
   const corTexto = isLight ? '#1E1E1E' : '#fff'
   const corSec = isLight ? '#5E5E5E' : '#9ca3af'
@@ -272,15 +303,53 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
     }
   }
 
+  async function salvarManual() {
+    if (!manualConteudo.trim()) {
+      setToast('Escreva o conteúdo do modelo.')
+      return
+    }
+    setManualBusy(true)
+    try {
+      const token = await tokenAuth()
+      const res = await fetch('/api/modelos-pessoais/criar', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          nome: manualNome.trim() || undefined,
+          beneficio: manualBeneficio.trim() || 'Petição previdenciária',
+          conteudo: manualConteudo,
+          regras_secoes: manualRegras,
+          visibilidade: 'escritorio',
+          origem: 'manual',
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Erro ao criar')
+      setManualOpen(false)
+      setToast('Modelo do escritório criado.')
+      void carregar()
+    } catch (e: unknown) {
+      setToast(e instanceof Error ? e.message : 'Erro ao criar modelo')
+    } finally {
+      setManualBusy(false)
+    }
+  }
+
   return (
-    <section id="meus-modelos" className="mb-10 scroll-mt-24">
+    <section id="modelos-escritorio" className="mb-10 scroll-mt-24">
+      {/* âncora legada */}
+      <div id="meus-modelos" className="sr-only" aria-hidden />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div>
           <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: corTexto }}>
-            <Wand2 size={20} color="#D4AF37" /> Meus modelos
+            <Wand2 size={20} color="#D4AF37" /> Modelos do escritório
           </h2>
           <p className="text-xs mt-1" style={{ color: corSec }}>
-            Envie seu próprio modelo de petição — o Marple clona a formatação e troca só as variáveis.
+            Clone pelo chat/upload, crie à mão com campos {'{{variáveis}}'} e regras da IA — sem guardar dados pessoais.
+            Correções futuras passam pela fila de aprovação.
           </p>
         </div>
       </div>
@@ -308,10 +377,22 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
         </div>
         <button
           type="button"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold"
+          style={{
+            background: isLight ? '#F7F7F7' : 'rgba(255,255,255,0.04)',
+            border: isLight ? '1px solid #E8E8E8' : '1px solid rgba(255,255,255,0.1)',
+            color: corTexto,
+          }}
+          onClick={() => setManualOpen(true)}
+        >
+          <Plus size={14} /> Criar à mão
+        </button>
+        <button
+          type="button"
           className="btn-gold inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold"
           onClick={() => setWizardOpen(true)}
         >
-          <FileUp size={14} /> Enviar meu modelo
+          <FileUp size={14} /> Clonar de arquivo
         </button>
       </div>
 
@@ -324,7 +405,7 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
           <p className="text-sm" style={{ color: corSec }}>
             {busca
               ? 'Nenhum modelo encontrado com esse termo.'
-              : 'Nenhum modelo pessoal ainda. Envie um .docx (preferencial) ou PDF para clonar exatamente o seu padrão.'}
+              : 'Nenhum modelo do escritório ainda. Crie à mão, clone um .docx/PDF ou peça no chat: “clone esta petição em modelo”.'}
           </p>
         </GlassCard>
       ) : (
@@ -606,6 +687,143 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
               </button>
               <button type="button" className="btn-gold px-4 py-2 rounded-xl text-xs font-bold" onClick={() => void salvarCampos()}>
                 Salvar campos
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {manualOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.55)' }}
+          onClick={() => !manualBusy && setManualOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[90vh] overflow-hidden rounded-2xl flex flex-col"
+            style={{ background: isLight ? '#fff' : '#141820', border: borda }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 flex items-center justify-between gap-2 border-b" style={{ borderColor: isLight ? '#E8E8E8' : 'rgba(255,255,255,0.08)' }}>
+              <div>
+                <h3 className="font-bold text-sm" style={{ color: corTexto }}>
+                  Criar modelo do escritório à mão
+                </h3>
+                <p className="text-[11px] mt-0.5" style={{ color: corSec }}>
+                  Estrutura fixa + inserir campo pelo menu + regras do que a IA deve/não deve escrever.
+                </p>
+              </div>
+              <button type="button" onClick={() => setManualOpen(false)} aria-label="Fechar">
+                <X size={18} color={corSec} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs" style={{ color: corSec }}>
+                  Nome do modelo
+                  <input
+                    className="mt-1 w-full px-3 py-2 rounded-xl text-sm"
+                    style={{
+                      background: painelBg,
+                      border: borda,
+                      color: corTexto,
+                    }}
+                    value={manualNome}
+                    onChange={(e) => setManualNome(e.target.value)}
+                    placeholder="Ex.: SM rural — JEF"
+                  />
+                </label>
+                <label className="block text-xs" style={{ color: corSec }}>
+                  Benefício / tipo
+                  <input
+                    className="mt-1 w-full px-3 py-2 rounded-xl text-sm"
+                    style={{
+                      background: painelBg,
+                      border: borda,
+                      color: corTexto,
+                    }}
+                    value={manualBeneficio}
+                    onChange={(e) => setManualBeneficio(e.target.value)}
+                    placeholder="Ex.: salário-maternidade rural"
+                  />
+                </label>
+              </div>
+              <ModeloEditor
+                value={manualConteudo}
+                onChange={setManualConteudo}
+                tipo="peticao"
+                isLight={isLight}
+                minHeight={280}
+                placeholder="Textos fixos + {{nome}}, {{cpf}}, {{nb}}, {{endereco}}…"
+              />
+              <div>
+                <p className="text-xs font-bold mb-2" style={{ color: corTexto }}>
+                  Regras da IA por seção
+                </p>
+                <div className="space-y-2">
+                  {manualRegras.map((r, idx) => (
+                    <div
+                      key={r.id}
+                      className="rounded-xl p-3 space-y-2"
+                      style={{ background: painelBg, border: borda }}
+                    >
+                      <input
+                        className="w-full text-xs font-semibold bg-transparent outline-none"
+                        style={{ color: corTexto }}
+                        value={r.titulo}
+                        onChange={(e) => {
+                          const next = [...manualRegras]
+                          next[idx] = { ...r, titulo: e.target.value }
+                          setManualRegras(next)
+                        }}
+                      />
+                      <textarea
+                        className="w-full text-[11px] rounded-lg px-2 py-1.5 outline-none resize-y"
+                        style={{ background: isLight ? '#fff' : 'rgba(0,0,0,0.25)', color: corTexto, border: borda }}
+                        rows={2}
+                        placeholder="A IA DEVE…"
+                        value={r.deve}
+                        onChange={(e) => {
+                          const next = [...manualRegras]
+                          next[idx] = { ...r, deve: e.target.value }
+                          setManualRegras(next)
+                        }}
+                      />
+                      <textarea
+                        className="w-full text-[11px] rounded-lg px-2 py-1.5 outline-none resize-y"
+                        style={{ background: isLight ? '#fff' : 'rgba(0,0,0,0.25)', color: corTexto, border: borda }}
+                        rows={2}
+                        placeholder="A IA NÃO DEVE…"
+                        value={r.nao_deve}
+                        onChange={(e) => {
+                          const next = [...manualRegras]
+                          next[idx] = { ...r, nao_deve: e.target.value }
+                          setManualRegras(next)
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="px-4 py-3 flex justify-end gap-2 border-t" style={{ borderColor: isLight ? '#E8E8E8' : 'rgba(255,255,255,0.08)' }}>
+              <button
+                type="button"
+                className="text-xs px-3 py-2"
+                style={{ color: corSec }}
+                disabled={manualBusy}
+                onClick={() => setManualOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-gold px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2"
+                disabled={manualBusy}
+                onClick={() => void salvarManual()}
+              >
+                {manualBusy ? <Loader2 size={14} className="animate-spin" /> : null}
+                Salvar modelo
               </button>
             </div>
           </div>

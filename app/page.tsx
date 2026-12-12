@@ -113,7 +113,7 @@ export default function LandingPage() {
             </h1>
 
             <p className="text-gray-300 text-base leading-relaxed mb-8 md:mb-10 max-w-lg font-light" style={{ color: darkMode ? undefined : '#5E5E5E' }}>
-              Marple utiliza IA avançada para analisar jurisprudências, prever cenários e otimizar sua atuação jurídica com precisão, agilidade e segurança.
+              Marple é uma ferramenta de apoio com IA: citações verificadas, cálculos automáticos e peças para revisão do advogado — com agilidade e segurança, sem promessa de resultado.
             </p>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch gap-3 sm:gap-4 mb-10 md:mb-16 w-full max-w-md sm:max-w-none">
@@ -140,9 +140,9 @@ export default function LandingPage() {
               <GlassCard gold intensity={1.5} style={{ padding: 18, width: 160 }}>
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <Target size={12} color="#D4AF37"/>
-                  <span className="text-[11px] font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Precisão</span>
+                  <span className="text-[11px] font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Citações</span>
                 </div>
-                <div className="text-2xl font-bold" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>99%</div>
+                <div className="text-lg font-bold leading-tight" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>Verificadas</div>
               </GlassCard>
             </motion.div>
             <motion.div className="absolute" style={{ top: '75%', right: '5%' }} animate={{ rotate: -360 }} transition={{ duration: 30, repeat: Infinity, ease: 'linear' }}>
@@ -165,7 +165,7 @@ export default function LandingPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-12 lg:gap-16">
               {[
                 { icon: Shield, t: 'Seguro e Confiável', d: 'Seus dados protegidos com criptografia de nível bancário.' },
-                { icon: Zap, t: 'IA Avançada', d: 'Modelos treinados com milhões de decisões e leis atualizadas.' },
+                { icon: Zap, t: 'IA de apoio', d: 'Cálculos automáticos e citações verificadas para o advogado revisar.' },
                 { icon: Clock, t: 'Economize Tempo', d: 'Automatize pesquisas e análises e foque no que importa.' },
               ].map(({ icon: Icon, t, d }) => (
                 <div key={t} className="flex items-start gap-3.5">
@@ -194,8 +194,8 @@ export default function LandingPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
           {[
             { icon: Search, t: 'Pesquisa Inteligente', d: 'Encontre jurisprudências relevantes em segundos com IA.' },
-            { icon: TrendingUp, t: 'Análise Preditiva', d: 'Antecipe decisões e aumente suas chances de sucesso.' },
-            { icon: FileText, t: 'Peças Automáticas', d: 'Gere petições e documentos com inteligência e precisão.' },
+            { icon: TrendingUp, t: 'Análise assistida', d: 'Organize cenários e fundamentos com apoio de IA — a decisão é do advogado.' },
+            { icon: FileText, t: 'Peças com IA', d: 'Gere petições com cálculos automáticos e citações verificadas para revisão.' },
             { icon: Users, t: 'Gestão Completa', d: 'Organize processos, clientes e tarefas em um só lugar.' },
           ].map(({ icon: Icon, t, d }, i) => (
             <motion.div key={t} initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.1 }}>

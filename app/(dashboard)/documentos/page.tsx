@@ -281,6 +281,24 @@ export default function DocumentosPage() {
     setSelected(full)
     setSelectedTitle(full.title || full.agent_type || full.type || 'Petição')
     setSelectedContent(full.content || '')
+    // LGPD: registra acesso a laudos / perícias / CNIS (soft-fail na API).
+    const fd =
+      full.form_data && typeof full.form_data === 'object'
+        ? (full.form_data as Record<string, unknown>)
+        : {}
+    void fetch('/api/lgpd/acessos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        documentId: full.id,
+        clientId: full.client_id || null,
+        officeId: full.office_id || null,
+        titulo: full.title,
+        agentType: full.agent_type,
+        nomeArquivo: typeof fd.file_name === 'string' ? fd.file_name : null,
+        storagePath: typeof fd.storage_path === 'string' ? fd.storage_path : null,
+      }),
+    }).catch(() => {})
   }
 
   function abrirVinculo(doc: Doc, e: React.MouseEvent) {

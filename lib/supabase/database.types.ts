@@ -72,6 +72,10 @@ export type Database = {
         is_super_admin: boolean | null
         endereco_citacao_inss: string | null
         endereco_mesmo_escritorio: boolean | null
+        /** Versão dos Termos aceita (migration 20261222_U) */
+        termos_versao: string | null
+        termos_aceito_em: string | null
+        termos_aceito_ip: string | null
       }
       Insert: {
         id?: string
@@ -122,6 +126,9 @@ export type Database = {
         is_super_admin?: boolean | null
         endereco_citacao_inss?: string | null
         endereco_mesmo_escritorio?: boolean | null
+        termos_versao?: string | null
+        termos_aceito_em?: string | null
+        termos_aceito_ip?: string | null
       }
       Update: {
         id?: string
@@ -172,6 +179,9 @@ export type Database = {
         is_super_admin?: boolean | null
         endereco_citacao_inss?: string | null
         endereco_mesmo_escritorio?: boolean | null
+        termos_versao?: string | null
+        termos_aceito_em?: string | null
+        termos_aceito_ip?: string | null
       }
       Relationships: []
     }
@@ -357,6 +367,57 @@ export type Database = {
         }
         Relationships: []
       }
+      ia_faq: {
+        Row: {
+          id: string
+          pergunta_canonica: string
+          variacoes: string[]
+          resposta_revisada: string
+          fonte_item_id: string | null
+          texto_busca: string
+          status: string
+          validade_ate: string | null
+          revisado_em: string | null
+          revisado_por: string | null
+          usos_count: number
+          observacoes: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          pergunta_canonica: string
+          variacoes?: string[]
+          resposta_revisada: string
+          fonte_item_id?: string | null
+          texto_busca?: string
+          status?: string
+          validade_ate?: string | null
+          revisado_em?: string | null
+          revisado_por?: string | null
+          usos_count?: number
+          observacoes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          pergunta_canonica?: string
+          variacoes?: string[]
+          resposta_revisada?: string
+          fonte_item_id?: string | null
+          texto_busca?: string
+          status?: string
+          validade_ate?: string | null
+          revisado_em?: string | null
+          revisado_por?: string | null
+          usos_count?: number
+          observacoes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       clients: {
       Row: {
         id: string
@@ -385,6 +446,8 @@ export type Database = {
         observacoes_relevantes: string | null
         created_at: string | null
         updated_at: string | null
+        /** Base da retenção de anexos (migration 20261222_U) */
+        caso_encerrado_em: string | null
       }
       Insert: {
         id?: string
@@ -413,6 +476,7 @@ export type Database = {
         observacoes_relevantes?: string | null
         created_at?: string | null
         updated_at?: string | null
+        caso_encerrado_em?: string | null
       }
       Update: {
         id?: string
@@ -441,6 +505,7 @@ export type Database = {
         observacoes_relevantes?: string | null
         created_at?: string | null
         updated_at?: string | null
+        caso_encerrado_em?: string | null
       }
       Relationships: []
     }
@@ -468,6 +533,8 @@ export type Database = {
         is_active: boolean | null
         /** sonnet | hibrido — Prompt L; default sonnet */
         peticao_modo: string | null
+        /** Meses após encerramento do caso (migration 20261222_U); padrão 12 */
+        retencao_anexos_meses: number | null
       }
       Insert: {
         id?: string
@@ -491,6 +558,7 @@ export type Database = {
         parent_office_id?: string | null
         is_active?: boolean | null
         peticao_modo?: string | null
+        retencao_anexos_meses?: number | null
       }
       Update: {
         id?: string
@@ -514,6 +582,7 @@ export type Database = {
         parent_office_id?: string | null
         is_active?: boolean | null
         peticao_modo?: string | null
+        retencao_anexos_meses?: number | null
       }
       Relationships: []
     }
@@ -885,6 +954,14 @@ export type Database = {
         valor_centavos: number | null
         current_period_end: string | null
         metadata: Json | null
+        provedor: string | null
+        provedor_customer_id: string | null
+        provedor_subscription_id: string | null
+        metodo_pagamento: string | null
+        pix_checkout_url: string | null
+        pix_order_nsu: string | null
+        pix_lembrete_enviado_em: string | null
+        acesso_bloqueado_em: string | null
         updated_at: string | null
         created_at: string | null
       }
@@ -898,6 +975,14 @@ export type Database = {
         valor_centavos?: number | null
         current_period_end?: string | null
         metadata?: Json | null
+        provedor?: string | null
+        provedor_customer_id?: string | null
+        provedor_subscription_id?: string | null
+        metodo_pagamento?: string | null
+        pix_checkout_url?: string | null
+        pix_order_nsu?: string | null
+        pix_lembrete_enviado_em?: string | null
+        acesso_bloqueado_em?: string | null
         updated_at?: string | null
         created_at?: string | null
       }
@@ -911,6 +996,14 @@ export type Database = {
         valor_centavos?: number | null
         current_period_end?: string | null
         metadata?: Json | null
+        provedor?: string | null
+        provedor_customer_id?: string | null
+        provedor_subscription_id?: string | null
+        metodo_pagamento?: string | null
+        pix_checkout_url?: string | null
+        pix_order_nsu?: string | null
+        pix_lembrete_enviado_em?: string | null
+        acesso_bloqueado_em?: string | null
         updated_at?: string | null
         created_at?: string | null
       }
@@ -1137,6 +1230,10 @@ export type Database = {
         status: string | null
         /** Migration 20261219_N — data da última correção aprovada na fila */
         revisado_em: string | null
+        /** Migration 20261221_R — regras IA por seção */
+        regras_secoes: Json | null
+        beneficio: string | null
+        origem_criacao: string | null
         created_at: string | null
         updated_at: string | null
       }
@@ -1167,6 +1264,9 @@ export type Database = {
         visibilidade?: string | null
         status?: string | null
         revisado_em?: string | null
+        regras_secoes?: Json | null
+        beneficio?: string | null
+        origem_criacao?: string | null
         created_at?: string | null
         updated_at?: string | null
       }
@@ -1197,6 +1297,9 @@ export type Database = {
         visibilidade?: string | null
         status?: string | null
         revisado_em?: string | null
+        regras_secoes?: Json | null
+        beneficio?: string | null
+        origem_criacao?: string | null
         created_at?: string | null
         updated_at?: string | null
       }
@@ -1643,6 +1746,99 @@ export type Database = {
       Update: { [key: string]: any }
       Relationships: []
     }
+      lgpd_acesso_documentos_log: {
+      Row: {
+        id: string
+        office_id: string | null
+        lawyer_id: string
+        client_id: string | null
+        document_id: string | null
+        storage_path: string | null
+        titulo: string | null
+        categoria: string
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        office_id?: string | null
+        lawyer_id: string
+        client_id?: string | null
+        document_id?: string | null
+        storage_path?: string | null
+        titulo?: string | null
+        categoria?: string
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        office_id?: string | null
+        lawyer_id?: string
+        client_id?: string | null
+        document_id?: string | null
+        storage_path?: string | null
+        titulo?: string | null
+        categoria?: string
+        created_at?: string
+      }
+      Relationships: []
+    }
+      lgpd_exclusoes_log: {
+      Row: {
+        id: string
+        office_id: string | null
+        client_id: string | null
+        client_nome: string | null
+        acionado_por: string | null
+        origem: string
+        resumo: Json
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        office_id?: string | null
+        client_id?: string | null
+        client_nome?: string | null
+        acionado_por?: string | null
+        origem?: string
+        resumo?: Json
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        office_id?: string | null
+        client_id?: string | null
+        client_nome?: string | null
+        acionado_por?: string | null
+        origem?: string
+        resumo?: Json
+        created_at?: string
+      }
+      Relationships: []
+    }
+      lgpd_retencao_avisos: {
+      Row: {
+        id: string
+        client_id: string
+        office_id: string | null
+        avisado_em: string
+        exclusao_prevista_em: string
+      }
+      Insert: {
+        id?: string
+        client_id: string
+        office_id?: string | null
+        avisado_em?: string
+        exclusao_prevista_em: string
+      }
+      Update: {
+        id?: string
+        client_id?: string
+        office_id?: string | null
+        avisado_em?: string
+        exclusao_prevista_em?: string
+      }
+      Relationships: []
+    }
       member_permission_overrides: {
       Row: { [key: string]: any }
       Insert: { [key: string]: any }
@@ -2084,6 +2280,49 @@ export type Database = {
       Update: { [key: string]: any }
       Relationships: []
     }
+      /** FASE 4 / Prompt Q — modelos prontos + curso + visibilidade */
+      conteudo_modelos_prontos: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      conteudo_acessos: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      conteudo_compras: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      conteudo_curso_modulos: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      conteudo_curso_aulas: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      conteudo_curso_materiais: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
+      conteudo_aula_progresso: {
+        Row: { [key: string]: unknown }
+        Insert: { [key: string]: unknown }
+        Update: { [key: string]: unknown }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

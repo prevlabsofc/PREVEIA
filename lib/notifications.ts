@@ -7,6 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatDistanceToNowStrict, isToday, isYesterday, differenceInCalendarDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
 
 export type NotifCategoria = 'mensagens' | 'tarefas' | 'sistema'
 export type NotifAba = 'todas' | NotifCategoria
@@ -199,10 +200,13 @@ export async function criarNotificacoes(
   const categoria = opts.categoria || categoriaDeTipo(tipo)
   let criadas = 0
 
+  // criar_notificacao é SECURITY DEFINER só para service_role (SEC Advisor).
+  const rpcClient = tryCreateAdminClient() || db
+
   for (const userId of ids) {
     try {
       if (opts.preferRpc !== false) {
-        const { data, error } = await db.rpc('criar_notificacao', {
+        const { data, error } = await rpcClient.rpc('criar_notificacao', {
           p_user_id: userId,
           p_titulo: opts.titulo,
           p_tipo: tipo,

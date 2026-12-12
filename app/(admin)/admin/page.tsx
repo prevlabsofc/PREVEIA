@@ -41,6 +41,7 @@ import { ScrollFade } from '@/components/ScrollFade'
 import { AdminOabTabelas } from '@/components/admin/AdminOabTabelas'
 import { AdminAbRegressao } from '@/components/admin/AdminAbRegressao'
 import { AdminBaseJuridica } from '@/components/admin/AdminBaseJuridica'
+import { AdminFaq } from '@/components/admin/AdminFaq'
 import { AdminSegurancaJuridica } from '@/components/admin/AdminSegurancaJuridica'
 import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
@@ -398,8 +399,11 @@ export default function AdminPanel() {
         { id: 'api', label: 'API Claude', icon: Cpu },
         { id: 'oab_tabelas', label: 'Tabelas OAB', icon: FileText },
         { id: 'base_juridica', label: 'Base jurídica', icon: FileText },
+        { id: 'faq_chat', label: 'FAQ do chat', icon: FileText },
         { id: 'seguranca_juridica', label: 'Segurança jurídica', icon: Lock },
         { id: 'fila_modelos', label: 'Fila modelos', icon: FileText },
+        { id: 'modelos_prontos', label: 'Modelos prontos', icon: FileText },
+        { id: 'curso_conteudo', label: 'Curso', icon: FileText },
         { id: 'sistema', label: 'Sistema', icon: Settings },
         { id: 'configuracao', label: 'Configuração', icon: Settings },
         { id: 'logs', label: 'Logs', icon: FileText },
@@ -706,6 +710,15 @@ export default function AdminPanel() {
                       key={item.id}
                       type="button"
                       onClick={() => {
+                        // FASE 4 / Q — gestão em rotas dedicadas
+                        if (item.id === 'modelos_prontos') {
+                          router.push('/admin/modelos-prontos')
+                          return
+                        }
+                        if (item.id === 'curso_conteudo') {
+                          router.push('/admin/curso')
+                          return
+                        }
                         setTab(item.id)
                         setMenuOpen(false)
                       }}
@@ -1609,6 +1622,10 @@ export default function AdminPanel() {
 
         {tab === 'base_juridica' && (
           <AdminBaseJuridica isLight={isLight} />
+        )}
+
+        {tab === 'faq_chat' && (
+          <AdminFaq isLight={isLight} />
         )}
 
         {tab === 'seguranca_juridica' && (

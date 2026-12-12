@@ -214,11 +214,14 @@ export function ExtracaoPdfDocumento({
     }
     setProgresso(35)
 
-    const { data: pub } = supabase.storage.from('provas').getPublicUrl(path)
-    const fileUrl = pub.publicUrl
+    // LGPD: arquivos de clientes só com link assinado temporário (nunca getPublicUrl).
+    const { data: signed } = await supabase.storage
+      .from('provas')
+      .createSignedUrl(path, 60 * 60)
+    const fileUrl = signed?.signedUrl || null
     const titulo = file.name.replace(/\.pdf$/i, '') || 'Documento PDF'
 
-    // file_url / mime_type não existem como colunas em produção — URL fica em form_data.
+    // file_url / mime_type não existem como colunas em produção — path + URL assinada em form_data.
     const row = {
       lawyer_id: userId,
       client_id: clientId || null,

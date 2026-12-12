@@ -12,6 +12,7 @@ import HistoricoAprovacoesCliente from '@/components/clientes/HistoricoAprovacoe
 import EtapaFunilCliente from '@/components/clientes/EtapaFunilCliente'
 import { ResumoDocumentosCliente } from '@/components/clientes/ResumoDocumentosCliente'
 import LinkAceiteCliente from '@/components/clientes/LinkAceiteCliente'
+import { ApagarDadosCliente } from '@/components/clientes/ApagarDadosCliente'
 import { BadgeQualidadePendente } from '@/components/clientes/ValidacaoQualidadeImagem'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
@@ -733,6 +734,23 @@ export default function ClienteDetalhesPage() {
         </div>
 
         <LinkAceiteCliente clientId={id as string} isLight={isLight} />
+
+        <GlassCard intensity={0.3} style={{ padding: 24, marginBottom: 20 }}>
+          <h3 className="font-bold mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+            Privacidade e dados (LGPD)
+          </h3>
+          <p className="text-xs mb-2" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+            Exclusão manual de anexos, resumos de IA e documentos não assinados deste cliente.
+          </p>
+          <ApagarDadosCliente
+            clientId={id as string}
+            clientName={client?.name}
+            isLight={isLight}
+            onConcluido={() => {
+              router.refresh()
+            }}
+          />
+        </GlassCard>
 
         {/* CONTRATOS E PROCURAÇÕES — /contratos (ou modelos / catálogo) */}
         <GlassCard intensity={0.3} style={{ padding: 24, marginBottom: 20 }}>

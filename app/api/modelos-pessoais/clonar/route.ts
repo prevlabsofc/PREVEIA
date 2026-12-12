@@ -188,6 +188,7 @@ export async function POST(req: Request) {
       status: 'rascunho',
       aviso_pdf: resultado.avisoPdf,
       origem_arquivo: resultado.origemArquivo,
+      origem_criacao: 'upload',
       revisao_visual_confirmada: !resultado.avisoPdf,
       pdf_escaneado: resultado.pdfEscaneado || usouOcr,
     }
@@ -195,7 +196,13 @@ export async function POST(req: Request) {
     const { data, error } = await supabase.from('modelos_pessoais').insert(row).select('*').single()
     if (error) {
       // Fallback sem colunas novas (migration ainda não aplicada)
-      const { origem_arquivo: _o, revisao_visual_confirmada: _r, pdf_escaneado: _p, ...legacy } = row
+      const {
+        origem_arquivo: _o,
+        revisao_visual_confirmada: _r,
+        pdf_escaneado: _p,
+        origem_criacao: _c,
+        ...legacy
+      } = row
       const fb = await supabase.from('modelos_pessoais').insert(legacy).select('*').single()
       if (fb.error) return Response.json({ error: fb.error.message }, { status: 500 })
       return Response.json({ ...payload, modelo: fb.data, id: modeloId })

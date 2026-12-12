@@ -85,3 +85,8 @@ Fluxo sugerido: abrir o item → conferir a fonte oficial → **Salvar e marcar 
 - `POST /api/base-juridica/importar` (admin, CSV)
 - `POST /api/base-juridica/verificar` `{ texto }`
 - `POST /api/base-juridica/decisao` `{ citacao, decisao, document_id? }`
+
+## FAQ do chat (F4-07)
+
+Itens vigentes tipo `valor` / `regra.*` alimentam o bloco cacheável do chat (carências, idades, valores do ano).  
+FAQ revisada: tabela `ia_faq` — ver `lib/ia/faq/README.md` e `_COPIAR_NO_SUPABASE_20261221_S_faq.sql`.

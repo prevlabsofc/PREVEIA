@@ -105,10 +105,14 @@ export type GerarPixResultado = {
   paymentId: string
   customerId: string
   subscriptionId?: string | null
+  /** Copia-e-cola Pix (Asaas) ou URL do checkout (InfinitePay). */
   qrCode: string
+  /** URL do checkout InfinitePay (quando aplicável). */
+  paymentUrl?: string | null
   qrCodeImage?: string | null
   expirationDate?: string | null
   status: string
+  invoiceSlug?: string | null
 } | {
   ok: false
   error: string
@@ -141,6 +145,9 @@ export function checkoutProvedorAtual(): ProvedorCheckout {
 }
 
 export function pixProvedorAtual(): ProvedorPix {
-  const v = String(process.env.PAGAMENTO_PIX_PROVEDOR || 'asaas').toLowerCase()
-  return v === 'infinitepay' ? 'infinitepay' : 'asaas'
+  // Produto: Pix = InfinitePay; Asaas só se forçado por env.
+  const v = String(
+    process.env.PAGAMENTO_PIX_PROVEDOR || 'infinitepay',
+  ).toLowerCase()
+  return v === 'asaas' ? 'asaas' : 'infinitepay'
 }

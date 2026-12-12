@@ -130,6 +130,10 @@ export function moduloIdPorHref(href: string): ModuloId | null {
   const path = href.split('?')[0].replace(/\/$/, '') || '/'
   // Rota legada /honorarios → mesmo módulo Contratos
   if (path === '/honorarios' || path.startsWith('/honorarios/')) return 'honorarios'
+  // Modelos prontos + curso (FASE 4 / Q) — mesmo toggle do módulo Modelos
+  if (path === '/modelos-prontos' || path.startsWith('/modelos-prontos/')) {
+    return 'modelos'
+  }
   if (HREF_PARA_ID[path]) return HREF_PARA_ID[path]
   // Prefixo: /clientes/xyz → clientes
   const found = MODULOS_CATALOGO.find(

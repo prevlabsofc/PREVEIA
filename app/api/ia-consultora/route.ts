@@ -21,6 +21,14 @@ import {
   type ChatMsg,
   type DadosCasoFixos,
 } from '@/lib/ia/chat-context'
+import {
+  blocoFaqParaPrompt,
+  buscarFaqParaPergunta,
+  carregarConhecimentoFixoCacheavel,
+  perguntaSobreClienteEspecifico,
+  registrarUsoFaq,
+  type FaqMatch,
+} from '@/lib/ia/faq'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
 import {
   checarEConsumirCota,
@@ -236,6 +244,48 @@ export async function POST(req: Request) {
     const ultimaPergunta = [...chatInput].reverse().find((m) => m.role === 'user')?.content || ''
     const trechosAntigos = buscarTrechoNoHistorico(chatInput, ultimaPergunta, 3)
 
+    const adminDb = tryCreateAdminClient()
+
+    // FAQ antes do modelo: só se similaridade muito alta e sem cliente específico.
+    let faqMatch: FaqMatch | null = null
+    const sobreCliente = perguntaSobreClienteEspecifico(ultimaPergunta, {
+      clienteId: typeof memoria.clienteId === 'string' ? memoria.clienteId : null,
+      clienteNome:
+        (typeof memoria.clienteNome === 'string' ? memoria.clienteNome : null) ||
+        fatosFixos.cliente ||
+        null,
+      cpf: fatosFixos.cpf || null,
+      nb: fatosFixos.nb || null,
+      documentoIds: Array.isArray(memoria.documentoIds) ? memoria.documentoIds : null,
+    })
+    if (!sobreCliente && adminDb && ultimaPergunta.trim()) {
+      try {
+        faqMatch = await buscarFaqParaPergunta({
+          pergunta: ultimaPergunta,
+          client: adminDb,
+        })
+      } catch (e) {
+        console.error('[ia-consultora] faq:', e instanceof Error ? e.message : e)
+        faqMatch = null
+      }
+    }
+
+    // Conhecimento fixo (carências/idades/valores) no bloco cacheável.
+    let conhecimentoFixo = ''
+    if (adminDb) {
+      try {
+        const fixo = await carregarConhecimentoFixoCacheavel({ client: adminDb })
+        conhecimentoFixo = fixo.texto
+      } catch (e) {
+        console.error(
+          '[ia-consultora] conhecimento-fixo:',
+          e instanceof Error ? e.message : e,
+        )
+      }
+    }
+
+    const systemCacheavel = [SYSTEM, conhecimentoFixo].filter(Boolean).join('\n\n')
+
     const compactado = await compactarHistoricoChat({
       messages: chatInput,
       anthropic,
@@ -244,7 +294,7 @@ export async function POST(req: Request) {
       fatosFixos,
       resumoExistente,
       conversationId,
-      systemPrompt: SYSTEM,
+      systemPrompt: systemCacheavel,
     })
 
     const msgsEnvio = [...compactado.messages]
@@ -295,13 +345,14 @@ export async function POST(req: Request) {
       compactado.resumiu
         ? `(Contexto compactado: ~${compactado.tokensEstimados} tokens estimados; histórico completo permanece salvo na conversa.)`
         : '',
+      faqMatch ? blocoFaqParaPrompt(faqMatch, ultimaPergunta) : '',
     ]
       .filter(Boolean)
       .join('\n\n')
 
-    // Instruções fixas no início (cache); conteúdo variável no fim.
+    // Instruções fixas + conhecimento do ano no início (cache); FAQ/memória no fim.
     const systemBlocks = montarSystemComCache1h({
-      cacheable: SYSTEM,
+      cacheable: systemCacheavel,
       dynamic: memoriaHint,
     })
 
@@ -401,6 +452,10 @@ export async function POST(req: Request) {
             working.push({ role: 'user', content: toolResults })
           }
 
+          if (faqMatch && adminDb) {
+            void registrarUsoFaq({ faqId: faqMatch.id, client: adminDb })
+          }
+
           void registrarIaUsage({
             userId,
             officeId,
@@ -414,6 +469,9 @@ export async function POST(req: Request) {
               tokens_contexto: compactado.tokensEstimados,
               compactado: compactado.resumiu,
               conversationId,
+              origem_faq: Boolean(faqMatch),
+              faq_id: faqMatch?.id ?? null,
+              faq_similaridade: faqMatch?.similaridade ?? null,
             },
           })
 

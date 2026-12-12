@@ -34,7 +34,8 @@ Catálogo canônico (use mapa_canonico quando couber): ${CANONICAS}
 
 Regras:
 - valor_exemplo DEVE ser substring literal do texto enviado (para substituição fiel).
-- Prefira chaves estáveis: cliente_nome, cliente_cpf, cliente_endereco, nb, data_requerimento, juizo, valor_causa…
+- Prefira chaves CURTAS LGPD quando couber: nome, cpf, nb, endereco, der, valor_causa, comarca, vara, data_nascimento.
+- Alternativas longas (cliente_nome, cliente_cpf…) só se ambíguo.
 - Se o mesmo dado aparecer várias vezes com o mesmo texto, liste UMA vez.
 - Máximo 40 variáveis.
 - Português BR.`

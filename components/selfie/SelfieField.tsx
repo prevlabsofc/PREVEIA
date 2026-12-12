@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Camera } from 'lucide-react'
 import { showToast } from '@/lib/ui/toast'
@@ -8,6 +8,7 @@ import { isDispositivoMovel } from '@/lib/selfie/dispositivo'
 import {
   removerSelfieAdvogado,
   salvarSelfieAdvogado,
+  urlSelfieAssinada,
 } from '@/lib/selfie/upload'
 import { comprimirSelfie } from '@/lib/selfie/comprimir'
 import {
@@ -49,8 +50,28 @@ export function SelfieField({
   const [error, setError] = useState<string | null>(null)
   const [cropSrc, setCropSrc] = useState<string | null>(null)
   const [webcamOpen, setWebcamOpen] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(value || null)
   const sourceForRecropRef = useRef<string | null>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const raw = value || null
+    if (!raw) {
+      setPreviewUrl(null)
+      return
+    }
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('blob:')) {
+      setPreviewUrl(raw)
+      return
+    }
+    void urlSelfieAssinada(supabase, raw).then((signed) => {
+      if (!cancelled) setPreviewUrl(signed)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [supabase, value])
 
   const keepSource = useCallback((url: string | null) => {
     const prev = sourceForRecropRef.current
@@ -83,7 +104,9 @@ export function SelfieField({
           setError(result.error)
           return
         }
-        onChange(result.url)
+        setPreviewUrl(result.url)
+        // Persiste path no form/DB; preview usa URL assinada.
+        onChange(result.path)
         showToast('Foto atualizada', 'ok')
         setProgress(100)
       } finally {
@@ -164,7 +187,7 @@ export function SelfieField({
         acceptAttr="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
         acceptFile={acceptFile}
         onFile={handleFile}
-        previewUrl={value}
+        previewUrl={previewUrl}
         previewAlt="Foto de perfil"
         circularPreview
         uploading={uploading}

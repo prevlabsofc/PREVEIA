@@ -78,6 +78,10 @@ export async function PATCH(
     status?: 'rascunho' | 'aprovado' | 'arquivado'
     variaveis?: unknown
     revisao_visual_confirmada?: boolean
+    conteudo?: string
+    preview_clone?: string
+    regras_secoes?: unknown
+    beneficio?: string | null
   }
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
@@ -98,6 +102,13 @@ export async function PATCH(
   if (typeof body.revisao_visual_confirmada === 'boolean') {
     patch.revisao_visual_confirmada = body.revisao_visual_confirmada
   }
+  if (typeof body.conteudo === 'string') {
+    patch.conteudo = body.conteudo
+    if (body.preview_clone == null) patch.preview_clone = body.conteudo
+  }
+  if (typeof body.preview_clone === 'string') patch.preview_clone = body.preview_clone
+  if (body.regras_secoes !== undefined) patch.regras_secoes = body.regras_secoes
+  if (body.beneficio !== undefined) patch.beneficio = body.beneficio
 
   const { data, error } = await supabase
     .from('modelos_pessoais')

@@ -43,6 +43,11 @@ import {
   validarEmail,
 } from '@/lib/pagamentos/validacao'
 import {
+  formatarPrecoBrl,
+  precoCartaoComTaxa,
+  precoPixCheio,
+} from '@/lib/pagamentos/precos'
+import {
   FORM_ASTERISK_MUTED,
   FORM_ERROR_BORDER,
   FORM_ERROR_MSG,
@@ -68,7 +73,7 @@ const supabase = createBrowserClient<Database>(
 type AbaPagamento = 'cartao' | 'pix'
 
 function formatBrl(n: number) {
-  return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatarPrecoBrl(n)
 }
 
 /* ——— Ícones de bandeira / Pix (sem marca Hotmart) ——— */
@@ -467,9 +472,12 @@ function CheckoutInner() {
 
   const [cupom, setCupom] = useState('')
   const [mostrarCupom, setMostrarCupom] = useState(false)
-  const [pix, setPix] = useState<{ qrCode: string; paymentId: string } | null>(
-    null,
-  )
+  const [pix, setPix] = useState<{
+    qrCode: string
+    paymentId: string
+    paymentUrl?: string | null
+    provedor?: string
+  } | null>(null)
   const [countdown, setCountdown] = useState(1800)
   const [copied, setCopied] = useState(false)
 
@@ -560,14 +568,24 @@ function CheckoutInner() {
     return list
   }, [pacotePet, pacoteMsg])
 
-  const precoPlano =
+  const precoPlanoPix =
     !soPacote && planoId
-      ? ciclo === 'anual'
-        ? precoAnualDoPlano(planoId)
-        : precoMensalDoPlano(planoId)
+      ? precoPixCheio(
+          ciclo === 'anual'
+            ? precoAnualDoPlano(planoId)
+            : precoMensalDoPlano(planoId),
+        )
       : 0
-  const precoPacotes = pacotes.reduce((s, p) => s + p.precoBrl, 0)
-  const total = precoPlano + precoPacotes
+  const precoPacotesPix = precoPixCheio(
+    pacotes.reduce((s, p) => s + p.precoBrl, 0),
+  )
+  const totalPix = precoPixCheio(precoPlanoPix + precoPacotesPix)
+  const totalCartao = precoCartaoComTaxa(totalPix)
+  const precoPlanoCartao = precoCartaoComTaxa(precoPlanoPix)
+  const precoPacotesCartao = precoCartaoComTaxa(precoPacotesPix)
+  const total = aba === 'cartao' ? totalCartao : totalPix
+  const precoPlano = aba === 'cartao' ? precoPlanoCartao : precoPlanoPix
+  const precoPacotes = aba === 'cartao' ? precoPacotesCartao : precoPacotesPix
 
   function msgCampoPessoal(
     key: 'email' | 'nome' | 'cpfCnpj' | 'celular',
@@ -729,7 +747,15 @@ function CheckoutInner() {
         setErro(data.error || 'Falha ao gerar Pix')
         return
       }
-      setPix({ qrCode: data.qrCode, paymentId: data.paymentId })
+      setPix({
+        qrCode: data.qrCode,
+        paymentId: data.paymentId,
+        paymentUrl: data.paymentUrl || null,
+        provedor: data.provedor,
+      })
+      if (data.paymentUrl || String(data.qrCode || '').startsWith('http')) {
+        window.open(data.paymentUrl || data.qrCode, '_blank', 'noopener,noreferrer')
+      }
     } catch {
       setErro('Erro de rede ao gerar Pix')
     } finally {
@@ -755,7 +781,11 @@ function CheckoutInner() {
 
   const nomePlano =
     !soPacote && planoId ? LIMITES_POR_PLANO[planoId].nome : 'Pacote avulso'
-  const precoProdutoTopo = soPacote ? precoPacotes || total : precoPlano
+  const precoProdutoTopo = soPacote
+    ? (aba === 'cartao' ? precoPacotesCartao : precoPacotesPix) || total
+    : aba === 'cartao'
+      ? precoPlanoCartao
+      : precoPlanoPix
 
   function formatTime(s: number) {
     const m = Math.floor(s / 60)
@@ -769,7 +799,7 @@ function CheckoutInner() {
     background: active ? 'rgba(217,162,27,0.08)' : CARD,
     border: active ? `2px solid ${GOLD}` : `1px solid ${BORDER}`,
     color: TINTA,
-    minHeight: 76,
+    minHeight: 92,
   })
 
   return (
@@ -946,6 +976,10 @@ function CheckoutInner() {
             }}
           >
             <SectionTitle>Forma de pagamento</SectionTitle>
+            <p className="mb-3 text-[11px] leading-snug" style={{ color: MUTED }}>
+              Pix = preço base (Lei 13.455/2017). No cartão, a taxa de
+              processamento é repassada no valor.
+            </p>
             <div className="mb-4 flex gap-2.5">
               <button
                 type="button"
@@ -958,6 +992,9 @@ function CheckoutInner() {
               >
                 <IconCardOutline size={22} />
                 <span className="text-[12px] font-bold">Cartão de crédito</span>
+                <span className="text-[13px] font-extrabold" style={{ color: GOLD }}>
+                  {formatBrl(totalCartao)}
+                </span>
                 <span className="flex items-center gap-1 opacity-90">
                   <IconVisa h={11} />
                   <IconMastercard h={13} />
@@ -973,8 +1010,11 @@ function CheckoutInner() {
               >
                 <IconPix size={22} />
                 <span className="text-[12px] font-bold">Pix</span>
+                <span className="text-[13px] font-extrabold" style={{ color: '#0D9488' }}>
+                  {formatBrl(totalPix)}
+                </span>
                 <span className="text-[10px] font-medium" style={{ color: MUTED }}>
-                  Aprovação imediata
+                  Preço base · sem taxa
                 </span>
               </button>
             </div>
@@ -1113,7 +1153,7 @@ function CheckoutInner() {
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
                         <option key={n} value={n}>
-                          {n}x de {formatBrl(total / n)}
+                          {n}x de {formatBrl(totalCartao / n)}
                           {n === 1 ? ' à vista' : ''}
                         </option>
                       ))}
@@ -1123,60 +1163,93 @@ function CheckoutInner() {
               </div>
             ) : pix ? (
               <div className="text-center">
-                <div
-                  className="mb-3 inline-block rounded-lg border p-3"
-                  style={{ borderColor: BORDER, background: '#fff' }}
-                >
-                  <QRCode value={pix.qrCode} size={180} />
-                </div>
-                <div
-                  className="mb-3 flex items-center justify-center gap-2 text-[13px]"
-                  style={{ color: countdown < 300 ? '#B91C1C' : MUTED }}
-                >
-                  <Clock size={14} />
-                  Expira em {formatTime(countdown)}
-                </div>
-                <div className="flex gap-2">
-                  <div
-                    className="flex-1 truncate px-3 text-[12px]"
-                    style={{
-                      height: FIELD_H,
-                      lineHeight: `${FIELD_H}px`,
-                      borderRadius: 4,
-                      border: `1px solid ${BORDER}`,
-                      color: MUTED,
-                      background: '#F7F4EC',
-                    }}
-                  >
-                    {pix.qrCode.slice(0, 42)}…
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(pix.qrCode)
-                      setCopied(true)
-                      setTimeout(() => setCopied(false), 2000)
-                    }}
-                    className="flex items-center gap-1 px-3 text-[12px] font-bold"
-                    style={{
-                      height: FIELD_H,
-                      borderRadius: 4,
-                      background: GOLD,
-                      color: TINTA,
-                    }}
-                  >
-                    <Copy size={12} />
-                    {copied ? 'Copiado' : 'Copiar'}
-                  </button>
-                </div>
-                <p className="mt-3 text-[11px]" style={{ color: MUTED }}>
-                  Após o pagamento, a confirmação é automática.
-                </p>
+                {pix.paymentUrl || pix.qrCode.startsWith('http') ? (
+                  <>
+                    <p className="mb-3 text-[13px]" style={{ color: MUTED }}>
+                      Abra o checkout Pix seguro para concluir o pagamento.
+                    </p>
+                    <a
+                      href={pix.paymentUrl || pix.qrCode}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mb-3 inline-flex h-11 items-center justify-center px-5 text-[14px] font-extrabold"
+                      style={{
+                        background: '#32BCAD',
+                        color: '#fff',
+                        borderRadius: 4,
+                      }}
+                    >
+                      Abrir pagamento Pix
+                    </a>
+                    <div
+                      className="mb-3 inline-block rounded-lg border p-3"
+                      style={{ borderColor: BORDER, background: '#fff' }}
+                    >
+                      <QRCode value={pix.paymentUrl || pix.qrCode} size={160} />
+                    </div>
+                    <p className="text-[11px]" style={{ color: MUTED }}>
+                      Ou escaneie o QR com o celular. Confirmação automática após o
+                      pagamento.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div
+                      className="mb-3 inline-block rounded-lg border p-3"
+                      style={{ borderColor: BORDER, background: '#fff' }}
+                    >
+                      <QRCode value={pix.qrCode} size={180} />
+                    </div>
+                    <div
+                      className="mb-3 flex items-center justify-center gap-2 text-[13px]"
+                      style={{ color: countdown < 300 ? '#B91C1C' : MUTED }}
+                    >
+                      <Clock size={14} />
+                      Expira em {formatTime(countdown)}
+                    </div>
+                    <div className="flex gap-2">
+                      <div
+                        className="flex-1 truncate px-3 text-[12px]"
+                        style={{
+                          height: FIELD_H,
+                          lineHeight: `${FIELD_H}px`,
+                          borderRadius: 4,
+                          border: `1px solid ${BORDER}`,
+                          color: MUTED,
+                          background: '#F7F4EC',
+                        }}
+                      >
+                        {pix.qrCode.slice(0, 42)}…
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(pix.qrCode)
+                          setCopied(true)
+                          setTimeout(() => setCopied(false), 2000)
+                        }}
+                        className="flex items-center gap-1 px-3 text-[12px] font-bold"
+                        style={{
+                          height: FIELD_H,
+                          borderRadius: 4,
+                          background: GOLD,
+                          color: TINTA,
+                        }}
+                      >
+                        <Copy size={12} />
+                        {copied ? 'Copiado' : 'Copiar'}
+                      </button>
+                    </div>
+                    <p className="mt-3 text-[11px]" style={{ color: MUTED }}>
+                      Após o pagamento, a confirmação é automática.
+                    </p>
+                  </>
+                )}
               </div>
             ) : (
               <p className="text-[13px]" style={{ color: MUTED }}>
-                Ao clicar em Comprar agora, o QR Code Pix será gerado nesta
-                página.
+                Ao clicar em Comprar agora, o link/QR Code Pix será gerado nesta
+                página no preço base de {formatBrl(totalPix)}.
               </p>
             )}
           </section>
@@ -1292,7 +1365,7 @@ function CheckoutInner() {
                   className="text-[12px] font-semibold"
                   style={{ color: MUTED }}
                 >
-                  Você pagará
+                  Você pagará ({aba === 'pix' ? 'Pix' : 'cartão'})
                 </p>
                 <p
                   className="text-[28px] font-black leading-none tracking-tight"
@@ -1300,6 +1373,11 @@ function CheckoutInner() {
                 >
                   {formatBrl(total)}
                 </p>
+                {aba === 'cartao' && totalCartao !== totalPix && (
+                  <p className="mt-1 text-[11px]" style={{ color: MUTED }}>
+                    No Pix: {formatBrl(totalPix)} (preço base)
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1372,7 +1450,8 @@ function CheckoutInner() {
               <IconPix size={18} />
             </div>
             <p className="text-[11px]" style={{ color: MUTED }}>
-              © {new Date().getFullYear()} Marple · Processamento via Asaas
+              © {new Date().getFullYear()} Marple · Pix InfinitePay · Cartão
+              Asaas
             </p>
           </footer>
         </div>
@@ -1423,11 +1502,16 @@ function CheckoutInner() {
               className="mt-3 flex justify-between pt-3"
               style={{ borderTop: `1px solid ${BORDER}` }}
             >
-              <span className="text-[13px] font-bold">Total</span>
+              <span className="text-[13px] font-bold">
+                Total ({aba === 'pix' ? 'Pix' : 'cartão'})
+              </span>
               <span className="text-[18px] font-black" style={{ color: GOLD }}>
                 {formatBrl(total)}
               </span>
             </div>
+            <p className="mt-2 text-[11px]" style={{ color: MUTED }}>
+              Pix {formatBrl(totalPix)} · Cartão {formatBrl(totalCartao)}
+            </p>
             <ul className="mt-4 space-y-2 text-[12px]" style={{ color: MUTED }}>
               <li className="flex items-center gap-2">
                 <Lock size={12} color={GOLD} /> Pagamento seguro

@@ -1,11 +1,14 @@
 /**
  * Facade de pagamentos — escolhe provedor por flags de ambiente.
  * CHECKOUT_PROVEDOR=asaas|stripe (default asaas)
- * PAGAMENTO_PIX_PROVEDOR=asaas|infinitepay (default asaas)
+ * PAGAMENTO_PIX_PROVEDOR=infinitepay|asaas (default infinitepay)
  */
 
 import { asaasProvedor, asaasConfigurado } from '@/lib/pagamentos/asaas'
-import { infinitePayProvedor } from '@/lib/pagamentos/infinitepay'
+import {
+  infinitePayProvedor,
+  infinitePayConfigurado,
+} from '@/lib/pagamentos/infinitepay'
 import type {
   CobrarAvulsoInput,
   CobrarAvulsoResultado,
@@ -21,18 +24,37 @@ import {
 } from '@/lib/pagamentos/types'
 
 export * from '@/lib/pagamentos/types'
-export { asaasProvedor, asaasConfigurado } from '@/lib/pagamentos/asaas'
-export { infinitePayProvedor } from '@/lib/pagamentos/infinitepay'
+export * from '@/lib/pagamentos/precos'
+export {
+  asaasProvedor,
+  asaasConfigurado,
+  sanitizarParaLog,
+} from '@/lib/pagamentos/asaas'
+export {
+  infinitePayProvedor,
+  infinitePayConfigurado,
+  infinitePayPaymentCheck,
+} from '@/lib/pagamentos/infinitepay'
 export {
   registrarPagamentoEAtivar,
   parseExternalReference,
 } from '@/lib/pagamentos/ativacao'
+export {
+  processarCronCobrancaPix,
+  renovarAssinaturaAposPagamento,
+  calcularProximoPeriodoPago,
+  currentPeriodEndComGrace,
+} from '@/lib/pagamentos/renovacao'
+export {
+  PIX_DIAS_GRACE,
+  PIX_DIAS_ANTES_VENCIMENTO,
+  PIX_DIAS_LEMBRETE_APOS_VENCIMENTO,
+} from '@/lib/pagamentos/constantes'
 
 export function provedorCheckout(): ProvedorPagamento {
   const flag = checkoutProvedorAtual()
   if (flag === 'stripe') {
     // Stripe permanece nas rotas legadas; checkout novo usa Asaas.
-    // Se alguém forçar stripe aqui, ainda devolvemos Asaas com aviso via env.
     return asaasProvedor
   }
   return asaasProvedor
@@ -68,9 +90,20 @@ export async function gerarPix(
   if (pix.nome === 'asaas' && !asaasConfigurado()) {
     return { ok: false, error: 'ASAAS_API_KEY não configurada', codigo: 'config' }
   }
+  if (pix.nome === 'infinitepay' && !infinitePayConfigurado()) {
+    return {
+      ok: false,
+      error: 'InfinitePay não configurado (INFINITEPAY_API_KEY / HANDLE)',
+      codigo: 'config',
+    }
+  }
   return pix.gerarPix(input)
 }
 
 export async function consultarPagamento(paymentId: string) {
+  // Pix InfinitePay: order_nsu — confirmação via webhook/payment_check
+  if (pixProvedorAtual() === 'infinitepay' && !paymentId.startsWith('pay_')) {
+    return infinitePayProvedor.consultarPagamento(paymentId)
+  }
   return provedorCheckout().consultarPagamento(paymentId)
 }

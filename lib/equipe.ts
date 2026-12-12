@@ -279,6 +279,21 @@ async function carregarMembrosEscritorioUncached(
       selfie_url: (eu.selfie_url as string) || null,
     })
   }
+
+  // Bucket selfies é privado: assina paths para <img src>
+  try {
+    const { resolverSelfieUrlParaExibicao } = await import('@/lib/selfie/upload')
+    await Promise.all(
+      membros.map(async (m) => {
+        if (!m.selfie_url) return
+        const signed = await resolverSelfieUrlParaExibicao(db, m.selfie_url)
+        if (signed) m.selfie_url = signed
+      }),
+    )
+  } catch {
+    /* soft-fail: avatar fica sem foto */
+  }
+
   return membros
 }
 

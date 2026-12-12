@@ -28,6 +28,14 @@
     {
       "path": "/api/cron/varredura-modelos",
       "schedule": "0 5 1 * *"
+    },
+    {
+      "path": "/api/cron/retencao-lgpd",
+      "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/cobranca-pix",
+      "schedule": "0 12 * * *"
     }
   ]
 }

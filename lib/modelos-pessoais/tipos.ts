@@ -23,6 +23,24 @@ export type VariavelModeloPessoal = {
 
 export type OrigemArquivoModelo = 'docx' | 'pdf' | 'pdf_escaneado' | 'outro'
 
+/** Como o modelo do escritório foi criado (migration 20261221_R). */
+export type OrigemCriacaoModelo =
+  | 'clone_chat'
+  | 'criar_chat'
+  | 'manual'
+  | 'upload'
+  | 'duplicar'
+
+/** Regra do que a IA deve / não deve escrever em uma seção. */
+export type RegraSecaoModelo = {
+  id: string
+  titulo: string
+  /** O que a IA DEVE escrever / incluir nesta seção. */
+  deve: string
+  /** O que a IA NÃO deve inventar / alterar nesta seção. */
+  nao_deve: string
+}
+
 export type ModeloPessoalUso = {
   id: string
   modelo_id: string
@@ -63,6 +81,10 @@ export type ModeloPessoal = {
   revisao_visual_confirmada?: boolean
   pdf_escaneado?: boolean
   usos_count?: number
+  /** Regras por seção (IA) — migration 20261221_R. */
+  regras_secoes?: RegraSecaoModelo[]
+  beneficio?: string | null
+  origem_criacao?: OrigemCriacaoModelo | string | null
   created_at: string
   updated_at: string
   /** Join opcional — nome do autor para UI "Modelo de {nome}". */

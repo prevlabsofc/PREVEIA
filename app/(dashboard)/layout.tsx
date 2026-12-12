@@ -587,6 +587,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           { href: '/documentos', icon: FileText, label: 'Documentos' },
           { href: '/clientes', icon: Users, label: 'Clientes' },
           { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
+          { href: '/modelos-prontos', icon: BookOpen, label: 'Modelos Prontos' },
         ],
         modulosAtivos
       ),
@@ -661,6 +662,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         : []),
       { href: '/documentos', label: 'Documentos' },
       { href: '/modelos', label: 'Modelos', tour: 'modelos' },
+      { href: '/modelos-prontos', label: 'Modelos Prontos' },
       { href: '/processos', label: 'Processos' },
       { href: '/prazos', label: 'Prazos' },
       { href: '/contratos', label: 'Contrato de Honorários' },

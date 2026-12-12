@@ -8,13 +8,27 @@ import type {
   ModeloPessoalUso,
   ModeloPessoalVersao,
   OrigemArquivoModelo,
+  OrigemCriacaoModelo,
+  RegraSecaoModelo,
   VariavelModeloPessoal,
   VisibilidadeModeloPessoal,
 } from './tipos'
 import { BUCKET_MODELOS_PESSOAIS } from './tipos'
 
 const COLS =
-  'id, lawyer_id, autor_id, office_id, nome, titulo, tipo, categoria, conteudo, compartilhado, visibilidade, arquivo_original_path, arquivo_original_nome, arquivo_mime, arquivo_template_path, preview_original, preview_clone, variaveis, versao, status, aviso_pdf, origem_arquivo, revisao_visual_confirmada, pdf_escaneado, usos_count, created_at, updated_at'
+  'id, lawyer_id, autor_id, office_id, nome, titulo, tipo, categoria, conteudo, compartilhado, visibilidade, arquivo_original_path, arquivo_original_nome, arquivo_mime, arquivo_template_path, preview_original, preview_clone, variaveis, versao, status, aviso_pdf, origem_arquivo, revisao_visual_confirmada, pdf_escaneado, usos_count, regras_secoes, beneficio, origem_criacao, created_at, updated_at'
+
+function parseRegrasSecoes(raw: unknown): RegraSecaoModelo[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === 'object')
+    .map((r, i) => ({
+      id: String(r.id || `secao_${i + 1}`),
+      titulo: String(r.titulo || `Seção ${i + 1}`),
+      deve: String(r.deve || ''),
+      nao_deve: String(r.nao_deve || ''),
+    }))
+}
 
 function parseVariaveis(raw: unknown): VariavelModeloPessoal[] {
   if (Array.isArray(raw)) return raw as VariavelModeloPessoal[]
@@ -63,6 +77,9 @@ export function normalizeModeloPessoal(
     revisao_visual_confirmada: Boolean(row.revisao_visual_confirmada),
     pdf_escaneado: Boolean(row.pdf_escaneado),
     usos_count: Number(row.usos_count || 0),
+    regras_secoes: parseRegrasSecoes(row.regras_secoes),
+    beneficio: (row.beneficio as string) || null,
+    origem_criacao: (row.origem_criacao as OrigemCriacaoModelo) || null,
     created_at: String(row.created_at || ''),
     updated_at: String(row.updated_at || row.created_at || ''),
     autor_nome: autorNome ?? null,

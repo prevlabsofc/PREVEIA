@@ -3,6 +3,8 @@ import Link from 'next/link'
 import { Scale } from 'lucide-react'
 import { AdvogadosGrid } from '@/components/motion/AdvogadosGrid'
 import type { Database } from '@/lib/supabase/database.types'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
+import { resolverSelfieUrlParaExibicao } from '@/lib/selfie/upload'
 
 const supabase = createClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,6 +18,15 @@ export default async function DiretorioAdvogadosPage() {
     .eq('status', 'active')
     .neq('role', 'super_admin')
     .order('name')
+
+  const admin = tryCreateAdminClient()
+  const lista = await Promise.all(
+    (advogados || []).map(async (a) => {
+      if (!a.selfie_url || !admin) return a
+      const signed = await resolverSelfieUrlParaExibicao(admin, a.selfie_url)
+      return signed ? { ...a, selfie_url: signed } : a
+    }),
+  )
 
   return (
     <div className="min-h-screen" style={{ background: '#050505' }}>
@@ -42,9 +53,9 @@ export default async function DiretorioAdvogadosPage() {
           <p className="text-gray-400">Profissionais especializados em Direito Previdenciário que utilizam o Marple</p>
         </div>
 
-        <AdvogadosGrid advogados={advogados || []} />
+        <AdvogadosGrid advogados={lista} />
 
-        {(!advogados || advogados.length === 0) && (
+        {lista.length === 0 && (
           <div className="text-center py-16">
             <Scale size={40} color="#333" className="mx-auto mb-3"/>
             <p className="text-gray-500">Nenhum advogado cadastrado ainda</p>

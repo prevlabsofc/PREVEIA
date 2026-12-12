@@ -19,12 +19,11 @@ import { GlassCard } from '@/components/GlassCard'
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
-import {
-  criarEscritorioParaDono,
-  vincularAoEscritorio,
-} from '@/lib/criar-escritorio'
+import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
 import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
+import { TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
+import type { TablesInsert } from '@/lib/supabase/database.types'
 
 type ConviteStatus = 'nenhum' | 'verificando' | 'valido' | 'invalido'
 type ConviteMotivo = 'invalido' | 'usado' | 'revogado' | 'expirado' | null
@@ -127,9 +126,8 @@ export default function RegistroPage() {
     }
     if (data.user) {
       let officeRole = 'owner'
-      let inviteOfficeId: string | null = null
-      let inviteRoleId: string | null = null
-      if (conviteCode && conviteStatus === 'valido') {
+      const temConvite = Boolean(conviteCode && conviteStatus === 'valido')
+      if (temConvite) {
         const revalidar = await fetch(
           `/api/validar-convite?codigo=${encodeURIComponent(conviteCode)}`
         )
@@ -152,44 +150,11 @@ export default function RegistroPage() {
           )
           return
         }
-
-        const { data: invite } = await supabase
-          .from('office_invites')
-          .select('*')
-          .eq('code', conviteCode)
-          .eq('used', false)
-          .maybeSingle()
-        const expiresAt =
-          typeof invite?.expires_at === 'string' ? invite.expires_at : null
-        if (
-          invite &&
-          invite.status !== 'revogado' &&
-          !invite.revoked_at &&
-          !(expiresAt && new Date(expiresAt).getTime() < Date.now())
-        ) {
-          inviteOfficeId = invite.office_id as string
-          inviteRoleId =
-            (invite.role_id as string | null) || revalidar.role_id || null
-          officeRole = 'member'
-          await supabase
-            .from('office_invites')
-            .update({
-              used: true,
-              status: 'aceito',
-              accepted_at: new Date().toISOString(),
-              accepted_by: data.user.id,
-            })
-            .eq('code', invite.code)
-        } else if (expiresAt && new Date(expiresAt).getTime() < Date.now()) {
-          setError('Este link de convite expirou. Peça um novo ao dono do escritório.')
-          setLoading(false)
-          setConviteStatus('invalido')
-          setConviteMotivo('expirado')
-          return
-        }
+        officeRole = 'member'
       }
       // office_id fica nulo até criar/vincular em `offices` (modelo institucional).
-      await supabase.from('lawyers').insert({
+      // Aceite LGPD: versão + data; IP via API (migration 20261222_U).
+      const insertLawyer: TablesInsert<'lawyers'> = {
         id: data.user.id,
         name: form.name.trim(),
         email: form.email.trim(),
@@ -205,16 +170,44 @@ export default function RegistroPage() {
         onboarding_done: true,
         office_id: null,
         office_role: officeRole,
-      })
+        termos_versao: TERMOS_VERSAO_ATUAL,
+        termos_aceito_em: new Date().toISOString(),
+      }
+      const { error: lawyerInsErr } = await supabase.from('lawyers').insert(insertLawyer)
+      if (lawyerInsErr && /termos_versao|termos_aceito|schema cache|Could not find/i.test(lawyerInsErr.message)) {
+        const { termos_versao: _v, termos_aceito_em: _e, ...semTermos } = insertLawyer
+        await supabase.from('lawyers').insert(semTermos)
+      }
 
-      if (inviteOfficeId) {
-        await vincularAoEscritorio(
-          supabase,
-          data.user.id,
-          inviteOfficeId,
-          'advogado',
-          inviteRoleId,
+      void fetch('/api/lgpd/aceite-termos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ versao: TERMOS_VERSAO_ATUAL }),
+      }).catch(() => {})
+
+      if (temConvite) {
+        // Aceite SOMENTE via RPC SECURITY DEFINER (sem UPDATE direto em office_invites).
+        const { data: aceito, error: aceitoErr } = await supabase.rpc(
+          'accept_office_invite',
+          { p_code: conviteCode },
         )
+        const ok =
+          aceito &&
+          typeof aceito === 'object' &&
+          !Array.isArray(aceito) &&
+          (aceito as { ok?: boolean }).ok === true
+        if (aceitoErr || !ok) {
+          const msg =
+            aceito &&
+            typeof aceito === 'object' &&
+            !Array.isArray(aceito) &&
+            typeof (aceito as { error?: unknown }).error === 'string'
+              ? String((aceito as { error: string }).error)
+              : aceitoErr?.message || 'Não foi possível aceitar o convite.'
+          setError(msg)
+          setLoading(false)
+          return
+        }
       } else {
         await criarEscritorioParaDono(
           supabase,
@@ -258,7 +251,7 @@ export default function RegistroPage() {
       }).catch(() => {})
 
       // Dono: etapa "Como você atua?". Convidado já faz parte de um escritório.
-      router.push(inviteOfficeId ? '/ia' : '/onboarding')
+      router.push(temConvite ? '/ia' : '/onboarding')
     }
   }
 

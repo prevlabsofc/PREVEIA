@@ -70,7 +70,18 @@ Itens aprendidos (estilo/teses/preferências/rejeições). Preferências boolean
 | `owner_id` | → `lawyers.id` (dono/CEO) |
 | `parent_office_id` | Matriz (sub-escritórios) |
 | `logo_url`, endereço, e-mails, `cnpj`, `oab_sociedade`, `team_name`, … | Ver migrations institucionais |
+| `retencao_anexos_meses` | Prompt U — meses após encerramento do caso (padrão 12); migration `20261222_U_lgpd` |
 | `descricao_curta` | Frase/resumo opcional (até ~60 chars) no topo da sidebar; se preenchida, substitui a linha automática (migration 20270116) |
+
+### LGPD (Prompt U — `20261222_U_lgpd`)
+
+| Tabela / coluna | Notas |
+|--------|--------|
+| `lawyers.termos_versao` / `termos_aceito_em` / `termos_aceito_ip` | Aceite no cadastro |
+| `clients.caso_encerrado_em` | Base da retenção ao arquivar |
+| `lgpd_exclusoes_log` | Auditoria de exclusões |
+| `lgpd_acesso_documentos_log` | Quem abriu laudos/perícias/CNIS |
+| `lgpd_retencao_avisos` | Aviso 7 dias antes do cron |
 
 ---
 
@@ -251,6 +262,30 @@ Docs: `docs/base-juridica.md`.
 
 ---
 
+## `ia_faq` (F4-07 / PROMPT S)
+
+FAQ do chat com respostas revisadas. Matching **textual** (pg_trgm) — sem pgvector no projeto.
+
+| Coluna | Notas |
+|--------|--------|
+| `id` | PK |
+| `pergunta_canonica` | Forma oficial |
+| `variacoes` | text[] — enunciados alternativos |
+| `resposta_revisada` | Texto humano |
+| `fonte_item_id` | → `base_juridica_itens.id` (opcional) |
+| `texto_busca` | Concatenação para ranking (trigger) |
+| `status` | `rascunho` \| `vigente` \| `vencida` \| `revogada` |
+| `validade_ate` | date — se passada, não usa |
+| `revisado_em`, `revisado_por` | → `lawyers.id` |
+| `usos_count` | Quantas vezes a FAQ foi usada no chat |
+| `observacoes`, `created_at`, `updated_at` | |
+
+RPCs: `ia_faq_buscar_similares`, `ia_faq_registrar_uso`.  
+Migration: `20261221_S_faq.sql` (+ `_COPIAR_NO_SUPABASE_20261221_S_faq.sql`).  
+Docs: `lib/ia/faq/README.md`. Admin: `/admin` → **FAQ do chat**.
+
+---
+
 ## `oab_tabelas` (cache seccional)
 
 | Coluna | Notas |
@@ -287,6 +322,9 @@ RLS: SELECT autenticado; escrita só `is_super_admin`.
 | `revisao_visual_confirmada`, `pdf_escaneado`, `usos_count` | Flag “revise o visual” + contador |
 | `visibilidade` | `privado` \| `escritorio` |
 | `status` | `rascunho` \| `aprovado` \| `arquivado` |
+| `regras_secoes` | jsonb — o que a IA deve/não deve escrever por seção (migration `20261221_R`) |
+| `beneficio` | texto do benefício / tipo de peça |
+| `origem_criacao` | `clone_chat` \| `criar_chat` \| `manual` \| `upload` \| `duplicar` |
 
 ### `modelos_pessoais_usos`
 
@@ -295,7 +333,7 @@ RLS: SELECT autenticado; escrita só `is_super_admin`.
 | `modelo_id`, `lawyer_id`, `client_id`, `document_id`, `task_id` | Histórico de gerações |
 | `formato` | `docx` \| `pdf` \| `zip` |
 
-Migrations: `20261222_modelos_pessoais_clonagem.sql`, `20270108_modelos_pessoais_usos_revisao.sql` (+ `_COPIAR_NO_SUPABASE_*`).
+Migrations: `20261222_modelos_pessoais_clonagem.sql`, `20270108_modelos_pessoais_usos_revisao.sql`, `20261221_R_modelos_escritorio.sql` (+ `_COPIAR_NO_SUPABASE_*`).
 
 ---
 

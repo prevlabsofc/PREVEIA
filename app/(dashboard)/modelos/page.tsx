@@ -135,7 +135,7 @@ export default function ModelosPage() {
           <span className="text-gradient-gold">de documento</span>
         </span>
       }
-      subtitle="Meus modelos (clonagem DOCX) + padrões do sistema e cópias do escritório com {{variáveis}}."
+      subtitle="Modelos do escritório (clonagem DOCX / criar à mão / chat) + padrões do sistema com {{variáveis}}."
       actions={
         <Link
           href="/modelos/novo"

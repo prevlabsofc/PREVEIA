@@ -3,7 +3,7 @@ import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
-import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText } from 'lucide-react'
+import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText, Shield } from 'lucide-react'
 import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import {
   LOGO_MAX_H_PX,
@@ -35,6 +35,7 @@ import { OabsERegioes } from '@/components/configuracoes/OabsERegioes'
 import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
 import { MemoriaIaTab } from '@/components/configuracoes/MemoriaIaTab'
 import { ArmazenamentoTab } from '@/components/configuracoes/ArmazenamentoTab'
+import { PrivacidadeDadosTab } from '@/components/configuracoes/PrivacidadeDadosTab'
 import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 import {
   avaliarSituacaoEquipe,
@@ -385,6 +386,7 @@ export default function ConfiguracoesPage() {
     { id: 'documentos', label: 'Documentos', icon: FileText },
     { id: 'ia', label: 'IA', icon: Sparkles },
     { id: 'armazenamento', label: 'Armazenamento', icon: HardDrive },
+    { id: 'privacidade', label: 'Privacidade e dados', icon: Shield },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
     { id: 'assinatura', label: 'Assinatura Digital', icon: PenTool },
     { id: 'notificacoes', label: 'Notificações', icon: Bell },
@@ -906,6 +908,8 @@ export default function ConfiguracoesPage() {
         {tab === 'ia' && <MemoriaIaTab isLight={isLight} />}
 
         {tab === 'armazenamento' && <ArmazenamentoTab isLight={isLight} />}
+
+        {tab === 'privacidade' && <PrivacidadeDadosTab isLight={isLight} />}
 
         {tab === 'notificacoes' && (
           <div className="space-y-5">

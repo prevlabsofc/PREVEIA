@@ -1,0 +1,35 @@
+export {
+  TERMOS_VERSAO_ATUAL,
+  RETENCAO_MESES_PADRAO,
+  RETENCAO_AVISO_DIAS,
+  RASCUNHO_LGPD_BANNER,
+  CATEGORIAS_DOC_SENSIVEL,
+  type CategoriaDocSensivel,
+} from '@/lib/lgpd/constantes'
+
+export {
+  categorizarDocumentoSensivel,
+  documentoEhSensivel,
+} from '@/lib/lgpd/categorias'
+
+export { registrarAcessoDocumentoSensivel } from '@/lib/lgpd/acesso'
+
+export {
+  apagarDadosCliente,
+  documentoEstaAssinado,
+  type OrigemExclusao,
+  type ResumoExclusao,
+  type ResultadoExclusaoCliente,
+} from '@/lib/lgpd/exclusao'
+
+export {
+  listarCandidatosRetencao,
+  processarRetencaoAnexos,
+  type CandidatoRetencao,
+  type ResultadoCronRetencao,
+} from '@/lib/lgpd/retencao'
+
+export {
+  registrarAceiteTermos,
+  montarAceiteParaInsert,
+} from '@/lib/lgpd/termos'

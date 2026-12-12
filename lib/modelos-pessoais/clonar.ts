@@ -21,6 +21,10 @@ import {
   substituirLiteraisNoDocx,
 } from './docx-texto'
 import { detectarVariaveisComIa } from './detectar-variaveis'
+import {
+  aplicarMarcadoresNoTexto,
+  canonizarCamposAutomaticos,
+} from './campos-automaticos'
 import { detectarEscaneado } from '@/lib/anexos/preparar-para-ia'
 
 export async function extrairTextoArquivo(
@@ -190,14 +194,20 @@ export async function clonarModeloArquivo(opts: {
       ? opts.variaveisConfirmadas
       : await detectarVariaveisComIa(texto)
 
-  const variaveis = variaveisBrutas.map((v) => ({
-    ...v,
-    variavel: v.variavel !== false,
-  }))
+  const variaveis = canonizarCamposAutomaticos(
+    variaveisBrutas.map((v) => ({
+      ...v,
+      variavel: v.variavel !== false,
+    })),
+  )
 
   const pares = paresDeVariaveis(variaveis)
   const previewOriginal = texto.slice(0, 50000)
-  const previewClone = previewComMarcadores(previewOriginal, pares)
+  // Preferir tokens curtos LGPD ({{nome}}, {{cpf}}, …) no preview
+  const previewClone = aplicarMarcadoresNoTexto(
+    previewComMarcadores(previewOriginal, pares),
+    variaveis,
+  )
 
   if (isDocx) {
     const templateBuffer = substituirLiteraisNoDocx(opts.buffer, pares)

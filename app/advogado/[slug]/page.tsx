@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { Scale, Mail, Phone, MapPin, FileText, Users } from 'lucide-react'
 import { slugifyNomeAdvogado } from '@/lib/slug-advogado'
 import type { Database } from '@/lib/supabase/database.types'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
+import { resolverSelfieUrlParaExibicao } from '@/lib/selfie/upload'
 
 const supabase = createClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -39,9 +41,15 @@ export default async function PerfilAdvogadoPage({
   params: Promise<{ slug: string }>
 }) {
   const resolved = await params
-  const lawyer = await resolverAdvogadoPorSlug(resolved.slug)
+  let lawyer = await resolverAdvogadoPorSlug(resolved.slug)
 
   if (!lawyer) notFound()
+
+  const admin = tryCreateAdminClient()
+  if (lawyer.selfie_url && admin) {
+    const signed = await resolverSelfieUrlParaExibicao(admin, lawyer.selfie_url)
+    if (signed) lawyer = { ...lawyer, selfie_url: signed }
+  }
 
   const { count: totalDocs } = await supabase
     .from('documents')

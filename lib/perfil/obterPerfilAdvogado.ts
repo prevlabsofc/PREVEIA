@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import { ALL_OFFICES_ID, isAllOfficesSelection } from '@/lib/office-scope'
+import { resolverSelfieUrlParaExibicao } from '@/lib/selfie/upload'
 
 /** Colunas reais de `lawyers` usadas neste módulo (lista explícita). */
 export const LAWYER_SELECT =
@@ -351,6 +352,11 @@ export async function obterPerfilAdvogado(
   }
 
   const office = officeId ? await carregarOffice(db, officeId) : null
+
+  const selfieAssinada = await resolverSelfieUrlParaExibicao(db, lawyer.selfie_url)
+  if (selfieAssinada && selfieAssinada !== lawyer.selfie_url) {
+    lawyer = { ...lawyer, selfie_url: selfieAssinada }
+  }
 
   return { lawyer, officeId, office, created }
 }

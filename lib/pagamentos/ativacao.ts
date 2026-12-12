@@ -1,7 +1,7 @@
-import { asDbPatch } from '@/lib/supabase/as-db-patch'
 /**
  * Ativa plano / credita pacotes após confirmação de pagamento.
  * Idempotente via provedor_payment_id / payment_ref.
+ * IDs de gateway ficam em `assinaturas` (não em lawyers.asaas_* — ausentes em produção).
  */
 
 import { tryCreateAdminClient } from '@/lib/supabase/admin'
@@ -12,6 +12,11 @@ import {
   type TipoCota,
 } from '@/lib/planos/limites'
 import type { CicloAssinatura, ItemPacoteCheckout } from '@/lib/pagamentos/types'
+import {
+  calcularProximoPeriodoPago,
+  currentPeriodEndComGrace,
+} from '@/lib/pagamentos/renovacao'
+import type { AssinaturaMetadata } from '@/lib/pagamentos/assinatura-tipos'
 
 export type MetadataCheckout = {
   lawyerId: string
@@ -42,7 +47,9 @@ export async function registrarPagamentoEAtivar(opts: {
     .eq('provedor_payment_id', opts.paymentId)
     .maybeSingle()
 
-  if (existente?.status === 'pago') {
+  const existenteRow = existente as { id: string; status: string } | null
+
+  if (existenteRow?.status === 'pago') {
     return { ok: true, jaProcessado: true }
   }
 
@@ -51,7 +58,8 @@ export async function registrarPagamentoEAtivar(opts: {
     opts.status === 'CONFIRMED' ||
     opts.status === 'RECEIVED_IN_CASH' ||
     opts.status === 'pago' ||
-    opts.status === 'PAID'
+    opts.status === 'PAID' ||
+    opts.status === 'ACTIVE'
 
   const row = {
     lawyer_id: opts.meta.lawyerId,
@@ -72,10 +80,13 @@ export async function registrarPagamentoEAtivar(opts: {
     updated_at: new Date().toISOString(),
   }
 
-  if (existente?.id) {
-    await admin.from('checkout_pagamentos').update(row as never).eq('id', existente.id)
+  if (existenteRow?.id) {
+    await admin
+      .from('checkout_pagamentos')
+      .update(row as never)
+      .eq('id', existenteRow.id)
   } else {
-    const { error } = await admin.from('checkout_pagamentos').insert(row)
+    const { error } = await admin.from('checkout_pagamentos').insert(row as never)
     if (error) return { ok: false, error: error.message }
   }
 
@@ -88,13 +99,18 @@ export async function registrarPagamentoEAtivar(opts: {
     opts.meta.plano
   ) {
     const plano = normalizarPlano(opts.meta.plano)
-    const patch: Record<string, unknown> = {
-      plan: plano,
-      docs_limit: docsLimitDoPlano(plano),
-    }
-    if (opts.customerId) patch.asaas_customer_id = opts.customerId
-    if (opts.subscriptionId) patch.asaas_subscription_id = opts.subscriptionId
-    await admin.from('lawyers').update(asDbPatch<'lawyers'>(patch as Record<string, unknown>) as never).eq('id', opts.meta.lawyerId)
+    const ciclo = opts.meta.ciclo || 'mensal'
+    const periodoPago = calcularProximoPeriodoPago(ciclo)
+    const acessoAte = currentPeriodEndComGrace(periodoPago)
+    const agora = new Date().toISOString()
+
+    await admin
+      .from('lawyers')
+      .update({
+        plan: plano,
+        docs_limit: docsLimitDoPlano(plano),
+      })
+      .eq('id', opts.meta.lawyerId)
 
     await admin.from('payments').insert({
       lawyer_id: opts.meta.lawyerId,
@@ -104,17 +120,35 @@ export async function registrarPagamentoEAtivar(opts: {
       status: 'paid',
     })
 
+    const metaAssinatura: AssinaturaMetadata = {
+      periodo_pago_ate: periodoPago,
+      metodo_pagamento: opts.metodo === 'unknown' ? null : opts.metodo,
+      pix_checkout_url: null,
+      pix_order_nsu: null,
+      lembrete_d5_em: null,
+      lembrete_0_em: null,
+      lembrete_d3_em: null,
+      acesso_bloqueado_em: null,
+      ultimo_payment_id: opts.paymentId,
+    }
+
     await admin.from('assinaturas').upsert(
       {
         lawyer_id: opts.meta.lawyerId,
         plano,
-        ciclo: opts.meta.ciclo || 'mensal',
+        ciclo,
         status: 'ativa',
         provedor: opts.provedor,
         provedor_customer_id: opts.customerId || null,
         provedor_subscription_id: opts.subscriptionId || null,
         valor_centavos: opts.valorCentavos,
-        updated_at: new Date().toISOString(),
+        current_period_end: acessoAte,
+        metodo_pagamento: opts.metodo === 'unknown' ? null : opts.metodo,
+        pix_checkout_url: null,
+        pix_order_nsu: null,
+        acesso_bloqueado_em: null,
+        metadata: metaAssinatura,
+        updated_at: agora,
       } as never,
       { onConflict: 'lawyer_id' },
     )
@@ -161,8 +195,8 @@ export function parseExternalReference(ref: string | null | undefined): {
   tipo?: string
 } {
   const s = String(ref || '')
-  // sub:lawyerId:plano | subpix:lawyerId:plano | avulso:lawyerId | pix:lawyerId
-  const m = /^(sub|subpix|avulso|pix|pkg):([^:]+)(?::([^:]+))?/.exec(s)
+  // sub:lawyerId:plano | subpix:lawyerId:plano | avulso:lawyerId | pix:lawyerId | renpix:lawyerId:ts | pkg:...
+  const m = /^(sub|subpix|avulso|pix|pkg|renpix):([^:]+)(?::([^:]+))?/.exec(s)
   if (!m) return {}
   return {
     tipo: m[1],

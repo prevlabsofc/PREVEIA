@@ -8,6 +8,7 @@ import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import {
   cobrarAvulso,
   criarAssinatura,
+  precoCartaoComTaxa,
   registrarPagamentoEAtivar,
   type ItemPacoteCheckout,
 } from '@/lib/pagamentos'
@@ -126,7 +127,8 @@ export async function POST(req: Request) {
     ccv: soDigitos(String(cartao.ccv)),
   }
 
-  const valorPacotes = pacotes.reduce((s, p) => s + p.precoBrl, 0)
+  const valorPacotesPix = pacotes.reduce((s, p) => s + p.precoBrl, 0)
+  const valorPacotesCartao = precoCartaoComTaxa(valorPacotesPix)
   const ip = remoteIp(req)
 
   try {
@@ -153,7 +155,7 @@ export async function POST(req: Request) {
 
       const result = await cobrarAvulso({
         lawyerId: sessao.user.id,
-        valorBrl: valorPacotes,
+        valorBrl: valorPacotesCartao,
         descricao: `Marple — Pacotes: ${pacotes.map((p) => p.label).join(', ')}`,
         cliente,
         cartao: dadosCartao,
@@ -176,7 +178,7 @@ export async function POST(req: Request) {
         paymentId: result.paymentId,
         customerId: result.customerId,
         status: paid ? 'CONFIRMED' : result.status,
-        valorCentavos: Math.round(valorPacotes * 100),
+        valorCentavos: Math.round(valorPacotesCartao * 100),
         metodo: 'credit_card',
         meta: {
           lawyerId: sessao.user.id,
@@ -200,14 +202,18 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Plano inválido' }, { status: 400 })
     }
 
-    const valorPlano = precoDoCiclo(plano, ciclo)
-    const valorTotal = valorPlano + valorPacotes
+    const valorPlanoPix = precoDoCiclo(plano, ciclo)
+    const valorPlanoCartao = precoCartaoComTaxa(valorPlanoPix)
+    const valorPacotesCartaoBump = pacotes.length
+      ? precoCartaoComTaxa(valorPacotesPix)
+      : 0
+    const valorTotalCartao = valorPlanoCartao + valorPacotesCartaoBump
 
     const result = await criarAssinatura({
       lawyerId: sessao.user.id,
       plano,
       ciclo,
-      valorBrl: valorPlano,
+      valorBrl: valorPlanoCartao,
       cliente,
       cartao: dadosCartao,
       remoteIp: ip,
@@ -221,11 +227,11 @@ export async function POST(req: Request) {
       return Response.json({ error: result.error }, { status: 502 })
     }
 
-    // Cobrança avulsa dos order bumps (não renovam)
+    // Cobrança avulsa dos order bumps (não renovam) — preço cartão
     if (pacotes.length > 0) {
       const avulso = await cobrarAvulso({
         lawyerId: sessao.user.id,
-        valorBrl: valorPacotes,
+        valorBrl: valorPacotesCartaoBump,
         descricao: `Marple — Pacotes extras`,
         cliente,
         creditCardToken: result.creditCardToken || undefined,
@@ -241,7 +247,7 @@ export async function POST(req: Request) {
           customerId: avulso.customerId,
           subscriptionId: result.subscriptionId,
           status: avulso.status,
-          valorCentavos: Math.round(valorPacotes * 100),
+          valorCentavos: Math.round(valorPacotesCartaoBump * 100),
           metodo: 'credit_card',
           meta: {
             lawyerId: sessao.user.id,
@@ -261,7 +267,7 @@ export async function POST(req: Request) {
       subscriptionId: result.subscriptionId,
       customerId: result.customerId,
       status: result.status === 'ACTIVE' ? 'CONFIRMED' : result.status,
-      valorCentavos: Math.round(valorTotal * 100),
+      valorCentavos: Math.round(valorTotalCartao * 100),
       metodo: 'credit_card',
       meta: {
         lawyerId: sessao.user.id,

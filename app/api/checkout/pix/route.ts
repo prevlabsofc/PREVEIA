@@ -3,7 +3,12 @@
  */
 
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
-import { gerarPix, type ItemPacoteCheckout } from '@/lib/pagamentos'
+import {
+  gerarPix,
+  pixProvedorAtual,
+  precoPixCheio,
+  type ItemPacoteCheckout,
+} from '@/lib/pagamentos'
 import {
   normalizarPlano,
   PLANOS_COMERCIAIS,
@@ -80,7 +85,10 @@ export async function POST(req: Request) {
     addressNumber: body.addressNumber ? String(body.addressNumber) : undefined,
   }
 
-  const valorPacotes = pacotes.reduce((s, p) => s + p.precoBrl, 0)
+  const valorPacotes = precoPixCheio(
+    pacotes.reduce((s, p) => s + p.precoBrl, 0),
+  )
+  const provedor = pixProvedorAtual() === 'infinitepay' ? 'infinitepay' : 'asaas'
 
   try {
     if (modo === 'pacote' || planoRaw === 'pacote') {
@@ -119,6 +127,7 @@ export async function POST(req: Request) {
       }
 
       await persistirPendente({
+        provedor,
         lawyerId: sessao.user.id,
         paymentId: result.paymentId,
         customerId: result.customerId,
@@ -133,9 +142,11 @@ export async function POST(req: Request) {
         ok: true,
         paymentId: result.paymentId,
         qrCode: result.qrCode,
+        paymentUrl: result.paymentUrl || result.qrCode,
         qrCodeImage: result.qrCodeImage,
         expirationDate: result.expirationDate,
         status: result.status,
+        provedor,
       })
     }
 
@@ -144,11 +155,9 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Plano inválido' }, { status: 400 })
     }
 
-    const valorPlano = precoDoCiclo(plano, ciclo)
-    // Pix da assinatura cobre só o plano; pacotes em cobrança avulsa separada
-    // (simplificação: soma no mesmo Pix avulso se houver só pacotes+plano → um Pix total avulso
-    //  para first payment; assinatura Pix gera cobranças futuras do plano).
-    const valorPix = valorPlano + valorPacotes
+    const valorPlano = precoPixCheio(precoDoCiclo(plano, ciclo))
+    // Pix: preço cheio do plano + pacotes (sem taxa). Renovação futura via cron.
+    const valorPix = precoPixCheio(valorPlano + valorPacotes)
 
     const result = await gerarPix({
       lawyerId: sessao.user.id,
@@ -169,6 +178,7 @@ export async function POST(req: Request) {
     }
 
     await persistirPendente({
+      provedor,
       lawyerId: sessao.user.id,
       paymentId: result.paymentId,
       customerId: result.customerId,
@@ -181,14 +191,41 @@ export async function POST(req: Request) {
       cupom,
     })
 
+    // Marca método Pix na assinatura (pendente até webhook)
+    const adminSub = tryCreateAdminClient()
+    if (adminSub) {
+      await adminSub.from('assinaturas').upsert(
+        {
+          lawyer_id: sessao.user.id,
+          plano,
+          ciclo,
+          status: 'pendente',
+          provedor,
+          metodo_pagamento: 'pix',
+          valor_centavos: Math.round(valorPlano * 100),
+          pix_checkout_url: result.paymentUrl || result.qrCode || null,
+          pix_order_nsu: result.paymentId,
+          metadata: {
+            metodo_pagamento: 'pix',
+            pix_order_nsu: result.paymentId,
+            pix_checkout_url: result.paymentUrl || result.qrCode || null,
+          },
+          updated_at: new Date().toISOString(),
+        } as never,
+        { onConflict: 'lawyer_id' },
+      )
+    }
+
     return Response.json({
       ok: true,
       paymentId: result.paymentId,
       subscriptionId: result.subscriptionId,
       qrCode: result.qrCode,
+      paymentUrl: result.paymentUrl || result.qrCode,
       qrCodeImage: result.qrCodeImage,
       expirationDate: result.expirationDate,
       status: result.status,
+      provedor,
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'erro_pix'
@@ -197,6 +234,7 @@ export async function POST(req: Request) {
 }
 
 async function persistirPendente(opts: {
+  provedor: string
   lawyerId: string
   paymentId: string
   customerId: string
@@ -213,7 +251,7 @@ async function persistirPendente(opts: {
   await admin.from('checkout_pagamentos').upsert(
     {
       lawyer_id: opts.lawyerId,
-      provedor: 'asaas',
+      provedor: opts.provedor,
       provedor_payment_id: opts.paymentId,
       provedor_subscription_id: opts.subscriptionId || null,
       provedor_customer_id: opts.customerId,
@@ -234,7 +272,7 @@ async function persistirPendente(opts: {
         cupom: opts.cupom,
       },
       updated_at: new Date().toISOString(),
-    },
+    } as never,
     { onConflict: 'provedor,provedor_payment_id' },
   )
 }
