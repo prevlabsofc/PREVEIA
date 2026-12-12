@@ -241,6 +241,17 @@ async function montarDocxGenerico(opts: {
                   }),
                 ],
               }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: 'Documento gerado com auxílio de IA. Revisão e responsabilidade do advogado.',
+                    font: FONT,
+                    size: 14,
+                    color: '888888',
+                  }),
+                ],
+              }),
             ],
           }),
         },

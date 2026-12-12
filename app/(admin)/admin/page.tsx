@@ -31,6 +31,7 @@ import {
   Moon,
   Sun,
   BarChart3,
+  FlaskConical,
 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -38,6 +39,10 @@ import * as XLSX from 'xlsx'
 import { GlassCard } from '@/components/GlassCard'
 import { ScrollFade } from '@/components/ScrollFade'
 import { AdminOabTabelas } from '@/components/admin/AdminOabTabelas'
+import { AdminAbRegressao } from '@/components/admin/AdminAbRegressao'
+import { AdminBaseJuridica } from '@/components/admin/AdminBaseJuridica'
+import { AdminSegurancaJuridica } from '@/components/admin/AdminSegurancaJuridica'
+import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
 import {
@@ -389,8 +394,12 @@ export default function AdminPanel() {
       title: 'SISTEMA',
       items: [
         { id: 'ia_custo', label: 'Custo IA', icon: Cpu },
+        { id: 'ab_qualidade', label: 'A/B & Regressão', icon: FlaskConical },
         { id: 'api', label: 'API Claude', icon: Cpu },
         { id: 'oab_tabelas', label: 'Tabelas OAB', icon: FileText },
+        { id: 'base_juridica', label: 'Base jurídica', icon: FileText },
+        { id: 'seguranca_juridica', label: 'Segurança jurídica', icon: Lock },
+        { id: 'fila_modelos', label: 'Fila modelos', icon: FileText },
         { id: 'sistema', label: 'Sistema', icon: Settings },
         { id: 'configuracao', label: 'Configuração', icon: Settings },
         { id: 'logs', label: 'Logs', icon: FileText },
@@ -1317,6 +1326,7 @@ export default function AdminPanel() {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ chave: f.chave, enabled: !f.enabled }),
                           })
+                          const body = await res.json().catch(() => ({}))
                           if (res.ok) {
                             setIaCusto((prev: any) => ({
                               ...prev,
@@ -1324,6 +1334,8 @@ export default function AdminPanel() {
                                 x.chave === f.chave ? { ...x, enabled: !f.enabled } : x,
                               ),
                             }))
+                          } else if (body?.naoAtivar || body?.error) {
+                            alert(String(body.error || 'Não ativar — gate de qualidade.'))
                           }
                         }}
                       >
@@ -1587,6 +1599,28 @@ export default function AdminPanel() {
         {/* SISTEMA */}
         {tab === 'oab_tabelas' && (
           <AdminOabTabelas isLight={isLight} />
+        )}
+
+        {tab === 'ab_qualidade' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <AdminAbRegressao isLight={isLight} />
+          </motion.div>
+        )}
+
+        {tab === 'base_juridica' && (
+          <AdminBaseJuridica isLight={isLight} />
+        )}
+
+        {tab === 'seguranca_juridica' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <AdminSegurancaJuridica isLight={isLight} />
+          </motion.div>
+        )}
+
+        {tab === 'fila_modelos' && (
+          <div className="max-w-4xl">
+            <FilaCorrecaoPainel escopo="marple" isLight={isLight} />
+          </div>
         )}
 
         {tab === 'sistema' && (

@@ -52,11 +52,18 @@ import {
   varsHibridaDeForm,
 } from '@/lib/peticoes/hibrida/gerar'
 import {
+  gerarPeticaoPipelineHibrido,
+  resolverPeticaoModo,
+  type PeticaoModo,
+} from '@/lib/ia/peticao'
+import { dispararRevisaoEmBackground } from '@/lib/ia/revisao'
+import {
   checarEConsumirCota,
   corpoCotaEsgotada,
 } from '@/lib/planos/cota'
 import { resumoMemoriaParaGeracao } from '@/lib/ia/memoria'
 import type { Database } from '@/lib/supabase/database.types'
+import { after } from 'next/server'
 
 export type ProgressStage = 'analisando' | 'redigindo' | 'montando_pdf' | 'persistindo'
 
@@ -672,14 +679,28 @@ ${JSON.stringify(formComSexo ?? {})}`
             (ehContratoDocumento(agentType) ||
               ehProcuracaoDocumento(agentType)) &&
             !temInstrucoesPersonalizacaoIa(formComSexo)
+          const peticaoModo: PeticaoModo =
+            await resolverPeticaoModo(officeId)
+          /** Prompt L: pipeline extrair→plano→redação (só se flag hibrido). */
+          const usarPipelineHibridoL =
+            peticaoModo === 'hibrido' &&
+            !gerarPorModeloFixo &&
+            agentType !== AGENT_SM_RURAL &&
+            !ehContratoDocumento(agentType) &&
+            !ehProcuracaoDocumento(agentType)
           const gerarPorPeticaoHibrida =
+            !usarPipelineHibridoL &&
             agentType !== AGENT_SM_RURAL &&
             agenteUsaPeticaoHibrida(agentType)
 
           const tPrompt0 = nowMs()
           console.time('[GERAR_DOCUMENTO] prompt')
           let systemBlocks: ReturnType<typeof montarSystemComCache> | null = null
-          if (!gerarPorModeloFixo && !gerarPorPeticaoHibrida) {
+          if (
+            !gerarPorModeloFixo &&
+            !gerarPorPeticaoHibrida &&
+            !usarPipelineHibridoL
+          ) {
             try {
               const promptParts = getSystemPromptParts(
                 agentType,
@@ -769,6 +790,28 @@ ${JSON.stringify(formComSexo ?? {})}`
               cacheReadTokens: 0,
               continuacoes: 0,
             }
+          } else if (usarPipelineHibridoL) {
+            geracaoModo = 'hibrida'
+            const result = await gerarPeticaoPipelineHibrido({
+              anthropic,
+              agentType,
+              formData: formComSexo,
+              lawyer: lawyerForPrompt as Record<string, unknown>,
+              clientName: resolvedClientName,
+              formJson,
+              userId,
+              officeId,
+              onDelta,
+              onProgress: (label) => {
+                emit({
+                  type: 'progress',
+                  stage: 'redigindo',
+                  label,
+                })
+              },
+            })
+            fullText = result.texto
+            iaTiming = result.timing
           } else if (gerarPorPeticaoHibrida) {
             const result = await gerarPeticaoHibrida({
               anthropic,
@@ -966,6 +1009,9 @@ ${JSON.stringify(formComSexo ?? {})}`
             }
           }
 
+          const ehPeticaoRevisavel =
+            !ehContratoDocumento(agentType) && !ehProcuracaoDocumento(agentType)
+
           const { data: novoDoc } = await supabaseAdmin
             .from('documents')
             .insert({
@@ -977,6 +1023,8 @@ ${JSON.stringify(formComSexo ?? {})}`
               content: fullText,
               form_data: formComSexo as import('@/lib/supabase/database.types').Json,
               status: 'generated',
+              /** Prompt M: petições entram em revisão IA; contratos/procurações liberam. */
+              revisao_status: ehPeticaoRevisavel ? 'em_revisao' : 'revisado',
               geracao_modo: geracaoModo,
               primeira_geracao_em: new Date().toISOString(),
               lawyer_snapshot: {
@@ -1176,6 +1224,27 @@ ${JSON.stringify(formComSexo ?? {})}`
                 regeneracaoDe: regeneracaoDe || null,
               },
             })
+          }
+
+          // Prompt M: revisão Haiku+Sonnet em segundo plano (sem cota).
+          if (novoDoc?.id && ehPeticaoRevisavel && fullText.trim()) {
+            const revisaoOpts = {
+              documentId: novoDoc.id,
+              texto: fullText,
+              formData: formComSexo as Record<string, unknown>,
+              agentType,
+              clientName: resolvedClientName,
+              userId,
+              officeId: officeId ?? null,
+              anthropic,
+            }
+            try {
+              after(() => {
+                dispararRevisaoEmBackground(revisaoOpts)
+              })
+            } catch {
+              dispararRevisaoEmBackground(revisaoOpts)
+            }
           }
 
           emit({

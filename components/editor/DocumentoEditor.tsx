@@ -21,6 +21,7 @@ import { AbrirDocx } from '@/components/editor/AbrirDocx'
 import { DownloadAcoes } from '@/components/editor/DownloadAcoes'
 import { ChatEdicaoPanel } from '@/components/editor/ChatEdicaoPanel'
 import { VersoesPanel } from '@/components/editor/VersoesPanel'
+import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
 import '@/components/editor/editor-surface.css'
 
 export type DocumentoEditorProps = {
@@ -184,6 +185,16 @@ export function DocumentoEditor({
           </div>
           <EditorContent editor={editor} />
         </div>
+
+        <CitacaoNaoVerificada
+          text={html.replace(/<[^>]+>/g, ' ')}
+          documentId={documentId}
+          className="mt-1"
+          onReplaceCitation={(from, to) => {
+            if (!from || !html.includes(from)) return
+            setHtmlNoEditor(html.replace(from, to))
+          }}
+        />
       </div>
 
       <div className="w-full shrink-0 space-y-3 lg:w-[340px]">

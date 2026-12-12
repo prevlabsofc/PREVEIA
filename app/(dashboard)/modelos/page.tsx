@@ -30,6 +30,7 @@ import {
   type TipoModeloDocumento,
 } from '@/lib/modelos'
 import { MeusModelosSection } from '@/components/modelos/MeusModelosSection'
+import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(
@@ -147,6 +148,10 @@ export default function ModelosPage() {
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
 
         <MeusModelosSection isLight={isLight} lawyerId={lawyerId} autorNome={autorNome} />
+
+        <section className="mt-8 mb-10" id="fila-correcao-modelos">
+          <FilaCorrecaoPainel escopo="escritorio" isLight={isLight} />
+        </section>
 
         <h2 className="text-lg font-bold mb-3 mt-2" style={{ color: corTexto }}>
           Modelos de documento (texto)

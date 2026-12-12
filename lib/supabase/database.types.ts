@@ -186,8 +186,10 @@ export type Database = {
         content: string | null
         agent_type: string | null
         status: string | null
-        /** pendente | em_revisao | revisado | erro (migration 20261215_E) */
+        /** pendente | em_revisao | revisado | erro (migration 20261215_E / M) */
         revisao_status: string | null
+        /** Pontos de atenção da revisão IA (migration 20261221_M) */
+        revisao_pontos: Json | null
         form_data: Json | null
         pasta: string | null
         agent_family: string | null
@@ -217,6 +219,7 @@ export type Database = {
         agent_type?: string | null
         status?: string | null
         revisao_status?: string | null
+        revisao_pontos?: Json | null
         form_data?: Json | null
         pasta?: string | null
         agent_family?: string | null
@@ -246,6 +249,7 @@ export type Database = {
         agent_type?: string | null
         status?: string | null
         revisao_status?: string | null
+        revisao_pontos?: Json | null
         form_data?: Json | null
         pasta?: string | null
         agent_family?: string | null
@@ -266,6 +270,93 @@ export type Database = {
       }
       Relationships: []
     }
+      base_juridica_itens: {
+        Row: {
+          id: string
+          tipo: string
+          identificador: string
+          identificador_norm: string
+          ementa: string | null
+          fonte_url: string | null
+          vigencia_inicio: string | null
+          vigencia_fim: string | null
+          status: string
+          revisado_em: string | null
+          revisado_por: string | null
+          observacoes: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          tipo: string
+          identificador: string
+          identificador_norm: string
+          ementa?: string | null
+          fonte_url?: string | null
+          vigencia_inicio?: string | null
+          vigencia_fim?: string | null
+          status?: string
+          revisado_em?: string | null
+          revisado_por?: string | null
+          observacoes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          tipo?: string
+          identificador?: string
+          identificador_norm?: string
+          ementa?: string | null
+          fonte_url?: string | null
+          vigencia_inicio?: string | null
+          vigencia_fim?: string | null
+          status?: string
+          revisado_em?: string | null
+          revisado_por?: string | null
+          observacoes?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      base_juridica_citacao_decisoes: {
+        Row: {
+          id: string
+          document_id: string | null
+          citacao: string
+          citacao_norm: string | null
+          decisao: string
+          substituicao_identificador: string | null
+          substituicao_item_id: string | null
+          user_id: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          document_id?: string | null
+          citacao: string
+          citacao_norm?: string | null
+          decisao: string
+          substituicao_identificador?: string | null
+          substituicao_item_id?: string | null
+          user_id: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          document_id?: string | null
+          citacao?: string
+          citacao_norm?: string | null
+          decisao?: string
+          substituicao_identificador?: string | null
+          substituicao_item_id?: string | null
+          user_id?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
       clients: {
       Row: {
         id: string
@@ -375,6 +466,8 @@ export type Database = {
         team_name: string | null
         parent_office_id: string | null
         is_active: boolean | null
+        /** sonnet | hibrido — Prompt L; default sonnet */
+        peticao_modo: string | null
       }
       Insert: {
         id?: string
@@ -397,6 +490,7 @@ export type Database = {
         team_name?: string | null
         parent_office_id?: string | null
         is_active?: boolean | null
+        peticao_modo?: string | null
       }
       Update: {
         id?: string
@@ -419,6 +513,7 @@ export type Database = {
         team_name?: string | null
         parent_office_id?: string | null
         is_active?: boolean | null
+        peticao_modo?: string | null
       }
       Relationships: []
     }
@@ -1040,6 +1135,8 @@ export type Database = {
         usos_count: number | null
         visibilidade: string | null
         status: string | null
+        /** Migration 20261219_N — data da última correção aprovada na fila */
+        revisado_em: string | null
         created_at: string | null
         updated_at: string | null
       }
@@ -1069,6 +1166,7 @@ export type Database = {
         usos_count?: number | null
         visibilidade?: string | null
         status?: string | null
+        revisado_em?: string | null
         created_at?: string | null
         updated_at?: string | null
       }
@@ -1098,8 +1196,135 @@ export type Database = {
         usos_count?: number | null
         visibilidade?: string | null
         status?: string | null
+        revisado_em?: string | null
         created_at?: string | null
         updated_at?: string | null
+      }
+      Relationships: []
+    }
+      modelos_correcao_fila: {
+      Row: {
+        id: string
+        escopo: string
+        modelo_tipo: string
+        modelo_ref: string
+        modelo_nome: string
+        modelo_pessoal_id: string | null
+        lawyer_template_id: string | null
+        padrao_id: string | null
+        office_id: string | null
+        trecho_atual: string
+        trecho_sugerido: string
+        motivo: string
+        fonte_id: string | null
+        fonte_citacao: string | null
+        fonte_descricao: string | null
+        origem: string
+        origem_ref: string | null
+        status: string
+        decidido_por: string | null
+        decidido_em: string | null
+        motivo_rejeicao: string | null
+        versao_aplicada: number | null
+        mudanca_resumo: string | null
+        revisado_em: string | null
+        created_by: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        escopo: string
+        modelo_tipo: string
+        modelo_ref: string
+        modelo_nome?: string
+        modelo_pessoal_id?: string | null
+        lawyer_template_id?: string | null
+        padrao_id?: string | null
+        office_id?: string | null
+        trecho_atual?: string
+        trecho_sugerido?: string
+        motivo?: string
+        fonte_id?: string | null
+        fonte_citacao?: string | null
+        fonte_descricao?: string | null
+        origem?: string
+        origem_ref?: string | null
+        status?: string
+        decidido_por?: string | null
+        decidido_em?: string | null
+        motivo_rejeicao?: string | null
+        versao_aplicada?: number | null
+        mudanca_resumo?: string | null
+        revisado_em?: string | null
+        created_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        escopo?: string
+        modelo_tipo?: string
+        modelo_ref?: string
+        modelo_nome?: string
+        modelo_pessoal_id?: string | null
+        lawyer_template_id?: string | null
+        padrao_id?: string | null
+        office_id?: string | null
+        trecho_atual?: string
+        trecho_sugerido?: string
+        motivo?: string
+        fonte_id?: string | null
+        fonte_citacao?: string | null
+        fonte_descricao?: string | null
+        origem?: string
+        origem_ref?: string | null
+        status?: string
+        decidido_por?: string | null
+        decidido_em?: string | null
+        motivo_rejeicao?: string | null
+        versao_aplicada?: number | null
+        mudanca_resumo?: string | null
+        revisado_em?: string | null
+        created_by?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+      modelos_sistema_versoes: {
+      Row: {
+        id: string
+        padrao_id: string
+        versao: number
+        conteudo: string
+        mudanca_resumo: string
+        sugestao_id: string | null
+        revisado_em: string
+        revisado_por: string | null
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        padrao_id: string
+        versao?: number
+        conteudo?: string
+        mudanca_resumo?: string
+        sugestao_id?: string | null
+        revisado_em?: string
+        revisado_por?: string | null
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        padrao_id?: string
+        versao?: number
+        conteudo?: string
+        mudanca_resumo?: string
+        sugestao_id?: string | null
+        revisado_em?: string
+        revisado_por?: string | null
+        created_at?: string
       }
       Relationships: []
     }
@@ -1533,9 +1758,270 @@ export type Database = {
       Relationships: []
     }
       peticao_ab_avaliacoes: {
-      Row: { [key: string]: any }
-      Insert: { [key: string]: any }
-      Update: { [key: string]: any }
+      Row: {
+        id: string
+        user_id: string
+        office_id: string | null
+        agent_type: string
+        client_id: string | null
+        sessao_id: string | null
+        caso_codigo: string | null
+        caso_rotulo: string | null
+        versao_a: string
+        versao_b: string
+        texto_a: string
+        texto_b: string
+        tokens_a: number | null
+        tokens_b: number | null
+        custo_a_brl: number | null
+        custo_b_brl: number | null
+        tempo_a_ms: number | null
+        tempo_b_ms: number | null
+        notas_a: Json | null
+        notas_b: Json | null
+        form_data: Json | null
+        vencedor: string | null
+        comentario: string | null
+        created_at: string
+        avaliado_em: string | null
+      }
+      Insert: {
+        id?: string
+        user_id: string
+        office_id?: string | null
+        agent_type?: string
+        client_id?: string | null
+        sessao_id?: string | null
+        caso_codigo?: string | null
+        caso_rotulo?: string | null
+        versao_a: string
+        versao_b: string
+        texto_a: string
+        texto_b: string
+        tokens_a?: number | null
+        tokens_b?: number | null
+        custo_a_brl?: number | null
+        custo_b_brl?: number | null
+        tempo_a_ms?: number | null
+        tempo_b_ms?: number | null
+        notas_a?: Json | null
+        notas_b?: Json | null
+        form_data?: Json | null
+        vencedor?: string | null
+        comentario?: string | null
+        created_at?: string
+        avaliado_em?: string | null
+      }
+      Update: {
+        id?: string
+        user_id?: string
+        office_id?: string | null
+        agent_type?: string
+        client_id?: string | null
+        sessao_id?: string | null
+        caso_codigo?: string | null
+        caso_rotulo?: string | null
+        versao_a?: string
+        versao_b?: string
+        texto_a?: string
+        texto_b?: string
+        tokens_a?: number | null
+        tokens_b?: number | null
+        custo_a_brl?: number | null
+        custo_b_brl?: number | null
+        tempo_a_ms?: number | null
+        tempo_b_ms?: number | null
+        notas_a?: Json | null
+        notas_b?: Json | null
+        form_data?: Json | null
+        vencedor?: string | null
+        comentario?: string | null
+        created_at?: string
+        avaliado_em?: string | null
+      }
+      Relationships: []
+    }
+      peticao_ab_sessoes: {
+      Row: {
+        id: string
+        user_id: string
+        office_id: string | null
+        status: string
+        agent_type: string
+        casos_codigos: string[]
+        media_sonnet: Json | null
+        media_hibrido: Json | null
+        custo_medio_sonnet: number | null
+        custo_medio_hibrido: number | null
+        tempo_medio_sonnet_ms: number | null
+        tempo_medio_hibrido_ms: number | null
+        criterio_aceite_ok: boolean | null
+        mensagem_aceite: string | null
+        created_at: string
+        concluida_em: string | null
+      }
+      Insert: {
+        id?: string
+        user_id: string
+        office_id?: string | null
+        status?: string
+        agent_type?: string
+        casos_codigos?: string[]
+        media_sonnet?: Json | null
+        media_hibrido?: Json | null
+        custo_medio_sonnet?: number | null
+        custo_medio_hibrido?: number | null
+        tempo_medio_sonnet_ms?: number | null
+        tempo_medio_hibrido_ms?: number | null
+        criterio_aceite_ok?: boolean | null
+        mensagem_aceite?: string | null
+        created_at?: string
+        concluida_em?: string | null
+      }
+      Update: {
+        id?: string
+        user_id?: string
+        office_id?: string | null
+        status?: string
+        agent_type?: string
+        casos_codigos?: string[]
+        media_sonnet?: Json | null
+        media_hibrido?: Json | null
+        custo_medio_sonnet?: number | null
+        custo_medio_hibrido?: number | null
+        tempo_medio_sonnet_ms?: number | null
+        tempo_medio_hibrido_ms?: number | null
+        criterio_aceite_ok?: boolean | null
+        mensagem_aceite?: string | null
+        created_at?: string
+        concluida_em?: string | null
+      }
+      Relationships: []
+    }
+      peticao_regressao_casos: {
+      Row: {
+        id: string
+        codigo: string
+        titulo: string
+        agent_type: string
+        entrada: Json
+        esperado: Json
+        validado_por_fernando: boolean
+        ativo: boolean
+        ordem: number
+        notas: string | null
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        codigo: string
+        titulo: string
+        agent_type?: string
+        entrada?: Json
+        esperado?: Json
+        validado_por_fernando?: boolean
+        ativo?: boolean
+        ordem?: number
+        notas?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        codigo?: string
+        titulo?: string
+        agent_type?: string
+        entrada?: Json
+        esperado?: Json
+        validado_por_fernando?: boolean
+        ativo?: boolean
+        ordem?: number
+        notas?: string | null
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+      peticao_regressao_runs: {
+      Row: {
+        id: string
+        user_id: string | null
+        modo: string
+        trigger_motivo: string
+        total_casos: number
+        casos_ok: number
+        taxa_acerto: number
+        taxa_minima: number
+        passou: boolean
+        detalhes: Json
+        mensagem: string | null
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        user_id?: string | null
+        modo: string
+        trigger_motivo?: string
+        total_casos?: number
+        casos_ok?: number
+        taxa_acerto?: number
+        taxa_minima?: number
+        passou?: boolean
+        detalhes?: Json
+        mensagem?: string | null
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        user_id?: string | null
+        modo?: string
+        trigger_motivo?: string
+        total_casos?: number
+        casos_ok?: number
+        taxa_acerto?: number
+        taxa_minima?: number
+        passou?: boolean
+        detalhes?: Json
+        mensagem?: string | null
+        created_at?: string
+      }
+      Relationships: []
+    }
+      peticao_qa_gate: {
+      Row: {
+        chave: string
+        ab_aceite_ok: boolean
+        ab_sessao_id: string | null
+        regressao_ok: boolean
+        regressao_run_id: string | null
+        pode_ativar: boolean
+        mensagem: string | null
+        updated_at: string
+        updated_by: string | null
+      }
+      Insert: {
+        chave: string
+        ab_aceite_ok?: boolean
+        ab_sessao_id?: string | null
+        regressao_ok?: boolean
+        regressao_run_id?: string | null
+        pode_ativar?: boolean
+        mensagem?: string | null
+        updated_at?: string
+        updated_by?: string | null
+      }
+      Update: {
+        chave?: string
+        ab_aceite_ok?: boolean
+        ab_sessao_id?: string | null
+        regressao_ok?: boolean
+        regressao_run_id?: string | null
+        pode_ativar?: boolean
+        mensagem?: string | null
+        updated_at?: string
+        updated_by?: string | null
+      }
       Relationships: []
     }
       prazos: {

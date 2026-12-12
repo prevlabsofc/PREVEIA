@@ -38,7 +38,7 @@ export function DocumentoGeradoCard({
 }: Props) {
   const [text, setText] = useState(textProp || '')
   const [revisaoStatus, setRevisaoStatus] = useState<RevisaoStatus | null>(
-    statusProp ?? (textProp ? 'revisado' : null),
+    statusProp ?? (textProp ? 'em_revisao' : null),
   )
   const [loading, setLoading] = useState(!textProp)
   const [erro, setErro] = useState<string | null>(null)
@@ -96,11 +96,24 @@ export function DocumentoGeradoCard({
     if (textProp) {
       setText(textProp)
       setLoading(false)
-      if (!statusProp) setRevisaoStatus('revisado')
+      if (!statusProp) setRevisaoStatus('em_revisao')
       return
     }
     void carregar()
   }, [textProp, statusProp, carregar])
+
+  useEffect(() => {
+    if (
+      revisaoStatus !== 'pendente' &&
+      revisaoStatus !== 'em_revisao'
+    ) {
+      return
+    }
+    const id = window.setInterval(() => {
+      void carregar()
+    }, 2500)
+    return () => window.clearInterval(id)
+  }, [revisaoStatus, carregar])
 
   const nomeArquivo =
     fileName ||
@@ -127,7 +140,16 @@ export function DocumentoGeradoCard({
             agentType={agentType}
             documentId={documentId}
             revisaoStatus={revisaoStatus}
-            onTentarDeNovo={() => void carregar()}
+            onTentarDeNovo={() => {
+              void fetch('/api/revisao-documento', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ documentId }),
+              }).then(() => {
+                setRevisaoStatus('em_revisao')
+                void carregar()
+              })
+            }}
             pedirConfirmacaoDados={false}
             previewFirst={false}
             labelPdf="Baixar PDF"

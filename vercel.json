@@ -24,6 +24,10 @@
     {
       "path": "/api/cron/armazenamento-lixeira",
       "schedule": "15 4 * * *"
+    },
+    {
+      "path": "/api/cron/varredura-modelos",
+      "schedule": "0 5 1 * *"
     }
   ]
 }

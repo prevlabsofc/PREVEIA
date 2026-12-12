@@ -5,10 +5,13 @@
  * Body:
  * - templateBase64? + correcoes[]  → retorna template/preview corrigidos (fluxo pré-salvar)
  * - modeloId + revisaoId + itemIds[] → grava nova versão + auditoria (Meus modelos)
+ * - filaSugestaoId + decisao ('aprovar'|'rejeitar') → decide item da fila formal (F3-06)
  */
 
 import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
+import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
+import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
 import { substituirLiteraisNoDocx, extrairTextoDocx } from '@/lib/modelos-pessoais/docx-texto'
 import { aplicarCorrecoesNoTexto } from '@/lib/modelos-pessoais/revisao-prompt'
 import {
@@ -23,6 +26,9 @@ import {
   uploadArquivoModelo,
 } from '@/lib/modelos-pessoais/repositorio'
 import type { StatusItemRevisaoModelo } from '@/lib/modelos-pessoais/revisao-tipos'
+import { obterSugestao } from '@/lib/modelos-correcao/repositorio'
+import { aprovarSugestao, rejeitarSugestao } from '@/lib/modelos-correcao/aplicar'
+import { enfileirarAchadosDeRevisao } from '@/lib/modelos-correcao/enfileirar-de-revisao'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -55,6 +61,90 @@ export async function POST(req: Request) {
       correcoes?: CorrecaoBody[]
       ignorados?: string[]
       persistirVersao?: boolean
+      /** Decisão na fila formal (F3-06). */
+      filaSugestaoId?: string
+      decisao?: 'aprovar' | 'rejeitar'
+      motivoRejeicao?: string | null
+      /** Enfileira correções como sugestões (sem aplicar). */
+      enfileirarEmFila?: boolean
+    }
+
+    // --- Fluxo fila formal: aprovar/rejeitar sem alterar automaticamente ---
+    if (body.filaSugestaoId && body.decisao) {
+      const [perms, isSuper] = await Promise.all([
+        carregarPermissoesUsuario(supabase, user.id),
+        resolveIsSuperAdmin(supabase, user.id),
+      ])
+      const { data: sug, error: sugErr } = await obterSugestao(supabase, body.filaSugestaoId)
+      if (sugErr || !sug) {
+        return Response.json({ error: sugErr || 'Sugestão não encontrada' }, { status: 404 })
+      }
+      if (sug.escopo === 'marple' && !isSuper) {
+        return Response.json({ error: 'Somente super admin (Marple).' }, { status: 403 })
+      }
+      if (sug.escopo === 'escritorio' && !perms.isOwner && !isSuper) {
+        return Response.json({ error: 'Somente o dono do escritório.' }, { status: 403 })
+      }
+
+      if (body.decisao === 'aprovar') {
+        const res = await aprovarSugestao(supabase, {
+          sugestaoId: body.filaSugestaoId,
+          lawyerId: user.id,
+        })
+        if (!res.ok) return Response.json({ error: res.error }, { status: 400 })
+        return Response.json({
+          ok: true,
+          sugestao: res.sugestao,
+          versao: res.versao,
+          revisadoEm: res.sugestao?.revisado_em,
+        })
+      }
+
+      const res = await rejeitarSugestao(supabase, {
+        sugestaoId: body.filaSugestaoId,
+        lawyerId: user.id,
+        motivo: body.motivoRejeicao || null,
+      })
+      if (!res.ok) return Response.json({ error: res.error }, { status: 400 })
+      return Response.json({ ok: true, sugestao: res.sugestao })
+    }
+
+    // --- Enfileirar em vez de aplicar (advogado manda para fila do dono/admin) ---
+    if (body.enfileirarEmFila && body.modeloId && (body.correcoes || []).length) {
+      const { data: modelo, error: errMod } = await obterModeloPessoal(supabase, body.modeloId)
+      if (errMod || !modelo) {
+        return Response.json({ error: errMod || 'Modelo não encontrado' }, { status: 404 })
+      }
+      const itensFake = (body.correcoes || [])
+        .filter((c) => c.trecho?.trim() && c.sugestao != null)
+        .map((c, i) => ({
+          id: c.id || `local-${i}`,
+          gravidade: 'erro' as const,
+          trecho: c.trecho,
+          problema: 'Correção enviada para fila de aprovação',
+          sugestao: c.sugestao,
+          motivo: 'Correção do modelo (não do caso)',
+          incerto: false,
+          status: 'pendente' as const,
+          ordem: i,
+        }))
+      const { enfileiradas, erros } = await enfileirarAchadosDeRevisao(supabase, itensFake, {
+        lawyerId: user.id,
+        officeId: acesso.officeId || modelo.office_id,
+        revisaoId: body.revisaoId || null,
+        modeloPessoal: {
+          id: modelo.id,
+          nome: modelo.nome,
+          office_id: modelo.office_id,
+          visibilidade: modelo.visibilidade,
+        },
+        origem: 'revisao',
+      })
+      return Response.json({
+        enfileiradas: enfileiradas.length,
+        erros,
+        mensagem: 'Sugestões enviadas à fila — o modelo não foi alterado.',
+      })
     }
 
     const correcoes = (body.correcoes || []).filter(
@@ -158,12 +248,14 @@ export async function POST(req: Request) {
       }
     }
 
+    const agora = new Date().toISOString()
     const patch = {
       preview_clone: previewClone,
       conteudo: previewClone,
       arquivo_template_path: templatePath,
       versao: novaVersao,
-      updated_at: new Date().toISOString(),
+      revisado_em: agora,
+      updated_at: agora,
     }
 
     const { data: atualizado, error: upErr } = await supabase

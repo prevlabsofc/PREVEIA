@@ -23,6 +23,7 @@ import {
 import { persistirRevisaoModelo } from '@/lib/modelos-pessoais/revisao-repositorio'
 import type { OrigemRevisaoModelo } from '@/lib/modelos-pessoais/revisao-tipos'
 import { MSG_REVISAO_SEM_PROBLEMAS } from '@/lib/modelos-pessoais/revisao-tipos'
+import { enfileirarAchadosDeRevisao } from '@/lib/modelos-correcao/enfileirar-de-revisao'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -49,10 +50,22 @@ export async function POST(req: Request) {
       nome?: string
       origem?: OrigemRevisaoModelo
       persistir?: boolean
+      /** Se true (padrão), achados jurídicos do MODELO vão para a fila de aprovação. */
+      enfileirarFila?: boolean
+      padraoId?: string
+      padraoNome?: string
+      lawyerTemplateId?: string
+      lawyerTemplateNome?: string
     }
 
     let texto = String(body.texto || '').trim()
     let modeloId = body.modeloId || null
+    let modeloMeta: {
+      id: string
+      nome?: string | null
+      office_id?: string | null
+      visibilidade?: string | null
+    } | null = null
 
     if ((!texto || texto.length < 40) && modeloId) {
       const { data: modelo, error } = await obterModeloPessoal(supabase, modeloId)
@@ -61,6 +74,22 @@ export async function POST(req: Request) {
       }
       texto = String(modelo.preview_clone || modelo.conteudo || modelo.preview_original || '').trim()
       modeloId = modelo.id
+      modeloMeta = {
+        id: modelo.id,
+        nome: modelo.nome,
+        office_id: modelo.office_id,
+        visibilidade: modelo.visibilidade,
+      }
+    } else if (modeloId) {
+      const { data: modelo } = await obterModeloPessoal(supabase, modeloId)
+      if (modelo) {
+        modeloMeta = {
+          id: modelo.id,
+          nome: modelo.nome || body.nome,
+          office_id: modelo.office_id,
+          visibilidade: modelo.visibilidade,
+        }
+      }
     }
 
     if (!texto || texto.length < 40) {
@@ -125,11 +154,29 @@ export async function POST(req: Request) {
       if (persisted.itens.length) itens = persisted.itens
     }
 
+    // Fila formal: erros do MODELO (com fonte) — nunca altera o modelo sozinha.
+    let filaEnfileiradas = 0
+    if (body.enfileirarFila !== false && itens.length > 0) {
+      const { enfileiradas } = await enfileirarAchadosDeRevisao(supabase, itens, {
+        lawyerId: user.id,
+        officeId: acesso.officeId,
+        revisaoId,
+        modeloPessoal: modeloMeta,
+        padraoId: body.padraoId || null,
+        padraoNome: body.padraoNome || null,
+        lawyerTemplateId: body.lawyerTemplateId || null,
+        lawyerTemplateNome: body.lawyerTemplateNome || null,
+        origem: 'revisao',
+      })
+      filaEnfileiradas = enfileiradas.length
+    }
+
     return Response.json({
       revisaoId,
       itens,
       semProblemas: resultado.semProblemas,
       mensagemVazia: resultado.semProblemas ? MSG_REVISAO_SEM_PROBLEMAS : null,
+      filaEnfileiradas,
     })
   } catch (e: unknown) {
     console.error('[modelos-pessoais/revisar]', e)

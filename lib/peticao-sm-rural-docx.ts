@@ -1139,6 +1139,15 @@ function rodape(adv: DadosAdvogadoPeticao): Footer {
           }),
         ],
       }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [
+          run(
+            'Documento gerado com auxílio de IA. Revisão e responsabilidade do advogado.',
+            { size: 14, color: '888888' },
+          ),
+        ],
+      }),
     ],
   })
 }

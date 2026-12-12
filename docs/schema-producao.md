@@ -221,6 +221,36 @@ Enterprise → UI: **"Uso ilimitado"**.
 
 ---
 
+## `base_juridica_itens` (F3-03)
+
+| Coluna | Notas |
+|--------|--------|
+| `id` | PK |
+| `tipo` | `lei` \| `artigo` \| `sumula` \| `tema` \| `instrucao_normativa` \| `portaria` \| `valor` |
+| `identificador` | Forma legível (ex.: Lei 8.213/1991, art. 25, II) |
+| `identificador_norm` | Unique — chave de comparação |
+| `ementa`, `fonte_url` | Texto curto + URL oficial |
+| `vigencia_inicio`, `vigencia_fim` | date |
+| `status` | `rascunho` \| `vigente` \| `revogado` |
+| `revisado_em`, `revisado_por` | → `lawyers.id` |
+| `observacoes`, `created_at`, `updated_at` | |
+
+### `base_juridica_citacao_decisoes` (F3-04)
+
+| Coluna | Notas |
+|--------|--------|
+| `document_id` | → `documents.id` (nullable) |
+| `citacao`, `citacao_norm` | Trecho / chave |
+| `decisao` | `manter` \| `remover` \| `substituir` |
+| `substituicao_identificador`, `substituicao_item_id` | Se substituir |
+| `user_id`, `created_at` | → `lawyers.id` |
+
+Migration: `20261218_K_base_juridica.sql` (+ `_COPIAR_NO_SUPABASE_20261218_K_base_juridica.sql`).  
+RLS: SELECT autenticado nos itens; escrita só `is_super_admin`. Decisões: insert pelo próprio user.  
+Docs: `docs/base-juridica.md`.
+
+---
+
 ## `oab_tabelas` (cache seccional)
 
 | Coluna | Notas |
@@ -315,6 +345,34 @@ Migration: `20261217_G_chat_acoes.sql` (+ `_COPIAR_NO_SUPABASE_20261217_G_chat_a
 
 ---
 
+## Qualidade — A/B às cegas e regressão (F3-08 / F3-09)
+
+Migration: `20261220_O_ab_regressao.sql` (+ `_COPIAR_NO_SUPABASE_20261220_O_ab_regressao.sql`).
+
+### `peticao_ab_avaliacoes` (colunas novas)
+
+| Coluna | Notas |
+|--------|--------|
+| `sessao_id`, `caso_codigo`, `caso_rotulo` | Lote A/B |
+| `tempo_a_ms`, `tempo_b_ms` | Latência por versão |
+| `notas_a`, `notas_b` | jsonb 0–10: fundamentacao, fatos, pedidos, portugues, citacoes |
+| `form_data` | Entrada usada na geração |
+| `versao_a` / `versao_b` | `sonnet` \| `hibrido` (legado: `atual` \| `hibrida`) |
+
+### `peticao_ab_sessoes`
+
+Lote de ~10 casos; `criterio_aceite_ok` = Híbrido ≥ Sonnet em todos os critérios.
+
+### `peticao_regressao_casos` / `peticao_regressao_runs`
+
+Casos-padrão (~30) com `entrada` + `esperado` (teses, base_legal, pedidos, numeros). Exemplos 001–003 marcados para validar pelo Fernando. Runs com `taxa_acerto` e `passou`.
+
+### `peticao_qa_gate`
+
+Gate único por flag (ex.: híbrida SM rural). Só `pode_ativar` se A/B aceite **e** regressão OK — senão a API Admin recusa ligar a flag (“não ativar”).
+
+---
+
 ## Checklist rápido para agentes
 
 1. Advogado logado: `.from('lawyers').eq('id', user.id)` — nunca `user_id`.
@@ -325,9 +383,22 @@ Migration: `20261217_G_chat_acoes.sql` (+ `_COPIAR_NO_SUPABASE_20261217_G_chat_a
 6. Cota: colunas listadas em `cota_uso` acima (inclui `escopo`).
 7. Não criar tabela nova só para “resolver” mismatch de nome de coluna.
 
+## `documents` — revisão pós-geração (Prompt M)
+
+| Coluna | Notas |
+|--------|--------|
+| `revisao_status` | `pendente` \| `em_revisao` \| `revisado` \| `erro` — download só com `revisado` |
+| `revisao_pontos` | jsonb — pontos de atenção da revisão IA (migration `20261221_M`) |
+
+Fallback soft: pontos também em `form_data._revisao_ia` se a coluna ainda não existir.  
+Trigger Fase 3: ao gerar (`status = generated` + `pendente`) → `em_revisao` (não libera mais automaticamente).
+
+---
+
 ## Migrations de referência
 
 - Tasks: `20261213_tasks.sql`, `20261217_tasks_tipo_assignees_watchers.sql`, `20261223_tasks_horarios_anonimato_eventos.sql`
+- Revisão petição (M): `20261221_M_revisao_pos_geracao.sql`
 - Cota: `20261228_cota_limites_planos.sql`, `20261229_cota_escopo_office_atomico.sql`
 - Assinaturas: `20261231_checkout_asaas_assinaturas.sql`
 - Chat: `20261210_chat_v2.sql`, `20270102_chat_grupos_whatsapp.sql`, `20270106_chat_rls_grupo_admin_fundo.sql`

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { Download, FileText, Loader2, X } from 'lucide-react'
+import { AVISO_RESPONSABILIDADE_IA } from '@/lib/documento-revisao'
 
 type Props = {
   open: boolean
@@ -79,6 +80,13 @@ export function ModalVisualizarPeticao({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <p
+            className="text-[10px] max-w-[220px] leading-snug hidden sm:block"
+            style={{ color: '#888' }}
+            title={AVISO_RESPONSABILIDADE_IA}
+          >
+            {AVISO_RESPONSABILIDADE_IA}
+          </p>
           <button
             type="button"
             onClick={onBaixarPdf}

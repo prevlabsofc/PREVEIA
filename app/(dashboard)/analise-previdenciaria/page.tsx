@@ -344,36 +344,26 @@ Nota: Esta análise é baseada em legislação pública. Para verificação de a
     setErroAnalise('')
     setResultado('')
 
-    const prompt = `Você é um especialista em Direito Previdenciário brasileiro. Faça uma análise detalhada do caso abaixo e emita um parecer técnico completo.
-
-DADOS DO CASO:
-- Cliente: ${clienteSelecionado?.name || 'Não informado'} ${clienteSelecionado?.cpf ? `(CPF: ${clienteSelecionado.cpf})` : ''}
-- Zona: ${descricaoZona(clienteSelecionado)}
-- Profissão: ${clienteSelecionado?.profession || 'Não informada'}
-- Benefício Requerido: ${form.tipoBeneficio}
-- Data de Nascimento: ${form.dataNascimento || 'Não informado'}
-- Data do Requerimento/Indeferimento: ${form.dataRequerimento || 'Não informado'}
-- Tempo de Contribuição: ${form.tempoContribuicao || 'Não informado'}
-- Renda Familiar Mensal: ${form.rendaFamiliar ? `R$ ${form.rendaFamiliar}` : 'Não informado'}
-- Situação Atual: ${form.situacaoAtual || 'Não informado'}
-- Observações: ${form.observacoes || 'Nenhuma'}
-- Petições anteriores: ${historicoPeticoes.length} petições geradas na plataforma
-
-Emita um parecer técnico contendo:
-1. ANÁLISE DE ELEGIBILIDADE
-2. FUNDAMENTO LEGAL (Lei 8.213/91, CF/88, Decretos)
-3. JURISPRUDÊNCIA RELEVANTE (STJ, STF, TNU)
-4. PONTOS FAVORÁVEIS
-5. PONTOS DE ATENÇÃO
-6. ESTRATÉGIA RECOMENDADA
-7. DOCUMENTAÇÃO NECESSÁRIA
-8. CONCLUSÃO E CHANCE DE ÊXITO`
-
     try {
-      const res = await fetch('/api/ia-consultora', {
+      // Pipeline Prompt P: modo sonnet (legado) ou híbrido (cálculos+Haiku+Sonnet)
+      // atrás da mesma flag offices.peticao_modo.
+      const res = await fetch('/api/analise-previdenciaria', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: prompt }] }),
+        body: JSON.stringify({
+          tipoBeneficio: form.tipoBeneficio,
+          dataNascimento: form.dataNascimento || null,
+          dataRequerimento: form.dataRequerimento || null,
+          tempoContribuicao: form.tempoContribuicao || null,
+          rendaFamiliar: form.rendaFamiliar || null,
+          situacaoAtual: form.situacaoAtual || null,
+          observacoes: form.observacoes || null,
+          clienteNome: clienteSelecionado?.name || null,
+          clienteCpf: clienteSelecionado?.cpf || null,
+          zona: clienteSelecionado?.zone === 'rural' ? 'rural' : clienteSelecionado ? 'urbana' : null,
+          profissao: clienteSelecionado?.profession || null,
+          peticoesAnteriores: historicoPeticoes.length,
+        }),
         signal: controller.signal,
       })
       if (!res.ok || !res.body) throw new Error(await mensagemDeErro(res))
@@ -381,10 +371,15 @@ Emita um parecer técnico contendo:
       // O stream pode terminar vazio quando a Claude API falha após os headers
       // já terem sido enviados — sem isso a tela voltaria ao estado inicial.
       if (!texto.trim()) throw new Error('A IA não retornou nenhum conteúdo para este caso. Tente novamente.')
-    } catch (e: any) {
-      if (e?.name === 'AbortError') return
+    } catch (e: unknown) {
+      if (e instanceof DOMException && e.name === 'AbortError') return
+      if (e instanceof Error && e.name === 'AbortError') return
       setResultado('')
-      setErroAnalise(e?.message || 'Não foi possível gerar a análise. Verifique sua conexão e tente novamente.')
+      setErroAnalise(
+        e instanceof Error
+          ? e.message
+          : 'Não foi possível gerar a análise. Verifique sua conexão e tente novamente.',
+      )
     } finally {
       analiseEmCursoRef.current = false
       setLoading(false)

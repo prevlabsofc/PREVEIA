@@ -12,6 +12,7 @@ import { custoMaxPrevistoPlano } from '@/lib/ia/modelos'
 import {
   FLAG_PETICAO_HIBRIDA_SM_RURAL,
 } from '@/lib/peticoes/hibrida/blocos-sm-rural'
+import { podeAtivarFlagHibrida, lerQaGate } from '@/lib/admin/qa-gate'
 import type { Database } from '@/lib/supabase/database.types'
 
 const ACOES_MEDIA: Record<string, string[]> = {
@@ -67,6 +68,7 @@ export async function GET() {
     sb.from('documents').select('id, agent_type, geracao_modo, regeneracoes, edicoes_pos_geracao, created_at').gte('created_at', iso).limit(5000),
     sb.from('lawyers').select('id, name, email, plan, office_id').limit(5000),
   ])
+  const qaGate = await lerQaGate()
 
   const usage = usageRes.data || []
   const lawyers = lawyersRes.data || []
@@ -191,10 +193,10 @@ export async function GET() {
     for (const side of ['a', 'b'] as const) {
       const versao = side === 'a' ? ev.versao_a : ev.versao_b
       const custo = Number(side === 'a' ? ev.custo_a_brl : ev.custo_b_brl) || 0
-      if (versao === 'atual') {
+      if (versao === 'atual' || versao === 'sonnet') {
         custoMedioAtual += custo
         nAtual++
-      } else if (versao === 'hibrida') {
+      } else if (versao === 'hibrida' || versao === 'hibrido') {
         custoMedioHibrida += custo
         nHibrida++
       }
@@ -228,6 +230,7 @@ export async function GET() {
       custoMedioAtual: nAtual ? Math.round((custoMedioAtual / nAtual) * 10000) / 10000 : null,
       custoMedioHibrida: nHibrida ? Math.round((custoMedioHibrida / nHibrida) * 10000) / 10000 : null,
     },
+    qaGate,
   })
 }
 
@@ -239,6 +242,17 @@ export async function PATCH(req: Request) {
   const chave = String(body.chave || '').trim()
   if (!chave) return Response.json({ error: 'chave obrigatória' }, { status: 400 })
   const enabled = Boolean(body.enabled)
+
+  // Ligar híbrido só se A/B + regressão liberarem o gate (F3-08 / F3-09)
+  if (enabled && chave === FLAG_PETICAO_HIBRIDA_SM_RURAL) {
+    const check = await podeAtivarFlagHibrida(chave)
+    if (!check.ok) {
+      return Response.json(
+        { error: check.mensagem, naoAtivar: true },
+        { status: 403 },
+      )
+    }
+  }
 
   const { error } = await admin()
     .from('feature_flags')

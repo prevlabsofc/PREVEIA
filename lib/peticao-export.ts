@@ -654,6 +654,9 @@ export function montarHtmlPeticao(opts: {
         <span>${escaparHtml(nomeEscritorio)}</span>
         <span>Gerado via Marple</span>
       </div>
+      <div style="margin-top:4px;font-size:8px;color:#999;text-align:center;line-height:1.3;">
+        Documento gerado com auxílio de IA. Revisão e responsabilidade do advogado.
+      </div>
     </div>
   `
 }

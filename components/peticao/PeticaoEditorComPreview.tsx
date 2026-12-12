@@ -5,12 +5,15 @@ import { createBrowserClient } from '@supabase/ssr'
 import { Check, Loader2, Pencil } from 'lucide-react'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
+import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import { PeticaoRichEditor } from '@/components/peticao/PeticaoRichEditor'
 import { PeticaoDadosCaso } from '@/components/peticao/PeticaoDadosCaso'
 import { PeticaoAssistente } from '@/components/peticao/PeticaoAssistente'
 import { PeticaoAvaliacao } from '@/components/peticao/PeticaoAvaliacao'
+import { PontosAtencaoRevisao } from '@/components/peticao/PontosAtencaoRevisao'
 import { SalvarAcessoPeticao } from '@/components/peticao/SalvarAcessoPeticao'
+import type { RevisaoStatus } from '@/lib/documento-revisao'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import {
   chaveRascunhoPeticao,
@@ -68,6 +71,8 @@ type Props = {
   /** Regeneração completa (opção secundária). */
   onGerarDeNovo?: () => void
   gerandoDeNovo?: boolean
+  /** Status inicial da revisão pós-geração (Prompt M). */
+  revisaoStatus?: RevisaoStatus | null
 }
 
 function formatarHoraSalvo(d: Date): string {
@@ -113,7 +118,14 @@ export function PeticaoEditorComPreview({
   onFormDataChange,
   onGerarDeNovo,
   gerandoDeNovo = false,
+  revisaoStatus: revisaoStatusProp = null,
 }: Props) {
+  const [revisaoStatus, setRevisaoStatus] = useState<RevisaoStatus | null>(
+    revisaoStatusProp,
+  )
+  useEffect(() => {
+    if (revisaoStatusProp) setRevisaoStatus(revisaoStatusProp)
+  }, [revisaoStatusProp])
   const [advLoaded, setAdvLoaded] = useState<DadosAdvogadoPeticao>({})
   const [leftTab, setLeftTab] = useState<LeftTab>('texto')
   const [draft, setDraft] = useState(text)
@@ -427,6 +439,16 @@ export function PeticaoEditorComPreview({
             pedirConfirmacaoDados
             agentType={agentType}
             previewFirst
+            documentId={documentId}
+            revisaoStatus={documentId ? revisaoStatus : null}
+            onTentarDeNovo={() => {
+              if (!documentId) return
+              void fetch('/api/revisao-documento', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ documentId }),
+              }).then(() => setRevisaoStatus('em_revisao'))
+            }}
           />
           {onGerarDeNovo && (
             <button
@@ -701,7 +723,24 @@ export function PeticaoEditorComPreview({
         )}
       </div>
 
-      {!streaming && leftTab === 'texto' && <AvisoCitacao text={draft} className="mt-2" />}
+      {!streaming && leftTab === 'texto' && (
+        <>
+          <PontosAtencaoRevisao
+            documentId={documentId}
+            revisaoStatus={revisaoStatus}
+            isLight={isLight}
+            onStatusChange={(s) => setRevisaoStatus(s)}
+          />
+          <CitacaoNaoVerificada
+            text={draft}
+            documentId={documentId}
+            isLight={isLight}
+            className="mt-2"
+            onTextChange={handleEdit}
+          />
+          <AvisoCitacao text={draft} isLight={isLight} className="mt-2" />
+        </>
+      )}
 
       {!streaming && draft.trim().length > 40 && (
         <SalvarAcessoPeticao

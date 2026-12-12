@@ -2214,6 +2214,10 @@ export function textoRodapeSm(adv: DadosAdvogadoPeticao): string {
   return localFormatado ? `${left} | ${localFormatado}` : left
 }
 
+/** Aviso discreto de responsabilidade (Prompt M) — segunda linha do rodapé. */
+export const AVISO_RODAPE_IA_SM =
+  'Documento gerado com auxílio de IA. Revisão e responsabilidade do advogado.'
+
 function sectionBar(title: string): string {
   return `<div class="sm-section-bar keep-together" data-pdf-block="1" data-pdf-keep-with-next="1">${escapar(title)}</div>`
 }

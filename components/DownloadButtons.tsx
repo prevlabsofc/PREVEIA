@@ -35,10 +35,12 @@ import {
   extrairConteudoSmRural,
   isSmRuralStructured,
   svgTimelineParaRaster,
+  AVISO_RODAPE_IA_SM,
   textoRodapeSm,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
 import {
+  AVISO_RESPONSABILIDADE_IA,
   downloadBloqueadoPorRevisao,
   downloadLiberado,
   MSG_REVISAO_ANDAMENTO,
@@ -309,6 +311,14 @@ function adicionarCanvasAoPdf(
     ctx.fillText(leftTxt, leftPx, textY)
     ctx.textAlign = 'right'
     ctx.fillText(`Pág. ${pageIdx + 1}`, rightPx, textY)
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#888888'
+    ctx.font = `${Math.round(6.5 * pxPerPt)}px Helvetica, Arial, sans-serif`
+    ctx.fillText(
+      AVISO_RODAPE_IA_SM,
+      Math.round(pageW * pxPerPt * 0.5),
+      textY + Math.round(9 * pxPerPt),
+    )
 
     const imgData = pageCanvas.toDataURL('image/jpeg', 0.92)
     pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageHFull)
@@ -871,6 +881,13 @@ export function DownloadButtons({
 
   return (
     <>
+      <span
+        className="text-[10px] mr-2 max-w-[180px] leading-snug hidden md:inline"
+        style={{ color: '#888' }}
+        title={AVISO_RESPONSABILIDADE_IA}
+      >
+        {AVISO_RESPONSABILIDADE_IA}
+      </span>
       <label
         className="inline-flex items-center gap-1.5 text-[11px] mr-2 cursor-pointer select-none"
         style={{ color: '#888' }}
