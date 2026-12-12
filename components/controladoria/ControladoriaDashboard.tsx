@@ -1,13 +1,12 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import {
   AlertTriangle,
   BarChart3,
   CheckSquare,
-  Clock,
   FileText,
   RefreshCw,
   Users,
@@ -30,6 +29,7 @@ import {
   calcularControladoria,
   formatarHoras,
   formatarPct,
+  horasParaDias,
   type ResumoControladoria,
 } from '@/lib/controladoria-metrics'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
@@ -40,6 +40,26 @@ const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
+
+const CACHE_TTL_MS = 60_000
+
+/** Paleta Marple: dourado principal + neutros secundários. */
+const CHART_FILLS = ['#D4AF37', '#C4A35A', '#A89060', '#8A8478', '#6B6457', '#5A5548']
+
+type CacheEntry = {
+  key: string
+  at: number
+  resumo: ResumoControladoria
+  aviso: string | null
+}
+
+let controladoriaCache: CacheEntry | null = null
+
+function abreviarEtapa(label: string): string {
+  const parte = label.split('/')[0]?.trim() || label
+  if (parte.length <= 12) return parte
+  return `${parte.slice(0, 11)}…`
+}
 
 function useIsLight() {
   const [isLight, setIsLight] = useState(false)
@@ -94,22 +114,80 @@ function SecaoTitulo({
   )
 }
 
+type ChartRow = {
+  stage: string
+  label: string
+  short: string
+  valor: number
+  fill: string
+}
+
+function ChartTooltip({
+  active,
+  payload,
+  unidade,
+}: {
+  active?: boolean
+  payload?: Array<{ payload?: ChartRow; value?: number }>
+  unidade: 'pct' | 'permanencia'
+}) {
+  if (!active || !payload?.length) return null
+  const row = payload[0]?.payload
+  if (!row) return null
+  const valorTxt =
+    unidade === 'pct'
+      ? formatarPct(row.valor)
+      : formatarHoras(row.valor * 24)
+  return (
+    <div
+      className="rounded-xl px-3 py-2 text-xs shadow-lg"
+      style={{
+        background: 'var(--tooltip-bg, rgba(20,18,10,0.95))',
+        border: '1px solid rgba(212,175,55,0.3)',
+        color: 'var(--tooltip-fg, #fff)',
+      }}
+    >
+      <div className="font-semibold mb-0.5">{row.label}</div>
+      <div style={{ color: '#D4AF37' }}>{valorTxt}</div>
+    </div>
+  )
+}
+
 const RESUMO_ZERADO = calcularControladoria([], [], [])
 
 export function ControladoriaDashboard() {
   const isLight = useIsLight()
-  const { officeIds, loadMemberIdsOfScope } = useOfficeScope()
+  const { officeIds } = useOfficeScope()
   const { openMemberProfile } = useMembroPerfil()
   const [loading, setLoading] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
   const [resumo, setResumo] = useState<ResumoControladoria>(RESUMO_ZERADO)
+  const carregandoRef = useRef(false)
+  const scopeKey = officeIds.join(',')
 
   useEffect(() => {
     let cancelado = false
 
     async function load() {
+      if (carregandoRef.current) return
+
+      const cacheHit =
+        controladoriaCache &&
+        controladoriaCache.key === scopeKey &&
+        Date.now() - controladoriaCache.at < CACHE_TTL_MS
+
+      if (cacheHit && controladoriaCache) {
+        setResumo(controladoriaCache.resumo)
+        setAviso(controladoriaCache.aviso)
+        setLoading(false)
+        return
+      }
+
+      carregandoRef.current = true
       setLoading(true)
       setAviso(null)
+      let avisoLocal: string | null = null
+
       try {
         const {
           data: { user },
@@ -139,11 +217,11 @@ export function ControladoriaDashboard() {
 
         const scopeIds = officeIds.length > 0 ? officeIds : me.office_id ? [me.office_id] : []
         if (scopeIds.length === 0) {
-          if (!cancelado) {
-            setResumo(
-              calcularControladoria([], [], [{ id: me.id, name: (me.name as string) || 'Você' }])
-            )
-          }
+          const r = calcularControladoria([], [], [
+            { id: me.id, name: (me.name as string) || 'Você' },
+          ])
+          if (!cancelado) setResumo(r)
+          controladoriaCache = { key: scopeKey, at: Date.now(), resumo: r, aviso: null }
           return
         }
 
@@ -167,68 +245,50 @@ export function ControladoriaDashboard() {
         }
 
         const desde30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-        const [clientes, documentos, taskRows] = await Promise.all([
-          Promise.resolve(
-            supabase
-              .from('clients')
-              .select(
-                'id, name, created_at, lawyer_id, zone, status, ultimo_contato'
-              )
-              .in('lawyer_id', memberIds)
-          )
-            .then(({ data, error }) => {
-              if (error) {
-                console.error('[controladoria] clients:', error.message)
-                return [] as any[]
-              }
-              return (data as any[]) || []
-            })
-            .catch((err) => {
-              console.error('[controladoria] clients catch:', err)
-              return [] as any[]
-            }),
-          Promise.resolve(
-            supabase
-              .from('documents')
-              .select('id, lawyer_id, client_id, created_at')
-              .in('lawyer_id', memberIds)
-          )
-            .then(({ data, error }) => {
-              if (error) {
-                console.error('[controladoria] documents:', error.message)
-                return [] as any[]
-              }
-              return (data as any[]) || []
-            })
-            .catch((err) => {
-              console.error('[controladoria] documents catch:', err)
-              return [] as any[]
-            }),
-          Promise.resolve(
-            supabase
-              .from('tasks')
-              .select('responsavel_id')
-              .in('office_id', scopeIds)
-              .eq('status', 'concluida')
-              .gte('concluida_em', desde30)
-              .in('responsavel_id', memberIds)
-          )
-            .then(({ data, error }) => {
-              if (error) {
-                console.warn('[controladoria] tasks:', error.message)
-                return [] as { responsavel_id: string }[]
-              }
-              return (data as { responsavel_id: string }[]) || []
-            })
-            .catch(() => [] as { responsavel_id: string }[]),
+
+        // Uma única rodada — só colunas confirmadas (sem stage/type/sexo inválidos)
+        const [clientesRes, documentosRes, tasksRes] = await Promise.all([
+          supabase
+            .from('clients')
+            .select('id, name, created_at, lawyer_id, zone, status, ultimo_contato')
+            .in('lawyer_id', memberIds),
+          supabase
+            .from('documents')
+            .select('id, lawyer_id, client_id, created_at')
+            .in('lawyer_id', memberIds),
+          supabase
+            .from('tasks')
+            .select('responsavel_id')
+            .in('office_id', scopeIds)
+            .eq('status', 'concluida')
+            .gte('concluida_em', desde30)
+            .in('responsavel_id', memberIds),
         ])
+
+        let clientes = (clientesRes.data as any[]) || []
+        if (clientesRes.error) {
+          console.error('[controladoria] clients:', clientesRes.error.message)
+          clientes = []
+        }
+
+        let documentos = (documentosRes.data as any[]) || []
+        if (documentosRes.error) {
+          console.error('[controladoria] documents:', documentosRes.error.message)
+          documentos = []
+        }
+
+        let taskRows = (tasksRes.data as { responsavel_id: string }[]) || []
+        if (tasksRes.error) {
+          console.warn('[controladoria] tasks:', tasksRes.error.message)
+          taskRows = []
+        }
 
         if (cancelado) return
 
         if (clientes.length === 0 && documentos.length === 0) {
-          setAviso((prev) => prev || 'Sem dados operacionais ou consultas indisponíveis.')
+          avisoLocal = 'Sem dados operacionais ou consultas indisponíveis.'
         } else if (documentos.length === 0) {
-          setAviso((prev) => prev || 'Documentos indisponíveis. Petições exibidas como 0.')
+          avisoLocal = 'Documentos indisponíveis. Petições exibidas como 0.'
         }
 
         const tarefasPorMembro: Record<string, number> = {}
@@ -236,21 +296,29 @@ export function ControladoriaDashboard() {
           tarefasPorMembro[t.responsavel_id] = (tarefasPorMembro[t.responsavel_id] || 0) + 1
         }
 
-        setResumo(
-          calcularControladoria(
-            (clientes as any[]).map((c) => ({
-              ...c,
-              nome: c.name,
-              last_contact_at: c.ultimo_contato ?? null,
-              etapa_funil: null,
-              stage: null,
-            })),
-            documentos,
-            membros,
-            Date.now(),
-            tarefasPorMembro,
-          ),
+        const r = calcularControladoria(
+          clientes.map((c) => ({
+            ...c,
+            nome: c.name,
+            last_contact_at: c.ultimo_contato ?? null,
+            // Funil: coluna stage pode não estar em todas as bases; default no cálculo
+            etapa_funil: null,
+            stage: null,
+          })),
+          documentos,
+          membros,
+          Date.now(),
+          tarefasPorMembro,
         )
+
+        controladoriaCache = {
+          key: scopeKey,
+          at: Date.now(),
+          resumo: r,
+          aviso: avisoLocal,
+        }
+        setResumo(r)
+        setAviso(avisoLocal)
       } catch (err) {
         console.error('[controladoria] load:', err)
         if (!cancelado) {
@@ -258,6 +326,7 @@ export function ControladoriaDashboard() {
           setResumo(RESUMO_ZERADO)
         }
       } finally {
+        carregandoRef.current = false
         if (!cancelado) setLoading(false)
       }
     }
@@ -266,7 +335,7 @@ export function ControladoriaDashboard() {
     return () => {
       cancelado = true
     }
-  }, [officeIds.join(','), loadMemberIdsOfScope])
+  }, [scopeKey, officeIds])
 
   if (loading) {
     return (
@@ -286,25 +355,27 @@ export function ControladoriaDashboard() {
   const maxRetrabalho = Math.max(...resumo.porEtapa.map((e) => e.taxaRetrabalhoPct ?? 0), 1)
   const maxDocsMembro = Math.max(...resumo.porMembro.map((m) => m.documentos), 1)
 
-  const chartRetrabalho = resumo.porEtapa.map((e) => ({
-    etapa: e.label.split('/')[0],
-    taxa: e.taxaRetrabalhoPct ?? 0,
-    fill: e.color,
+  const chartRetrabalho: ChartRow[] = resumo.porEtapa.map((e, i) => ({
+    stage: e.stage,
+    label: e.label,
+    short: abreviarEtapa(e.label),
+    valor: e.taxaRetrabalhoPct ?? 0,
+    fill: CHART_FILLS[i % CHART_FILLS.length],
   }))
 
-  const chartPermanencia = resumo.porEtapa.map((e) => ({
-    etapa: e.label.split('/')[0],
-    horas: Math.round((e.permanenciaMediaHoras ?? 0) * 10) / 10,
-    fill: e.color,
+  const chartPermanencia: ChartRow[] = resumo.porEtapa.map((e, i) => ({
+    stage: e.stage,
+    label: e.label,
+    short: abreviarEtapa(e.label),
+    valor: horasParaDias(e.permanenciaMediaHoras),
+    fill: CHART_FILLS[i % CHART_FILLS.length],
   }))
 
-  // Sem dados: cards continuam visíveis com zeros (nunca página em branco).
   const stats: {
     icon: LucideIcon
     label: string
     value: string | number
     growth: string
-    color: string
     growthColor?: string
   }[] = [
     {
@@ -312,46 +383,51 @@ export function ControladoriaDashboard() {
       label: 'Clientes no funil',
       value: resumo.totalClientes,
       growth: 'Ativos do escritório',
-      color: '#3B82F6',
     },
     {
       icon: FileText,
       label: 'Petições geradas',
       value: resumo.totalDocumentos,
       growth: 'Total do escritório',
-      color: '#D4AF37',
     },
     {
       icon: CheckSquare,
       label: 'Tarefas concluídas',
       value: resumo.porMembro.reduce((s, m) => s + (m.tarefasConcluidas || 0), 0),
       growth: 'Últimos 30 dias',
-      color: '#22C55E',
     },
     {
       icon: RefreshCw,
       label: 'Retrabalho geral',
       value: formatarPct(resumo.taxaRetrabalhoGeralPct ?? 0),
       growth: 'Clientes com 2+ petições',
-      color: '#F59E0B',
       growthColor: '#F59E0B',
     },
   ]
 
-  const tooltipStyle = {
-    background: isLight ? '#fff' : 'rgba(20,18,10,0.95)',
-    border: '1px solid rgba(212,175,55,0.3)',
-    borderRadius: 12,
-    color: isLight ? '#1E1E1E' : '#fff',
-    fontSize: 12,
+  const gridStroke = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'
+  const tickFill = isLight ? '#8A8478' : '#888'
+  const tooltipCssVars = {
+    ['--tooltip-bg' as string]: isLight ? '#fff' : 'rgba(20,18,10,0.95)',
+    ['--tooltip-fg' as string]: isLight ? '#1E1E1E' : '#fff',
+  } as CSSProperties
+
+  const xAxisProps = {
+    dataKey: 'short' as const,
+    interval: 0 as const,
+    angle: -30,
+    textAnchor: 'end' as const,
+    height: 58,
+    tick: { fontSize: 10, fill: tickFill },
+    axisLine: false as const,
+    tickLine: false as const,
   }
 
   return (
     <PageContainer
       title="Controladoria"
-      subtitle="Métricas do funil do escritório com base em etapas, petições e timestamps já existentes. Indicadores de “erro” e “tempo de resposta” são proxies explícitos — não há telemetria dedicada."
+      subtitle="Acompanhe o funil do escritório: retrabalho, tempo em cada etapa e produtividade da equipe."
     >
-
       {aviso ? (
         <div
           className="mb-4 flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm"
@@ -373,7 +449,7 @@ export function ControladoriaDashboard() {
             <p className="text-sm" style={{ color: isLight ? '#6B6B6B' : '#888' }}>
               Sem dados operacionais ainda — cards abaixo em{' '}
               <span className="font-semibold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                0 / 0% / R$ 0,00
+                0 / 0%
               </span>
               . Cadastre clientes e gere petições para popular as métricas.
             </p>
@@ -391,53 +467,63 @@ export function ControladoriaDashboard() {
             detail={s.growth}
             detailColor={s.growthColor}
             index={i}
+            isLight={isLight}
           />
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6" style={tooltipCssVars}>
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
           <GlassCard intensity={1.1} style={{ padding: 18 }}>
             <SecaoTitulo
               isLight={isLight}
               titulo="Retrabalho por etapa"
-              subtitulo="Proxy de “taxa de erro”: % de clientes na etapa com 2 ou mais petições geradas (documents). Não há log de falha de geração por etapa."
+              subtitulo="Clientes da etapa com 2 ou mais petições geradas."
             />
-            <div className="h-[220px] w-full">
+            <div className="h-[240px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartRetrabalho} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={isLight ? '#EDEDED' : '#222'} />
-                  <XAxis dataKey="etapa" tick={{ fontSize: 10, fill: '#888' }} axisLine={false} tickLine={false} />
+                <BarChart
+                  data={chartRetrabalho}
+                  margin={{ top: 8, right: 8, left: -8, bottom: 8 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis {...xAxisProps} />
                   <YAxis
-                    tick={{ fontSize: 10, fill: '#888' }}
+                    tick={{ fontSize: 10, fill: tickFill }}
                     axisLine={false}
                     tickLine={false}
                     unit="%"
                     domain={[0, Math.max(maxRetrabalho, 10)]}
+                    allowDecimals={false}
                   />
                   <Tooltip
-                    contentStyle={tooltipStyle}
-                    formatter={(v: number) => [`${v}%`, 'Retrabalho']}
+                    cursor={{ fill: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.08)' }}
+                    content={<ChartTooltip unidade="pct" />}
                   />
-                  <Bar dataKey="taxa" radius={[6, 6, 0, 0]} maxBarSize={36}>
+                  <Bar dataKey="valor" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false}>
                     {chartRetrabalho.map((e) => (
-                      <Cell key={e.etapa} fill={e.fill} />
+                      <Cell key={e.stage} fill={e.fill} />
                     ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
             <ul className="mt-3 space-y-2">
-              {resumo.porEtapa.map((e) => (
+              {resumo.porEtapa.map((e, i) => (
                 <li key={e.stage} className="flex items-center justify-between gap-3 text-xs">
                   <span style={{ color: isLight ? '#4F4F4F' : '#bbb' }}>
                     {e.label}
                     <span className="ml-1 opacity-60">({e.clientes})</span>
                   </span>
-                  <span className="font-semibold tabular-nums" style={{ color: e.color }}>
+                  <span
+                    className="font-semibold tabular-nums"
+                    style={{ color: CHART_FILLS[i % CHART_FILLS.length] }}
+                  >
                     {formatarPct(e.taxaRetrabalhoPct ?? 0)}
                     {e.comRetrabalho > 0 ? (
-                      <span className="ml-1 font-normal opacity-70">· {e.comRetrabalho} c/ retrabalho</span>
+                      <span className="ml-1 font-normal opacity-70">
+                        · {e.comRetrabalho} c/ retrabalho
+                      </span>
                     ) : null}
                   </span>
                 </li>
@@ -446,44 +532,62 @@ export function ControladoriaDashboard() {
           </GlassCard>
         </motion.div>
 
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.05 }}
+        >
           <GlassCard intensity={1.1} style={{ padding: 18 }}>
             <SecaoTitulo
               isLight={isLight}
               titulo="Permanência média por etapa"
-              subtitulo="Horas desde clients.updated_at (ou created_at) na etapa atual. Proxy de tempo de resposta — não há histórico de mudança de etapa."
+              subtitulo="Tempo médio que os clientes estão na etapa atual."
             />
-            <div className="h-[220px] w-full">
+            <div className="h-[240px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartPermanencia} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={isLight ? '#EDEDED' : '#222'} />
-                  <XAxis dataKey="etapa" tick={{ fontSize: 10, fill: '#888' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: '#888' }} axisLine={false} tickLine={false} unit="h" />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    formatter={(v: number) => [formatarHoras(v), 'Permanência']}
+                <BarChart
+                  data={chartPermanencia}
+                  margin={{ top: 8, right: 8, left: -8, bottom: 8 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis {...xAxisProps} />
+                  <YAxis
+                    tick={{ fontSize: 10, fill: tickFill }}
+                    axisLine={false}
+                    tickLine={false}
+                    unit=" d"
+                    allowDecimals
                   />
-                  <Bar dataKey="horas" radius={[6, 6, 0, 0]} maxBarSize={36}>
+                  <Tooltip
+                    cursor={{ fill: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.08)' }}
+                    content={<ChartTooltip unidade="permanencia" />}
+                  />
+                  <Bar dataKey="valor" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false}>
                     {chartPermanencia.map((e) => (
-                      <Cell key={e.etapa} fill={e.fill} />
+                      <Cell key={e.stage} fill={e.fill} />
                     ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
             <ul className="mt-3 space-y-2.5">
-              {resumo.porEtapa.map((e) => (
+              {resumo.porEtapa.map((e, i) => (
                 <li key={e.stage}>
                   <div className="flex items-center justify-between gap-2 text-xs mb-1">
                     <span style={{ color: isLight ? '#4F4F4F' : '#bbb' }}>{e.label}</span>
-                    <span className="font-semibold tabular-nums" style={{ color: e.color }}>
-                      {e.permanenciaMediaHoras == null ? '0 h' : formatarHoras(e.permanenciaMediaHoras)}
+                    <span
+                      className="font-semibold tabular-nums"
+                      style={{ color: CHART_FILLS[i % CHART_FILLS.length] }}
+                    >
+                      {e.permanenciaMediaHoras == null
+                        ? '0 h'
+                        : formatarHoras(e.permanenciaMediaHoras)}
                     </span>
                   </div>
                   <BarraHorizontal
                     valor={e.permanenciaMediaHoras ?? 0}
                     max={maxPermanencia}
-                    color={e.color}
+                    color={CHART_FILLS[i % CHART_FILLS.length]}
                   />
                 </li>
               ))}
@@ -502,11 +606,11 @@ export function ControladoriaDashboard() {
           <SecaoTitulo
             isLight={isLight}
             titulo="Gargalos do funil"
-            subtitulo="Etapas abertas com maior permanência média — casos parados há mais tempo desde a última atualização."
+            subtitulo="Etapas abertas com maior tempo médio — casos parados há mais tempo."
           />
           {resumo.gargalos.length === 0 ? (
             <p className="text-sm py-6 text-center" style={{ color: isLight ? '#6B6B6B' : '#888' }}>
-              Nenhum gargalo detectado (sem casos abertos com data de atualização).
+              Nenhum gargalo detectado no momento.
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -515,21 +619,28 @@ export function ControladoriaDashboard() {
                   key={g.stage}
                   className="rounded-2xl p-3"
                   style={{
-                    background: `rgba(${g.rgb},0.08)`,
-                    border: `1px solid rgba(${g.rgb},0.25)`,
+                    background: isLight ? 'rgba(212,175,55,0.08)' : 'rgba(212,175,55,0.1)',
+                    border: '1px solid rgba(212,175,55,0.25)',
                   }}
                 >
-                  <div className="text-[10px] font-bold uppercase tracking-wide mb-1" style={{ color: g.color }}>
+                  <div
+                    className="text-[10px] font-bold uppercase tracking-wide mb-1"
+                    style={{ color: '#D4AF37' }}
+                  >
                     #{i + 1} gargalo
                   </div>
-                  <div className="text-sm font-semibold mb-1" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                  <div
+                    className="text-sm font-semibold mb-1"
+                    style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+                  >
                     {g.label}
                   </div>
-                  <div className="text-lg font-black tabular-nums" style={{ color: g.color }}>
+                  <div className="text-lg font-black tabular-nums" style={{ color: '#D4AF37' }}>
                     {formatarHoras(g.permanenciaMediaHoras)}
                   </div>
                   <div className="text-[10px] mt-1" style={{ color: isLight ? '#6B6B6B' : '#888' }}>
-                    {g.clientes} cliente{g.clientes === 1 ? '' : 's'} · retrabalho {formatarPct(g.taxaRetrabalhoPct)}
+                    {g.clientes} cliente{g.clientes === 1 ? '' : 's'} · retrabalho{' '}
+                    {formatarPct(g.taxaRetrabalhoPct)}
                   </div>
                 </div>
               ))}
@@ -538,12 +649,16 @@ export function ControladoriaDashboard() {
         </GlassCard>
       </motion.div>
 
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1 }}
+      >
         <GlassCard intensity={1.1} style={{ padding: 18 }}>
           <SecaoTitulo
             isLight={isLight}
             titulo="Desempenho da equipe"
-            subtitulo="Petições por documents.lawyer_id; clientes pelo responsável (assigned_lawyer_id ou lawyer_id)."
+            subtitulo="Petições geradas e clientes sob responsabilidade de cada membro."
           />
           {resumo.porMembro.length === 0 ? (
             <p className="text-sm py-6 text-center" style={{ color: isLight ? '#6B6B6B' : '#888' }}>
@@ -590,13 +705,22 @@ export function ControladoriaDashboard() {
                           <BarraHorizontal valor={m.documentos} max={maxDocsMembro} color="#D4AF37" />
                         </div>
                       </td>
-                      <td className="py-3 text-right tabular-nums font-semibold" style={{ color: '#D4AF37' }}>
+                      <td
+                        className="py-3 text-right tabular-nums font-semibold"
+                        style={{ color: '#D4AF37' }}
+                      >
                         {m.documentos}
                       </td>
-                      <td className="py-3 text-right tabular-nums font-semibold" style={{ color: '#22C55E' }}>
+                      <td
+                        className="py-3 text-right tabular-nums font-semibold"
+                        style={{ color: '#22C55E' }}
+                      >
                         {m.tarefasConcluidas || 0}
                       </td>
-                      <td className="py-3 text-right tabular-nums" style={{ color: isLight ? '#4F4F4F' : '#bbb' }}>
+                      <td
+                        className="py-3 text-right tabular-nums"
+                        style={{ color: isLight ? '#4F4F4F' : '#bbb' }}
+                      >
                         {m.clientes}
                       </td>
                       <td className="py-3 text-right tabular-nums" style={{ color: '#F59E0B' }}>
@@ -606,7 +730,9 @@ export function ControladoriaDashboard() {
                         className="py-3 text-right tabular-nums pr-1"
                         style={{ color: isLight ? '#4F4F4F' : '#bbb' }}
                       >
-                        {m.permanenciaMediaHoras == null ? '0 h' : formatarHoras(m.permanenciaMediaHoras)}
+                        {m.permanenciaMediaHoras == null
+                          ? '0 h'
+                          : formatarHoras(m.permanenciaMediaHoras)}
                       </td>
                     </tr>
                   ))}

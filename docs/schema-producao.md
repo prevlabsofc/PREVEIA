@@ -198,6 +198,29 @@ Enterprise → UI: **"Uso ilimitado"**.
 
 ---
 
+## `oab_tabelas` (cache seccional)
+
+| Coluna | Notas |
+|--------|--------|
+| `id` | PK |
+| `uf` | Unique — uma tabela vigente por seccional |
+| `ano`, `nome` | Ano/nome da tabela oficial |
+| `itens` | jsonb — itens previdenciários (judicial/administrativo) |
+| `fonte_url`, `consultado_em` | Fonte e data da consulta (revalidar ~30 dias) |
+| `verificado_por` | → `lawyers.id` (Super Admin que corrigiu) |
+| `atualizado_em`, `meta` | |
+
+Migration: `20270313_oab_tabelas_contrato_honorarios.sql` (+ `_COPIAR_NO_SUPABASE_OAB_TABELAS_CONTRATO.sql`).
+RLS: SELECT autenticado; escrita só `is_super_admin`.
+
+### `contract_fees` (ampliado na mesma migration)
+
+- `meta` jsonb — bases percentuais, forma de pagamento, recurso, oab_uf, etc.
+- `tipo` aceita também `mesclado`
+- `etapa` aceita além do legado: `fixo`, `parcela`, `percentual_retroativo`, `percentual_proveito`, `percentual_danos`, `minimo`, `recurso`
+
+---
+
 ## Modelos pessoais
 
 ### `modelos_pessoais`

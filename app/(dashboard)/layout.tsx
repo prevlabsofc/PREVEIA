@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import {
   LayoutGrid,
@@ -196,10 +196,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
     router.push('/ia?nova=1')
   }, [pathname, router])
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  const supabase = createClientComponentClient()
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -672,7 +669,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             { href: '/agentes', icon: Sparkles, label: 'Petição' },
             { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
             { href: '/processos', icon: Scale, label: 'Processos' },
-            { href: '/contratos', icon: FileText, label: 'Contratos' },
+            { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
             { href: '/prazos', icon: Clock, label: 'Prazos' },
             { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
             { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
@@ -719,7 +716,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/modelos', label: 'Modelos', tour: 'modelos' },
       { href: '/processos', label: 'Processos' },
       { href: '/prazos', label: 'Prazos' },
-      { href: '/contratos', label: 'Contratos' },
+      { href: '/contratos', label: 'Contrato de Honorários' },
       { href: '/jurisprudencia', label: 'Jurisprudência' },
       { href: '/assinatura', label: 'Planos' },
     ],

@@ -1,7 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
+import { useChannel } from '@/lib/realtime/useChannel'
+import {
+  ChatBcEvent,
+  chatOfficeChannelName,
+  emitChatOfficeBroadcast,
+  type ChatBcLeituraPayload,
+  type ChatBcNovaMsgPayload,
+} from '@/lib/realtime/chat-office-channel'
+import { onChatBroadcastNovaMsg } from '@/lib/chat-unread-counter'
 import { useSearchParams, useRouter } from 'next/navigation'
 import {
   MessageSquare,
@@ -227,14 +236,7 @@ export function ChatInternoApp() {
   const paraId = searchParams.get('para')
   const conversaParam = searchParams.get('conversa')
 
-  const supabase = useMemo(
-    () =>
-      createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      ),
-    []
-  )
+  const supabase = useMemo(() => createClientComponentClient(), [])
 
   const [isLight, setIsLight] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -290,6 +292,9 @@ export function ChatInternoApp() {
   const activeIdRef = useRef<string | null>(null)
   const atBottomRef = useRef(true)
   const conversasRef = useRef<ConversationWithDetails[]>([])
+  const teamRef = useRef<OfficeMemberUI[]>([])
+  const officeIdRef = useRef<string | null>(null)
+  const onNovaMsgRef = useRef<(msg: ChatMessage) => void>(() => {})
   const paraProcessado = useRef<string | null>(null)
 
   useEffect(() => {
@@ -311,6 +316,14 @@ export function ChatInternoApp() {
   useEffect(() => {
     conversasRef.current = conversas
   }, [conversas])
+
+  useEffect(() => {
+    teamRef.current = team
+  }, [team])
+
+  useEffect(() => {
+    officeIdRef.current = officeId
+  }, [officeId])
 
   const text = isLight ? '#1E1E1E' : '#F5F5F5'
   const muted = isLight ? '#6B6B6B' : '#9A9A9A'
@@ -439,9 +452,12 @@ export function ChatInternoApp() {
       const teamMap = new Map(teamList.map((t) => [t.id, t]))
       const { data: convs, error } = await supabase
         .from('chat_conversations')
-        .select('*')
+        .select(
+          'id, office_id, type, name, description, photo_url, fundo_url, fechado, created_by, created_at, updated_at, last_message_content, last_message_sender, last_message_at'
+        )
         .eq('office_id', oid)
         .order('updated_at', { ascending: false })
+        .limit(100)
       chatResult({ data: convs, error }, 'chat_conversations', 'select')
 
       if (error) {
@@ -556,6 +572,14 @@ export function ChatInternoApp() {
       setConversas((prev) =>
         prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
       )
+      const oid = officeIdRef.current
+      if (oid) {
+        void emitChatOfficeBroadcast(oid, ChatBcEvent.LEITURA, {
+          conversation_id: conversationId,
+          user_id: userId,
+          last_read_at,
+        })
+      }
       const { emitirChatUnreadRefresh } = await import('@/lib/chat-unread-events')
       emitirChatUnreadRefresh()
     },
@@ -582,16 +606,18 @@ export function ChatInternoApp() {
     async (conversationId: string, ocultaEm?: string | null) => {
       const { data, error } = await supabase
         .from('chat_messages')
-        .select('*')
+        .select(
+          'id, conversation_id, sender_id, sender_name, content, created_at, message_type, attachments, editado_em, apagada_em'
+        )
         .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true })
-        .limit(300)
+        .order('created_at', { ascending: false })
+        .limit(50)
       chatResult({ data, error }, 'chat_messages', 'select')
       if (error) {
         setErro(traduzirErro(error, 'Não foi possível carregar as mensagens.'))
         return
       }
-      let lista = ((data as ChatMessage[]) || []).slice()
+      let lista = ((data as ChatMessage[]) || []).slice().reverse()
       if (ocultaEm) {
         lista = lista.filter((m) => m.created_at > ocultaEm)
       }
@@ -643,6 +669,7 @@ export function ChatInternoApp() {
       chatResult(buscada, 'chat_conversations', 'select')
 
       await recarregarConversas(userId, oid, teamList)
+      void emitChatOfficeBroadcast(oid, ChatBcEvent.CONV_REFRESH, { conversation_id: id })
       setActiveId(id)
       setMobileShowChat(true)
       setInfoOpen(false)
@@ -701,6 +728,7 @@ export function ChatInternoApp() {
         'select'
       )
       await recarregarConversas(meId, officeId, team)
+      void emitChatOfficeBroadcast(officeId, ChatBcEvent.CONV_REFRESH, { conversation_id: id })
       setActiveId(id)
       setMobileShowChat(true)
       resetWizardGrupo()
@@ -1024,6 +1052,9 @@ export function ChatInternoApp() {
     void carregarMensagens(activeId, ocultaEmDe(conv))
     void carregarLeituras(activeId)
     void marcarLida(activeId, meId, conv?.last_message_at)
+    void import('@/lib/chat-unread-counter').then(({ onChatConversationOpened }) => {
+      onChatConversationOpened(conv?.unreadCount ?? 0)
+    })
     void supabase.rpc('notifications_mark_chat_read', {
       p_conversation_id: activeId,
     }).then(() => {
@@ -1072,154 +1103,159 @@ export function ChatInternoApp() {
   }, [activeId, conversas, supabase])
 
   useEffect(() => {
-    if (!meId || !officeId) return
-    const channel = supabase
-      .channel(`chat_v2_${officeId}_${meId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'chat_messages' },
-        (payload) => {
-          const msg = payload.new as ChatMessage
-          const isSystem = isMensagemSistema(msg)
-          // Conversa ocultada: nova mensagem deve trazê-la de volta
-          setConversas((prev) => {
-            if (!prev.some((c) => c.id === msg.conversation_id) && meIdRef.current && officeId) {
-              void recarregarConversas(meIdRef.current, officeId, team)
+    onNovaMsgRef.current = (msg: ChatMessage) => {
+      const isSystem = isMensagemSistema(msg)
+      const oid = officeIdRef.current
+      onChatBroadcastNovaMsg(msg.sender_id, msg.conversation_id)
+
+      setConversas((prev) => {
+        if (!prev.some((c) => c.id === msg.conversation_id) && meIdRef.current && oid) {
+          void recarregarConversas(meIdRef.current, oid, teamRef.current)
+        }
+        return prev
+      })
+      if (msg.conversation_id === activeIdRef.current) {
+        setMsgs((prev) => {
+          const conv = conversasRef.current.find((c) => c.id === msg.conversation_id)
+          const oculta = ocultaEmDe(conv)
+          if (oculta && msg.created_at <= oculta) return prev
+          return mesclarMensagens(prev, [msg])
+        })
+        if (!isSystem && msg.sender_id !== meIdRef.current && meIdRef.current) {
+          const abaVisivel =
+            typeof document === 'undefined' || document.visibilityState === 'visible'
+          if (abaVisivel) {
+            void marcarLida(msg.conversation_id, meIdRef.current, msg.created_at)
+            if (!atBottomRef.current) setNovasAbaixo((n) => n + 1)
+          } else if (!atBottomRef.current) {
+            setNovasAbaixo((n) => n + 1)
+          }
+        }
+      } else if (!isSystem && msg.sender_id !== meIdRef.current) {
+        setConversas((prev) =>
+          prev.map((c) => {
+            if (c.id !== msg.conversation_id) return c
+            return {
+              ...c,
+              unreadCount: c.unreadCount + 1,
+              last_message_content: msg.content,
+              last_message_sender: msg.sender_name,
+              last_message_at: msg.created_at,
+              updated_at: msg.created_at,
             }
-            return prev
-          })
-          if (msg.conversation_id === activeIdRef.current) {
-            setMsgs((prev) => {
-              const conv = conversasRef.current.find((c) => c.id === msg.conversation_id)
-              const oculta = ocultaEmDe(conv)
-              if (oculta && msg.created_at <= oculta) return prev
-              return mesclarMensagens(prev, [msg])
-            })
-            if (!isSystem && msg.sender_id !== meIdRef.current && meIdRef.current) {
-              const abaVisivel =
-                typeof document === 'undefined' || document.visibilityState === 'visible'
-              if (abaVisivel) {
-                void marcarLida(msg.conversation_id, meIdRef.current, msg.created_at)
-                if (!atBottomRef.current) setNovasAbaixo((n) => n + 1)
-              } else if (!atBottomRef.current) {
-                setNovasAbaixo((n) => n + 1)
-              }
-            }
-          } else if (!isSystem && msg.sender_id !== meIdRef.current) {
-            setConversas((prev) =>
-              prev.map((c) => {
-                if (c.id !== msg.conversation_id) return c
-                // Silenciada: sem som/notificação no cliente; não lidas continuam
-                return {
+          }),
+        )
+      }
+      setConversas((prev) =>
+        prev
+          .map((c) =>
+            c.id === msg.conversation_id
+              ? {
                   ...c,
-                  unreadCount: c.unreadCount + 1,
                   last_message_content: msg.content,
                   last_message_sender: msg.sender_name,
                   last_message_at: msg.created_at,
                   updated_at: msg.created_at,
-                  // Mantém oculta_em: a conversa volta à lista se last > oculta_em
                 }
-              })
-            )
-          }
-          setConversas((prev) =>
-            prev
-              .map((c) =>
-                c.id === msg.conversation_id
-                  ? {
-                      ...c,
-                      last_message_content: msg.content,
-                      last_message_sender: msg.sender_name,
-                      last_message_at: msg.created_at,
-                      updated_at: msg.created_at,
-                    }
-                  : c
-              )
-              .sort((a, b) =>
-                (b.last_message_at || b.updated_at).localeCompare(a.last_message_at || a.updated_at)
-              )
+              : c,
           )
-        }
+          .sort((a, b) =>
+            (b.last_message_at || b.updated_at).localeCompare(a.last_message_at || a.updated_at),
+          ),
       )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chat_conversations' },
-        () => {
-          if (meIdRef.current && officeId) {
-            void recarregarConversas(meIdRef.current, officeId, team)
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chat_reads' },
-        (payload) => {
-          const row = payload.new as { conversation_id?: string; user_id?: string; last_read_at?: string }
-          if (row?.conversation_id === activeIdRef.current && row.user_id && row.last_read_at) {
-            setPeerReads((prev) => ({ ...prev, [row.user_id!]: row.last_read_at! }))
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
     }
-  }, [meId, officeId, supabase, marcarLida, recarregarConversas, team])
+  }, [marcarLida, recarregarConversas])
 
-  // Realtime: novos/removidos membros do escritório (e sub-escritórios) atualizam a aba Pessoais
+  const recarregarTeamEscopo = useCallback(async () => {
+    if (!meId || scopeOfficeIds.length === 0) return
+    const membros = await carregarMembrosEscritorio(supabase, meId, scopeOfficeIds)
+    const ids = membros.map((m) => m.id)
+    const { data: logos } = ids.length
+      ? await supabase
+          .from('lawyers')
+          .select('id, logo_url, selfie_url, email, name')
+          .in('id', ids)
+      : {
+          data: [] as {
+            id: string
+            logo_url: string | null
+            selfie_url: string | null
+            email: string | null
+            name: string | null
+          }[],
+        }
+    const logoById = new Map((logos || []).map((l) => [l.id as string, l]))
+    const officeNomeExibicao = currentOffice?.nome || null
+    const teamList: OfficeMemberUI[] = membros.map((m) => {
+      const extra = logoById.get(m.id)
+      return {
+        id: m.id,
+        name: nomeExibicao({
+          display_name: m.display_name,
+          name: extra?.name || m.name,
+          email: extra?.email,
+          office_name: officeNomeExibicao,
+        }),
+        cargo: m.office_role || null,
+        roleNome: m.role_nome || null,
+        roleCor: m.role_cor || null,
+        logo_url: extra?.selfie_url || extra?.logo_url || null,
+        email: extra?.email || null,
+        display_name: m.display_name || null,
+      }
+    })
+    setTeam(teamList)
+  }, [meId, scopeOfficeIds, supabase, currentOffice?.nome])
+
+  const recarregarTeamRef = useRef(recarregarTeamEscopo)
+  recarregarTeamRef.current = recarregarTeamEscopo
+
+  useChannel(
+    meId && officeId ? chatOfficeChannelName(officeId) : null,
+    (channel) =>
+      channel
+        .on('broadcast', { event: ChatBcEvent.NOVA_MSG }, ({ payload }) => {
+          const p = payload as ChatBcNovaMsgPayload
+          const msg = p?.msg as unknown as ChatMessage | undefined
+          if (msg?.conversation_id) onNovaMsgRef.current(msg)
+        })
+        .on('broadcast', { event: ChatBcEvent.LEITURA }, ({ payload }) => {
+          const p = payload as ChatBcLeituraPayload
+          if (
+            p?.conversation_id === activeIdRef.current &&
+            p.user_id &&
+            p.last_read_at
+          ) {
+            setPeerReads((prev) => ({ ...prev, [p.user_id]: p.last_read_at }))
+          }
+        })
+        .on('broadcast', { event: ChatBcEvent.CONV_REFRESH }, () => {
+          const oid = officeIdRef.current
+          if (meIdRef.current && oid) {
+            void recarregarConversas(meIdRef.current, oid, teamRef.current)
+          }
+        })
+        .on('broadcast', { event: ChatBcEvent.EQUIPE_REFRESH }, () => {
+          void recarregarTeamRef.current()
+        }),
+    Boolean(meId && officeId),
+  )
+
+  const scopeOfficeKey = scopeOfficeIds.join(',')
+
   useEffect(() => {
     if (!meId || scopeOfficeIds.length === 0) return
-    const scopeSet = new Set(scopeOfficeIds)
-    const channel = supabase
-      .channel(`chat_equipe_${scopeOfficeIds.slice().sort().join('_')}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'office_members' },
-        (payload) => {
-          const row =
-            (payload.new as { office_id?: string } | null) ||
-            (payload.old as { office_id?: string } | null)
-          if (!row?.office_id || !scopeSet.has(row.office_id)) return
-          void (async () => {
-            const membros = await carregarMembrosEscritorio(supabase, meId, scopeOfficeIds)
-            const ids = membros.map((m) => m.id)
-            const { data: logos } = ids.length
-              ? await supabase
-                  .from('lawyers')
-                  .select('id, logo_url, selfie_url, email, name')
-                  .in('id', ids)
-              : { data: [] as { id: string; logo_url: string | null; selfie_url: string | null; email: string | null; name: string | null }[] }
-            const logoById = new Map((logos || []).map((l) => [l.id as string, l]))
-            const officeNomeExibicao = currentOffice?.nome || null
-            const teamList: OfficeMemberUI[] = membros.map((m) => {
-              const extra = logoById.get(m.id)
-              return {
-                id: m.id,
-                name: nomeExibicao({
-                  display_name: m.display_name,
-                  name: extra?.name || m.name,
-                  email: extra?.email,
-                  office_name: officeNomeExibicao,
-                }),
-                cargo: m.office_role || null,
-                roleNome: m.role_nome || null,
-                roleCor: m.role_cor || null,
-                logo_url: extra?.selfie_url || extra?.logo_url || null,
-                email: extra?.email || null,
-                display_name: m.display_name || null,
-              }
-            })
-            setTeam(teamList)
-          })()
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
+    void recarregarTeamEscopo()
+    let lastSync = Date.now()
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastSync < 60_000) return
+      lastSync = Date.now()
+      void recarregarTeamEscopo()
     }
-  }, [meId, scopeOfficeIds, supabase, currentOffice?.nome])
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [meId, scopeOfficeKey, recarregarTeamEscopo, scopeOfficeIds.length])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -1377,6 +1413,11 @@ export function ChatInternoApp() {
       setMsgs((prev) => mesclarMensagens(prev, [msg]))
       setAtBottom(true)
       anexos.clear()
+      if (officeId) {
+        void emitChatOfficeBroadcast(officeId, ChatBcEvent.NOVA_MSG, {
+          msg: msg as unknown as Record<string, unknown>,
+        })
+      }
     }
     inputRef.current?.focus()
   }

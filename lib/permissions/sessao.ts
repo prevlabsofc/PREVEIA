@@ -54,6 +54,12 @@ export async function sessaoDaRequisicao(req: Request): Promise<SessaoSupabase |
       },
     },
   });
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const sub = claimsData?.claims?.sub;
+  if (typeof sub === "string" && sub) {
+    return { supabase, user: { id: sub } as User };
+  }
+
   const { data, error } = await supabase.auth.getUser();
   if (!error && data.user) return { supabase, user: data.user };
 

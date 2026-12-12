@@ -148,12 +148,12 @@ export const supabaseAdmin: SupabaseClient = new Proxy({} as SupabaseClient, {
 })
 
 /**
- * Igual a createAdminClient, mas retorna null se a config estiver ausente
+ * Igual a getAdminClient (singleton), mas retorna null se a config estiver ausente
  * (útil em caminhos soft-fail como telemetria).
  */
 export function tryCreateAdminClient(): SupabaseClient | null {
   try {
-    return createAdminClient()
+    return getAdminClient()
   } catch (e) {
     if (e instanceof SupabaseAdminConfigError) return null
     throw e

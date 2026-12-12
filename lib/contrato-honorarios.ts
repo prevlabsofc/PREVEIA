@@ -13,11 +13,13 @@ export const CONTRATO_HONORARIOS_EXITO_AGENT_TYPE = 'contrato-honorarios-exito'
 export const CONTRATO_HONORARIOS_FIXO_AGENT_TYPE = 'contrato-honorarios-fixo'
 export const CONTRATO_HONORARIOS_MISTO_AGENT_TYPE = 'contrato-honorarios-misto'
 
-export type TipoHonorarioContrato = 'percentual' | 'fixo' | 'misto'
+export type TipoHonorarioContrato = 'percentual' | 'fixo' | 'misto' | 'mesclado'
 
 export function agentTypeContratoHonorarios(tipoHonorario: string): string {
   if (tipoHonorario === 'fixo') return CONTRATO_HONORARIOS_FIXO_AGENT_TYPE
-  if (tipoHonorario === 'misto') return CONTRATO_HONORARIOS_MISTO_AGENT_TYPE
+  if (tipoHonorario === 'misto' || tipoHonorario === 'mesclado') {
+    return CONTRATO_HONORARIOS_MISTO_AGENT_TYPE
+  }
   return CONTRATO_HONORARIOS_EXITO_AGENT_TYPE
 }
 
@@ -56,12 +58,16 @@ export function ehProcuracaoDocumento(agentType?: string | null): boolean {
 }
 
 export function rotuloTipoContratoHonorarios(agentType?: string | null): string {
-  if (agentType === CONTRATO_AGENT_TYPE) return 'Contrato de honorários'
-  if (agentType === CONTRATO_HONORARIOS_FIXO_AGENT_TYPE) return 'Valor Fixo'
-  if (agentType === CONTRATO_HONORARIOS_MISTO_AGENT_TYPE) return 'Misto'
-  if (agentType === CONTRATO_HONORARIOS_EXITO_AGENT_TYPE) return 'Percentual (Êxito)'
+  if (agentType === CONTRATO_AGENT_TYPE) return 'Contrato de Honorários'
+  if (agentType === CONTRATO_HONORARIOS_FIXO_AGENT_TYPE) return 'Contrato de Honorários (Fixo)'
+  if (agentType === CONTRATO_HONORARIOS_MISTO_AGENT_TYPE) {
+    return 'Contrato de Honorários (Mesclado)'
+  }
+  if (agentType === CONTRATO_HONORARIOS_EXITO_AGENT_TYPE) {
+    return 'Contrato de Honorários (Percentual)'
+  }
   if (agentType === 'modelo-contrato-servicos') return 'Prestação de serviços'
-  if (agentType === 'modelo-contrato-honorarios') return 'Honorários (modelo)'
+  if (agentType === 'modelo-contrato-honorarios') return 'Contrato de Honorários (modelo)'
   if (ehProcuracaoDocumento(agentType)) return 'Procuração'
   return 'Contrato'
 }

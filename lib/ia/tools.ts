@@ -386,7 +386,7 @@ async function buscarDocumentos(ctx: ToolCtx, input: Record<string, unknown>) {
   let q = ctx.supabase
     .from('documents')
     .select(
-      'id, title, type, agent_type, client_id, client_name, created_at, lawyer_id, file_url, content',
+      'id, title, agent_type, client_id, client_name, created_at, lawyer_id, file_url, content',
     )
     .in('lawyer_id', ids)
     .order('created_at', { ascending: false })
@@ -409,7 +409,7 @@ async function buscarDocumentos(ctx: ToolCtx, input: Record<string, unknown>) {
   let rows = data || []
   if (tipo) {
     rows = rows.filter((d) => {
-      const blob = `${d.agent_type || ''} ${d.type || ''} ${d.title || ''}`.toLowerCase()
+      const blob = `${d.agent_type || ''} ${d.title || ''}`.toLowerCase()
       return blob.includes(tipo)
     })
   }
@@ -422,9 +422,9 @@ async function buscarDocumentos(ctx: ToolCtx, input: Record<string, unknown>) {
 
   const documentos: DocumentoToolCard[] = rows.map((d) => ({
     id: String(d.id),
-    title: String(d.title || d.agent_type || d.type || 'Documento'),
+    title: String(d.title || d.agent_type || 'Documento'),
     agentType: d.agent_type ? String(d.agent_type) : null,
-    tipoLabel: String(d.agent_type || d.type || 'Petição'),
+    tipoLabel: String(d.agent_type || 'Petição'),
     createdAt: String(d.created_at),
     autorNome: lawyers.get(String(d.lawyer_id)) || null,
     clientId: d.client_id ? String(d.client_id) : null,
@@ -456,7 +456,7 @@ async function abrirDocumento(ctx: ToolCtx, id: string) {
   const { data, error } = await ctx.supabase
     .from('documents')
     .select(
-      'id, title, type, agent_type, client_id, client_name, created_at, lawyer_id, file_url, content, form_data',
+      'id, title, agent_type, client_id, client_name, created_at, lawyer_id, file_url, content, form_data',
     )
     .eq('id', id)
     .in('lawyer_id', ids)

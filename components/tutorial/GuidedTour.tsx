@@ -12,17 +12,32 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import type { TutorialStep } from '@/lib/tutorial'
+import { tourHrefForStep, type TutorialStep } from '@/lib/tutorial'
+import { demoKindForStepId, StepDemo } from '@/components/tutorial/StepDemo'
 
 type Rect = { top: number; left: number; width: number; height: number }
+type Placement = 'below' | 'above' | 'right' | 'left' | 'center'
 
-const PAD = 10
+const PAD = 12
 const MOBILE_MQ = '(max-width: 1023px)'
+const CARD_MIN_W = 380
+const CARD_MAX_W = 440
+const CARD_H_EST = 380
+const GAP = 16
+const VIEW_PAD = 16
 
 function isMobileViewport() {
   if (typeof window === 'undefined') return true
   return window.matchMedia(MOBILE_MQ).matches
+}
+
+function cardWidthForViewport() {
+  if (typeof window === 'undefined') return CARD_MAX_W
+  const vw = window.innerWidth
+  if (vw < CARD_MIN_W + 32) return Math.max(280, vw - 32)
+  return Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, vw - 32))
 }
 
 function candidateSelectors(step: TutorialStep): string[] {
@@ -51,7 +66,6 @@ function readTargetRect(step: TutorialStep): Rect | null {
   const el = findTargetEl(step)
   if (!el) return null
   const r = el.getBoundingClientRect()
-  // Elemento off-canvas (ex.: sidebar mobile fechada) — trata como ausente
   if (r.right < 8 || r.left > window.innerWidth - 8) return null
   if (r.bottom < 0 || r.top > window.innerHeight + 40) return null
   return { top: r.top, left: r.left, width: r.width, height: r.height }
@@ -67,11 +81,81 @@ function scrollTargetIntoView(step: TutorialStep) {
   }
 }
 
+function clamp(n: number, min: number, max: number) {
+  return Math.min(Math.max(n, min), max)
+}
+
+function placeCard(
+  spotlight: Rect | null,
+  mobile: boolean,
+  cardH: number,
+  cardW: number,
+): { top: number; left: number; placement: Placement } {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const w = Math.min(cardW, vw - VIEW_PAD * 2)
+  const h = Math.min(cardH || CARD_H_EST, vh - VIEW_PAD * 2)
+
+  if (mobile || !spotlight) {
+    const top = clamp(vh - h - VIEW_PAD - 8, VIEW_PAD, vh - h - VIEW_PAD)
+    return {
+      top,
+      left: (vw - w) / 2,
+      placement: 'center',
+    }
+  }
+
+  const spaceBelow = vh - (spotlight.top + spotlight.height)
+  const spaceAbove = spotlight.top
+  const spaceRight = vw - (spotlight.left + spotlight.width)
+  const spaceLeft = spotlight.left
+
+  const fits = (space: number) => space >= h + GAP + 8
+
+  let placement: Placement = 'below'
+  if (fits(spaceBelow)) placement = 'below'
+  else if (fits(spaceAbove)) placement = 'above'
+  else if (fits(spaceRight)) placement = 'right'
+  else if (fits(spaceLeft)) placement = 'left'
+  else {
+    // flip para o lado com mais espaço
+    const ranked: { p: Placement; space: number }[] = [
+      { p: 'below', space: spaceBelow },
+      { p: 'above', space: spaceAbove },
+      { p: 'right', space: spaceRight },
+      { p: 'left', space: spaceLeft },
+    ]
+    ranked.sort((a, b) => b.space - a.space)
+    placement = ranked[0]!.p
+  }
+
+  let top = 0
+  let left = 0
+
+  if (placement === 'below') {
+    top = spotlight.top + spotlight.height + GAP
+    left = spotlight.left + spotlight.width / 2 - w / 2
+  } else if (placement === 'above') {
+    top = spotlight.top - h - GAP
+    left = spotlight.left + spotlight.width / 2 - w / 2
+  } else if (placement === 'right') {
+    top = spotlight.top + spotlight.height / 2 - h / 2
+    left = spotlight.left + spotlight.width + GAP
+  } else {
+    top = spotlight.top + spotlight.height / 2 - h / 2
+    left = spotlight.left - w - GAP
+  }
+
+  left = clamp(left, VIEW_PAD, vw - w - VIEW_PAD)
+  top = clamp(top, VIEW_PAD, vh - h - VIEW_PAD)
+
+  return { top, left, placement }
+}
+
 type Props = {
   open: boolean
   isLight: boolean
   steps: TutorialStep[]
-  /** Índice inicial ao abrir. */
   initialIndex?: number
   onFinish: (opts: { skipped: boolean; lastIndex: number }) => void
   onStepChange?: (index: number) => void
@@ -89,88 +173,185 @@ export function GuidedTour({
   const reduce = useReducedMotion()
   const titleId = useId()
   const balloonRef = useRef<HTMLDivElement | null>(null)
+  const navigatedFor = useRef<Set<string>>(new Set())
   const [stepIndex, setStepIndex] = useState(0)
   const [target, setTarget] = useState<Rect | null>(null)
   const [mounted, setMounted] = useState(false)
-  const [typedDemo, setTypedDemo] = useState('')
+  const [entered, setEntered] = useState(false)
+  const [placement, setPlacement] = useState<Placement>('center')
+  const [cardPos, setCardPos] = useState({ top: 0, left: 0 })
+  const [cardSize, setCardSize] = useState({ w: CARD_MAX_W, h: CARD_H_EST })
+  const [mobile, setMobile] = useState(false)
   const skipGuard = useRef(false)
   const skippedMissing = useRef<Set<string>>(new Set())
 
   const total = steps.length
   const step = steps[stepIndex]
   const isLast = stepIndex >= total - 1
-  const mobile = typeof window !== 'undefined' ? isMobileViewport() : false
+
+  const openRef = useRef(open)
+  const stepRef = useRef(step)
+  const cardSizeRef = useRef(cardSize)
+  openRef.current = open
+  stepRef.current = step
+  cardSizeRef.current = cardSize
+  const wasOpen = useRef(false)
 
   useEffect(() => {
     setMounted(true)
+    setMobile(isMobileViewport())
+    setCardSize((prev) => ({ ...prev, w: cardWidthForViewport() }))
   }, [])
 
+  // Só reinicia índice ao abrir (não a cada mudança de initialIndex em voo)
   useEffect(() => {
-    if (!open) return
-    const start = Math.min(Math.max(0, initialIndex), Math.max(0, total - 1))
-    setStepIndex(start)
-    skipGuard.current = false
-    skippedMissing.current = new Set()
-  }, [open, initialIndex, total])
+    if (!open) {
+      wasOpen.current = false
+      setEntered(false)
+      navigatedFor.current = new Set()
+      return
+    }
+    const opening = !wasOpen.current
+    wasOpen.current = true
+    if (opening) {
+      const start = Math.min(Math.max(0, initialIndex), Math.max(0, total - 1))
+      setStepIndex(start)
+      skipGuard.current = false
+      skippedMissing.current = new Set()
+      navigatedFor.current = new Set()
+    }
+    const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 40)
+    return () => window.clearTimeout(t)
+  }, [open, initialIndex, total, reduce])
 
   useEffect(() => {
     if (!open || !step) return
     onStepChange?.(stepIndex)
   }, [open, stepIndex, step, onStepChange])
 
-  const measure = useCallback(() => {
-    if (!open || !step) return
-    setTarget(readTargetRect(step))
-  }, [open, step])
+  const sameRect = (a: Rect | null, b: Rect | null) => {
+    if (a === b) return true
+    if (!a || !b) return false
+    return (
+      Math.abs(a.top - b.top) < 0.5 &&
+      Math.abs(a.left - b.left) < 0.5 &&
+      Math.abs(a.width - b.width) < 0.5 &&
+      Math.abs(a.height - b.height) < 0.5
+    )
+  }
 
-  // Pula passos cujo alvo não existe (permissão / viewport)
+  const measure = useCallback(() => {
+    if (!openRef.current || !stepRef.current) return
+    const current = stepRef.current
+    const rect = readTargetRect(current)
+    setTarget((prev) => (sameRect(prev, rect) ? prev : rect))
+    const mob = isMobileViewport()
+    setMobile((prev) => (prev === mob ? prev : mob))
+
+    const measuredH =
+      balloonRef.current?.offsetHeight || cardSizeRef.current.h || CARD_H_EST
+    const measuredW = cardWidthForViewport()
+    setCardSize((prev) =>
+      Math.abs(prev.h - measuredH) < 1 && Math.abs(prev.w - measuredW) < 1
+        ? prev
+        : { w: measuredW, h: measuredH },
+    )
+
+    const next = placeCard(
+      rect
+        ? {
+            top: rect.top - PAD,
+            left: rect.left - PAD,
+            width: rect.width + PAD * 2,
+            height: rect.height + PAD * 2,
+          }
+        : null,
+      mob,
+      measuredH,
+      measuredW,
+    )
+    setPlacement((prev) => (prev === next.placement ? prev : next.placement))
+    setCardPos((prev) =>
+      Math.abs(prev.top - next.top) < 0.5 && Math.abs(prev.left - next.left) < 0.5
+        ? prev
+        : { top: next.top, left: next.left },
+    )
+  }, [])
+
+  // Resolve target: scroll → navigate if missing → card centralizado
   useEffect(() => {
     if (!open || !step || skipGuard.current) return
     if (!step.target && !step.targetMobile) {
       setTarget(null)
+      measure()
       return
     }
-    const t = window.setTimeout(() => {
+
+    let cancelled = false
+    const run = async () => {
       scrollTargetIntoView(step)
-      window.setTimeout(() => {
-        const rect = readTargetRect(step)
+      await wait(reduce ? 40 : 220)
+      if (cancelled) return
+
+      let rect = readTargetRect(step)
+      if (rect) {
+        measure()
+        return
+      }
+
+      const href = tourHrefForStep(step)
+      if (href && !navigatedFor.current.has(step.id)) {
+        navigatedFor.current.add(step.id)
+        router.push(href)
+        await wait(reduce ? 120 : 520)
+        if (cancelled) return
+        scrollTargetIntoView(step)
+        await wait(reduce ? 40 : 260)
+        if (cancelled) return
+        rect = readTargetRect(step)
         if (rect) {
-          setTarget(rect)
+          measure()
           return
         }
-        skippedMissing.current.add(step.id)
-        // Avança para o próximo passo ainda não pulado
-        let next = stepIndex + 1
-        while (next < total && skippedMissing.current.has(steps[next]?.id || '')) {
-          next += 1
-        }
-        if (next < total) {
-          setStepIndex(next)
-          return
-        }
-        // Sem alvo no fim — balão centralizado
-        setTarget(null)
-      }, 180)
-    }, 80)
-    return () => window.clearTimeout(t)
-  }, [open, step, stepIndex, total, steps])
+      }
+
+      skippedMissing.current.add(step.id)
+      setTarget(null)
+      measure()
+    }
+
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [open, step, stepIndex, router, reduce, measure])
 
   useLayoutEffect(() => {
+    if (!open) return
     measure()
-  }, [measure])
+  }, [open, stepIndex, measure])
 
   useEffect(() => {
     if (!open) return
     const onResize = () => measure()
     window.addEventListener('resize', onResize)
     window.addEventListener('scroll', onResize, true)
-    const id = window.setInterval(measure, 350)
+    const id = window.setInterval(measure, 320)
     return () => {
       window.removeEventListener('resize', onResize)
       window.removeEventListener('scroll', onResize, true)
       window.clearInterval(id)
     }
   }, [open, measure])
+
+  // Reposiciona quando a altura real do card muda (conteúdo / demo)
+  useEffect(() => {
+    if (!open || !balloonRef.current) return
+    const el = balloonRef.current
+    const ro = new ResizeObserver(() => measure())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [open, stepIndex, measure])
 
   useEffect(() => {
     if (!open) return
@@ -189,19 +370,37 @@ export function GuidedTour({
     [onFinish, stepIndex],
   )
 
+  const goNext = useCallback(() => {
+    if (isLast) finish(false)
+    else setStepIndex((i) => i + 1)
+  }, [isLast, finish])
+
+  const goBack = useCallback(() => {
+    setStepIndex((i) => Math.max(0, i - 1))
+  }, [])
+
   useEffect(() => {
     if (!open) return
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault()
         finish(true)
+        return
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        goNext()
+        return
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        goBack()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, finish])
+  }, [open, finish, goNext, goBack])
 
-  // Focus trap leve no balão
   useEffect(() => {
     if (!open) return
     const el = balloonRef.current
@@ -209,8 +408,7 @@ export function GuidedTour({
     const focusable = el.querySelectorAll<HTMLElement>(
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
     )
-    const first = focusable[0]
-    first?.focus({ preventScroll: true })
+    focusable[0]?.focus({ preventScroll: true })
 
     function onTab(e: KeyboardEvent) {
       if (e.key !== 'Tab' || !balloonRef.current) return
@@ -234,46 +432,42 @@ export function GuidedTour({
     return () => window.removeEventListener('keydown', onTab)
   }, [open, stepIndex])
 
-  // Demo de digitação
-  useEffect(() => {
-    setTypedDemo('')
-    if (!open || !step || step.demo !== 'type-ia' || reduce) return
-    const phrase = 'Buscar documentos do cliente João'
-    let i = 0
-    const id = window.setInterval(() => {
-      i += 1
-      setTypedDemo(phrase.slice(0, i))
-      if (i >= phrase.length) window.clearInterval(id)
-    }, 38)
-    return () => window.clearInterval(id)
-  }, [open, step, reduce, stepIndex])
-
   const colors = useMemo(
     () =>
       isLight
         ? {
-            overlay: 'rgba(15, 15, 15, 0.5)',
+            overlay: 'rgba(15, 15, 15, 0.52)',
             panel: '#FFFFFF',
             border: '#E8D9A8',
             title: '#1E1E1E',
-            body: '#5E5E5E',
+            body: '#4F4F4F',
             muted: '#9E9E9E',
             ghostBorder: '#E0E0E0',
             ghostText: '#4F4F4F',
-            ring: 'rgba(212, 175, 55, 0.95)',
-            cutout: 'rgba(244, 196, 48, 0.14)',
+            ghostBg: 'transparent',
+            outlineBg: '#FFFFFF',
+            ring: 'rgba(212, 175, 55, 0.9)',
+            cutout: 'rgba(244, 196, 48, 0.12)',
+            progressTrack: 'rgba(0,0,0,0.08)',
+            progressFill: '#D4AF37',
+            arrow: '#D4AF37',
           }
         : {
             overlay: 'rgba(0, 0, 0, 0.72)',
             panel: '#141410',
             border: 'rgba(212, 175, 55, 0.35)',
             title: '#FFFFFF',
-            body: '#B0B0B0',
-            muted: '#777',
+            body: '#C4C4C4',
+            muted: '#888',
             ghostBorder: 'rgba(255,255,255,0.12)',
-            ghostText: '#CCC',
+            ghostText: '#DDD',
+            ghostBg: 'transparent',
+            outlineBg: 'rgba(255,255,255,0.03)',
             ring: 'rgba(212, 175, 55, 0.95)',
             cutout: 'rgba(212, 175, 55, 0.12)',
+            progressTrack: 'rgba(255,255,255,0.1)',
+            progressFill: '#D4AF37',
+            arrow: '#D4AF37',
           },
     [isLight],
   )
@@ -287,64 +481,58 @@ export function GuidedTour({
       }
     : null
 
-  const handPos = useMemo(() => {
-    if (!spotlight || step?.demo !== 'click') return null
-    return {
-      top: spotlight.top + spotlight.height * 0.65,
-      left: spotlight.left + spotlight.width * 0.72,
-    }
-  }, [spotlight, step?.demo])
-
   if (!open || !mounted || !step || total === 0) return null
 
-  const goNext = () => {
-    if (isLast) finish(false)
-    else setStepIndex((i) => i + 1)
-  }
-
-  const goBack = () => setStepIndex((i) => Math.max(0, i - 1))
-
   const transitionSpot = reduce
-    ? { duration: 0 }
-    : { type: 'spring' as const, stiffness: 280, damping: 28 }
+    ? { duration: 0.18 }
+    : { type: 'spring' as const, stiffness: 260, damping: 30, mass: 0.8 }
 
-  const balloonMotion = reduce
-    ? {}
-    : {
-        initial: { opacity: 0, y: mobile ? 24 : 12 },
-        animate: { opacity: 1, y: 0 },
-        exit: { opacity: 0, y: mobile ? 16 : 8 },
-        transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] as const },
-      }
+  const progress = ((stepIndex + 1) / total) * 100
+  const demoKind = demoKindForStepId(step.id)
 
-  const balloonDesktopStyle: CSSProperties = (() => {
-    if (mobile) return {}
-    if (!spotlight) {
-      return {
-        top: '38%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-      }
-    }
-    const balloonW = Math.min(340, window.innerWidth - 32)
-    const balloonH = 230
-    const spaceBelow = window.innerHeight - (spotlight.top + spotlight.height)
-    const placeBelow = spaceBelow >= balloonH + 24
-    let top = placeBelow
-      ? spotlight.top + spotlight.height + 14
-      : Math.max(16, spotlight.top - balloonH - 14)
-    let left = spotlight.left + spotlight.width / 2
-    left = Math.min(
-      Math.max(left, balloonW / 2 + 16),
-      window.innerWidth - balloonW / 2 - 16,
-    )
-    top = Math.min(Math.max(top, 16), window.innerHeight - balloonH - 16)
-    return {
-      top,
-      left,
-      transform: 'translateX(-50%)',
-    }
-  })()
+  const ArrowIcon =
+    placement === 'below'
+      ? ArrowUp
+      : placement === 'above'
+        ? ArrowDown
+        : placement === 'right'
+          ? ArrowLeft
+          : placement === 'left'
+            ? ArrowRight
+            : null
+
+  const arrowNudge =
+    placement === 'below'
+      ? { x: 0, y: -4 }
+      : placement === 'above'
+        ? { x: 0, y: 4 }
+        : placement === 'right'
+          ? { x: -4, y: 0 }
+          : placement === 'left'
+            ? { x: 4, y: 0 }
+            : { x: 0, y: 0 }
+
+  const arrowStyle: CSSProperties | null =
+    ArrowIcon && placement !== 'center'
+      ? placement === 'below'
+        ? { top: -26, left: '50%', marginLeft: -12 }
+        : placement === 'above'
+          ? { bottom: -26, left: '50%', marginLeft: -12 }
+          : placement === 'right'
+            ? { left: -26, top: 40 }
+            : { right: -26, top: 40 }
+      : null
+
+  const btnBase: CSSProperties = {
+    height: 40,
+    minHeight: 40,
+    paddingLeft: 16,
+    paddingRight: 16,
+    borderRadius: 12,
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: 1,
+  }
 
   return createPortal(
     <div
@@ -354,11 +542,22 @@ export function GuidedTour({
       className="fixed inset-0 z-[100]"
       style={{ pointerEvents: 'auto' }}
     >
-      {/* Overlay / spotlight */}
-      {spotlight ? (
+      {/* Backdrop fade-in */}
+      <motion.div
+        aria-hidden
+        className="absolute inset-0"
+        initial={reduce ? { opacity: 1 } : { opacity: 0 }}
+        animate={{ opacity: entered ? 1 : 0 }}
+        transition={{ duration: reduce ? 0.12 : 0.18, ease: 'easeOut' }}
+        style={{ background: spotlight ? 'transparent' : colors.overlay }}
+        onClick={() => finish(true)}
+      />
+
+      {/* Spotlight cutout */}
+      {spotlight && (
         <motion.div
           aria-hidden
-          className="absolute rounded-2xl pointer-events-none"
+          className="absolute rounded-2xl pointer-events-none z-[1]"
           initial={false}
           animate={{
             top: spotlight.top,
@@ -371,15 +570,17 @@ export function GuidedTour({
             boxShadow: `0 0 0 9999px ${colors.overlay}`,
             background: colors.cutout,
             border: `2px solid ${colors.ring}`,
-            zIndex: 1,
           }}
-        />
-      ) : (
-        <div
-          className="absolute inset-0"
-          style={{ background: colors.overlay }}
-          onClick={() => finish(true)}
-        />
+        >
+          {!reduce && (
+            <motion.div
+              className="absolute inset-[-3px] rounded-2xl pointer-events-none"
+              style={{ border: `1px solid ${colors.ring}` }}
+              animate={{ opacity: [0.35, 0.85, 0.35] }}
+              transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          )}
+        </motion.div>
       )}
 
       {spotlight && (
@@ -390,189 +591,219 @@ export function GuidedTour({
         />
       )}
 
-      {/* Cursor / mão */}
-      <AnimatePresence>
-        {handPos && !reduce && (
+      {/* Card */}
+      <motion.div
+        ref={balloonRef}
+        className="absolute z-[4] flex flex-col shadow-2xl"
+        initial={
+          reduce
+            ? { opacity: 0 }
+            : { opacity: 0, scale: 0.96, top: cardPos.top, left: cardPos.left }
+        }
+        animate={{
+          opacity: entered ? 1 : 0,
+          scale: reduce ? 1 : entered ? 1 : 0.96,
+          top: cardPos.top,
+          left: cardPos.left,
+        }}
+        transition={
+          reduce
+            ? { duration: 0.18 }
+            : {
+                opacity: { duration: 0.18 },
+                scale: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+                top: transitionSpot,
+                left: transitionSpot,
+              }
+        }
+        style={{
+          background: colors.panel,
+          border: `1px solid ${colors.border}`,
+          borderRadius: 16,
+          boxShadow: isLight
+            ? '0 18px 50px rgba(0,0,0,0.14)'
+            : '0 22px 64px rgba(0,0,0,0.65)',
+          padding: 24,
+          width: cardSize.w,
+          maxWidth: 'calc(100vw - 32px)',
+          minWidth: Math.min(CARD_MIN_W, cardSize.w),
+          maxHeight: 'calc(100vh - 32px)',
+          overflow: 'auto',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Seta única apontando ao alvo */}
+        {spotlight && ArrowIcon && arrowStyle && (
           <motion.div
-            key={`hand-${step.id}`}
+            key={`arrow-${placement}-${step.id}`}
             aria-hidden
-            className="pointer-events-none absolute z-[3]"
-            initial={{ opacity: 0, scale: 0.8, y: -6 }}
-            animate={{
-              opacity: 1,
-              scale: [1, 0.92, 1],
-              y: [0, 4, 0],
-            }}
-            exit={{ opacity: 0 }}
-            transition={{
-              duration: 1.1,
-              repeat: Infinity,
-              ease: 'easeInOut',
-            }}
-            style={{ top: handPos.top, left: handPos.left }}
+            className="absolute pointer-events-none z-[5]"
+            style={arrowStyle}
+            initial={false}
+            animate={
+              reduce
+                ? { x: 0, y: 0, opacity: 1 }
+                : {
+                    x: [0, arrowNudge.x, 0],
+                    y: [0, arrowNudge.y, 0],
+                    opacity: 1,
+                  }
+            }
+            transition={
+              reduce
+                ? { duration: 0 }
+                : { duration: 1.2, repeat: Infinity, ease: 'easeInOut' }
+            }
           >
-            <HandCursor />
+            <ArrowIcon size={24} strokeWidth={2.4} color={colors.arrow} />
           </motion.div>
         )}
-      </AnimatePresence>
 
-      {/* Demo digitação flutuante */}
-      <AnimatePresence>
-        {step.demo === 'type-ia' && typedDemo && spotlight && !reduce && (
+        <div className="flex justify-end mb-3">
+          <span
+            className="tabular-nums"
+            style={{ color: colors.muted, fontSize: 13, lineHeight: 1.2 }}
+          >
+            {stepIndex + 1} de {total}
+          </span>
+        </div>
+
+        <AnimatePresence mode="wait">
           <motion.div
-            key="type-demo"
-            aria-hidden
-            className="pointer-events-none absolute z-[3] px-3 py-2 rounded-xl text-xs font-medium max-w-[240px]"
-            initial={{ opacity: 0, y: 6 }}
+            key={step.id}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            style={{
-              top: spotlight.top + 8,
-              left: spotlight.left + 12,
-              background: colors.panel,
-              border: `1px solid ${colors.border}`,
-              color: colors.title,
-              boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
-            }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: reduce ? 0.1 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="flex flex-col min-h-0"
           >
-            {typedDemo}
-            <span className="opacity-50">|</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            <div className="mb-4">
+              <StepDemo kind={demoKind} isLight={isLight} />
+            </div>
 
-      {/* Balão */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={step.id}
-          ref={balloonRef}
-          className={
-            mobile
-              ? 'fixed inset-x-0 bottom-0 z-[4] rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl'
-              : 'absolute z-[4] w-[min(340px,calc(100vw-2rem))] rounded-2xl p-5 shadow-2xl'
-          }
-          {...balloonMotion}
-          style={{
-            ...(mobile ? {} : balloonDesktopStyle),
-            background: colors.panel,
-            border: mobile
-              ? `1px solid ${colors.border}`
-              : `1px solid ${colors.border}`,
-            boxShadow: isLight
-              ? '0 16px 48px rgba(0,0,0,0.12)'
-              : '0 20px 60px rgba(0,0,0,0.65)',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {mobile && (
-            <div
-              className="mx-auto mb-3 h-1 w-10 rounded-full"
-              style={{ background: isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.15)' }}
-            />
-          )}
-
-          <div className="flex items-start justify-between gap-3 mb-2">
             <h2
               id={titleId}
-              className="text-base font-black leading-snug"
-              style={{ color: colors.title }}
+              className="mb-2"
+              style={{
+                color: colors.title,
+                fontSize: 18,
+                fontWeight: 600,
+                lineHeight: 1.35,
+              }}
             >
               {step.title}
             </h2>
-            <span
-              className="text-[11px] font-bold tabular-nums shrink-0"
-              style={{ color: '#D4AF37' }}
+
+            <p
+              className="mb-5"
+              style={{
+                color: colors.body,
+                fontSize: 15,
+                lineHeight: 1.6,
+              }}
             >
-              {stepIndex + 1} de {total}
-            </span>
-          </div>
+              {step.description}
+            </p>
 
-          <p className="text-sm leading-relaxed mb-5" style={{ color: colors.body }}>
-            {step.description}
-          </p>
+            <div className="flex items-center flex-wrap" style={{ gap: 12 }}>
+              <button
+                type="button"
+                onClick={() => finish(true)}
+                style={{
+                  ...btnBase,
+                  border: 'none',
+                  background: colors.ghostBg,
+                  color: colors.muted,
+                }}
+                className="transition-opacity hover:opacity-70"
+              >
+                Pular
+              </button>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => finish(true)}
-              className="text-xs font-medium px-3 py-2 rounded-xl transition-opacity hover:opacity-80"
-              style={{ color: colors.muted }}
-            >
-              Pular
-            </button>
-
-            <div className="flex items-center gap-2 ml-auto">
               {stepIndex > 0 && (
                 <button
                   type="button"
                   onClick={goBack}
-                  className="text-xs font-semibold px-3.5 py-2 rounded-xl"
                   style={{
+                    ...btnBase,
                     border: `1px solid ${colors.ghostBorder}`,
+                    background: colors.outlineBg,
                     color: colors.ghostText,
-                    background: 'transparent',
                   }}
                 >
                   Voltar
                 </button>
               )}
 
-              {isLast && step.ctaPrimary ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      finish(false)
-                      router.push(step.ctaPrimary!.href)
-                    }}
-                    className="btn-gold text-xs font-bold px-4 py-2 rounded-xl"
-                  >
-                    {step.ctaPrimary.label}
-                  </button>
-                  {step.ctaSecondary && (
+              <div className="flex items-center ml-auto" style={{ gap: 12 }}>
+                {isLast && step.ctaPrimary ? (
+                  <>
+                    {step.ctaSecondary && (
+                      <button
+                        type="button"
+                        onClick={() => finish(false)}
+                        style={{
+                          ...btnBase,
+                          border: `1px solid ${colors.ghostBorder}`,
+                          background: colors.outlineBg,
+                          color: colors.ghostText,
+                        }}
+                      >
+                        {step.ctaSecondary.label}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => finish(false)}
-                      className="text-xs font-semibold px-3.5 py-2 rounded-xl"
-                      style={{
-                        border: `1px solid ${colors.ghostBorder}`,
-                        color: colors.ghostText,
-                        background: 'transparent',
+                      onClick={() => {
+                        finish(false)
+                        router.push(step.ctaPrimary!.href)
                       }}
+                      className="btn-gold"
+                      style={btnBase}
                     >
-                      {step.ctaSecondary.label}
+                      {step.ctaPrimary.label}
                     </button>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={goNext}
-                  className="btn-gold text-xs font-bold px-4 py-2 rounded-xl"
-                >
-                  {isLast ? 'Concluir' : 'Próximo'}
-                </button>
-              )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={goNext}
+                    className="btn-gold"
+                    style={btnBase}
+                  >
+                    {isLast ? 'Começar' : 'Próximo'}
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </motion.div>
-      </AnimatePresence>
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Barrinha de progresso no rodapé */}
+        <div
+          className="mt-5 rounded-full overflow-hidden shrink-0"
+          style={{ height: 3, background: colors.progressTrack }}
+        >
+          <motion.div
+            className="h-full rounded-full"
+            style={{ background: colors.progressFill }}
+            initial={false}
+            animate={{ width: `${progress}%` }}
+            transition={
+              reduce
+                ? { duration: 0.15 }
+                : { type: 'spring', stiffness: 260, damping: 28 }
+            }
+          />
+        </div>
+      </motion.div>
     </div>,
     document.body,
   )
 }
 
-function HandCursor() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0 0V4.5a1.5 1.5 0 0 1 3 0V11m0 0V6.5a1.5 1.5 0 0 1 3 0V14c0 3.5-2 6-5.5 6S7 17.5 7 14V9.5a1.5 1.5 0 0 1 3 0V11"
-        stroke="#D4AF37"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="rgba(212,175,55,0.15)"
-      />
-    </svg>
-  )
+function wait(ms: number) {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms)
+  })
 }

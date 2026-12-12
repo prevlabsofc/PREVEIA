@@ -55,11 +55,13 @@ CLÁUSULA 2ª — DOS HONORÁRIOS ADVOCATÍCIOS
 
 {{clausula_honorarios}}
 
-Parágrafo único. Os honorários de sucumbência, quando deferidos judicialmente, pertencem exclusivamente ao(à) Advogado(a) e são pagos pela parte vencida, nos termos do art. 23 do Estatuto da Advocacia (Lei nº 8.906/94). Tais verbas NÃO integram a base de cálculo dos honorários contratuais cobrados do(a) Cliente neste instrumento.
+CLÁUSULA 2ª-A — DA BASE LEGAL DOS HONORÁRIOS
+
+{{clausula_base_legal_oab}}
 
 CLÁUSULA 3ª — DO PRAZO
 
-O prazo estimado de tramitação/acompanhamento é de {{prazo}} meses, sem prejuízo da continuidade dos serviços enquanto pendente a causa, salvo rescisão.
+{{clausula_prazo}}
 
 CLÁUSULA 4ª — DAS OBRIGAÇÕES DO(A) ADVOGADO(A)
 

@@ -28,9 +28,12 @@ export async function GET(req: Request) {
   if (error && rpcAusente(error) && acesso.legado) {
     const legado = await sessao.supabase
       .from("clients")
-      .select("*")
+      .select(
+        "id, lawyer_id, name, cpf, phone, whatsapp, email, profession, zone, cep, address, city, state, status, created_at, office_id, import_id"
+      )
       .eq("lawyer_id", sessao.user.id)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(500);
     if (legado.error) return Response.json({ error: "erro_consulta" }, { status: 500 });
     linhas = (legado.data as Record<string, unknown>[]) ?? [];
   } else if (error) {

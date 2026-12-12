@@ -37,6 +37,7 @@ import Image from 'next/image'
 import * as XLSX from 'xlsx'
 import { GlassCard } from '@/components/GlassCard'
 import { ScrollFade } from '@/components/ScrollFade'
+import { AdminOabTabelas } from '@/components/admin/AdminOabTabelas'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
 import {
@@ -388,6 +389,7 @@ export default function AdminPanel() {
       items: [
         { id: 'ia_custo', label: 'Custo IA', icon: Cpu },
         { id: 'api', label: 'API Claude', icon: Cpu },
+        { id: 'oab_tabelas', label: 'Tabelas OAB', icon: FileText },
         { id: 'sistema', label: 'Sistema', icon: Settings },
         { id: 'configuracao', label: 'Configuração', icon: Settings },
         { id: 'logs', label: 'Logs', icon: FileText },
@@ -1582,6 +1584,10 @@ export default function AdminPanel() {
         )}
 
         {/* SISTEMA */}
+        {tab === 'oab_tabelas' && (
+          <AdminOabTabelas isLight={isLight} />
+        )}
+
         {tab === 'sistema' && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
             <div className="grid grid-cols-2 gap-4">

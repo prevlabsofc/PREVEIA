@@ -312,7 +312,7 @@ export async function salvarPreferencias(
   return { ok: true }
 }
 
-export const NOTIF_PAGE_SIZE = 20
+export const NOTIF_PAGE_SIZE = 30
 export const NOTIF_MAX_AGE_DAYS = 30
 
 export function corte30DiasIso(agora = new Date()): string {

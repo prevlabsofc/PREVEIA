@@ -24,11 +24,12 @@ export type ClienteComEscritorio = ClienteNormalizado & {
   is_personal: boolean
 }
 
+const CLIENTS_LIST_LIMIT = 500
+
 const SELECT_ATTEMPTS = [
   `${CLIENTS_SELECT_SAFE}, office_id`,
   `${CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, '')}, office_id`,
   'id, lawyer_id, name, cpf, phone, whatsapp, email, profession, zone, cep, address, city, state, status, created_at, office_id, import_id',
-  '*',
 ] as const
 
 async function selectClients(
@@ -36,7 +37,11 @@ async function selectClients(
   apply: (q: any) => any,
 ): Promise<Record<string, unknown>[]> {
   for (const cols of SELECT_ATTEMPTS) {
-    let q = supabase.from('clients').select(cols as string).order('created_at', { ascending: false })
+    let q = supabase
+      .from('clients')
+      .select(cols as string)
+      .order('created_at', { ascending: false })
+      .limit(CLIENTS_LIST_LIMIT)
     q = apply(q)
     const { data, error } = await q
     if (!error) return (data as Record<string, unknown>[]) || []

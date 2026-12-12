@@ -205,13 +205,13 @@ export default function ClientesPage() {
       if (ids.length > 0) {
         const { data: docs } = await supabase
           .from('documents')
-          .select('id, client_id, agent_type, type')
+          .select('id, client_id, agent_type')
           .in('client_id', ids)
         for (const d of docs || []) {
           const cid = d.client_id as string
           if (!counts[cid]) counts[cid] = { documentos: 0, peticoes: 0 }
           counts[cid].documentos += 1
-          const t = String(d.agent_type || d.type || '').toLowerCase()
+          const t = String(d.agent_type || '').toLowerCase()
           const isContrato =
             t.includes('contrato') ||
             t.includes('honorario') ||

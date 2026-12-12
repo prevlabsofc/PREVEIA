@@ -89,6 +89,10 @@ export async function fetchConsumoComLimite(
   if (indisponivel) {
     const n = (tentativasPorChave.get(chave) || 0) + 1
     tentativasPorChave.set(chave, n)
+    // Backoff simples antes da 2ª tentativa (evita rajada em 4xx/5xx)
+    if (n < MAX_TENTATIVAS) {
+      await new Promise((r) => setTimeout(r, 400 * n))
+    }
     return result
   }
 

@@ -167,7 +167,14 @@ export default function DocumentosPage() {
         clientList = []
       }
 
-      let docsQuery = supabase.from('documents').select('*').order('created_at', { ascending: false })
+      const DOCS_LIST_COLS =
+        'id, title, type, agent_type, client_id, client_name, created_at, form_data, processo_id, numero_processo, protocolo, file_url, extracao_json, office_id, lawyer_id'
+
+      let docsQuery = supabase
+        .from('documents')
+        .select(DOCS_LIST_COLS)
+        .order('created_at', { ascending: false })
+        .limit(200)
       if (scope.officeIds.length === 1) docsQuery = docsQuery.eq('office_id', scope.officeIds[0])
       else if (scope.officeIds.length > 1) docsQuery = docsQuery.in('office_id', scope.officeIds)
       else docsQuery = docsQuery.in('lawyer_id', memberIds.length ? memberIds : [user.id])
@@ -176,7 +183,10 @@ export default function DocumentosPage() {
       const [{ data, error: docsError }, { data: procs }, { data: lawyer }] = await Promise.all([
         docsQuery,
         (() => {
-          let pq = supabase.from('processos').select('id, numero, tribunal, cliente_id, office_id')
+          let pq = supabase
+            .from('processos')
+            .select('id, numero, tribunal, cliente_id, office_id')
+            .limit(200)
           if (scope.officeIds.length === 1) pq = pq.eq('office_id', scope.officeIds[0])
           else if (scope.officeIds.length > 1) pq = pq.in('office_id', scope.officeIds)
           else pq = pq.in('lawyer_id', memberIds.length ? memberIds : [user.id])
@@ -191,17 +201,19 @@ export default function DocumentosPage() {
         console.error('[documentos] order by created_at:', docsError.message)
         const { data: fallback } = await supabase
           .from('documents')
-          .select('*')
+          .select(DOCS_LIST_COLS)
           .in('lawyer_id', memberIds.length ? memberIds : [user.id])
+          .limit(200)
         docsData = (fallback as Doc[]) || []
       }
 
       if (scope.includePersonal && scope.officeIds.length > 0) {
         const { data: pessoais } = await supabase
           .from('documents')
-          .select('*')
+          .select(DOCS_LIST_COLS)
           .is('office_id', null)
           .eq('lawyer_id', user.id)
+          .limit(100)
         const ids = new Set(docsData.map((d) => d.id))
         for (const d of (pessoais as Doc[]) || []) {
           if (!ids.has(d.id)) docsData.push(d)

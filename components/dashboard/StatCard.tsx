@@ -19,6 +19,8 @@ export interface StatCardProps {
   tooltip?: string
   index?: number
   isLight?: boolean
+  /** Cor do ícone (padrão: dourado suave Marple). */
+  iconColor?: string
 }
 
 export function StatCard({
@@ -32,6 +34,7 @@ export function StatCard({
   tooltip,
   index = 0,
   isLight = true,
+  iconColor = '#D4AF37',
 }: StatCardProps) {
   const numeric = typeof value === 'number' ? value : null
   const counted = useCountUp(numeric ?? 0)
@@ -42,8 +45,7 @@ export function StatCard({
   const numberColor = isLight ? '#18213A' : '#F5F0E6'
   const labelColor = isLight ? '#6B6457' : '#9CA3AF'
   const mutedDetail = isLight ? '#6B6457' : '#9CA3AF'
-  const iconTone = isLight ? '#8A8478' : '#A1A1AA'
-  const iconBg = isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)'
+  const iconBg = isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.14)'
   const shadow = isLight
     ? '0 1px 2px rgba(24, 33, 58, 0.04)'
     : '0 1px 3px rgba(0, 0, 0, 0.22)'
@@ -70,10 +72,12 @@ export function StatCard({
           className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
           style={{
             background: iconBg,
-            border: isLight ? '1px solid rgba(0,0,0,0.06)' : '1px solid rgba(255,255,255,0.06)',
+            border: isLight
+              ? '1px solid rgba(212,175,55,0.22)'
+              : '1px solid rgba(212,175,55,0.2)',
           }}
         >
-          <Icon size={15} color={iconTone} strokeWidth={1.75} />
+          <Icon size={15} color={iconColor} strokeWidth={1.75} />
         </div>
       </div>
       <div

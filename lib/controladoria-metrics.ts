@@ -96,15 +96,21 @@ export function responsavelCliente(c: ClienteFunil): string | null {
   return c.assigned_lawyer_id || c.lawyer_id || null;
 }
 
+/** Permanência: dias no gráfico/lista; abaixo de 1 dia, horas. */
 export function formatarHoras(horas: number | null): string {
   if (horas === null || Number.isNaN(horas)) return "—";
   if (horas < 24) {
     const h = Math.round(horas);
-    return h <= 1 ? "≈1 h" : `${h} h`;
+    if (h <= 0) return "0 h";
+    return h === 1 ? "1 h" : `${h} h`;
   }
-  const dias = horas / 24;
-  if (dias < 10) return `${dias.toFixed(1).replace(".", ",")} d`;
-  return `${Math.round(dias)} d`;
+  return `${Math.round(horas / 24)} d`;
+}
+
+/** Valor numérico em dias para eixos de gráfico (0 se vazio). */
+export function horasParaDias(horas: number | null | undefined): number {
+  if (horas == null || Number.isNaN(horas) || horas <= 0) return 0;
+  return Math.round((horas / 24) * 10) / 10;
 }
 
 export function formatarPct(valor: number | null): string {

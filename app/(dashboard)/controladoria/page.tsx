@@ -2,17 +2,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ControladoriaDashboard } from "@/components/controladoria/ControladoriaDashboard";
 import { podeAcessarControladoria } from "@/lib/permissions/controladoria";
+import { getAuthUser } from "@/lib/auth/get-auth-user";
 import { createServerComponentClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function ControladoriaPage() {
-  const supabase = await createServerComponentClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
 
   if (!user) redirect("/login");
+
+  const supabase = await createServerComponentClient();
 
   // lawyers.cargo não existe em produção — usa office_role / role.
   const { data: lawyer } = await supabase

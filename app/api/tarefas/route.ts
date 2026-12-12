@@ -97,7 +97,14 @@ export async function GET(req: Request) {
     podeVerTodas = true
   }
 
-  let query = sessao.supabase.from('tasks').select('*').order('created_at', { ascending: false })
+  const TASKS_LIST_COLS =
+    'id, office_id, titulo, descricao, criado_por, responsavel_id, status, prioridade, prazo, cliente_id, tipo_peticao, document_id, checklist, tipo_tarefa, categoria, beneficio, created_at, concluida_em, iniciada_em, ocultar_criador, visibilidade'
+
+  let query = sessao.supabase
+    .from('tasks')
+    .select(TASKS_LIST_COLS)
+    .order('created_at', { ascending: false })
+    .limit(200)
 
   if (multiIds) {
     query = query.in('office_id', multiIds)

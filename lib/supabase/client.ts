@@ -1,16 +1,14 @@
 "use client";
 
-import { createBrowserClient } from "@supabase/auth-helpers-nextjs";
+import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * Singleton browser-side Supabase client.
  *
- * The legacy `createClientComponentClient` name from earlier versions of
- * `@supabase/auth-helpers-nextjs` was removed when the package was
- * consolidated into `@supabase/ssr`. We keep the familiar name here so
- * Client Components can import the same way, and reuse a single instance
- * across hot module reloads / re-renders to preserve auth state.
+ * Um único client por aba evita múltiplas conexões Auth/Realtime
+ * (crítico em compute Nano). Todos os Client Components devem usar
+ * este helper em vez de `createBrowserClient` direto.
  */
 let cached: SupabaseClient | null = null;
 
@@ -28,4 +26,9 @@ export function createClientComponentClient(): SupabaseClient {
 
   cached = createBrowserClient(url, anonKey);
   return cached;
+}
+
+/** Alias explícito do singleton (mesmo retorno). */
+export function getBrowserSupabase(): SupabaseClient {
+  return createClientComponentClient();
 }

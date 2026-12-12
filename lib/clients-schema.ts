@@ -5,14 +5,14 @@
  * id, lawyer_id, name, cpf, rg, birth_date, data_nascimento, estado_civil,
  * cpf_crianca, phone, whatsapp, email, profession, zone, cep, address, rua,
  * numero, bairro, city, state, notes, observacoes_relevantes, sexo, status,
- * tipo_beneficio, etapa_funil, arquivado, created_at, ultimo_contato,
- * lembrete_enviado_em
+ * tipo_beneficio, status, created_at, ultimo_contato, lembrete_enviado_em
  *
- * Aliases de UI (não são colunas): nome, telefone, stage, last_contact_at…
+ * Aliases de UI (não são colunas): nome, telefone, stage, etapa_funil, last_contact_at…
+ * `etapa_funil` / `arquivado` / `stage` — não selecionar até confirmados em schema-producao.
  */
 
 export const CLIENTS_COLUMNS =
-  'id, lawyer_id, name, cpf, rg, birth_date, data_nascimento, estado_civil, cpf_crianca, phone, whatsapp, email, profession, zone, cep, address, rua, numero, bairro, city, state, notes, observacoes_relevantes, sexo, status, tipo_beneficio, etapa_funil, arquivado, created_at, ultimo_contato, lembrete_enviado_em' as const
+  'id, lawyer_id, name, cpf, rg, birth_date, data_nascimento, estado_civil, cpf_crianca, phone, whatsapp, email, profession, zone, cep, address, rua, numero, bairro, city, state, notes, observacoes_relevantes, sexo, status, tipo_beneficio, created_at, ultimo_contato, lembrete_enviado_em' as const
 
 export const CLIENTS_SELECT_SAFE = CLIENTS_COLUMNS
 
@@ -34,11 +34,12 @@ export type ClienteNormalizado = Record<string, unknown> & {
   phone: string
   telefone: string
   email: string
-  /** Alias de UI — funil não existe no banco; sempre default. */
+  /** Alias de UI do funil (sem coluna persistida confirmada). */
   stage: string
   etapa_funil: string
   /** Espelha o banco: 'active' | 'archived'. */
   status: 'active' | 'archived'
+  /** Derivado de `status` — não é coluna. */
   arquivado: boolean
   address: string
   rua: string
@@ -104,7 +105,7 @@ export function normalizeCliente(row: Record<string, unknown> | null | undefined
   // Sem campos estruturados: usa address legado como rua
   const rua = ruaDb || (!numero && !bairro ? address : '')
   const etapa =
-    String(r.etapa_funil ?? r.stage ?? '').trim() || 'atendimento_triagem'
+    String(r.stage ?? r.etapa_funil ?? '').trim() || 'atendimento_triagem'
   const tipoBeneficio = String(r.tipo_beneficio ?? r.benefit_type ?? '').trim() || null
 
   return {
@@ -156,10 +157,12 @@ export async function fetchClientsByLawyer(
     const attempts = [
       CLIENTS_SELECT_SAFE,
       CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, ''),
+      CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, '').replace(
+        /, tipo_beneficio/,
+        '',
+      ),
       CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, '')
-        .replace(/, tipo_beneficio, etapa_funil, arquivado/, ''),
-      CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, '')
-        .replace(/, tipo_beneficio, etapa_funil, arquivado/, '')
+        .replace(/, tipo_beneficio/, '')
         .replace(/, sexo/, ''),
       '*',
     ] as const

@@ -19,7 +19,7 @@ function tipoHonorarioDeAgent(
   const expl = ler(fd, 'tipoHonorario', 'tipo_honorario', 'honorario_tipo')
   if (expl) return expl
   if (agentType?.includes('fixo')) return 'fixo'
-  if (agentType?.includes('misto')) return 'misto'
+  if (agentType?.includes('misto') || agentType?.includes('mesclado')) return 'mesclado'
   return 'percentual'
 }
 

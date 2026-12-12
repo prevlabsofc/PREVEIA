@@ -36,18 +36,23 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
   const { selectedOfficeId } = useOfficeScope()
   const paradoRef = useRef(false)
 
+  const officeIdEfetivo =
+    selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
+      ? selectedOfficeId
+      : null
+
   const carregar = useCallback(async () => {
     if (paradoRef.current || consumoDeveParar(CONSUMO_KEY)) {
       paradoRef.current = true
       return
     }
     try {
-      const officeHeader =
-        selectedOfficeId && !isAllOfficesSelection(selectedOfficeId)
-          ? { 'x-office-id': selectedOfficeId }
-          : undefined
+      const officeHeader = officeIdEfetivo
+        ? { 'x-office-id': officeIdEfetivo }
+        : undefined
       const result = await fetchConsumoComLimite(CONSUMO_KEY, {
         headers: officeHeader,
+        officeId: officeIdEfetivo,
       })
       if (!result) {
         paradoRef.current = true
@@ -78,15 +83,13 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
       setConsumoIndisponivel(true)
       if (consumoDeveParar(CONSUMO_KEY)) paradoRef.current = true
     }
-  }, [selectedOfficeId])
+  }, [officeIdEfetivo])
 
+  // 1x ao montar / troca de escritório + após petição/mensagem (evento). Sem polling.
   useEffect(() => {
     resetConsumoTentativas(CONSUMO_KEY)
     paradoRef.current = false
     void carregar()
-    const t = window.setInterval(() => {
-      if (!paradoRef.current) void carregar()
-    }, 60_000)
     function onRefresh() {
       resetConsumoTentativas(CONSUMO_KEY)
       paradoRef.current = false
@@ -106,12 +109,11 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
     window.addEventListener('marple:consumo-refresh', onRefresh)
     window.addEventListener('marple:limite-cota', onLimite)
     return () => {
-      window.clearInterval(t)
       window.removeEventListener('marple:consumo-refresh', onRefresh)
       window.removeEventListener('marple:limite-cota', onLimite)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- modal estável via event bus
-  }, [carregar, selectedOfficeId])
+  }, [carregar])
 
   useEffect(() => {
     if (!consumo) return
@@ -154,6 +156,38 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
     ((pet != null && pet.limite > 0 && pet.usado / pet.limite >= 0.8) ||
       (msg != null && msg.limite > 0 && msg.usado / msg.limite >= 0.8))
 
+  const borderNeutral = isLight ? '#EDEDED' : 'rgba(255,255,255,0.10)'
+  const borderAlert = isUrgent
+    ? isLight
+      ? 'rgba(239,68,68,0.45)'
+      : 'rgba(239,68,68,0.4)'
+    : near
+      ? isLight
+        ? 'rgba(245,158,11,0.5)'
+        : 'rgba(245,158,11,0.4)'
+      : borderNeutral
+  const bg = isUrgent
+    ? isLight
+      ? '#FEE2E2'
+      : 'rgba(239,68,68,0.08)'
+    : near
+      ? isLight
+        ? '#FFF8E8'
+        : 'rgba(245,158,11,0.06)'
+      : isLight
+        ? 'rgba(0,0,0,0.02)'
+        : 'rgba(255,255,255,0.03)'
+  const muted = isLight ? '#8A8A8A' : '#888'
+  const body = isLight ? '#3F3F3F' : '#CFCFCF'
+  const track = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)'
+  const barColor = isUrgent
+    ? 'linear-gradient(90deg, #EF4444, #F87171)'
+    : near
+      ? 'linear-gradient(90deg, #F59E0B, #FBBF24)'
+      : 'linear-gradient(90deg, #D4AF37, #F0D060)'
+  const pct =
+    pet && pet.limite > 0 ? Math.min((pet.usado / pet.limite) * 100, 100) : 0
+
   if (collapsed) {
     return (
       <>
@@ -161,15 +195,20 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
           href="/assinatura"
           title={ilimitado ? 'Uso ilimitado' : 'Consumo'}
           data-tour="consumo"
-          className="mx-auto mb-3 w-9 h-9 rounded-xl flex items-center justify-center"
+          className="mx-auto mb-2 w-8 h-8 rounded-xl flex items-center justify-center"
           style={{
             background: isUrgent
-              ? 'rgba(239,68,68,0.2)'
-              : 'rgba(212,175,55,0.15)',
-            color: isUrgent ? '#F87171' : '#D4AF37',
+              ? 'rgba(239,68,68,0.18)'
+              : near
+                ? 'rgba(245,158,11,0.14)'
+                : isLight
+                  ? 'rgba(0,0,0,0.04)'
+                  : 'rgba(255,255,255,0.05)',
+            border: `1px solid ${borderAlert}`,
+            color: isUrgent ? '#F87171' : near ? '#F59E0B' : '#D4AF37',
           }}
         >
-          <Zap size={15} />
+          <Zap size={14} />
         </Link>
         <LimiteCotaModal
           open={modal.open}
@@ -187,60 +226,59 @@ export function ConsumoSidebar({ collapsed, isLight }: Props) {
       <Link
         href="/assinatura"
         data-tour="consumo"
-        className="mx-3 mb-3 p-3 rounded-2xl block transition-opacity hover:opacity-95"
+        className="mx-3 mb-2 block transition-opacity hover:opacity-95"
         style={{
-          background: isLight
-            ? isUrgent
-              ? '#FEE2E2'
-              : near
-                ? '#FFF4D6'
-                : '#FFF4D6'
-            : isUrgent
-              ? 'rgba(239,68,68,0.08)'
-              : 'rgba(212,175,55,0.06)',
-          border: `1px solid ${isUrgent ? 'rgba(239,68,68,0.35)' : 'rgba(212,175,55,0.15)'}`,
+          padding: '10px 12px',
+          borderRadius: 12,
+          maxHeight: 64,
+          background: bg,
+          border: `1px solid ${borderAlert}`,
         }}
       >
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="text-[10px] font-bold" style={{ color: '#D4AF37' }}>
+        <div className="flex items-center justify-between mb-1">
+          <span
+            className="font-semibold tracking-[0.08em] uppercase"
+            style={{ color: muted, fontSize: 11, lineHeight: 1 }}
+          >
             Consumo
           </span>
           {near && !isUrgent && (
-            <span className="text-[8px] font-semibold" style={{ color: '#F59E0B' }}>
+            <span className="text-[9px] font-semibold" style={{ color: '#F59E0B' }}>
               80%+
+            </span>
+          )}
+          {isUrgent && (
+            <span className="text-[9px] font-semibold" style={{ color: '#EF4444' }}>
+              Limite
             </span>
           )}
         </div>
 
         {consumoIndisponivel && !consumo ? (
-          <div className="text-[10px] leading-relaxed" style={{ color: '#999' }}>
+          <div className="text-[12px] leading-tight truncate" style={{ color: muted }}>
             {consumoMotivo}
           </div>
         ) : ilimitado ? (
-          <div className="text-[11px] font-medium" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
+          <div className="text-[12px] font-medium leading-tight" style={{ color: body }}>
             Uso ilimitado
           </div>
         ) : (
           <>
             <div
-              className="w-full h-1.5 rounded-full mb-1.5"
-              style={{ background: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)' }}
+              className="w-full rounded-full mb-1"
+              style={{ height: 4, background: track }}
             >
               <div
                 className="h-full rounded-full"
-                style={{
-                  width: `${pet && pet.limite ? Math.min((pet.usado / pet.limite) * 100, 100) : 0}%`,
-                  background: isUrgent
-                    ? 'linear-gradient(90deg, #EF4444, #F87171)'
-                    : 'linear-gradient(90deg, #D4AF37, #F0D060)',
-                }}
+                style={{ width: `${pct}%`, background: barColor }}
               />
             </div>
-            <div className="text-[11px] font-medium" style={{ color: isLight ? '#3F3F3F' : '#ddd' }}>
-              {pet?.usado ?? '—'}/{pet?.limite ?? '—'} petições
-            </div>
-            <div className="text-[10px] mt-0.5" style={{ color: '#999' }}>
-              {msg?.usado ?? '—'}/{msg?.limite ?? '—'} mensagens
+            <div
+              className="leading-tight truncate"
+              style={{ color: body, fontSize: 12 }}
+            >
+              {pet?.usado ?? '—'}/{pet?.limite ?? '—'} petições · {msg?.usado ?? '—'}/
+              {msg?.limite ?? '—'} msgs
             </div>
           </>
         )}

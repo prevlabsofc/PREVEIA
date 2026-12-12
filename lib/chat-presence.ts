@@ -1,52 +1,84 @@
 /**
- * Heartbeat da conversa aberta — o trigger de chat consulta
- * chat_active_views para não criar notificação se a tela está aberta.
+ * Presença na conversa aberta (Realtime Presence + 1 upsert/delete em chat_active_views).
+ * O trigger de notificações consulta chat_active_views — sem heartbeat em intervalo.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
 import { chatResult } from '@/lib/chat-rls'
 
-const HEARTBEAT_MS = 15_000
+async function gravarViewAtiva(
+  db: SupabaseClient,
+  userId: string,
+  conversationId: string,
+) {
+  chatResult(
+    await db.from('chat_active_views').upsert(
+      {
+        user_id: userId,
+        conversation_id: conversationId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,conversation_id' },
+    ),
+    'chat_active_views',
+    'upsert',
+  )
+}
+
+async function removerViewAtiva(
+  db: SupabaseClient,
+  userId: string,
+  conversationId: string,
+) {
+  chatResult(
+    await db
+      .from('chat_active_views')
+      .delete()
+      .eq('user_id', userId)
+      .eq('conversation_id', conversationId),
+    'chat_active_views',
+    'delete',
+  )
+}
 
 export function iniciarPresencaConversa(
   db: SupabaseClient,
   userId: string,
-  conversationId: string
+  conversationId: string,
 ): () => void {
   let cancelled = false
+  let channel: RealtimeChannel | null = null
 
-  async function beat() {
-    if (cancelled) return
-    chatResult(
-      await db.from('chat_active_views').upsert(
-        {
-          user_id: userId,
-          conversation_id: conversationId,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id,conversation_id' }
-      ),
-      'chat_active_views',
-      'upsert'
-    )
-  }
+  void gravarViewAtiva(db, userId, conversationId)
 
-  void beat()
-  const timer = setInterval(() => void beat(), HEARTBEAT_MS)
+  const channelName = `chat_presence_${conversationId}`
+  channel = db.channel(channelName, {
+    config: { presence: { key: userId } },
+  })
+
+  channel.subscribe(async (status) => {
+    if (cancelled || status !== 'SUBSCRIBED' || !channel) return
+    try {
+      await channel.track({
+        user_id: userId,
+        conversation_id: conversationId,
+        online_at: new Date().toISOString(),
+      })
+    } catch {
+      // best-effort
+    }
+  })
 
   return () => {
     cancelled = true
-    clearInterval(timer)
     void (async () => {
-      chatResult(
-        await db
-          .from('chat_active_views')
-          .delete()
-          .eq('user_id', userId)
-          .eq('conversation_id', conversationId),
-        'chat_active_views',
-        'delete'
-      )
+      try {
+        await channel?.untrack()
+      } catch {
+        // ignore
+      }
+      if (channel) void db.removeChannel(channel)
+      await removerViewAtiva(db, userId, conversationId)
     })()
   }
 }
@@ -57,7 +89,7 @@ export const CHAT_ACTIVE_EVENT = 'marple:chat-active'
 export function publicarConversaAtiva(conversationId: string | null) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(
-    new CustomEvent(CHAT_ACTIVE_EVENT, { detail: { conversationId } })
+    new CustomEvent(CHAT_ACTIVE_EVENT, { detail: { conversationId } }),
   )
 }
 

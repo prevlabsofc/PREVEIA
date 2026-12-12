@@ -142,7 +142,7 @@ export default function Dashboard() {
       const { data: l, error: lawyerErr } = await supabase
         .from('lawyers')
         .select(
-          'id, name, email, plan, docs_limit, docs_trial_used, office_id, office_name, sexo, genero, tratamento, trial_expires_at',
+          'id, name, email, plan, docs_limit, docs_trial_used, office_id, office_name, trial_expires_at',
         )
         .eq('id', userId)
         .maybeSingle()
@@ -189,7 +189,7 @@ export default function Dashboard() {
       }
 
       const DOC_COLS =
-        'id, title, type, agent_type, client_name, lawyer_id, office_id, created_at, qualidade_pendente'
+        'id, title, agent_type, client_name, lawyer_id, office_id, created_at, qualidade_pendente'
       let docsQuery = supabase
         .from('documents')
         .select(DOC_COLS)
@@ -385,14 +385,6 @@ export default function Dashboard() {
     email: typeof lawyer?.email === 'string' ? lawyer.email : null,
     office_name:
       typeof lawyer?.office_name === 'string' ? lawyer.office_name : null,
-    sexo:
-      typeof lawyer?.sexo === 'string'
-        ? lawyer.sexo
-        : typeof lawyer?.genero === 'string'
-          ? lawyer.genero
-          : null,
-    tratamento:
-      typeof lawyer?.tratamento === 'string' ? lawyer.tratamento : null,
     full_name: authFullName,
   })
 
@@ -640,7 +632,7 @@ export default function Dashboard() {
               </div>
               <div className="space-y-0" style={{ borderTop: `1px solid ${divider}` }}>
                 {ultimasPeticoes.map((d) => {
-                  const beneficio = d.title || d.agent_type || d.type || 'Petição'
+                  const beneficio = d.title || d.agent_type || 'Petição'
                   const cliente = d.client_name || 'Cliente'
                   const data = new Date(d.created_at).toLocaleDateString('pt-BR')
                   return (
@@ -954,7 +946,7 @@ export default function Dashboard() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-white truncate">
-                      {d.title || d.type || 'Petição'}
+                      {d.title || d.agent_type || 'Petição'}
                     </div>
                     <div className="text-[11px] text-gray-500">
                       {d.client_name || 'Cliente'}

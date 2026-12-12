@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
+import { subscribeChatUnreadBadge } from '@/lib/chat-unread-realtime'
+import { CHAT_UNREAD_REFRESH_EVENT } from '@/lib/chat-unread-events'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Building2,
@@ -101,7 +103,7 @@ export function MobileBottomNav({
         : []),
       { href: '/processos', icon: Scale, label: 'Processos' },
       { href: '/prazos', icon: Clock, label: 'Prazos' },
-      { href: '/contratos', icon: FileText, label: 'Contratos' },
+      { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
       { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
       { href: '/assinatura', icon: CreditCard, label: 'Planos' },
       { href: '/escritorio', icon: Building2, label: 'Escritório' },
@@ -405,99 +407,76 @@ export function MobileBottomNav({
   )
 }
 
-const badgesSupabase = createBrowserClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-)
-
-/** Contagens para badges da barra mobile. */
+/** Contagens para badges da barra mobile. Sem polling; Realtime compartilhado. */
 export function useMobileNavBadges() {
   const [tarefasAbertas, setTarefasAbertas] = useState(0)
   const [chatNaoLidas, setChatNaoLidas] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    let channel: ReturnType<typeof badgesSupabase.channel> | null = null
-    let meId: string | null = null
+    let unsubRealtime: (() => void) | null = null
 
-    async function loadChat() {
-      const { data: chatTotal } = await badgesSupabase.rpc('chat_unread_total')
-      if (!cancelled) setChatNaoLidas(typeof chatTotal === 'number' ? chatTotal : 0)
-    }
-
-    async function load() {
-      const {
-        data: { user },
-      } = await badgesSupabase.auth.getUser()
-      if (!user || cancelled) return
-      meId = user.id
-
-      const [{ data: asgn }, { data: chatTotal }] = await Promise.all([
-        badgesSupabase
-          .from('task_assignees')
-          .select('task_id')
-          .eq('lawyer_id', user.id),
-        badgesSupabase.rpc('chat_unread_total'),
-      ])
-
-      const taskIds = Array.from(
-        new Set((asgn || []).map((a) => a.task_id as string).filter(Boolean)),
+    async function loadChatCount() {
+      const { syncChatUnreadFromRpc, getChatUnreadTotal } = await import(
+        '@/lib/chat-unread-counter'
       )
-      let abertas = 0
-      if (taskIds.length > 0) {
-        const { count } = await badgesSupabase
-          .from('tasks')
-          .select('id', { count: 'exact', head: true })
-          .in('id', taskIds)
-          .neq('status', 'concluida')
-        abertas = typeof count === 'number' ? count : 0
-      }
-
-      if (cancelled) return
-      setTarefasAbertas(abertas)
-      setChatNaoLidas(typeof chatTotal === 'number' ? chatTotal : 0)
-
-      if (!channel) {
-        channel = badgesSupabase
-          .channel(`mobile_chat_badge_${user.id}`)
-          .on(
-            'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'chat_messages' },
-            (payload) => {
-              if ((payload.new as { sender_id?: string })?.sender_id !== meId) {
-                void loadChat()
-              }
-            },
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'chat_reads' },
-            (payload) => {
-              const row = payload.new as { user_id?: string } | undefined
-              if (!row?.user_id || row.user_id === meId) void loadChat()
-            },
-          )
-          .subscribe()
-      }
+      await syncChatUnreadFromRpc(true)
+      if (!cancelled) setChatNaoLidas(getChatUnreadTotal())
     }
 
-    void load()
-    const t = window.setInterval(() => void load(), 60_000)
+    let lastTasksSync = 0
+    async function loadTarefas() {
+      const res = await fetch('/api/tarefas/badge', { credentials: 'include' })
+      if (!res.ok) return
+      const json = (await res.json()) as { abertas?: number }
+      if (!cancelled) setTarefasAbertas(typeof json.abertas === 'number' ? json.abertas : 0)
+      lastTasksSync = Date.now()
+    }
+
+    async function init() {
+      const { subscribeBrowserAuth } = await import('@/lib/auth/browser-auth')
+      const user = await new Promise<string | null>((resolve) => {
+        const unsub = subscribeBrowserAuth((u) => {
+          unsub()
+          resolve(u?.id ?? null)
+        })
+      })
+      if (!user || cancelled) return
+
+      await Promise.all([loadTarefas(), loadChatCount()])
+
+      unsubRealtime = subscribeChatUnreadBadge(user, () => {
+        void import('@/lib/chat-unread-counter').then(({ getChatUnreadTotal }) => {
+          if (!cancelled) setChatNaoLidas(getChatUnreadTotal())
+        })
+      })
+    }
+
+    void init()
 
     function onLocalRefresh() {
-      void loadChat()
+      void import('@/lib/chat-unread-counter').then(({ getChatUnreadTotal }) => {
+        if (!cancelled) setChatNaoLidas(getChatUnreadTotal())
+      })
     }
-    void import('@/lib/chat-unread-events').then(({ CHAT_UNREAD_REFRESH_EVENT }) => {
-      window.addEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
-    })
+    window.addEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
+
+    function onVisibility() {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastTasksSync >= 60_000) void loadTarefas()
+      void import('@/lib/chat-unread-counter').then(({ syncChatUnreadFromRpc, getChatUnreadTotal }) =>
+        syncChatUnreadFromRpc(false).then(() => {
+          if (!cancelled) setChatNaoLidas(getChatUnreadTotal())
+        }),
+      )
+    }
+    document.addEventListener('visibilitychange', onVisibility)
 
     return () => {
       cancelled = true
-      window.clearInterval(t)
-      if (channel) badgesSupabase.removeChannel(channel)
-      void import('@/lib/chat-unread-events').then(({ CHAT_UNREAD_REFRESH_EVENT }) => {
-        window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
-      })
+      unsubRealtime?.()
+      window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onLocalRefresh)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
 

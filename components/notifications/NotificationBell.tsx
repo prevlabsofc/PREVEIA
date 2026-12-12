@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createBrowserClient } from '@supabase/ssr'
+import { createClientComponentClient } from '@/lib/supabase/client'
+import { useChannel } from '@/lib/realtime/useChannel'
+import { subscribeBrowserAuth } from '@/lib/auth/browser-auth'
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
 import toast, { Toaster } from 'react-hot-toast'
@@ -98,10 +101,7 @@ export function NotificationBell({
   onDismissSystemNotice,
 }: Props) {
   const router = useRouter()
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  const supabase = createClientComponentClient()
   const [userId, setUserId] = useState<string | null>(null)
   const [items, setItems] = useState<NotificationRow[]>([])
   const [unread, setUnread] = useState(0)
@@ -197,13 +197,10 @@ export function NotificationBell({
   )
 
   useEffect(() => {
-    void (async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (user) setUserId(user.id)
-    })()
-  }, [supabase])
+    return subscribeBrowserAuth((user) => {
+      setUserId(user?.id ?? null)
+    })
+  }, [])
 
   useEffect(() => {
     void fetchUnread()
@@ -229,12 +226,101 @@ export function NotificationBell({
     return () => window.removeEventListener(CHAT_ACTIVE_EVENT, onChat)
   }, [])
 
-  // Realtime
+  const onNotifRealtimeRef =
+    useRef<(payload: RealtimePostgresChangesPayload<NotificationRow>) => void>(() => {})
+
   useEffect(() => {
-    if (!userId) return
-    const channel = supabase
-      .channel(`notifications_bell_${userId}`)
-      .on(
+    onNotifRealtimeRef.current = (payload) => {
+            const event = payload.eventType
+            const row = (payload.new || payload.old) as NotificationRow
+            if (!row?.id) {
+              void fetchUnread()
+              return
+            }
+
+            if (event === 'INSERT') {
+              const conversaAberta =
+                row.type === 'chat_message' &&
+                row.ref_id &&
+                (chatActiveRef.current === row.ref_id ||
+                  obterConversaAtivaAtual() === row.ref_id)
+
+              if (!conversaAberta && row.read !== true) {
+                setUnread((u) => u + 1)
+                if (open) {
+                  setItems((prev) => {
+                    const without = prev.filter(
+                      (p) =>
+                        !(
+                          p.type === 'chat_message' &&
+                          row.type === 'chat_message' &&
+                          p.ref_id &&
+                          p.ref_id === row.ref_id
+                        )
+                    )
+                    return [row, ...without]
+                  })
+                  void enrichAtores([row])
+                }
+                if (!seenToastIds.current.has(row.id)) {
+                  seenToastIds.current.add(row.id)
+                  mostrarToast(row)
+                }
+              } else if (open) {
+                void loadList({ reset: true })
+              }
+              void fetchUnread()
+              return
+            }
+
+            if (event === 'UPDATE') {
+              const updated = payload.new as NotificationRow
+              const old = payload.old as NotificationRow | undefined
+              setItems((prev) => {
+                const exists = prev.some((p) => p.id === updated.id)
+                if (!exists && updated.ocultada_em == null) {
+                  return [updated, ...prev]
+                }
+                return prev
+                  .map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+                  .filter((p) => !p.ocultada_em)
+                  .sort((a, b) => b.created_at.localeCompare(a.created_at))
+              })
+
+              const conversaAberta =
+                updated.type === 'chat_message' &&
+                updated.ref_id &&
+                (chatActiveRef.current === updated.ref_id ||
+                  obterConversaAtivaAtual() === updated.ref_id)
+              const novaMsgChat =
+                updated.type === 'chat_message' &&
+                updated.read !== true &&
+                old?.created_at !== updated.created_at &&
+                !conversaAberta
+              if (novaMsgChat) {
+                const toastKey = `${updated.id}:${updated.created_at}`
+                if (!seenToastIds.current.has(toastKey)) {
+                  seenToastIds.current.add(toastKey)
+                  mostrarToast(updated)
+                }
+              }
+              void fetchUnread()
+              return
+            }
+
+            if (event === 'DELETE') {
+              const old = payload.old as NotificationRow
+              setItems((prev) => prev.filter((p) => p.id !== old.id))
+              void fetchUnread()
+            }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, open])
+
+  useChannel(
+    userId ? `notifications_bell_${userId}` : null,
+    (channel) =>
+      channel.on(
         'postgres_changes',
         {
           event: '*',
@@ -242,100 +328,13 @@ export function NotificationBell({
           table: 'notifications',
           filter: `lawyer_id=eq.${userId}`,
         },
-        (payload) => {
-          const event = payload.eventType
-          const row = (payload.new || payload.old) as NotificationRow
-          if (!row?.id) {
-            void fetchUnread()
-            return
-          }
-
-          if (event === 'INSERT') {
-            const conversaAberta =
-              row.type === 'chat_message' &&
-              row.ref_id &&
-              (chatActiveRef.current === row.ref_id ||
-                obterConversaAtivaAtual() === row.ref_id)
-
-            if (!conversaAberta && row.read !== true) {
-              setUnread((u) => u + 1)
-              if (open) {
-                setItems((prev) => {
-                  const without = prev.filter(
-                    (p) =>
-                      !(
-                        p.type === 'chat_message' &&
-                        row.type === 'chat_message' &&
-                        p.ref_id &&
-                        p.ref_id === row.ref_id
-                      )
-                  )
-                  return [row, ...without]
-                })
-                void enrichAtores([row])
-              }
-              if (!seenToastIds.current.has(row.id)) {
-                seenToastIds.current.add(row.id)
-                mostrarToast(row)
-              }
-            } else if (open) {
-              void loadList({ reset: true })
-            }
-            void fetchUnread()
-            return
-          }
-
-          if (event === 'UPDATE') {
-            const updated = payload.new as NotificationRow
-            const old = payload.old as NotificationRow | undefined
-            setItems((prev) => {
-              const exists = prev.some((p) => p.id === updated.id)
-              if (!exists && updated.ocultada_em == null) {
-                return [updated, ...prev]
-              }
-              return prev
-                .map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
-                .filter((p) => !p.ocultada_em)
-                .sort((a, b) => b.created_at.localeCompare(a.created_at))
-            })
-
-            // Agrupamento de chat atualiza a mesma linha — toast + badge
-            const conversaAberta =
-              updated.type === 'chat_message' &&
-              updated.ref_id &&
-              (chatActiveRef.current === updated.ref_id ||
-                obterConversaAtivaAtual() === updated.ref_id)
-            const novaMsgChat =
-              updated.type === 'chat_message' &&
-              updated.read !== true &&
-              old?.created_at !== updated.created_at &&
-              !conversaAberta
-            if (novaMsgChat) {
-              const toastKey = `${updated.id}:${updated.created_at}`
-              if (!seenToastIds.current.has(toastKey)) {
-                seenToastIds.current.add(toastKey)
-                mostrarToast(updated)
-              }
-            }
-            void fetchUnread()
-            return
-          }
-
-          if (event === 'DELETE') {
-            const old = payload.old as NotificationRow
-            setItems((prev) => prev.filter((p) => p.id !== old.id))
-            void fetchUnread()
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-    // open/loadList/enrichAtores via refs implícitos no handler — canal único por userId
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, supabase])
+        (payload) =>
+          onNotifRealtimeRef.current(
+            payload as RealtimePostgresChangesPayload<NotificationRow>,
+          ),
+      ),
+    Boolean(userId),
+  )
 
   function mostrarToast(n: NotificationRow) {
     toast.custom(
