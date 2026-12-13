@@ -86,7 +86,7 @@ Itens aprendidos (estilo/teses/preferências/rejeições). Preferências boolean
 | `lawyers.termos_versao` / `termos_aceito_em` / `termos_aceito_ip` | Aceite no cadastro |
 | `clients.caso_encerrado_em` | Base da retenção ao arquivar |
 | `lgpd_exclusoes_log` | Auditoria de exclusões |
-| `lgpd_acesso_documentos_log` | Quem abriu laudos/perícias/CNIS |
+| `lgpd_acesso_documentos_log` | Quem abriu laudos/perícias/CNIS; `acao` visualizacao\|download (LGPD-2 / `20270109_LGPD2`) |
 | `lgpd_retencao_avisos` | Aviso 7 dias antes do cron |
 
 ### Exportação e retenção pós-cancelamento (Prompt V — `20261223_V_exportacao`)

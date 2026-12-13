@@ -3,10 +3,12 @@
 import { useState } from 'react'
 import { Download, ExternalLink, FileSpreadsheet, FileText, File, X } from 'lucide-react'
 import { formatarTamanho, type AnexoMeta } from '@/lib/anexos/types'
+import { reportarAcessoDocumentoSensivel } from '@/lib/lgpd/reportar-acesso'
 
 type Props = {
   attachments: AnexoMeta[]
   isLight?: boolean
+  clientId?: string | null
 }
 
 function IconeDoc({ kind }: { kind: AnexoMeta['kind'] }) {
@@ -17,7 +19,7 @@ function IconeDoc({ kind }: { kind: AnexoMeta['kind'] }) {
   return <File size={22} color="#D4AF37" />
 }
 
-export function ChatAttachmentBubble({ attachments, isLight }: Props) {
+export function ChatAttachmentBubble({ attachments, isLight, clientId }: Props) {
   const [lightbox, setLightbox] = useState<string | null>(null)
   if (!attachments?.length) return null
 
@@ -35,7 +37,15 @@ export function ChatAttachmentBubble({ attachments, isLight }: Props) {
               <button
                 key={a.id || a.path}
                 type="button"
-                onClick={() => setLightbox(src)}
+                onClick={() => {
+                  setLightbox(src)
+                  reportarAcessoDocumentoSensivel({
+                    nomeArquivo: a.name,
+                    storagePath: a.path,
+                    clientId,
+                    acao: 'visualizacao',
+                  })
+                }}
                 className="block rounded-xl overflow-hidden text-left max-w-[260px]"
                 style={{ border: `1px solid ${border}` }}
               >
@@ -66,6 +76,14 @@ export function ChatAttachmentBubble({ attachments, isLight }: Props) {
                     title="Abrir"
                     className="w-8 h-8 rounded-lg flex items-center justify-center"
                     style={{ color: '#D4AF37' }}
+                    onClick={() =>
+                      reportarAcessoDocumentoSensivel({
+                        nomeArquivo: a.name,
+                        storagePath: a.path,
+                        clientId,
+                        acao: 'visualizacao',
+                      })
+                    }
                   >
                     <ExternalLink size={14} />
                   </a>
@@ -75,6 +93,14 @@ export function ChatAttachmentBubble({ attachments, isLight }: Props) {
                     title="Baixar"
                     className="w-8 h-8 rounded-lg flex items-center justify-center"
                     style={{ color: '#D4AF37' }}
+                    onClick={() =>
+                      reportarAcessoDocumentoSensivel({
+                        nomeArquivo: a.name,
+                        storagePath: a.path,
+                        clientId,
+                        acao: 'download',
+                      })
+                    }
                   >
                     <Download size={14} />
                   </a>

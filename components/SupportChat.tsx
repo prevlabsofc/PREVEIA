@@ -6,6 +6,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import type { Database } from '@/lib/supabase/database.types'
 import { ReportarProblemaBotao } from '@/components/feedback/ReportarProblemaBotao'
+import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
 import { useFeedback } from '@/components/feedback/FeedbackProvider'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -196,13 +197,16 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
               ))}
               <div ref={bottomRef}/>
             </div>
-            <div className="p-3 flex items-center gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+            <div className="p-3" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+              <div className="flex items-center gap-2">
               <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') enviar() }}
                 placeholder="Digite sua mensagem..." className="flex-1 px-3 py-2 rounded-xl text-xs outline-none min-w-0"
                 style={{ background: '#1A1A1A', border: '1px solid #2A2A2A', color: '#fff', fontSize: 16 }} spellCheck={true} />
               <button onClick={enviar} disabled={loading} className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#D4AF37', color: '#000' }} aria-label="Enviar">
                 <Send size={14}/>
               </button>
+              </div>
+              <AvisoMarpleIa isLight={false} className="mt-2" />
             </div>
           </motion.div>
         )}

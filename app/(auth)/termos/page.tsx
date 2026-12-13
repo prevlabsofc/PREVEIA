@@ -25,7 +25,7 @@ export default function TermosPage() {
           </div>
           <h1 className="text-3xl font-black text-white mb-2">Termos de Uso</h1>
           <p className="text-gray-400 text-sm mb-8">
-            Versão {TERMOS_VERSAO_ATUAL} · Última atualização: 12 de dezembro de 2026
+            Versão {TERMOS_VERSAO_ATUAL} · Última atualização: 13 de dezembro de 2026
           </p>
         </FadeUp>
 
@@ -119,8 +119,9 @@ export default function TermosPage() {
                 temporários para arquivos de clientes).
               </li>
               <li>
-                Processar conteúdo por IA via subprocessador <strong className="text-white">Anthropic</strong> (e demais
-                listados na Política), sem uso para treino de modelos pelo Marple.
+                Processar conteúdo por IA via suboperador <strong className="text-white">Anthropic</strong> (e demais
+                listados na Política) somente pela API. O Marple não treina modelos próprios. TODO-VALIDAR a
+                política de treino da Anthropic nos termos comerciais do fornecedor.
               </li>
               <li>
                 Permitir retenção configurável de anexos e exclusão a pedido do controlador (incluindo a ação
@@ -136,11 +137,33 @@ export default function TermosPage() {
             </p>
           </section>
 
-          <section>
-            <h2 className="text-white font-bold text-lg mb-3">8. Contato</h2>
-            <p>Para dúvidas sobre estes termos: <span style={{ color: '#D4AF37' }}>suporte@marple.com.br</span></p>
-            <p className="mt-2">Privacidade e dados: <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span></p>
+          <section id="dpa">
+            <h2 className="text-white font-bold text-lg mb-3">8. Acordo de Tratamento de Dados (DPA)</h2>
+            <p>
+              Ao criar a conta, o escritório (controlador) instrui o Marple (operador) a tratar dados de
+              clientes — inclusive dados de saúde, quando houver — só para prestar o serviço. A versão
+              deste DPA é a mesma dos Termos ({TERMOS_VERSAO_ATUAL}) e fica registrada em
+              termos_versao / termos_aceito_em / termos_aceito_ip. Texto completo (minuta): ver também
+              docs/lgpd/dpa-minuta.md.
+            </p>
+            <ul className="list-disc pl-5 space-y-2 mt-2">
+              <li>Finalidade: operação da plataforma (cadastro, documentos, IA, portal, comunicações essenciais).</li>
+              <li>Suboperadores: lista na Política de Privacidade; alteração relevante exige nova versão e reaceite.</li>
+              <li>Segurança: acesso por escritório, URLs assinadas temporárias, logs de documentos sensíveis.</li>
+              <li>Assistência a direitos do titular: o controlador opera a ficha; o Marple coopera como operador.</li>
+              <li>Incidentes: procedimento em docs/lgpd/incidentes.md (minuta).</li>
+            </ul>
           </section>
+
+          <section>
+            <h2 className="text-white font-bold text-lg mb-3">9. Contato</h2>
+            <p>Para dúvidas sobre estes termos: <span style={{ color: '#D4AF37' }}>suporte@marple.com.br</span></p>
+            <p className="mt-2">Privacidade e dados (encarregado): <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span></p>
+          </section>
+
+          <p className="text-[11px] pt-6" style={{ color: '#666' }}>
+            Minuta — validar com advogado antes de cobrar clientes. Versão {TERMOS_VERSAO_ATUAL}.
+          </p>
 
         </div>
       </div>

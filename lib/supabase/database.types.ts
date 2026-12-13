@@ -2302,6 +2302,8 @@ export type Database = {
         storage_path: string | null
         titulo: string | null
         categoria: string
+        /** visualizacao | download — migration 20270109_LGPD2 */
+        acao: string | null
         created_at: string
       }
       Insert: {
@@ -2313,6 +2315,7 @@ export type Database = {
         storage_path?: string | null
         titulo?: string | null
         categoria?: string
+        acao?: string | null
         created_at?: string
       }
       Update: {
@@ -2324,6 +2327,7 @@ export type Database = {
         storage_path?: string | null
         titulo?: string | null
         categoria?: string
+        acao?: string | null
         created_at?: string
       }
       Relationships: []

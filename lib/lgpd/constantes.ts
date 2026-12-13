@@ -1,5 +1,5 @@
-/** Versão canônica dos Termos / Privacidade — gravada no aceite do cadastro. */
-export const TERMOS_VERSAO_ATUAL = '2026-12-12'
+/** Versão canônica dos Termos / Privacidade / DPA — gravada no aceite do cadastro. */
+export const TERMOS_VERSAO_ATUAL = '2026-12-13'
 
 export const RETENCAO_MESES_PADRAO = 12
 export const RETENCAO_AVISO_DIAS = 7
@@ -16,4 +16,7 @@ export const CATEGORIAS_DOC_SENSIVEL = [
 export type CategoriaDocSensivel = (typeof CATEGORIAS_DOC_SENSIVEL)[number]
 
 export const RASCUNHO_LGPD_BANNER =
-  'Rascunho — revisar com advogado de LGPD antes de publicar'
+  'Minuta — validar com advogado antes de cobrar clientes'
+
+export const ACOES_ACESSO_DOC = ['visualizacao', 'download'] as const
+export type AcaoAcessoDoc = (typeof ACOES_ACESSO_DOC)[number]

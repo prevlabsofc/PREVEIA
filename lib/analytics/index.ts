@@ -7,6 +7,7 @@ export {
 
 export {
   initPostHogBrowser,
+  aplicarConsentimentoAnalytics,
   getPostHog,
   isPostHogBrowserEnabled,
   identifyAnalyticsUser,

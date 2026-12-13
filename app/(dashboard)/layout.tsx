@@ -39,6 +39,7 @@ import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { podeAcessarFinanceiro } from '@/lib/permissions/financeiro'
 import { carregarPermissoesUsuario, type CanContext } from '@/lib/permissions/office-roles'
 import { SupportChat } from '@/components/SupportChat'
+import { ReaceiteTermosModal } from '@/components/lgpd/ReaceiteTermosModal'
 import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { useEscapeKey } from '@/lib/use-escape-key'
@@ -1133,6 +1134,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         }}
       />
       <SupportChat defaultOpen={supportOpen} />
+      <ReaceiteTermosModal />
       <SobreLogoModal
         open={showSobre}
         isLight={isLight}

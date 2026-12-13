@@ -6,7 +6,7 @@
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { asRows } from '@/lib/supabase/as-db-patch'
 import { registrarAcessoDocumentoSensivel } from '@/lib/lgpd/acesso'
-import type { CategoriaDocSensivel } from '@/lib/lgpd/constantes'
+import type { AcaoAcessoDoc, CategoriaDocSensivel } from '@/lib/lgpd/constantes'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -33,14 +33,30 @@ export async function GET(req: Request) {
     return Response.json({ ok: true, isOwner: false, itens: [] })
   }
 
-  const { data, error } = await sessao.supabase
+  const primeira = await sessao.supabase
     .from('lgpd_acesso_documentos_log')
     .select(
-      'id, office_id, lawyer_id, client_id, document_id, storage_path, titulo, categoria, created_at',
+      'id, office_id, lawyer_id, client_id, document_id, storage_path, titulo, categoria, acao, created_at',
     )
     .in('office_id', officeIds)
     .order('created_at', { ascending: false })
     .limit(limit)
+
+  let data: unknown = primeira.data
+  let error = primeira.error
+
+  if (error && /acao|schema cache|Could not find/i.test(error.message)) {
+    const retry = await sessao.supabase
+      .from('lgpd_acesso_documentos_log')
+      .select(
+        'id, office_id, lawyer_id, client_id, document_id, storage_path, titulo, categoria, created_at',
+      )
+      .in('office_id', officeIds)
+      .order('created_at', { ascending: false })
+      .limit(limit)
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) {
     if (/does not exist|schema cache|Could not find/i.test(error.message)) {
@@ -83,6 +99,7 @@ export async function GET(req: Request) {
       storage_path: string | null
       titulo: string | null
       categoria: string
+      acao?: string | null
       created_at: string
     }[]
   >(data || []).map((r) => ({
@@ -108,6 +125,7 @@ export async function POST(req: Request) {
     agentType?: string | null
     nomeArquivo?: string | null
     categoria?: CategoriaDocSensivel | null
+    acao?: AcaoAcessoDoc | null
   }
 
   // Resolve office_id do advogado se não veio
@@ -134,6 +152,7 @@ export async function POST(req: Request) {
     agentType: body.agentType ?? null,
     nomeArquivo: body.nomeArquivo ?? null,
     categoria: body.categoria ?? null,
+    acao: body.acao === 'download' ? 'download' : 'visualizacao',
   })
 
   return Response.json(result)

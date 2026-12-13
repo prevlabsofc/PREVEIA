@@ -15,6 +15,7 @@ import LinkAceiteCliente from '@/components/clientes/LinkAceiteCliente'
 import LinkPortalCliente from '@/components/clientes/LinkPortalCliente'
 import WhatsAppConsentimento from '@/components/clientes/WhatsAppConsentimento'
 import { ApagarDadosCliente } from '@/components/clientes/ApagarDadosCliente'
+import { ExportarDadosCliente } from '@/components/clientes/ExportarDadosCliente'
 import { ClienteExemploBadge } from '@/components/feedback/ClienteExemploBadge'
 import { BadgeQualidadePendente } from '@/components/clientes/ValidacaoQualidadeImagem'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
@@ -1046,8 +1047,13 @@ export default function ClienteDetalhesPage() {
             Privacidade e dados (LGPD)
           </h3>
           <p className="text-xs mb-2" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-            Exclusão manual de anexos, resumos de IA e documentos não assinados deste cliente.
+            Exportação e exclusão manual de anexos, resumos de IA e documentos não assinados deste cliente.
           </p>
+          <ExportarDadosCliente
+            clientId={id as string}
+            clientName={client?.name}
+            isLight={isLight}
+          />
           <ApagarDadosCliente
             clientId={id as string}
             clientName={client?.name}

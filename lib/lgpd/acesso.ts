@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { categorizarDocumentoSensivel } from '@/lib/lgpd/categorias'
-import type { CategoriaDocSensivel } from '@/lib/lgpd/constantes'
+import type { AcaoAcessoDoc, CategoriaDocSensivel } from '@/lib/lgpd/constantes'
 
 type AcessoInsert =
   Database['public']['Tables']['lgpd_acesso_documentos_log']['Insert']
@@ -17,6 +17,7 @@ export type RegistrarAcessoOpts = {
   nomeArquivo?: string | null
   /** Força categoria; se omitido, classifica pelo título/tipo. */
   categoria?: CategoriaDocSensivel | null
+  acao?: AcaoAcessoDoc
 }
 
 /**
@@ -47,9 +48,17 @@ export async function registrarAcessoDocumentoSensivel(
     storage_path: opts.storagePath ?? null,
     titulo: opts.titulo ?? opts.nomeArquivo ?? null,
     categoria,
+    acao: opts.acao ?? 'visualizacao',
   }
 
-  const { error } = await db.from('lgpd_acesso_documentos_log').insert(payload)
+  let { error } = await db.from('lgpd_acesso_documentos_log').insert(payload)
+
+  if (error && /acao|column|schema cache|Could not find/i.test(error.message)) {
+    const { acao: unusedAcao, ...semAcao } = payload
+    void unusedAcao
+    const retry = await db.from('lgpd_acesso_documentos_log').insert(semAcao)
+    error = retry.error
+  }
 
   if (error) {
     // Migration ainda não aplicada — não bloqueia o fluxo.

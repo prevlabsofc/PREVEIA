@@ -10,6 +10,7 @@ import type {
   AnalyticsEventProps,
   IdentifyTraits,
 } from '@/lib/analytics/events'
+import { analyticsPermitido } from '@/lib/cookies/consent'
 
 let initialized = false
 
@@ -23,6 +24,7 @@ export function isPostHogBrowserEnabled(): boolean {
 export function initPostHogBrowser(): typeof posthog | null {
   if (typeof window === 'undefined') return null
   if (!isPostHogBrowserEnabled()) return null
+  if (!analyticsPermitido()) return null
   if (initialized) return posthog
 
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY!.trim()
@@ -50,6 +52,18 @@ export function initPostHogBrowser(): typeof posthog | null {
 
   initialized = true
   return posthog
+}
+
+export function aplicarConsentimentoAnalytics(permitido: boolean): void {
+  if (!isPostHogBrowserEnabled()) return
+  if (permitido) {
+    initPostHogBrowser()
+    if (initialized) posthog.opt_in_capturing()
+    return
+  }
+  if (initialized) {
+    posthog.opt_out_capturing()
+  }
 }
 
 export function getPostHog(): typeof posthog | null {

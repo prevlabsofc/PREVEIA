@@ -297,6 +297,7 @@ export default function DocumentosPage() {
         agentType: full.agent_type,
         nomeArquivo: typeof fd.file_name === 'string' ? fd.file_name : null,
         storagePath: typeof fd.storage_path === 'string' ? fd.storage_path : null,
+        acao: 'visualizacao',
       }),
     }).catch(() => {})
   }

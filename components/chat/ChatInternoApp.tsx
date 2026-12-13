@@ -2874,7 +2874,11 @@ export function ChatInternoApp() {
                 {peerTypingName} está digitando…
               </div>
             )}
-            <form onSubmit={enviar} className="flex items-end gap-1.5">
+            <form
+              onSubmit={enviar}
+              className="flex items-end gap-1.5"
+              data-testid="chat-interno-composer"
+            >
               <input
                 ref={anexos.inputRef}
                 type="file"

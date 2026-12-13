@@ -84,6 +84,7 @@ const LABEL_TIPO: Record<TipoMemoria, string> = {
 // ---------------------------------------------------------------------------
 
 const RE_CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g
+const RE_NB = /\bNB\s*[:.nº°]*\s*\d{7,12}\b/gi
 const RE_RG = /\b\d{1,2}\.?\d{3}\.?\d{3}-?[\dXx]\b/g
 const RE_CEP = /\b\d{5}-?\d{3}\b/g
 const RE_EMAIL = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi
@@ -98,6 +99,7 @@ const RE_NOME_COMPLETO =
 export function sanitizarConteudoMemoria(texto: string): string {
   let t = String(texto || '')
   t = t.replace(RE_CPF, '[CPF omitido]')
+  t = t.replace(RE_NB, '[NB omitido]')
   t = t.replace(RE_RG, '[RG omitido]')
   t = t.replace(RE_CEP, '[CEP omitido]')
   t = t.replace(RE_EMAIL, '[e-mail omitido]')

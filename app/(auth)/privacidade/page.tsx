@@ -25,7 +25,7 @@ export default function PrivacidadePage() {
           </div>
           <h1 className="text-3xl font-black text-white mb-2">Política de Privacidade</h1>
           <p className="text-gray-400 text-sm mb-8">
-            Versão {TERMOS_VERSAO_ATUAL} · Última atualização: 12 de dezembro de 2026
+            Versão {TERMOS_VERSAO_ATUAL} · Última atualização: 13 de dezembro de 2026
           </p>
         </FadeUp>
 
@@ -110,10 +110,23 @@ export default function PrivacidadePage() {
             <h2 className="text-white font-bold text-lg mb-3">4. Processamento por IA (Anthropic)</h2>
             <p>
               Conteúdos necessários à geração de respostas e peças podem ser enviados à{' '}
-              <strong className="text-white">Anthropic</strong> (subprocessador, servidores nos EUA). O uso é
-              exclusivo para gerar a resposta contratada; o Marple não utiliza esses dados para treinar modelos
-              próprios. A memória da plataforma é sanitizada para não persistir dados pessoais de clientes
-              (CPF, contato, endereço etc.).
+              <strong className="text-white">Anthropic</strong> (suboperador, transferência internacional —
+              TODO-VALIDAR localização dos servidores nos termos vigentes do fornecedor:{' '}
+              <a
+                href="https://www.anthropic.com/legal/commercial-terms"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: '#D4AF37' }}
+              >
+                anthropic.com/legal/commercial-terms
+              </a>
+              ). O envio ocorre só pela API contratada. O Marple <strong className="text-white">não treina
+              modelos próprios</strong> com dados de clientes.
+            </p>
+            <p className="mt-3">
+              TODO-VALIDAR se a Anthropic treina ou não com dados da API comercial: conferir a cláusula
+              vigente no link acima antes de afirmar isso a clientes. A memória do Marple é sanitizada para
+              não persistir CPF, NB, e-mail, telefone, endereço ou nomes completos de clientes.
             </p>
           </section>
 
@@ -159,27 +172,39 @@ export default function PrivacidadePage() {
           </section>
 
           <section>
-            <h2 className="text-white font-bold text-lg mb-3">8. Fornecedores</h2>
+            <h2 className="text-white font-bold text-lg mb-3">8. Suboperadores (em uso no código)</h2>
             <ul className="list-disc pl-5 space-y-2 mt-3">
               <li><strong className="text-white">Supabase</strong> — banco, autenticação e Storage</li>
-              <li><strong className="text-white">Vercel</strong> — hospedagem</li>
-              <li><strong className="text-white">Anthropic</strong> — processamento de linguagem (IA)</li>
-              <li><strong className="text-white">Resend</strong> — e-mails</li>
-              <li><strong className="text-white">Stripe / Abacatepay</strong> — pagamentos</li>
+              <li><strong className="text-white">Vercel</strong> — hospedagem da aplicação</li>
+              <li><strong className="text-white">Anthropic</strong> — API de IA</li>
+              <li><strong className="text-white">Resend</strong> — e-mail transacional</li>
+              <li><strong className="text-white">Cloudflare Turnstile</strong> — desafio anti-abuso no login/cadastro</li>
+              <li><strong className="text-white">Asaas</strong> e <strong className="text-white">InfinitePay</strong> — pagamentos (além de Stripe, ainda presente no código)</li>
+              <li><strong className="text-white">Sentry</strong> — erros (com scrubbing de CPF/e-mail/NB)</li>
+              <li><strong className="text-white">PostHog</strong> — analytics de produto só após consentimento de cookies</li>
+              <li><strong className="text-white">Meta (WhatsApp Cloud API)</strong> — mensagens quando o escritório ativa o canal</li>
             </ul>
+            <p className="mt-3 text-xs" style={{ color: '#888' }}>
+              Lista conferida no código em 13/12/2026. Detalhes em docs/lgpd/suboperadores.md.
+            </p>
           </section>
 
           <section>
             <h2 className="text-white font-bold text-lg mb-3">9. Cookies</h2>
             <p>
-              Utilizamos apenas cookies e armazenamento local estritamente necessários ao funcionamento (sessão,
-              preferências de interface). Não usamos cookies de publicidade de terceiros.
+              Cookies essenciais: sessão de autenticação e preferência de tema. Analytics (PostHog) só é
+              iniciado se você aceitar no banner; recusar não essenciais impede essa coleta. Não usamos
+              cookies de publicidade de terceiros.
             </p>
             <p className="mt-3">
-              Usamos ferramentas de monitoramento de erros e analytics de uso (Sentry e PostHog), configuradas para
-              não coletar dados pessoais de clientes.
+              Sentry registra erros técnicos com filtros para não incluir CPF, e-mail, NB ou corpo de
+              petições. PostHog mascara textos da interface.
             </p>
           </section>
+
+          <p className="text-[11px] pt-6" style={{ color: '#666' }}>
+            Minuta — validar com advogado antes de cobrar clientes. Versão {TERMOS_VERSAO_ATUAL}.
+          </p>
 
         </div>
       </div>

@@ -22,6 +22,7 @@ import {
   XCircle,
   AlertCircle,
   FileText,
+  Shield,
   CreditCard,
   Bell,
   Mail,
@@ -48,6 +49,7 @@ import { AdminFaq } from '@/components/admin/AdminFaq'
 import { AdminFeedbacks } from '@/components/feedback/AdminFeedbacks'
 import { AdminSegurancaJuridica } from '@/components/admin/AdminSegurancaJuridica'
 import { AdminSegurancaOps } from '@/components/admin/AdminSegurancaOps'
+import { AdminLgpdStatus } from '@/components/admin/AdminLgpdStatus'
 import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
 import {
@@ -458,6 +460,7 @@ export default function AdminPanel() {
         { id: 'faq_chat', label: 'FAQ do chat', icon: FileText },
         { id: 'seguranca_juridica', label: 'Segurança jurídica', icon: Lock },
         { id: 'seguranca_ops', label: 'Segurança (SEC-2)', icon: Lock },
+        { id: 'lgpd', label: 'LGPD', icon: Shield },
         { id: 'fila_modelos', label: 'Fila modelos', icon: FileText },
         { id: 'modelos_prontos', label: 'Modelos prontos', icon: FileText },
         { id: 'curso_conteudo', label: 'Curso', icon: FileText },
@@ -1799,6 +1802,10 @@ export default function AdminPanel() {
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
             <AdminSegurancaJuridica isLight={isLight} />
           </motion.div>
+        )}
+
+        {tab === 'lgpd' && (
+          <AdminLgpdStatus isLight={isLight} />
         )}
 
         {tab === 'seguranca_ops' && (

@@ -13,6 +13,7 @@ import {
 import { checarLimiteMemoriaAntesDeCriar } from '@/lib/armazenamento/memoria-limite'
 import { formatarBytes } from '@/lib/armazenamento/format'
 import { LIXEIRA_DIAS } from '@/lib/armazenamento/tipos'
+import { registrarAcessoDocumentoSensivel } from '@/lib/lgpd/acesso'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -111,6 +112,17 @@ export async function GET(req: Request) {
       bucket,
       path,
       expiresIn: 3600,
+    })
+    const nomeArquivo = url.searchParams.get('nome')
+    const acao =
+      url.searchParams.get('acao') === 'download' ? 'download' : 'visualizacao'
+    await registrarAcessoDocumentoSensivel(sessao.supabase, {
+      lawyerId: userId,
+      officeId: contexto.acesso.officeId,
+      clientId,
+      storagePath: path,
+      nomeArquivo,
+      acao,
     })
     return Response.json({ url: signed })
   }

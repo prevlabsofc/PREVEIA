@@ -4,7 +4,9 @@ export {
   RETENCAO_AVISO_DIAS,
   RASCUNHO_LGPD_BANNER,
   CATEGORIAS_DOC_SENSIVEL,
+  ACOES_ACESSO_DOC,
   type CategoriaDocSensivel,
+  type AcaoAcessoDoc,
 } from '@/lib/lgpd/constantes'
 
 export {
@@ -33,3 +35,5 @@ export {
   registrarAceiteTermos,
   montarAceiteParaInsert,
 } from '@/lib/lgpd/termos'
+
+export { precisaReaceitarTermos } from '@/lib/lgpd/termos-cliente'

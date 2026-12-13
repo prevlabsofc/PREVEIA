@@ -16,6 +16,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { ChatTutorialOnMount } from '@/components/tutorial/ChatTutorialOnMount'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
 import { ChatAtalhosPainel } from '@/components/ia/ChatAtalhosPainel'
+import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
 import { IaMobileDrawer } from '@/components/ia/IaMobileDrawer'
 import { IaAssistantActions } from '@/components/ia/IaAssistantActions'
 import { ConversaContextMenu } from '@/components/ia/ConversaContextMenu'
@@ -3460,6 +3461,7 @@ function IAPageInner() {
                       )}
                     </button>
                   </div>
+                  <AvisoMarpleIa isLight={isLight} />
                 </div>
                 <ChatAtalhosPainel
                   isLight={isLight}
@@ -3565,6 +3567,7 @@ function IAPageInner() {
                                   previewUrl: a.previewUrl,
                                 }))}
                                 isLight={isLight}
+                                clientId={memoriaChat.clienteId || null}
                               />
                             )}
                           </>
@@ -3820,6 +3823,7 @@ function IAPageInner() {
                   Pressione Esc para cancelar
                 </p>
               )}
+              <AvisoMarpleIa isLight={isLight} />
             </div>
           </div>
           )}
@@ -4066,6 +4070,7 @@ function IAPageInner() {
                 </button>
               ) : null}
             </div>
+            <AvisoMarpleIa isLight={isLight} />
           </div>
         </FileDropZone>
       </div>

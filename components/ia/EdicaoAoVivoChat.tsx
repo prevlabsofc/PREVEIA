@@ -19,6 +19,7 @@ import {
   type EstadoEdicaoAoVivo,
 } from '@/lib/editor/edicao-cliente'
 import { paragrafosParaTexto } from '@/lib/editor/paragrafo-ops'
+import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
 
 type Props = {
   documentId?: string | null
@@ -199,6 +200,7 @@ export function EdicaoAoVivoChat({
           )}
           Pedir alteração
         </button>
+        <AvisoMarpleIa isLight={isLight} />
         {estado.mensagem ? (
           <p className="text-xs" style={{ color: isLight ? '#444' : '#bbb' }}>
             {estado.mensagem}

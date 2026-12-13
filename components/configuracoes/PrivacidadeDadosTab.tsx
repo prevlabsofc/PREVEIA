@@ -15,6 +15,7 @@ type AcessoItem = {
   id: string
   titulo: string | null
   categoria: string
+  acao?: string | null
   created_at: string
   lawyer_nome: string | null
   client_id: string | null
@@ -435,7 +436,10 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
                   <div>
                     <div style={{ color: title }}>
                       {a.titulo || 'Documento'}{' '}
-                      <span style={{ color: '#D4AF37' }}>({a.categoria})</span>
+                      <span style={{ color: '#D4AF37' }}>
+                        ({a.categoria}
+                        {a.acao ? ` · ${a.acao}` : ''})
+                      </span>
                     </div>
                     <div className="text-xs" style={{ color: muted }}>
                       {a.lawyer_nome || 'Advogado'}

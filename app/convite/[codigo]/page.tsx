@@ -770,10 +770,14 @@ export default function ConvitePage() {
                         Li e aceito os{' '}
                         <Link href="/termos" target="_blank" style={{ color: link }}>
                           Termos
-                        </Link>{' '}
-                        e a{' '}
+                        </Link>
+                        , a{' '}
                         <Link href="/privacidade" target="_blank" style={{ color: link }}>
                           Privacidade
+                        </Link>{' '}
+                        e o{' '}
+                        <Link href="/termos#dpa" target="_blank" style={{ color: link }}>
+                          DPA
                         </Link>
                         .
                       </span>

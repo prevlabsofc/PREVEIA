@@ -3,6 +3,7 @@ import { Inter, Playfair_Display } from 'next/font/google'
 import './globals.css'
 import { DisableMotionAppear } from '@/components/DisableMotionAppear'
 import { PostHogProvider } from '@/components/providers/PostHogProvider'
+import { CookieBanner } from '@/components/lgpd/CookieBanner'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const playfair = Playfair_Display({ subsets: ['latin'], variable: '--font-playfair' })
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PostHogProvider>
           <DisableMotionAppear />
           {children}
+          <CookieBanner />
         </PostHogProvider>
       </body>
     </html>

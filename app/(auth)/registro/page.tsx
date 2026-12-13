@@ -596,8 +596,8 @@ export default function RegistroPage() {
                 Li e aceito os{' '}
                 <Link href="/termos" target="_blank" className="font-semibold" style={{ color: link }}>
                   Termos de Uso
-                </Link>{' '}
-                e a{' '}
+                </Link>
+                , a{' '}
                 <Link
                   href="/privacidade"
                   target="_blank"
@@ -605,6 +605,10 @@ export default function RegistroPage() {
                   style={{ color: link }}
                 >
                   Política de Privacidade
+                </Link>{' '}
+                e o{' '}
+                <Link href="/termos#dpa" target="_blank" className="font-semibold" style={{ color: link }}>
+                  Acordo de Tratamento de Dados (DPA)
                 </Link>
                 .
               </span>
