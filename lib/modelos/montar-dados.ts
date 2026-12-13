@@ -21,6 +21,11 @@ import type {
   DadosDocumentosEscritorio,
   DadosPreenchimentoModelo,
 } from '@/lib/modelos/tipos-base'
+import {
+  formatarCepDocumento,
+  formatarCpfDocumento,
+  formatarTelefoneDocumento,
+} from '@/lib/mascaras-documento'
 
 function txt(v: unknown): string {
   const s = String(v ?? '').trim()
@@ -45,14 +50,15 @@ function enderecoCompleto(c: Record<string, unknown>): string {
     txt(c.complemento),
     txt(c.bairro),
     [txt(c.city || c.cidade), txt(c.state || c.uf)].filter(Boolean).join('/'),
-    txt(c.cep) ? `CEP ${txt(c.cep)}` : '',
+    txt(c.cep) ? `CEP ${formatarCepDocumento(txt(c.cep))}` : '',
   ].filter(Boolean)
   if (partes.length) return partes.join(' — ')
   return txt(c.address || c.endereco)
 }
 
 function contatoCliente(c: Record<string, unknown>): string {
-  const tel = txt(c.whatsapp || c.phone || c.telefone)
+  const telRaw = txt(c.whatsapp || c.phone || c.telefone)
+  const tel = formatarTelefoneDocumento(telRaw)
   const email = txt(c.email)
   if (tel && email) return `${tel} / ${email}`
   return tel || email
@@ -154,7 +160,7 @@ export function montarDadosPreenchimento(
       nome: txt(c.name || c.nome),
       estado_civil: txt(c.estado_civil),
       profissao: txt(c.profession || c.profissao),
-      cpf: txt(c.cpf),
+      cpf: formatarCpfDocumento(txt(c.cpf)),
       rg: rgCliente(c),
       data_nascimento: dataBr(txt(c.data_nascimento || c.birth_date) || null),
       idade: idade != null ? String(idade) : '',
@@ -164,18 +170,24 @@ export function montarDadosPreenchimento(
     representante: {
       nome: txt(c.representante_nome),
       estado_civil: txt(c.representante_estado_civil),
-      cpf: txt(c.representante_cpf),
+      cpf: formatarCpfDocumento(txt(c.representante_cpf)),
       rg: txt(c.representante_rg),
       profissao: txt(c.representante_profissao),
       qualidade: txt(c.representante_qualidade),
     },
     rogado: {
       nome: txt(c.rogado_nome),
-      cpf: txt(c.rogado_cpf),
+      cpf: formatarCpfDocumento(txt(c.rogado_cpf)),
       rg: txt(c.rogado_rg),
     },
-    testemunha1: { nome: txt(t1.nome), cpf: txt(t1.cpf) },
-    testemunha2: { nome: txt(t2.nome), cpf: txt(t2.cpf) },
+    testemunha1: {
+      nome: txt(t1.nome),
+      cpf: formatarCpfDocumento(txt(t1.cpf)),
+    },
+    testemunha2: {
+      nome: txt(t2.nome),
+      cpf: formatarCpfDocumento(txt(t2.cpf)),
+    },
     contrato: {
       beneficio: txt(input.overrides?.beneficio || c.tipo_beneficio),
     },

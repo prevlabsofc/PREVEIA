@@ -308,67 +308,38 @@ export function validarEnderecoAutorSmRural(
   return erros
 }
 
+/**
+ * Ordem de prioridade dos erros (= ordem do formulário).
+ * Garante que o toast cite o mesmo campo que é rolado/destacado.
+ */
+const ORDEM_ERROS_SM: (keyof ErrosFormSm)[] = [
+  'nome',
+  'cpf',
+  'data_nascimento',
+  'estado_civil',
+  'profissao',
+  'sexo_parte_autora',
+  'autor_logradouro',
+  'autor_municipio',
+  'autor_uf',
+  'subsecao_judiciaria',
+  'periodo_segurado',
+  'nome_crianca',
+  'cpf_crianca',
+  'data_nascimento_crianca',
+  'data_requerimento',
+  'data_indeferimento',
+  'nb',
+]
+
 export function validarFormularioSm(
   form: Record<string, string>,
   opts?: { rural?: boolean; agentType?: string },
 ): ErrosFormSm {
   const erros: ErrosFormSm = {}
-  const eNome = validarNomeCrianca(form.nome_crianca || '')
-  if (eNome) erros.nome_crianca = eNome
 
-  const eNb = validarNb(form.nb || '')
-  if (eNb) erros.nb = eNb
-
-  const sexoRaw =
-    form.sexo_parte_autora || form.sexo_autor || form.sexo || ''
-  const agentSm = opts?.agentType || 'salario-maternidade-rural'
-  const eSmSexo = validarSexoBeneficiariaSmParto({
-    agentType: agentSm,
-    sexoRaw,
-    tipoCaso: tipoCasoSmFromForm(form),
-  })
-  if (eSmSexo) {
-    erros.sexo_parte_autora = eSmSexo
-  } else {
-    const eSexo = validarSexoParteAutora(sexoRaw)
-    if (eSexo) erros.sexo_parte_autora = eSexo
-  }
-
-  const eNasc = validarDataPeticao(form.data_nascimento_crianca || '', true)
-  if (eNasc) erros.data_nascimento_crianca = eNasc
-
-  const eReq = validarDataPeticao(form.data_requerimento || '', true)
-  if (eReq) erros.data_requerimento = eReq
-
-  const eInd = validarDataPeticao(form.data_indeferimento || '', true)
-  if (eInd) erros.data_indeferimento = eInd
-
-  const ePer = validarPeriodoSegurado(form.periodo_segurado || '')
-  if (ePer) erros.periodo_segurado = ePer
-
-  // Cruzamentos de datas (só se as individuais passaram)
-  const nasc = parseDataLocal(form.data_nascimento_crianca || '')
-  const req = parseDataLocal(form.data_requerimento || '')
-  const ind = parseDataLocal(form.data_indeferimento || '')
-
-  if (nasc && req && !erros.data_requerimento && !erros.data_nascimento_crianca) {
-    const minReq = subtrairDias(nasc, 28)
-    if (inicioDoDia(req) < inicioDoDia(minReq)) {
-      erros.data_requerimento =
-        'Requerimento não pode ser anterior a 28 dias antes do nascimento'
-    }
-  }
-
-  if (req && ind && !erros.data_requerimento && !erros.data_indeferimento) {
-    if (inicioDoDia(ind) < inicioDoDia(req)) {
-      erros.data_indeferimento =
-        'Indeferimento não pode ser anterior ao requerimento'
-    }
-  }
-
+  // Parte autora primeiro (ordem do formulário), depois criança/datas do benefício.
   if (opts?.rural) {
-    Object.assign(erros, validarEnderecoAutorSmRural(form))
-
     if (!(form.nome || '').trim()) {
       erros.nome = 'Informe o nome completo'
     }
@@ -394,11 +365,77 @@ export function validarFormularioSm(
     ).trim()
     if (!prof) erros.profissao = 'Informe a profissão / tipo de atividade'
 
+    Object.assign(erros, validarEnderecoAutorSmRural(form))
+  }
+
+  const sexoRaw =
+    form.sexo_parte_autora || form.sexo_autor || form.sexo || ''
+  const agentSm = opts?.agentType || 'salario-maternidade-rural'
+  const eSmSexo = validarSexoBeneficiariaSmParto({
+    agentType: agentSm,
+    sexoRaw,
+    tipoCaso: tipoCasoSmFromForm(form),
+  })
+  if (eSmSexo) {
+    erros.sexo_parte_autora = eSmSexo
+  } else {
+    const eSexo = validarSexoParteAutora(sexoRaw)
+    if (eSexo) erros.sexo_parte_autora = eSexo
+  }
+
+  const ePer = validarPeriodoSegurado(form.periodo_segurado || '')
+  if (ePer) erros.periodo_segurado = ePer
+
+  const eNome = validarNomeCrianca(form.nome_crianca || '')
+  if (eNome) erros.nome_crianca = eNome
+
+  if (opts?.rural) {
     const eCpfCrianca = validarCpf(form.cpf_crianca || '', { obrigatorio: false })
     if (eCpfCrianca) erros.cpf_crianca = eCpfCrianca
   }
 
+  const eNasc = validarDataPeticao(form.data_nascimento_crianca || '', true)
+  if (eNasc) erros.data_nascimento_crianca = eNasc
+
+  const eReq = validarDataPeticao(form.data_requerimento || '', true)
+  if (eReq) erros.data_requerimento = eReq
+
+  const eInd = validarDataPeticao(form.data_indeferimento || '', true)
+  if (eInd) erros.data_indeferimento = eInd
+
+  const eNb = validarNb(form.nb || '')
+  if (eNb) erros.nb = eNb
+
+  // Cruzamentos de datas (só se as individuais passaram)
+  const nasc = parseDataLocal(form.data_nascimento_crianca || '')
+  const req = parseDataLocal(form.data_requerimento || '')
+  const ind = parseDataLocal(form.data_indeferimento || '')
+
+  if (nasc && req && !erros.data_requerimento && !erros.data_nascimento_crianca) {
+    const minReq = subtrairDias(nasc, 28)
+    if (inicioDoDia(req) < inicioDoDia(minReq)) {
+      erros.data_requerimento =
+        'Requerimento não pode ser anterior a 28 dias antes do nascimento'
+    }
+  }
+
+  if (req && ind && !erros.data_requerimento && !erros.data_indeferimento) {
+    if (inicioDoDia(ind) < inicioDoDia(req)) {
+      erros.data_indeferimento =
+        'Indeferimento não pode ser anterior ao requerimento'
+    }
+  }
+
   return erros
+}
+
+/** Primeira chave com erro, na ordem do formulário (para toast + scroll). */
+export function primeiroErroFormSm(erros: ErrosFormSm): string {
+  for (const k of ORDEM_ERROS_SM) {
+    if (erros[k]) return k
+  }
+  const keys = Object.keys(erros).filter((k) => erros[k as keyof ErrosFormSm])
+  return keys[0] || ''
 }
 
 export function formSmTemErros(erros: ErrosFormSm): boolean {

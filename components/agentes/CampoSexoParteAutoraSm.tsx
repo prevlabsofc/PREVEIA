@@ -56,11 +56,6 @@ export function CampoSexoParteAutoraSm({
           className="input-glass w-full"
           data-testid="sm-sexo-parte-autora"
           aria-invalid={Boolean(formErrors.sexo_parte_autora)}
-          aria-describedby={
-            formErrors.sexo_parte_autora
-              ? 'sm-sexo-parte-autora-erro'
-              : 'sm-sexo-parte-autora-ajuda'
-          }
           value={valor || 'feminino'}
           onChange={e => {
             const v = e.target.value
@@ -97,15 +92,6 @@ export function CampoSexoParteAutoraSm({
             Masculino
           </option>
         </select>
-        {formErrors.sexo_parte_autora ? (
-          <span id="sm-sexo-parte-autora-erro" className="sr-only">
-            {formErrors.sexo_parte_autora}
-          </span>
-        ) : (
-          <span id="sm-sexo-parte-autora-ajuda" className="sr-only">
-            {MSG_AJUDA_SEXO_SM_PARTO}
-          </span>
-        )}
       </FormField>
 
       {(mostrarAvisoCliente || formMasculino) ? (

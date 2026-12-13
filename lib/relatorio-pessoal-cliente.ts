@@ -165,7 +165,7 @@ function historicoInss(opts: {
     const ultima = peticoes[0]
     const quando = ultima.created_at ? formatarDataBR(ultima.created_at) : ''
     partes.push(
-      `já possui ${peticoes.length} petição${peticoes.length > 1 ? 'ões' : ''} no histórico${quando ? ` (última em ${quando})` : ''}`
+      `já possui ${peticoes.length} ${peticoes.length === 1 ? 'petição' : 'petições'} no histórico${quando ? ` (última em ${quando})` : ''}`
     )
   }
 

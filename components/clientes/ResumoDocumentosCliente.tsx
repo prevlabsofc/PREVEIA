@@ -90,20 +90,37 @@ export function ResumoDocumentosCliente({
 
   async function salvarTipoBeneficio(valor: string) {
     setErro('')
-    onTipoBeneficioChange?.(valor)
-    // Produção não tem `tipo_beneficio`; zone cobre rural/urbano.
-    const zone =
-      /rural/i.test(valor) ? 'rural' : /urban|urbano/i.test(valor) ? 'urban' : null
-    if (!zone) {
-      setErro('Neste banco o tipo de benefício usa a zona (rural/urbano). Escolha um benefício rural ou urbano.')
+    const escolha = valor.trim()
+    if (!escolha) return
+    onTipoBeneficioChange?.(escolha)
+
+    const { error: errBeneficio } = await supabase
+      .from('clients')
+      .update({ tipo_beneficio: escolha } as unknown as import('@/lib/supabase/database.types').Database['public']['Tables']['clients']['Update'])
+      .eq('id', clientId)
+
+    if (!errBeneficio) return
+
+    console.error('[checklist] tipo_beneficio:', errBeneficio.message)
+    const colunaAusente = /tipo_beneficio|column|schema cache/i.test(errBeneficio.message || '')
+    if (!colunaAusente) {
+      setErro('Não foi possível salvar o tipo de benefício.')
       return
     }
-    const { error } = await supabase
-      .from('clients')
-      .update({ zone })
-      .eq('id', clientId)
+
+    // Legado: bancos sem `tipo_beneficio` inferem zona rural/urbano pelo rótulo.
+    const zone =
+      /rural/i.test(escolha) ? 'rural' : /urban|urbano/i.test(escolha) ? 'urban' : null
+    if (!zone) {
+      setErro(
+        'Neste banco o tipo de benefício usa a zona (rural/urbano). Escolha um benefício rural ou urbano.',
+      )
+      return
+    }
+    const { error } = await supabase.from('clients').update({ zone }).eq('id', clientId)
     if (error) {
-      setErro('Não foi possível salvar a zona do cliente.')
+      console.error('[checklist] zone fallback:', error.message)
+      setErro('Não foi possível salvar o tipo de benefício deste cliente.')
     }
   }
 

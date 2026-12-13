@@ -89,7 +89,11 @@ export function PeticoesStatusDonut({ data, isLight, className }: Props) {
                   className="w-2 h-2 rounded-full flex-shrink-0"
                   style={{ background: COLORS[i % COLORS.length] }}
                 />
-                <span className="truncate flex-1" style={{ color: muted }}>
+                <span
+                  className="flex-1 min-w-0 break-words leading-tight"
+                  style={{ color: muted }}
+                  title={s.nome}
+                >
                   {s.nome}
                 </span>
                 <span className="font-bold tabular-nums" style={{ color: title }}>

@@ -20,7 +20,7 @@ import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
-import { nomePadraoEscritorio } from '@/lib/escritorio'
+import { marcarPendenteOnboardingAtuacao, nomePadraoEscritorio } from '@/lib/escritorio'
 import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
 import { TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
@@ -315,6 +315,7 @@ export default function RegistroPage() {
       }
 
       // Dono: só escolhe Autônomo ou Escritório (sem formulário). Convidado entra no escritório.
+      if (!temConvite) marcarPendenteOnboardingAtuacao()
       router.push(temConvite ? '/ia' : '/onboarding')
     }
   }
@@ -673,7 +674,7 @@ export default function RegistroPage() {
 
           <p className="text-center text-sm mt-5" style={{ color: muted }}>
             Já tem conta?{' '}
-            <Link href="/login" className="font-semibold" style={{ color: link }}>
+            <Link href="/login" prefetch={false} className="font-semibold" style={{ color: link }}>
               Entrar →
             </Link>
           </p>

@@ -1007,7 +1007,7 @@ function TarefasPageInner() {
             noneLabel="Cliente"
             allowCreate={false}
             className="text-xs rounded-lg"
-            style={{ ...fieldStyle, height: 36, minWidth: 160 }}
+            style={{ ...fieldStyle, height: 36, minWidth: 160, fontSize: 12, borderRadius: 8 }}
           />
           <input
             type="date"

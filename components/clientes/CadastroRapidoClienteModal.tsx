@@ -6,6 +6,7 @@ import { LargeModal } from '@/components/ui/LargeModal'
 import { AvisoCpfDuplicado } from '@/components/clientes/ClientesDuplicadosBanner'
 import { fetchJson, mensagemErroApi } from '@/lib/http'
 import { mascaraCPF } from '@/lib/validar-form-peticao'
+import { mascaraTelefone } from '@/lib/mascaras-documento'
 import { createClientComponentClient } from '@/lib/supabase/client'
 import type { ClienteComboboxItem } from '@/lib/cliente-combobox'
 
@@ -228,9 +229,10 @@ export function CadastroRapidoClienteModal({
           </label>
           <input
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => setPhone(mascaraTelefone(e.target.value))}
             placeholder="(99) 9 9999-9999"
             style={inputStyle}
+            inputMode="tel"
           />
         </div>
         <div className="grid grid-cols-2 gap-3">

@@ -6,7 +6,9 @@ import { createBrowserClient } from '@supabase/ssr'
 import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText, Shield, MessageSquare } from 'lucide-react'
 import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import {
+  LOGO_ALIGN_UPDATED_EVENT,
   LOGO_MAX_H_PX,
+  normalizarLogoAlign,
   readLogoAlign,
   writeLogoAlign,
   type LogoAlign,
@@ -38,7 +40,6 @@ import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
 import { MemoriaIaTab } from '@/components/configuracoes/MemoriaIaTab'
 import { ArmazenamentoTab } from '@/components/configuracoes/ArmazenamentoTab'
 import { PrivacidadeDadosTab } from '@/components/configuracoes/PrivacidadeDadosTab'
-import { pathPerfilAdvogado } from '@/lib/slug-advogado'
 import {
   avaliarSituacaoEquipe,
   textoFazParteDoEscritorio,
@@ -71,7 +72,7 @@ const CONFIG_LAWYER_SELECT = LAWYERS_COLUNAS_REAIS.filter(
 ).join(', ')
 
 const PLANO_NOMES: Record<string, string> = {
-  trial: 'Trial',
+  trial: 'Teste',
   starter: 'Autônomo',
   plus: 'Pequeno',
   premium: 'Médio',
@@ -140,9 +141,29 @@ export default function ConfiguracoesPage() {
     )
   }, [tab, router])
 
-  function salvarLogoAlign(next: LogoAlign) {
-    setLogoAlign(next)
-    writeLogoAlign(next)
+  async function salvarLogoAlign(next: LogoAlign) {
+    const align = normalizarLogoAlign(next)
+    setLogoAlign(align)
+    writeLogoAlign(align)
+    const officeId = me?.office_id || officeScope?.currentOffice?.id
+    if (officeId) {
+      const { error } = await supabase
+        .from('offices')
+        .update({ logo_align: align } as never)
+        .eq('id', officeId)
+      if (error) {
+        // Coluna pode ainda não existir no banco — cache local já gravado.
+        console.warn('[config] logo_align:', error.message)
+        showToast('Posição salva neste navegador. Sincronize a migration do escritório.', 'aviso')
+        return
+      }
+      try {
+        window.dispatchEvent(new CustomEvent(LOGO_ALIGN_UPDATED_EVENT, { detail: align }))
+        window.dispatchEvent(new CustomEvent('marple:office-updated'))
+      } catch {
+        /* ignore */
+      }
+    }
     showToast('Posição da logo salva', 'ok')
   }
 
@@ -238,7 +259,7 @@ export default function ConfiguracoesPage() {
           const { data: of } = await supabase
             .from('offices')
             .select(
-              'id, nome, logo_url, cidade, uf, owner_id, telefone, email_comercial, logradouro, numero, complemento, bairro, cep',
+              'id, nome, logo_url, cidade, uf, owner_id, telefone, email_comercial, logradouro, numero, complemento, bairro, cep, logo_align',
             )
             .eq('id', data.office_id)
             .maybeSingle()
@@ -259,6 +280,12 @@ export default function ConfiguracoesPage() {
               complemento?: string | null
               bairro?: string | null
               cep?: string | null
+              logo_align?: string | null
+            }
+            if (officeRow.logo_align) {
+              const align = normalizarLogoAlign(officeRow.logo_align)
+              setLogoAlign(align)
+              writeLogoAlign(align)
             }
             setForm((f: Record<string, unknown>) => ({
               ...f,
@@ -611,20 +638,7 @@ export default function ConfiguracoesPage() {
                 Padrão do escritório. Pode ser alterado na hora de gerar/exportar a petição.
               </p>
             </div>
-              {me?.name && (
-                <div className="p-3 rounded-xl mt-2" style={{ background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.2)' }}>
-                  <p className="text-xs text-gray-400 mb-1">Seu perfil público:</p>
-                  <div className="flex items-center gap-2">
-                    <code className="text-xs flex-1 truncate" style={{ color: '#D4AF37' }}>
-                      {typeof window !== 'undefined' ? window.location.origin : ''}{pathPerfilAdvogado(me.name, me.oab_number)}
-                    </code>
-                    <button onClick={() => navigator.clipboard.writeText(`${window.location.origin}${pathPerfilAdvogado(me.name, me.oab_number)}`)}
-                      className="text-[10px] px-2 py-1 rounded-lg" style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}>
-                      Copiar
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* TODO-INTEGRACAO: perfil público /advogado/[slug] — oculto até rota estável em produção */}
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#bbb' }}>Cor das barras nas petições</label>
                 <div className="flex items-center gap-3">
@@ -805,11 +819,12 @@ export default function ConfiguracoesPage() {
               <div>
                 <label className={labelCls} style={{ color: '#bbb' }}>UF</label>
                 <select
-                  value={form.estado || form.oab_uf || 'SP'}
+                  value={form.estado || form.oab_uf || ''}
                   onChange={e => set('estado', e.target.value)}
                   className={inputCls}
                   style={{ height: 48 }}
                 >
+                  <option value="" style={{ background: '#111' }}>Selecione</option>
                   {UFS.map(uf => (
                     <option key={uf} value={uf} style={{ background: '#111' }}>{uf}</option>
                   ))}
@@ -819,7 +834,7 @@ export default function ConfiguracoesPage() {
             <p className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
               Aparece na linha de local/data: {(form.cidade || '').trim()
                 ? `${(form.cidade || '').trim()}/${form.estado || form.oab_uf || 'UF'}, …`
-                : `São Luís/${form.estado || form.oab_uf || 'MA'}, … (fallback — cadastre a cidade acima)`}
+                : `[Cidade]/${form.estado || form.oab_uf || 'UF'}, … (cadastre a cidade acima)`}
             </p>
             <div>
               <label className={labelCls} style={{ color: '#bbb' }}>
@@ -864,7 +879,7 @@ export default function ConfiguracoesPage() {
                 style={{ height: 48, maxWidth: 140 }}
               />
               <p className="text-xs mt-1.5" style={{ color: isLight ? '#5E5E5E' : '#666' }}>
-                O sistema gera uma notificação diária (cron) quando um cliente ultrapassa esse limiar
+                O sistema gera uma notificação diária quando um cliente ultrapassa esse limiar
                 sem atualização de &quot;Último Contato&quot;. Padrão: {DIAS_ALERTA_SEM_CONTATO_PADRAO} dias.
                 Não reenvia o mesmo alerta em menos de 7 dias.
               </p>
@@ -1124,19 +1139,16 @@ export default function ConfiguracoesPage() {
             </div>
 
             <div className="p-5 rounded-2xl" style={{ background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.02)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.15)' }}>
-              <div className="flex items-center justify-between mb-1">
+              <div className="mb-1">
                 <span className="text-xs font-bold tracking-wide" style={{ color: '#D4AF37' }}>PLANO ATUAL</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold capitalize" style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}>
-                  {planoAtualId}
-                </span>
               </div>
               <div className="text-xl font-black mb-4" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
                 {planoAtualNome}
               </div>
 
               <div className="flex justify-between text-xs mb-1.5">
-                <span style={{ color: isLight ? '#6B7280' : '#888' }}>Documentos utilizados</span>
-                <span className="font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{docsUsed}/{docsLimit} documentos</span>
+                <span style={{ color: isLight ? '#6B7280' : '#888' }}>Petições utilizadas</span>
+                <span className="font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{docsUsed}/{docsLimit} petições</span>
               </div>
               <div className="w-full h-2 rounded-full mb-4" style={{ background: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)' }}>
                 <div className="h-full rounded-full" style={{ width: `${docsPercent}%`, background: 'linear-gradient(90deg, #D4AF37, #F0D060)' }}/>
@@ -1175,10 +1187,7 @@ export default function ConfiguracoesPage() {
                 </h4>
               </div>
               <p className="text-xs mb-3 leading-relaxed" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-                Vincule o Google para entrar sem senha. As credenciais OAuth (Client ID e Client Secret)
-                devem ser configuradas pelo administrador no painel do Supabase em{' '}
-                <strong style={{ color: isLight ? '#333' : '#ccc' }}>Authentication → Providers → Google</strong>
-                — não são definidas nesta tela nem em variáveis públicas do app.
+                Vincule sua conta Google para entrar sem senha.
               </p>
               {googleLinked ? (
                 <button

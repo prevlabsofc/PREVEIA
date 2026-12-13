@@ -812,6 +812,8 @@ export type Database = {
         sobre_texto: string | null
         sobre_areas: string[]
         sobre_exibir: boolean
+        /** left | center — migration 20270325 */
+        logo_align: string | null
       }
       Insert: {
         id?: string
@@ -846,6 +848,7 @@ export type Database = {
         sobre_texto?: string | null
         sobre_areas?: string[]
         sobre_exibir?: boolean
+        logo_align?: string | null
       }
       Update: {
         id?: string
@@ -880,6 +883,7 @@ export type Database = {
         sobre_texto?: string | null
         sobre_areas?: string[]
         sobre_exibir?: boolean
+        logo_align?: string | null
       }
       Relationships: []
     }

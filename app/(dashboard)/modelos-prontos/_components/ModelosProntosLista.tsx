@@ -274,15 +274,17 @@ export function ModelosProntosLista({ isLight = false }: Props) {
         />
       </div>
 
-      <DetalhesTecnicos forcarAberto={verTecnicos} isLight={isLight}>
-        <p id="guia-campos" className="text-xs" style={{ color: muted }}>
-          Guia de campos:{' '}
-          <code className="text-[11px]">{'{{cliente.nome}}'}</code>,{' '}
-          <code className="text-[11px]">{'{{escritorio.razao_social}}'}</code>,{' '}
-          <code className="text-[11px]">{'{{honorarios.min_adm_aposentadorias}}'}</code>
-          … Preencher modelo não chama IA e não consome cota. Aceita .docx/.dotx.
-        </p>
-      </DetalhesTecnicos>
+      {verTecnicos ? (
+        <DetalhesTecnicos forcarAberto isLight={isLight}>
+          <p id="guia-campos" className="text-xs" style={{ color: muted }}>
+            Guia de campos:{' '}
+            <code className="text-[11px]">{'{{cliente.nome}}'}</code>,{' '}
+            <code className="text-[11px]">{'{{escritorio.razao_social}}'}</code>,{' '}
+            <code className="text-[11px]">{'{{honorarios.min_adm_aposentadorias}}'}</code>
+            … Preencher modelo não chama IA e não consome cota. Aceita .docx/.dotx.
+          </p>
+        </DetalhesTecnicos>
+      ) : null}
 
       {loading ? (
         <div className="flex justify-center py-16">

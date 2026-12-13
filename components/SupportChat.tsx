@@ -219,8 +219,8 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
           style={{
             width: 48,
             height: 48,
-            right: 16,
-            bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
+            right: 20,
+            bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
             background: 'linear-gradient(135deg, #D4AF37, #B8941F)',
             boxShadow: '0 8px 24px rgba(212,175,55,0.4)',
           }}

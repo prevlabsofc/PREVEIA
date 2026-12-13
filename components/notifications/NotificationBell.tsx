@@ -393,6 +393,10 @@ export function NotificationBell({
       prev.map((x) => ({ ...x, read: true, lida_em: new Date().toISOString(), unread_count: 0 }))
     )
     setUnread(0)
+    // Inclui avisos de sistema (ex.: Termos e Privacidade).
+    for (const sn of systemNotices) {
+      onDismissSystemNotice?.(sn.id)
+    }
     await fetch('/api/notifications/mark-all-read', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -447,6 +451,17 @@ export function NotificationBell({
   }
 
   useEscapeKey(docModalOpen, fecharDocumento)
+  useEscapeKey(open && !docModalOpen, () => onOpenChange(false))
+
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function onDoc(e: MouseEvent) {
+      if (!rootRef.current?.contains(e.target as Node)) onOpenChange(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [open, onOpenChange])
 
   function onScrollList() {
     const el = listRef.current
@@ -465,12 +480,13 @@ export function NotificationBell({
     <>
       <Toaster
         position="bottom-right"
+        containerStyle={{ bottom: 88, right: 20 }}
         toastOptions={{
           className: 'marple-notif-toast',
           style: { background: 'transparent', boxShadow: 'none', padding: 0 },
         }}
       />
-      <div className="relative">
+      <div className="relative" ref={rootRef}>
         <button
           aria-label="Notificações"
           onClick={() => {

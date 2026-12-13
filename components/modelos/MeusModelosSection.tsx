@@ -358,12 +358,14 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
         </div>
       </div>
 
-      <DetalhesTecnicos forcarAberto={verTecnicos} isLight={isLight} className="mb-3 max-w-2xl">
-        <p className="text-xs mb-2" style={{ color: corSec }}>
-          Clonagem DOCX, campos {'{{variáveis}}'} e fila de correção para aprovar revisões.
-        </p>
-        <AvisoClonagemInfo isLight={isLight} />
-      </DetalhesTecnicos>
+      {verTecnicos ? (
+        <DetalhesTecnicos forcarAberto isLight={isLight} className="mb-3 max-w-2xl">
+          <p className="text-xs mb-2" style={{ color: corSec }}>
+            Clonagem DOCX, campos {'{{variáveis}}'} e fila de correção para aprovar revisões.
+          </p>
+          <AvisoClonagemInfo isLight={isLight} />
+        </DetalhesTecnicos>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="relative flex-1 min-w-[180px] max-w-sm">

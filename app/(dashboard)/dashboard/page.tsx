@@ -136,6 +136,23 @@ export default function Dashboard() {
     },
   })
 
+  /** Mobile 14d/30d: reutiliza série diária de 30 dias (RPC `mes`). */
+  const produtividadeMobileQuery = useQuery({
+    queryKey: ['dashboard_produtividade', 'mes', 'mobile', officeRpc, user?.id],
+    enabled: Boolean(user?.id) && periodoMobile !== '7d',
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async (): Promise<DashboardPonto[]> => {
+      const { data, error } = await supabase.rpc('dashboard_produtividade', {
+        p_periodo: 'mes',
+        p_office_id: officeRpc,
+      })
+      if (error) return []
+      const raw = data as { pontos?: DashboardPonto[] } | null
+      return Array.isArray(raw?.pontos) ? raw.pontos : []
+    },
+  })
+
   useEffect(() => {
     if (!lawyerRow?.id) return
     setBannerDispensado(cadastroNoticeDismissed(lawyerRow.id))
@@ -184,7 +201,13 @@ export default function Dashboard() {
   const chartVazio = chartData.every((p) => !(p.docs > 0))
 
   const diasMobile = periodoMobile === '7d' ? 7 : periodoMobile === '14d' ? 14 : 30
-  const chartDataMobile = chartDataSemana.slice(-Math.min(7, diasMobile))
+  const chartDataMobile = useMemo(() => {
+    if (periodoMobile === '7d') return chartDataSemana
+    const serie = produtividadeMobileQuery.data?.length
+      ? produtividadeMobileQuery.data
+      : chartDataSemana
+    return serie.slice(-diasMobile)
+  }, [periodoMobile, chartDataSemana, produtividadeMobileQuery.data, diasMobile])
   const totalMobile = chartDataMobile.reduce((s, x) => s + (x.docs || 0), 0)
   const melhorMobile = chartDataMobile.reduce(
     (best, x) => ((x.docs || 0) > (best.docs || 0) ? x : best),
@@ -335,7 +358,7 @@ export default function Dashboard() {
   const subtituloPeticao =
     totalDocs === 0
       ? 'Assistente para geração e orientação de peças com IA.'
-      : `Você já gerou ${totalDocs} petição${totalDocs === 1 ? '' : 'ões'}`
+      : `Você já gerou ${totalDocs} ${totalDocs === 1 ? 'petição' : 'petições'}`
 
   const mostrarBannerPerfil = Boolean(
     progressoCadastro && !progressoCadastro.completo && !bannerDispensado && lawyerRow?.id,
@@ -671,12 +694,16 @@ export default function Dashboard() {
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.1 }}
           className="mb-4"
         >
           <GlassCard intensity={0.3} style={{ padding: 24, height: '100%' }}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-white">Gráfico de Produtividade Semanal</h3>
+            <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+              <h3 className="font-bold text-white">
+                Produtividade{' '}
+                {periodo === 'semana' ? '· Semana' : periodo === 'mes' ? '· Mês' : '· Ano'}
+              </h3>
               <div className="flex items-center gap-1" role="tablist" aria-label="Período">
                 {(['semana', 'mes', 'ano'] as const).map((p) => (
                   <button
@@ -762,7 +789,8 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 items-stretch">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.1 }}
             className="flex flex-col"
           >
             <CardPlanoAtual
@@ -775,7 +803,8 @@ export default function Dashboard() {
 
           <motion.div
             initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.1 }}
             transition={{ delay: 0.1 }}
             className="flex flex-col"
           >
@@ -785,7 +814,8 @@ export default function Dashboard() {
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.1 }}
           className="mt-4"
         >
           <GlassCard intensity={0.3} style={{ padding: 24 }}>

@@ -142,7 +142,7 @@ export function PeticaoGateProvider({ children }: { children: ReactNode }) {
             nome_advogado: '',
             cpf: '',
             oab_numero: '',
-            oab_uf: 'SP',
+            oab_uf: '',
             endereco_diferente: false,
             endereco: {
               cep: '',

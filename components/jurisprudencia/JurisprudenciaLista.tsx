@@ -15,7 +15,29 @@ const tribunalColor: Record<string, { bg: string; color: string }> = {
   'Lei 8.213/91': { bg: 'rgba(249,115,22,0.12)', color: '#F97316' },
 }
 
-type Item = Record<string, any>
+type Item = Record<string, unknown> & {
+  id: string
+  tribunal?: string
+  origem?: string
+  importado_em?: string | null
+  created_at?: string | null
+  assunto?: string
+  ementa?: string
+  numero?: string
+  tipo?: string
+  data_julgamento?: string | null
+  relevancia?: number | null
+}
+
+/** Selo "Nova" só para itens dos últimos 7 dias (não confundir com "não lida"). */
+function ehJurisprudenciaNova7Dias(item: Item): boolean {
+  const raw = item.importado_em || item.created_at
+  if (!raw) return false
+  const t = Date.parse(String(raw))
+  if (!Number.isFinite(t)) return false
+  const seteDiasMs = 7 * 24 * 60 * 60 * 1000
+  return Date.now() - t <= seteDiasMs
+}
 
 type SecaoRender = {
   id: SecaoId
@@ -64,7 +86,9 @@ export function JurisprudenciaLista({
           </div>
           <div className="space-y-3">
             {secao.itens.map((item, i) => {
-              const tc = tribunalColor[item.tribunal] || { bg: 'rgba(255,255,255,0.05)', color: '#888' }
+              const trib = String(item.tribunal ?? '')
+              const tc = tribunalColor[trib] || { bg: 'rgba(255,255,255,0.05)', color: '#888' }
+              const relevancia = Number(item.relevancia ?? 0)
               const lida = lidas.has(item.id)
               const sel = selecionados.has(item.id)
               return (
@@ -107,7 +131,7 @@ export function JurisprudenciaLista({
                           importadoEm={item.importado_em}
                           createdAt={item.created_at}
                         />
-                        {!lida && (
+                        {ehJurisprudenciaNova7Dias(item) && (
                           <span
                             className="text-[9px] px-1.5 py-0.5 rounded font-bold"
                             style={{ background: 'rgba(34,197,94,0.12)', color: '#22C55E' }}
@@ -137,8 +161,8 @@ export function JurisprudenciaLista({
                           <Star
                             key={j}
                             size={10}
-                            fill={j < item.relevancia ? '#D4AF37' : 'transparent'}
-                            color={j < item.relevancia ? '#D4AF37' : '#333'}
+                            fill={j < relevancia ? '#D4AF37' : 'transparent'}
+                            color={j < relevancia ? '#D4AF37' : '#333'}
                           />
                         ))}
                       </div>

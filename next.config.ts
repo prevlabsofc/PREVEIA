@@ -16,6 +16,8 @@ const posthogHost =
   "https://us.i.posthog.com";
 
 /** CSP: Anthropic só no servidor (não liberar connect-src para api.anthropic.com). */
+// Cloudflare Web Analytics injeta static.cloudflareinsights.com/beacon.min.js fora do script-src.
+// Não liberar esse domínio na CSP: desligar Web Analytics no painel Cloudflare (ação do dono).
 const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -26,7 +28,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  `connect-src 'self' ${supabaseHost} wss://*.supabase.co https://*.sentry.io https://*.ingest.sentry.io ${posthogHost} https://challenges.cloudflare.com`,
+  `connect-src 'self' ${supabaseHost} wss://*.supabase.co https://*.sentry.io https://*.ingest.sentry.io ${posthogHost} https://challenges.cloudflare.com https://servicodados.ibge.gov.br https://viacep.com.br https://brasilapi.com.br`,
   "frame-src 'self' https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
   "media-src 'self' blob:",

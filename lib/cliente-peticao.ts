@@ -4,6 +4,11 @@
  */
 
 import { trfPorUf } from '@/lib/jurisdicao/trf'
+import {
+  formatarCepDocumento,
+  formatarCpfDocumento,
+  formatarTelefoneDocumento,
+} from '@/lib/mascaras-documento'
 
 export type ClientePeticaoCampos = {
   id?: string | null
@@ -182,14 +187,14 @@ export function mapearClienteParaFormPeticao(
 
   const formPatch: Record<string, string> = {
     nome: String(cli.name || cli.nome || ''),
-    cpf: String(cli.cpf || ''),
+    cpf: formatarCpfDocumento(String(cli.cpf || '')),
     rg: String(cli.rg || ''),
     data_nascimento: nascCli,
     estado_civil: String(cli.estado_civil || ''),
-    cpf_crianca: String(cli.cpf_crianca || ''),
-    telefone: String(cli.phone || ''),
+    cpf_crianca: formatarCpfDocumento(String(cli.cpf_crianca || '')),
+    telefone: formatarTelefoneDocumento(String(cli.phone || '')),
     email: String(cli.email || ''),
-    autor_cep: enderecoPatch.autor_cep,
+    autor_cep: formatarCepDocumento(enderecoPatch.autor_cep),
     autor_logradouro: enderecoPatch.autor_logradouro,
     autor_numero: enderecoPatch.autor_numero,
     autor_bairro: enderecoPatch.autor_bairro,

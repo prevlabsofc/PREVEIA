@@ -67,7 +67,7 @@ export function LargeModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-8"
+      className="marple-modal-overlay z-[100] p-4 sm:p-8"
       style={{
         background: 'rgba(0,0,0,0.6)',
         backdropFilter: 'blur(6px)',
@@ -80,7 +80,7 @@ export function LargeModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex w-full max-w-[960px] max-h-[calc(100vh-64px)] flex-col overflow-hidden rounded-2xl shadow-2xl"
+        className="marple-modal-shell flex w-full max-w-[960px] shadow-2xl"
         style={{
           background: shellBg,
           border: `1px solid ${borderColor}`,

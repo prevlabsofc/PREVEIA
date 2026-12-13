@@ -120,7 +120,7 @@ export default function OnboardingPage() {
         return
       }
 
-      if (office && office.onboarding_escritorio_concluido !== false) {
+      if (office && office.onboarding_escritorio_concluido === true) {
         await supabase.from('lawyers').update({ onboarding_done: true }).eq('id', user.id)
         emitProfileUpdated()
         if (!cancelled) irParaApp()

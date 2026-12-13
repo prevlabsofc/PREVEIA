@@ -36,7 +36,7 @@ export function SeoLanding() {
             <ul className="space-y-2 text-sm">
               {gerais.map((item) => (
                 <li key={item.path}>
-                  <Link href={item.path} style={{ color: '#D4AF37' }}>
+                  <Link href={item.path} prefetch={false} style={{ color: '#D4AF37' }}>
                     {item.titleAbsolute}
                   </Link>
                 </li>
@@ -48,7 +48,7 @@ export function SeoLanding() {
             <ul className="space-y-2 text-sm">
               {especificas.map((item) => (
                 <li key={item.path}>
-                  <Link href={item.path} style={{ color: '#D4AF37' }}>
+                  <Link href={item.path} prefetch={false} style={{ color: '#D4AF37' }}>
                     {item.titleAbsolute}
                   </Link>
                 </li>
@@ -58,15 +58,15 @@ export function SeoLanding() {
         </div>
 
         <p className="mt-8 text-sm">
-          <Link href="/sobre" style={{ color: '#D4AF37' }}>
+          <Link href="/sobre" prefetch={false} style={{ color: '#D4AF37' }}>
             Sobre o Marple
           </Link>
           {' · '}
-          <Link href="/perguntas-frequentes" style={{ color: '#D4AF37' }}>
+          <Link href="/perguntas-frequentes" prefetch={false} style={{ color: '#D4AF37' }}>
             Perguntas frequentes
           </Link>
           {' · '}
-          <Link href="/registro" style={{ color: '#D4AF37' }}>
+          <Link href="/registro" prefetch={false} style={{ color: '#D4AF37' }}>
             Criar conta
           </Link>
         </p>

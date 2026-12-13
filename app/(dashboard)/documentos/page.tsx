@@ -1,12 +1,12 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
 import { TabTransition } from '@/components/motion/TabTransition'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { GlassCard } from '@/components/GlassCard'
@@ -84,6 +84,7 @@ function docTypeLabel(d: Doc) {
 
 export default function DocumentosPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { runWithPeticaoGate } = usePeticaoGate()
   const { accessible, selectedOfficeId, currentOffice } = useOfficeScope()
   const [docs, setDocs] = useState<Doc[]>([])
@@ -172,9 +173,17 @@ export default function DocumentosPage() {
         clientList = []
       }
 
-      // Sem type/file_url/mime_type/qualidade_pendente (colunas inexistentes em produção).
+      // Causa do descompasso com o dashboard: dashboard_resumo (SECURITY DEFINER)
+      // conta docs do escritório E pessoais (office_id null); a listagem filtrava só
+      // por office_id no escopo "current" (includePersonal=false) e, se o SELECT
+      // quebrava por coluna opcional, ficava vazio sem fallback — daí "Nenhum
+      // documento" com o card mostrando 2 petições (ex.: rascunhos do cliente exemplo).
+      // Sem type/file_url/mime_type/qualidade_pendente/content (content sob demanda).
+      const uid = user.id
       const DOCS_LIST_COLS =
-        'id, title, agent_type, client_id, client_name, created_at, form_data, processo_id, numero_processo, protocolo, extracao_json, office_id, lawyer_id, status, content'
+        'id, title, agent_type, client_id, client_name, created_at, form_data, processo_id, numero_processo, protocolo, extracao_json, office_id, lawyer_id, status' as const
+      const DOCS_LIST_COLS_SAFE =
+        'id, title, agent_type, client_id, client_name, created_at, form_data, office_id, lawyer_id, status' as const
 
       let docsQuery = supabase
         .from('documents')
@@ -183,11 +192,41 @@ export default function DocumentosPage() {
         .limit(200)
       if (scope.officeIds.length === 1) docsQuery = docsQuery.eq('office_id', scope.officeIds[0])
       else if (scope.officeIds.length > 1) docsQuery = docsQuery.in('office_id', scope.officeIds)
-      else docsQuery = docsQuery.in('lawyer_id', memberIds.length ? memberIds : [user.id])
-      if (onlyOwn) docsQuery = docsQuery.eq('lawyer_id', user.id)
+      else docsQuery = docsQuery.in('lawyer_id', memberIds.length ? memberIds : [uid])
+      if (onlyOwn) docsQuery = docsQuery.eq('lawyer_id', uid)
 
-      const [{ data, error: docsError }, { data: procs }, { data: lawyer }] = await Promise.all([
-        docsQuery,
+      let docsData: Doc[] = []
+      let docsCols: typeof DOCS_LIST_COLS | typeof DOCS_LIST_COLS_SAFE = DOCS_LIST_COLS
+      {
+        const first = await docsQuery
+        if (first.error) {
+          if (isUndefinedColumnError(first.error)) {
+            logUndefinedColumnOnce('documentos.documents', first.error)
+            docsCols = DOCS_LIST_COLS_SAFE
+            let retryQ = supabase
+              .from('documents')
+              .select(DOCS_LIST_COLS_SAFE)
+              .order('created_at', { ascending: false })
+              .limit(200)
+            if (scope.officeIds.length === 1) retryQ = retryQ.eq('office_id', scope.officeIds[0])
+            else if (scope.officeIds.length > 1) retryQ = retryQ.in('office_id', scope.officeIds)
+            else retryQ = retryQ.in('lawyer_id', memberIds.length ? memberIds : [uid])
+            if (onlyOwn) retryQ = retryQ.eq('lawyer_id', uid)
+            const retry = await retryQ
+            if (retry.error) {
+              console.error('[documentos] documents fallback:', retry.error.message)
+            } else {
+              docsData = (retry.data as unknown as Doc[]) || []
+            }
+          } else {
+            console.error('[documentos] documents:', first.error.message)
+          }
+        } else {
+          docsData = (first.data as unknown as Doc[]) || []
+        }
+      }
+
+      const [{ data: procs }, { data: lawyer }] = await Promise.all([
         (() => {
           let pq = supabase
             .from('processos')
@@ -195,32 +234,24 @@ export default function DocumentosPage() {
             .limit(200)
           if (scope.officeIds.length === 1) pq = pq.eq('office_id', scope.officeIds[0])
           else if (scope.officeIds.length > 1) pq = pq.in('office_id', scope.officeIds)
-          else pq = pq.in('lawyer_id', memberIds.length ? memberIds : [user.id])
+          else pq = pq.in('lawyer_id', memberIds.length ? memberIds : [uid])
           return pq
         })(),
         // estilo_peticao só após migration — até lá default 'moderno'
-        supabase.from('lawyers').select('cor_peticao').eq('id', user.id).maybeSingle(),
+        supabase.from('lawyers').select('cor_peticao').eq('id', uid).maybeSingle(),
       ])
 
-      let docsData = (data as Doc[]) || []
-      if (docsError) {
-        if (isUndefinedColumnError(docsError)) {
-          logUndefinedColumnOnce('documentos.documents', docsError)
-        } else {
-          console.error('[documentos] documents:', docsError.message)
-        }
-        // Sem retry automático — evita loop de GET 400 em coluna inexistente.
-      }
-
-      if (scope.includePersonal && scope.officeIds.length > 0) {
+      // Alinha com dashboard_resumo: sempre inclui pessoais (office_id null) do advogado
+      // quando há filtro por escritório — rascunhos/exemplo sem office_id não somem.
+      if (scope.officeIds.length > 0) {
         const { data: pessoais } = await supabase
           .from('documents')
-          .select(DOCS_LIST_COLS)
+          .select(docsCols)
           .is('office_id', null)
-          .eq('lawyer_id', user.id)
+          .eq('lawyer_id', uid)
           .limit(100)
         const ids = new Set(docsData.map((d) => d.id))
-        for (const d of (pessoais as Doc[]) || []) {
+        for (const d of (pessoais as unknown as Doc[]) || []) {
           if (!ids.has(d.id)) docsData.push(d)
         }
       }
@@ -250,6 +281,18 @@ export default function DocumentosPage() {
     setLoading(true)
     void load()
   }, [load, scopeReady])
+
+  const docAbrirId = searchParams.get('doc')
+  const docAbertoPorUrl = useRef<string | null>(null)
+  useEffect(() => {
+    if (!docAbrirId || loading || docs.length === 0) return
+    if (docAbertoPorUrl.current === docAbrirId) return
+    const alvo = docs.find((d) => d.id === docAbrirId)
+    if (alvo) {
+      docAbertoPorUrl.current = docAbrirId
+      void abrirDocumento(alvo)
+    }
+  }, [docAbrirId, docs, loading])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
@@ -584,7 +627,7 @@ export default function DocumentosPage() {
                 })
               }}
             >
-              Gerar primeira peticao
+              Gerar primeira petição
             </button>
           </div>
         </GlassCard>

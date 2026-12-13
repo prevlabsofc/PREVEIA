@@ -8,6 +8,10 @@ import {
   preencherModelo,
   type VariaveisContratoModelo,
 } from '@/lib/contratos/modelos'
+import {
+  formatarCepDocumento,
+  formatarCpfDocumento,
+} from '@/lib/mascaras-documento'
 import { rotulosPoderes } from '@/lib/contratos/poderes-procuracao'
 import {
   montarClausulaBaseLegalOab,
@@ -98,15 +102,15 @@ function baseVars(d: DadosGeracaoContrato): VariaveisContratoModelo {
 
   return {
     nome_cliente: d.nomeCliente,
-    cpf_cliente: d.cpfCliente || 'Não informado',
+    cpf_cliente: formatarCpfDocumento(d.cpfCliente) || 'Não informado',
     estado_civil: d.estadoCivil || 'estado civil não informado',
     profissao: d.profissao || 'profissão não informada',
     endereco_cliente: d.enderecoCliente || 'endereço não informado',
     cidade_cliente: d.cidadeCliente || '',
     uf_cliente: d.ufCliente || '',
-    cep_cliente: d.cepCliente || '',
+    cep_cliente: formatarCepDocumento(d.cepCliente),
     nome_advogado: d.nomeAdvogado,
-    cpf_advogado: d.cpfAdvogado || '',
+    cpf_advogado: formatarCpfDocumento(d.cpfAdvogado),
     oab_numero: d.oabNumero,
     oab_uf: d.oabUf,
     nome_escritorio: d.nomeEscritorio,

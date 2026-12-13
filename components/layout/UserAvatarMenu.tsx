@@ -48,6 +48,8 @@ type Props = {
   onThemeChange: (pref: ThemePreference) => void
   onSignOut: () => void | Promise<void>
   onOpenSupport?: () => void
+  /** Chamado ao abrir o menu (fecha outros popovers do header). */
+  onOpen?: () => void
   /** 'header' = canto superior; 'sidebar' = rodapé do menu */
   variant?: 'header' | 'sidebar'
   collapsed?: boolean
@@ -80,6 +82,7 @@ export function UserAvatarMenu({
   onThemeChange,
   onSignOut,
   onOpenSupport,
+  onOpen,
   variant = 'header',
   collapsed = false,
   roleLabel = 'Advogado',
@@ -165,8 +168,10 @@ export function UserAvatarMenu({
     if (!open || !useSheet) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+    document.body.classList.add('marple-drawer-open')
     return () => {
       document.body.style.overflow = prev
+      document.body.classList.remove('marple-drawer-open')
     }
   }, [open, useSheet])
 
@@ -178,7 +183,13 @@ export function UserAvatarMenu({
       type="button"
       aria-label="Perfil"
       aria-expanded={open}
-      onClick={() => setOpen((s) => !s)}
+      onClick={() => {
+        setOpen((s) => {
+          const next = !s
+          if (next) onOpen?.()
+          return next
+        })
+      }}
       className="relative flex items-center justify-center transition-all hover:scale-105 rounded-full"
     >
       <PersonAvatar
@@ -402,7 +413,7 @@ export function UserAvatarMenu({
           <motion.button
             type="button"
             aria-label="Fechar"
-            className="md:hidden fixed inset-0 z-[60]"
+            className="md:hidden fixed inset-0 z-[70]"
             style={{ background: 'rgba(0,0,0,0.45)' }}
             initial={reduce ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -410,11 +421,11 @@ export function UserAvatarMenu({
             onClick={close}
           />
           <motion.div
-            className="md:hidden fixed inset-x-0 bottom-0 z-[61] rounded-t-3xl overflow-hidden"
+            className="md:hidden fixed inset-x-0 bottom-0 z-[71] rounded-t-3xl overflow-hidden"
             style={{
               background: sheetBg,
               maxHeight: 'min(78dvh, 640px)',
-              paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
             }}
             initial={reduce ? false : { y: '100%' }}
             animate={{ y: 0 }}
@@ -450,9 +461,10 @@ export function UserAvatarMenu({
               </button>
             </div>
             <div
-              className="px-4 pb-4 overflow-y-auto rounded-2xl mx-3 mb-3 p-3"
+              className="px-4 overflow-y-auto overscroll-contain rounded-2xl mx-3 mb-3 p-3"
               style={{
-                maxHeight: 'calc(min(78dvh, 640px) - 4rem)',
+                maxHeight: 'calc(min(78dvh, 640px) - 4.5rem)',
+                paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))',
                 background: sheetCard,
                 border: isLight
                   ? '1px solid rgba(0,0,0,0.05)'

@@ -1,7 +1,7 @@
 /**
  * Auto-arquivamento / status do cliente.
  * Banco: `clients.status` com CHECK (`active` | `archived`).
- * Sem colunas `etapa_funil` / `arquivado` / `stage`.
+ * Etapa persistida em `clients.stage`; arquivamento em `clients.status`.
  */
 
 import {
@@ -54,11 +54,17 @@ export function patchPorTransicaoEtapa(destino: unknown): PatchArquivamento {
 }
 
 /**
- * Payload enviado ao Supabase.
- * Sem coluna de etapa: só sincroniza arquivamento via `status`.
+ * Payload enviado ao Supabase (`clients.stage` + arquivamento via `status`).
  */
-export function updateEtapaPayload(destino: unknown): { status: 'active' | 'archived' } {
-  return updateArquivadoPayload(isFinalStage(normalizeStage(destino)))
+export function updateEtapaPayload(destino: unknown): {
+  stage: ClientStage
+  status: 'active' | 'archived'
+} {
+  const stage = normalizeStage(destino)
+  return {
+    stage,
+    ...updateArquivadoPayload(isFinalStage(stage)),
+  }
 }
 
 export function rotuloStatusFinal(valor: unknown): string | null {

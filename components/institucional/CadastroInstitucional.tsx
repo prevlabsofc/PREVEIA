@@ -567,8 +567,19 @@ export function CadastroInstitucional({ isLight: isLightProp }: CadastroProps) {
   }
 
   async function onChangeTipoAtuacao(next: TipoAtuacao) {
-    if (lockedEquipe) return
-    if (next === tipoAtuacao || !canEditOffice || !officeId || !meId) return
+    if (lockedEquipe) {
+      showToast('Você faz parte de um escritório com equipe; o tipo não pode ser alterado aqui.')
+      return
+    }
+    if (next === tipoAtuacao) return
+    if (!canEditOffice) {
+      showToast('Seu perfil não pode alterar o tipo do escritório.')
+      return
+    }
+    if (!officeId || !meId) {
+      showToast('Escritório ainda não vinculado. Recarregue a página e tente novamente.')
+      return
+    }
 
     if (next === 'autonomo') {
       if (!isDono) {

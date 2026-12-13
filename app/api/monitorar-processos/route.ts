@@ -33,7 +33,20 @@ export async function GET(req: Request) {
     return Response.json(result)
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : 'erro'
-    return Response.json({ error: msg }, { status: 500 })
+    console.error('[monitorar-processos] POST:', msg)
+    if (/alertas_movimentos|column|schema cache/i.test(msg)) {
+      return Response.json(
+        {
+          error:
+            'O monitoramento automático ainda não está disponível neste ambiente. Peça ao administrador para aplicar a migration de alertas em processos.',
+        },
+        { status: 503 },
+      )
+    }
+    return Response.json(
+      { error: 'Não foi possível verificar os processos agora. Tente novamente em instantes.' },
+      { status: 500 },
+    )
   }
 }
 
@@ -71,6 +84,19 @@ export async function POST(req: Request) {
     return Response.json(result)
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : 'erro'
-    return Response.json({ error: msg }, { status: 500 })
+    console.error('[monitorar-processos] POST:', msg)
+    if (/alertas_movimentos|column|schema cache/i.test(msg)) {
+      return Response.json(
+        {
+          error:
+            'O monitoramento automático ainda não está disponível neste ambiente. Peça ao administrador para aplicar a migration de alertas em processos.',
+        },
+        { status: 503 },
+      )
+    }
+    return Response.json(
+      { error: 'Não foi possível verificar os processos agora. Tente novamente em instantes.' },
+      { status: 500 },
+    )
   }
 }

@@ -18,45 +18,34 @@ import {
   normalizarTiposAlerta,
   type TipoAlertaMovimentoId,
 } from '@/lib/alertas-movimentos'
-import { TRIBUNAIS_PRINCIPAIS } from '@/lib/tribunais'
+import { TRIBUNAIS_CONSULTA, TRIBUNAIS_PRINCIPAIS } from '@/lib/tribunais'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
-const TRIBUNAIS = [
-  { nome: 'STF', url: 'https://portal.stf.jus.br/processos/detalhe.asp?incidente=', prefixo: 'STF', dica: 'Supremo Tribunal Federal' },
-  { nome: 'STJ', url: 'https://processo.stj.jus.br/processo/pesquisa/?tipoPesquisa=tipoPesquisaNumeroRegistro&termo=', prefixo: 'STJ', dica: 'Superior Tribunal de Justiça' },
-  { nome: 'TRF1', url: 'https://pje.trf1.jus.br/pje/ConsultaPublica/listView.seam?NUMERO_UNICO=', prefixo: 'TRF1', dica: 'Tribunal Regional Federal 1ª Região (MA, PA, AM, etc)' },
-  { nome: 'TRF2', url: 'https://pje.trf2.jus.br/pje/ConsultaPublica/listView.seam?NUMERO_UNICO=', prefixo: 'TRF2', dica: 'Tribunal Regional Federal 2ª Região (RJ, ES)' },
-  { nome: 'TRF3', url: 'https://pje.trf3.jus.br/pje/ConsultaPublica/listView.seam?NUMERO_UNICO=', prefixo: 'TRF3', dica: 'Tribunal Regional Federal 3ª Região (SP, MS)' },
-  { nome: 'TRF4', url: 'https://eproc.trf4.jus.br/eproc2trf4/controlador.php?acao=consulta_processual_pesquisa&acao_origem=ir_para_home_gaveta&num_processo=', prefixo: 'TRF4', dica: 'Tribunal Regional Federal 4ª Região (RS, SC, PR)' },
-  { nome: 'TRF5', url: 'https://pje.trf5.jus.br/pje/ConsultaPublica/listView.seam?NUMERO_UNICO=', prefixo: 'TRF5', dica: 'Tribunal Regional Federal 5ª Região (CE, PE, AL, etc)' },
-  { nome: 'TJMA', url: 'https://pje.tjma.jus.br/pje/ConsultaPublica/listView.seam?NUMERO_UNICO=', prefixo: 'TJMA', dica: 'Tribunal de Justiça do Maranhão' },
-  { nome: 'TNU', url: 'https://www.cjf.jus.br/consultas/infojud/processo.php?proc=', prefixo: 'TNU', dica: 'Turma Nacional de Uniformização' },
-  { nome: 'CARF', url: 'https://carf.fazenda.gov.br/sincon/public/pages/ConsultarJurisprudencia/listarJurisprudenciaCarf.jsf?numero=', prefixo: 'CARF', dica: 'Conselho Administrativo de Recursos Fiscais' },
-]
+/** Mesma lista compartilhada do formulário de petição (lib/tribunais). */
+const TRIBUNAIS = TRIBUNAIS_CONSULTA
 
 function detectarTribunal(numero: string): string {
   const n = numero.toUpperCase().replace(/\s/g, '')
   if (n.startsWith('STF') || n.includes('ADI') || n.includes('ADC') || n.includes('ADPF')) return 'STF'
   if (n.startsWith('STJ') || n.includes('RESP') || n.includes('AGRESP') || n.includes('REsp')) return 'STJ'
   if (n.startsWith('TNU') || n.includes('PEDILEF')) return 'TNU'
-  if (n.startsWith('TJMA')) return 'TJMA'
   const cnjMatch = n.match(/\d{7}-\d{2}\.\d{4}\.(\d)\.\d{2}\.\d{4}/)
   if (cnjMatch) {
     const justica = cnjMatch[1]
     if (justica === '4') {
       const secao = n.match(/\d{7}-\d{2}\.\d{4}\.4\.(\d{2})\.\d{4}/)
       if (secao) {
-        const cod = parseInt(secao[1])
+        const cod = parseInt(secao[1], 10)
         if (cod === 1) return 'TRF1'
         if (cod === 2) return 'TRF2'
         if (cod === 3) return 'TRF3'
         if (cod === 4) return 'TRF4'
         if (cod === 5) return 'TRF5'
+        if (cod === 6) return 'TRF6'
       }
     }
-    if (justica === '8') return 'TJMA'
   }
   return 'TRF1'
 }
@@ -292,7 +281,13 @@ export default function ProcessosPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        setMsgVerificacao(data?.error || 'Falha ao verificar movimentos.')
+        const raw = String(data?.error || '')
+        console.error('[processos] verificar agora:', raw)
+        setMsgVerificacao(
+          raw && !/column|schema cache|alertas_movimentos/i.test(raw)
+            ? 'Não foi possível verificar os processos agora. Tente novamente em instantes.'
+            : 'O monitoramento automático não está disponível neste ambiente. Contate o suporte se o problema persistir.',
+        )
         return
       }
       setMsgVerificacao(

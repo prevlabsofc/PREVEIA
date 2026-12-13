@@ -239,7 +239,7 @@ export function ModalAntesPrimeiraPeticao({
             }}
             disabled={saving}
           >
-            Agora não
+            Cancelar
           </button>
           <button
             type="button"
@@ -258,8 +258,13 @@ export function ModalAntesPrimeiraPeticao({
         </div>
       )}
     >
+        <p className="text-xs mb-2" style={{ color: muted }}>
+          Preencha os dados essenciais para gerar petições, contratos e procurações.
+        </p>
         <p className="text-xs mb-4" style={{ color: muted }}>
-          Preencha os dados essenciais para gerar petições.
+          CPF e OAB são obrigatórios para gerar documentos. Use &quot;Salvar e continuar&quot; ou
+          &quot;Cancelar&quot; para voltar — o sistema pedirá esses dados novamente ao tentar gerar sem
+          preenchê-los.
         </p>
 
         <div className="space-y-3">
@@ -368,9 +373,10 @@ export function ModalAntesPrimeiraPeticao({
                 <select
                   className={inputCls}
                   style={inputStyle}
-                  value={form.oab_uf || 'SP'}
+                  value={form.oab_uf || ''}
                   onChange={(e) => set('oab_uf', e.target.value)}
                 >
+                  <option value="">Selecione</option>
                   {UFS_BRASIL.map((uf) => (
                     <option key={uf} value={uf}>
                       {uf}

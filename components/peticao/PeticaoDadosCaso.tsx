@@ -227,8 +227,8 @@ export function PeticaoDadosCaso({
     return vc?.mensalFmt || dados.salario_minimo_ref || formatarSalarioRef(dados.data_nascimento_crianca || '')
   }, [dados.data_nascimento_crianca, dados.salario_minimo_ref])
 
-  const uf = dados.autor_uf || 'MA'
-  const subsecoes = listarSubsecoesUf(uf)
+  const uf = dados.autor_uf || ''
+  const subsecoes = uf ? listarSubsecoesUf(uf) : []
 
   return (
     <div className="p-3 overflow-y-auto max-h-[70vh]" style={{ minHeight: 420 }}>

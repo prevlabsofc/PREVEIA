@@ -3,6 +3,11 @@
  */
 
 import { juntarEnderecoLegado } from '@/lib/formatar-endereco'
+import {
+  formatarCepDocumento,
+  formatarCpfDocumento,
+  formatarTelefoneDocumento,
+} from '@/lib/mascaras-documento'
 import { REGEX_VARIAVEL, tokenVariavel } from './variaveis'
 
 export type DadosClienteModelo = {
@@ -129,10 +134,10 @@ export function montarMapaVariaveis(opts: {
 
   const mapa: Record<string, string> = {
     nome_cliente: c.name || '',
-    cpf_cliente: c.cpf || '',
+    cpf_cliente: formatarCpfDocumento(c.cpf),
     rg_cliente: c.rg || '',
     endereco_cliente: enderecoCli,
-    cpf: c.cpf || '',
+    cpf: formatarCpfDocumento(c.cpf),
     rg: c.rg || '',
     data_nascimento: fmtDataNascimento(c.birth_date),
     data_parto: e.data_parto || '',
@@ -140,11 +145,11 @@ export function montarMapaVariaveis(opts: {
     profissao: c.profession || e.profissao || '',
     sexo: sexoRotulo(c.sexo),
     nacionalidade: e.nacionalidade || 'brasileiro(a)',
-    telefone: c.phone || c.whatsapp || '',
-    whatsapp: c.whatsapp || c.phone || '',
+    telefone: formatarTelefoneDocumento(c.phone || c.whatsapp),
+    whatsapp: formatarTelefoneDocumento(c.whatsapp || c.phone),
     email_cliente: c.email || '',
     endereco: enderecoBase(c),
-    cep: c.cep || '',
+    cep: formatarCepDocumento(c.cep),
     cidade: c.city || '',
     estado: c.state || a.estado || a.oab_uf || '',
     endereco_completo: enderecoCli,
@@ -155,7 +160,7 @@ export function montarMapaVariaveis(opts: {
     oab_uf: oabUf,
     nome_escritorio: a.office_name || a.name || '',
     email_advogado: a.email || '',
-    telefone_advogado: a.whatsapp || a.phone || '',
+    telefone_advogado: formatarTelefoneDocumento(a.whatsapp || a.phone),
 
     beneficio: e.beneficio || e.tipo_acao || '',
     motivo_indeferimento: e.motivo_indeferimento || '',

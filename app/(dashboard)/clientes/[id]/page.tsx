@@ -50,6 +50,11 @@ import FeedbackToast from '@/components/clientes/FeedbackToast'
 import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
+import {
+  formatarCepDocumento,
+  formatarTelefoneDocumento,
+  mascaraTelefone,
+} from '@/lib/mascaras-documento'
 import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { formatarNome } from '@/lib/texto'
@@ -604,6 +609,21 @@ export default function ClienteDetalhesPage() {
                           </p>
                         ) : null}
                       </div>
+                    ) : field === 'phone' ? (
+                      <input
+                        type="tel"
+                        value={form.phone || ''}
+                        placeholder="(99) 9 9999-9999"
+                        onChange={e =>
+                          setForm((f: Record<string, unknown>) => ({
+                            ...f,
+                            phone: mascaraTelefone(e.target.value),
+                          }))
+                        }
+                        className="input-glass w-full px-3 text-sm"
+                        style={{ height: 36 }}
+                        inputMode="tel"
+                      />
                     ) : (
                       <input type={type === 'sexo' ? 'text' : type} value={form[field] || ''} onChange={e => setForm((f: any) => ({ ...f, [field]: e.target.value }))} className="input-glass w-full px-3 text-sm" style={{ height: 36 }} spellCheck={type === 'text'}/>
                     )
@@ -611,7 +631,11 @@ export default function ClienteDetalhesPage() {
                     <div className="text-sm truncate" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
                       {field === 'sexo'
                         ? (form.sexo === 'masculino' ? 'Masculino' : form.sexo === 'feminino' ? 'Feminino' : '—')
-                        : (client[field] || '—')}
+                        : field === 'phone'
+                          ? (formatarTelefoneDocumento(client.phone) || '—')
+                          : field === 'cep'
+                            ? (formatarCepDocumento(client.cep) || '—')
+                            : (client[field] || '—')}
                     </div>
                   )}
                 </div>
@@ -1145,7 +1169,12 @@ export default function ClienteDetalhesPage() {
               clientIdFiltro={String(id)}
               emptyMessage="Nenhuma petição neste histórico"
               renderDocumento={(d) => (
-                <div className="flex items-center gap-3 p-3 rounded-xl transition-colors hover:bg-white/5" style={{ border: '1px solid rgba(255,255,255,0.05)' }}>
+                <button
+                  type="button"
+                  onClick={() => void abrirContrato(d)}
+                  className="w-full flex items-center gap-3 p-3 rounded-xl transition-colors hover:bg-white/5 text-left"
+                  style={{ border: '1px solid rgba(255,255,255,0.05)' }}
+                >
                   <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
                     <FileText size={15} color="#D4AF37"/>
                   </div>
@@ -1154,7 +1183,7 @@ export default function ClienteDetalhesPage() {
                     <div className="text-xs text-gray-500">{new Date(d.created_at).toLocaleDateString('pt-BR')}</div>
                   </div>
                   <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(34,197,94,0.12)', color: '#22C55E' }}>Concluído</span>
-                </div>
+                </button>
               )}
             />
           )}

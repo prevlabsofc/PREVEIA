@@ -113,9 +113,9 @@ export function SidebarBrand({
           collapsed={collapsed}
         />
         {!collapsed && (
-          <div className="min-w-0 text-left">
+          <div className="min-w-0 flex-1 text-left overflow-hidden">
             <div
-              className="font-bold text-sm leading-tight truncate"
+              className="font-bold text-sm leading-snug line-clamp-2 break-words"
               style={{ color: isLight ? '#1E1E1E' : '#fff' }}
               title={nome}
             >
@@ -123,7 +123,7 @@ export function SidebarBrand({
             </div>
             {linha ? (
               <div
-                className="text-[10px] leading-snug mt-0.5 truncate"
+                className="text-[10px] leading-snug mt-0.5 line-clamp-2 break-words"
                 style={{ color: isLight ? '#9E9E9E' : '#6b7280' }}
                 title={linha}
               >

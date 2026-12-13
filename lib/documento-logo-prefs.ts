@@ -1,7 +1,6 @@
 /**
  * Preferências de logo em documentos (petições, contratos, etc.).
- * Alinhamento: sem coluna dedicada no schema — persiste em localStorage.
- * TODO(schema): quando existir `lawyers.logo_align` ou settings JSON, migrar daqui.
+ * Alinhamento: coluna `offices.logo_align` (migration 20270325) + cache local.
  */
 
 export type LogoAlign = 'left' | 'center'
@@ -34,3 +33,6 @@ export function writeLogoAlign(align: LogoAlign): void {
     /* localStorage indisponível */
   }
 }
+
+/** Evento para sincronizar UI após salvar no escritório. */
+export const LOGO_ALIGN_UPDATED_EVENT = 'marple:logo-align-updated'

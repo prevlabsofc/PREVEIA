@@ -54,11 +54,11 @@ export function LandingHome() {
           >
             {darkMode ? <Moon size={17} color="#D4AF37"/> : <Sun size={17} color="#D4AF37"/>}
           </button>
-          <Link href="/login" className="px-2.5 sm:px-4 md:px-5 py-2 md:py-2.5 text-xs sm:text-sm font-medium rounded-xl transition-all hover:bg-white/10 whitespace-nowrap"
+          <Link href="/login" prefetch={false} className="px-2.5 sm:px-4 md:px-5 py-2 md:py-2.5 text-xs sm:text-sm font-medium rounded-xl transition-all hover:bg-white/10 whitespace-nowrap"
             style={{ background: darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', backdropFilter: 'blur(16px) saturate(180%)', WebkitBackdropFilter: 'blur(16px) saturate(180%)', border: darkMode ? '1px solid rgba(255,255,255,0.15)' : '1px solid rgba(0,0,0,0.12)', boxShadow: darkMode ? 'inset 0 1px 1px rgba(255,255,255,0.08)' : 'none', color: darkMode ? '#fff' : '#1E1E1E' }}>
             Entrar
           </Link>
-          <Link href="/registro" className="px-2.5 sm:px-4 md:px-5 py-2 md:py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all hover:scale-[1.02] whitespace-nowrap"
+          <Link href="/registro" prefetch={false} className="px-2.5 sm:px-4 md:px-5 py-2 md:py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all hover:scale-[1.02] whitespace-nowrap"
             style={{ background: 'linear-gradient(135deg, #D4AF37, #F0D060)', color: '#000', boxShadow: '0 2px 12px rgba(212,175,55,0.28)' }}>
             <span className="md:hidden">Começar</span>
             <span className="hidden md:inline">Começar Agora</span>
@@ -119,7 +119,7 @@ export function LandingHome() {
             </p>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch gap-3 sm:gap-4 mb-10 md:mb-16 w-full max-w-md sm:max-w-none">
-              <Link href="/registro" className="flex items-center justify-center gap-2 w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-bold text-[15px] transition-all hover:scale-[1.02]"
+              <Link href="/registro" prefetch={false} className="flex items-center justify-center gap-2 w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-bold text-[15px] transition-all hover:scale-[1.02]"
                 style={{ background: 'linear-gradient(135deg, #D4AF37, #F0D060)', color: '#000', boxShadow: '0 4px 16px rgba(212,175,55,0.3)' }}>
                 Começar Agora <ArrowRight size={17}/>
               </Link>
@@ -225,7 +225,7 @@ export function LandingHome() {
         </span>
         <p className="text-xs text-gray-500 mt-3">© 2026 Marple · Todos os direitos reservados</p>
         <p className="text-xs mt-2">
-          <Link href="/perguntas-frequentes" className="underline-offset-2 hover:underline" style={{ color: darkMode ? '#9ca3af' : '#6b7280' }}>
+          <Link href="/perguntas-frequentes" prefetch={false} className="underline-offset-2 hover:underline" style={{ color: darkMode ? '#9ca3af' : '#6b7280' }}>
             Perguntas frequentes
           </Link>
         </p>

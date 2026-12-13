@@ -217,6 +217,17 @@ export type IaMessage = {
     anexos?: Array<{ id?: string; name: string; mime?: string; path: string; kind?: string }>
     modeloPessoalId?: string | null
   }
+  /** Resposta cortada por max_tokens na API — exibir aviso + Continuar. */
+  respostaInterrompida?: boolean
+}
+
+const MARCA_RESPOSTA_INTERROMPIDA =
+  '\n\n---\n_Resposta interrompida por limite de tokens. Use “Continuar” para seguir._'
+
+export function marcarConteudoInterrompido(content: string): string {
+  const base = String(content || '')
+  if (base.includes('Resposta interrompida por limite')) return base
+  return base + MARCA_RESPOSTA_INTERROMPIDA
 }
 
 export function isFormStepMessage(m: IaMessage): m is IaMessage & { formStep: PeticaoFormStepData } {

@@ -52,6 +52,7 @@ import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
 import type { Database } from '@/lib/supabase/database.types'
+import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 
 const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -93,6 +94,7 @@ const CAMPOS_QUALIFICACAO = ['estadoCivil', 'profissao', 'endereco', 'cep', 'cid
 type ModeloMini = { id: string; nome: string; titulo?: string | null; tipo?: string | null; categoria?: string | null }
 
 export default function ContratosPage() {
+  const { runWithPeticaoGate } = usePeticaoGate()
   const [isLight, setIsLight] = useState(false)
   const [aba, setAba] = useState<AbaContratos>('contrato')
   const [clientes, setClientes] = useState<any[]>([])
@@ -148,10 +150,6 @@ export default function ContratosPage() {
       setLawyerId(user.id)
       const { data: l } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
       setLawyer(l)
-      const ufPadrao = String(l?.oab_uf || '').toUpperCase()
-      if (ufPadrao) {
-        setHonorarios((h) => ({ ...h, oabUfTabela: h.oabUfTabela || ufPadrao }))
-      }
       const [{ data: cli }, { data: oabsRaw }, { data: membership }, { data: modelos }] =
         await Promise.all([
           supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
@@ -173,15 +171,33 @@ export default function ContratosPage() {
             .limit(40),
         ])
       setClientes(cli || [])
-      setLawyerOabs((oabsRaw || []) as LawyerOab[])
+      const oabs = (oabsRaw || []) as LawyerOab[]
+      setLawyerOabs(oabs)
       const officeId = membership?.office_id || l?.office_id
+      let ofc: Record<string, unknown> | null = null
       if (officeId) {
-        const { data: ofc } = await supabase
+        const { data } = await supabase
           .from('offices')
           .select('*')
           .eq('id', officeId)
           .maybeSingle()
+        ofc = (data as Record<string, unknown>) || null
         setOffice(ofc)
+      }
+      // Tabela OAB: UF do advogado (oab_uf / OAB principal) → estado → UF do escritório.
+      // Sem UF conhecida, permanece "" (= "Selecionar UF...") — não defaultar MA.
+      const oabPrincipal = oabs.find((o) => o.is_principal) || oabs[0]
+      const ufPadrao = String(
+        l?.oab_uf ||
+          oabPrincipal?.uf ||
+          l?.estado ||
+          ofc?.uf ||
+          '',
+      )
+        .trim()
+        .toUpperCase()
+      if (ufPadrao) {
+        setHonorarios((h) => ({ ...h, oabUfTabela: h.oabUfTabela || ufPadrao }))
       }
       const lista = (modelos || []) as unknown as ModeloMini[]
       setModelosContrato(
@@ -220,7 +236,10 @@ export default function ContratosPage() {
     if (!(lawyer?.name || '').trim()) faltando.push('Nome do advogado (Meus dados)')
     if (!enderecoEscritorioResolvido()) faltando.push('Endereço do escritório (Institucional)')
     const cpfAdv = String(lawyer?.cpf || '').replace(/\D/g, '')
-    if (cpfAdv.length !== 11) faltando.push('CPF do advogado (Meus dados)')
+    if (cpfAdv.length !== 11) faltando.push('CPF do advogado (Configurações)')
+    const oab = oabParaDocumento()
+    if (!oab.numero) faltando.push('OAB (Configurações)')
+    if (!oab.uf) faltando.push('UF da OAB (Configurações)')
     return faltando
   }
 
@@ -396,7 +415,10 @@ export default function ContratosPage() {
     }
     const faltandoAdv = dadosAdvogadoObrigatorios()
     if (faltandoAdv.length) {
-      mostrarFeedback('erro', `Antes de gerar, preencha: ${faltandoAdv.join('; ')}`)
+      mostrarFeedback('erro', 'Complete CPF e OAB em Configurações')
+      void runWithPeticaoGate(async () => {
+        /* abre modal de dados do advogado */
+      })
       return false
     }
     return true
@@ -546,6 +568,7 @@ export default function ContratosPage() {
   }
 
   async function gerarContrato(opts?: { forcarIa?: boolean }) {
+    if (!validarBaseComum()) return
     setLoading(true)
     try {
       const texto = await gerarTextoContrato(opts)
@@ -801,7 +824,7 @@ export default function ContratosPage() {
                     value={form.estado}
                     onChange={(e) => set('estado', e.target.value.toUpperCase())}
                     maxLength={2}
-                    placeholder="MA"
+                    placeholder="UF"
                     className={inputCls}
                     style={{ height: 44 }}
                   />
@@ -997,7 +1020,10 @@ export default function ContratosPage() {
               <button
                 type="button"
                 onClick={() =>
-                  aba === 'contrato' ? void gerarContrato() : void gerarProcuracao()
+                  void runWithPeticaoGate(async () => {
+                    if (aba === 'contrato') await gerarContrato()
+                    else await gerarProcuracao()
+                  })
                 }
                 disabled={loading || !form.clienteNome}
                 className="btn-gold w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold"
@@ -1021,7 +1047,11 @@ export default function ContratosPage() {
                 <button
                   type="button"
                   disabled={loading || !form.clienteNome || poderesIds.length === 0}
-                  onClick={() => void gerarContratoEProcuracao()}
+                  onClick={() =>
+                    void runWithPeticaoGate(async () => {
+                      await gerarContratoEProcuracao()
+                    })
+                  }
                   className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold"
                   style={{
                     border: '1px solid rgba(212,175,55,0.45)',
@@ -1038,8 +1068,10 @@ export default function ContratosPage() {
                 disabled={loading || !form.clienteNome}
                 onClick={() => {
                   setAcionarPersonalizacaoIa(true)
-                  if (aba === 'contrato') void gerarContrato({ forcarIa: true })
-                  else void gerarProcuracao({ forcarIa: true })
+                  void runWithPeticaoGate(async () => {
+                    if (aba === 'contrato') await gerarContrato({ forcarIa: true })
+                    else await gerarProcuracao({ forcarIa: true })
+                  })
                 }}
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-medium"
                 style={{
@@ -1054,7 +1086,10 @@ export default function ContratosPage() {
           </GlassCard>
         </div>
 
-        <div className="lg:col-span-3 lg:sticky lg:top-24 self-start">
+        <div
+          className="lg:col-span-3 lg:sticky self-start"
+          style={{ top: 'var(--marple-header-offset, calc(4.5rem + env(safe-area-inset-top, 0px)))' }}
+        >
           <GlassCard
             intensity={0.3}
             style={{
@@ -1103,6 +1138,19 @@ export default function ContratosPage() {
                 </div>
               )}
             </div>
+
+            {aba === 'contrato' && dadosAdvogadoObrigatorios().length > 0 && (form.clienteNome || form.tipoAcao) ? (
+              <div
+                className="mb-3 p-3 rounded-xl text-sm flex-shrink-0"
+                style={{
+                  background: 'rgba(245,158,11,0.12)',
+                  border: '1px solid rgba(245,158,11,0.35)',
+                  color: isLight ? '#92400E' : '#FBBF24',
+                }}
+              >
+                Complete CPF e OAB em Configurações — a prévia não mostra marcadores crus, e a geração fica bloqueada até preencher.
+              </div>
+            ) : null}
 
             {!textoAtivo && !loading && (
               <div className="flex flex-col items-center justify-center py-16 text-center flex-1">

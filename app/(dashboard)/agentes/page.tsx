@@ -2,7 +2,7 @@
 import { showToast } from '@/lib/ui/toast'
 import type { Database } from '@/lib/supabase/database.types'
 
-import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -31,6 +31,8 @@ import { AgentesEstado } from '@/components/agentes/AgentesEstado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
 import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
+import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
+import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
 import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
 import { ConfigurarTimelineSm } from '@/components/peticao/ConfigurarTimelineSm'
@@ -62,6 +64,7 @@ import {
 } from '@/lib/lawyer-oabs'
 import {
   formSmTemErros,
+  primeiroErroFormSm,
   validarFormularioSm,
   avisoPrescricaoQuinquenal,
   type ErrosFormSm,
@@ -764,7 +767,18 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   function aplicarErrosEToast(erros: ErrosFormSm) {
     setFormErrors(erros)
-    const key = Object.keys(erros).find((k) => erros[k as keyof ErrosFormSm]) || ''
+    // Mesmo campo do toast e do scroll (ordem do formulário, não Object.keys).
+    let key = primeiroErroFormSm(erros)
+    const candidatos = [
+      key,
+      ...Object.keys(erros).filter((k) => erros[k as keyof ErrosFormSm]),
+    ]
+    for (const k of candidatos) {
+      if (k && document.querySelector(`[data-field="${k}"]`)) {
+        key = k
+        break
+      }
+    }
     const nomeCampo = LABELS_ERRO_PETICAO[key] || key || 'campo pendente'
     toastValidacao(`Preencha: ${nomeCampo}`)
     requestAnimationFrame(() => {
@@ -772,6 +786,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         document.querySelector(`[data-field="${key}"]`) ||
         document.querySelector('.peticao-form-error')
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (el instanceof HTMLElement) {
+        const focusable = el.matches('input,select,textarea,button')
+          ? el
+          : el.querySelector('input,select,textarea,button')
+        if (focusable instanceof HTMLElement) focusable.focus()
+      }
     })
   }
 
@@ -804,6 +824,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       state: c.state,
     }
   }
+
+  const alertasConsistencia = useMemo(
+    () => alertasConsistenciaPeca(formData),
+    [formData],
+  )
 
   function checarRegrasElegibilidade(opts?: {
     ignorarAvisos?: boolean
@@ -2073,6 +2098,15 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   </div>
 
                   {tab === 'form' && !resultConcluido && (
+                    <div className="space-y-2">
+                      <AlertasConsistenciaPeca
+                        alertas={alertasConsistencia}
+                        isLight={isLight}
+                        gerando={streaming}
+                        onGerarMesmoAssim={() =>
+                          iniciarGeracao({ ignorarAvisos: true })
+                        }
+                      />
                     <div className="peticao-form-footer">
                       {selectedAgent.key === 'salario-maternidade-rural' ? (
                         <>
@@ -2148,6 +2182,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                           )}
                         </button>
                       )}
+                    </div>
                     </div>
                   )}
                 </div>

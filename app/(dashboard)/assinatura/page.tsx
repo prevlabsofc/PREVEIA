@@ -104,8 +104,10 @@ function BarraUso(props: {
   formatLimite?: (n: number) => string
   isLight: boolean
   hrefPacote?: string
+  /** Enquanto a API de consumo não responde, não mostrar "sem teto". */
+  carregando?: boolean
 }) {
-  const { titulo, barra, isLight, hrefPacote } = props
+  const { titulo, barra, isLight, hrefPacote, carregando } = props
   const usado = barra?.usado ?? 0
   const limite = barra?.limite
   const pct =
@@ -146,11 +148,13 @@ function BarraUso(props: {
           {titulo}
         </span>
         <span className="text-xs" style={{ color: textMuted }}>
-          {limite == null
-            ? `${fmtU(usado)} · sem teto`
-            : `${fmtU(usado)} / ${fmtL(limite)}`}
-          {near && !urgente ? ' · 80%+' : ''}
-          {urgente ? ' · limite' : ''}
+          {carregando || barra == null
+            ? 'carregando'
+            : limite == null
+              ? `${fmtU(usado)} · sem teto`
+              : `${fmtU(usado)} / ${fmtL(limite)}`}
+          {!carregando && barra != null && near && !urgente ? ' · 80%+' : ''}
+          {!carregando && barra != null && urgente ? ' · limite' : ''}
         </span>
       </div>
       {limite != null && limite > 0 && (
@@ -228,6 +232,7 @@ export default function AssinaturaPage() {
   const [planoEfetivoId, setPlanoEfetivoId] = useState<PlanoLimiteId | null>(null)
   const [planoEfetivoNome, setPlanoEfetivoNome] = useState<string | null>(null)
   const [consumo, setConsumo] = useState<ConsumoMeuPlano | null>(null)
+  const [consumoCarregando, setConsumoCarregando] = useState(true)
   const [anual, setAnual] = useState(false)
   const [pagamentos, setPagamentos] = useState<
     { plan?: string; amount?: number; created_at: string }[]
@@ -296,6 +301,7 @@ export default function AssinaturaPage() {
         setPlanoEfetivoId(id)
         setPlanoEfetivoNome(LIMITES_POR_PLANO[id]?.nome || id)
       }
+      setConsumoCarregando(false)
     }
     void load()
   }, [])
@@ -408,6 +414,7 @@ export default function AssinaturaPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
             <BarraUso
               titulo="Petições"
+              carregando={consumoCarregando}
               barra={
                 consumo?.peticoes
                   ? {
@@ -426,6 +433,7 @@ export default function AssinaturaPage() {
             />
             <BarraUso
               titulo="Mensagens"
+              carregando={consumoCarregando}
               barra={
                 consumo?.mensagens
                   ? {
@@ -442,19 +450,27 @@ export default function AssinaturaPage() {
                   : undefined
               }
             />
-            <BarraUso titulo="PDFs" barra={consumo?.pdfs} isLight={isLight} />
+            <BarraUso
+              titulo="PDFs"
+              carregando={consumoCarregando}
+              barra={consumo?.pdfs}
+              isLight={isLight}
+            />
             <BarraUso
               titulo="Imagens"
+              carregando={consumoCarregando}
               barra={consumo?.imagens}
               isLight={isLight}
             />
             <BarraUso
               titulo="Leitura / OCR"
+              carregando={consumoCarregando}
               barra={consumo?.leitura}
               isLight={isLight}
             />
             <BarraUso
               titulo="Armazenamento"
+              carregando={consumoCarregando}
               barra={consumo?.armazenamento}
               isLight={isLight}
               formatUsado={formatBytes}
@@ -467,6 +483,7 @@ export default function AssinaturaPage() {
             />
             <BarraUso
               titulo="Memória da IA"
+              carregando={consumoCarregando}
               barra={consumo?.memoriaIa}
               isLight={isLight}
             />

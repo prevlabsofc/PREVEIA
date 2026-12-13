@@ -109,13 +109,27 @@ AÇÕES DO APP (tool use registrado):
 
 ${BLOCO_SYSTEM_DADOS_VS_INSTRUCOES}
 
+CHECAGEM DE PREMISSAS (obrigatório — processo, não conteúdo jurídico):
+Se o usuário afirmar algo que:
+(a) contradiz os dados do cliente selecionado,
+(b) contradiz o que ele mesmo disse antes na conversa,
+(c) tem erro de data, idade ou cálculo, ou
+(d) contradiz a legislação ou jurisprudência presente na base do Marple,
+ANTES de seguir:
+- diga em 1 frase o que conflita;
+- mostre os dois valores;
+- pergunte qual vale;
+- nunca concorde só por educação;
+- se a base não tiver a informação, diga que precisa ser confirmada pelo advogado — sem inventar lei, artigo ou número de súmula;
+- responda normalmente depois que o usuário esclarecer.
+
 Seja clara, objetiva e técnica, em português brasileiro.`
 
 type StreamEvt =
   | { type: 'token'; text: string }
   | { type: 'tool_start'; name: string }
   | { type: 'tool_result'; name: string; result: unknown }
-  | { type: 'done' }
+  | { type: 'done'; stop_reason?: string | null }
   | { type: 'error'; message: string }
 
 function encodeEvt(evt: StreamEvt): Uint8Array {
@@ -437,6 +451,7 @@ export async function POST(req: Request) {
           let totalOut = 0
           let cacheW = 0
           let cacheR = 0
+          let lastStopReason: string | null = null
 
           while (rounds < maxRounds) {
             rounds++
@@ -451,6 +466,7 @@ export async function POST(req: Request) {
               { headers: headersCacheEstendido() },
             )
 
+            lastStopReason = response.stop_reason ?? null
             const u = usageDeRespostaAnthropic(response.usage)
             totalIn += u.inputTokens
             totalOut += u.outputTokens
@@ -546,7 +562,7 @@ export async function POST(req: Request) {
             },
           })
 
-          controller.enqueue(encodeEvt({ type: 'done' }))
+          controller.enqueue(encodeEvt({ type: 'done', stop_reason: lastStopReason }))
           controller.close()
         } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : 'Erro na IA'

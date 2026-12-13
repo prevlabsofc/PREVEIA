@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Calendar, Clock, Lock, Pencil, Send, Trash2, X } from 'lucide-react'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
@@ -115,9 +115,18 @@ export function TarefaDetalhePanel({
     setLoadingExtra(false)
   }, [tarefaInicial.id, officeQuery])
 
+  const panelScrollRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     setTarefa(tarefaInicial)
     void carregarExtra()
+    const el = panelScrollRef.current
+    if (el) {
+      el.scrollTop = 0
+      requestAnimationFrame(() => {
+        el.scrollTop = 0
+      })
+    }
   }, [tarefaInicial, carregarExtra])
 
   async function patch(p: Record<string, unknown>) {
@@ -158,6 +167,7 @@ export function TarefaDetalhePanel({
       onClick={onClose}
     >
       <div
+        ref={panelScrollRef}
         className="h-full w-full md:w-[720px] max-w-full overflow-y-auto shadow-2xl"
         style={{
           background: isLight ? '#fff' : '#141410',
@@ -282,8 +292,7 @@ export function TarefaDetalhePanel({
                 <TarefaChecklist
                   items={tarefa.checklist}
                   isLight={isLight}
-                  readOnly
-                  onChange={() => {}}
+                  onChange={(checklist) => void patch({ checklist })}
                 />
               </div>
             ) : null}

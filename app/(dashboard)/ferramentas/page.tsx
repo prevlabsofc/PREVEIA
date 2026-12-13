@@ -156,12 +156,40 @@ export default function FerramentasPage() {
     const fim = parseDataBR(dataFim)
     if (!inicio || !fim) return
 
+    // TODO-INTEGRACAO Fernando valida a convenção: incluir ou não o dia final.
+    // true = período inclusivo (01/01→13/12 conta o dia 13); false = exclusivo do fim.
+    const INCLUIR_DIA_FINAL = true
+
+    const fimAjustado = new Date(fim)
+    if (INCLUIR_DIA_FINAL) {
+      fimAjustado.setDate(fimAjustado.getDate() + 1)
+    }
+
+    // Anos / meses / dias completos por calendário (não por 365/30).
+    let anos = fimAjustado.getFullYear() - inicio.getFullYear()
+    let meses = fimAjustado.getMonth() - inicio.getMonth()
+    let dias = fimAjustado.getDate() - inicio.getDate()
+    if (dias < 0) {
+      meses -= 1
+      const ref = new Date(fimAjustado.getFullYear(), fimAjustado.getMonth(), 0)
+      dias += ref.getDate()
+    }
+    if (meses < 0) {
+      anos -= 1
+      meses += 12
+    }
+    if (anos < 0) {
+      anos = 0
+      meses = 0
+      dias = 0
+    }
+
+    // Total em meses derivado do mesmo cálculo (anos*12 + meses).
+    const totalMeses = anos * 12 + meses
     const diffMs = fim.getTime() - inicio.getTime()
-    const diffDias = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-    const anos = Math.floor(diffDias / 365)
-    const meses = Math.floor((diffDias % 365) / 30)
-    const dias = diffDias % 30
-    const totalMeses = Math.floor(diffDias / 30)
+    const diffDias =
+      Math.floor(diffMs / (1000 * 60 * 60 * 24)) + (INCLUIR_DIA_FINAL ? 1 : 0)
+
     setResultadoCalc({ anos, meses, dias, totalMeses, diffDias })
     setTempoContrib(String(totalMeses))
     setTempoContribAuto(true)

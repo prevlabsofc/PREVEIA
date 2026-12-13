@@ -138,8 +138,23 @@ export const ClienteCombobox = forwardRef<ClienteComboboxHandle, ClienteCombobox
     const [cadastroOpen, setCadastroOpen] = useState(false)
     const [mergeClientes, setMergeClientes] = useState<ClienteCpfResumo[] | null>(null)
     const [mounted, setMounted] = useState(false)
+    const [dropUp, setDropUp] = useState(false)
 
     useEffect(() => setMounted(true), [])
+
+    useEffect(() => {
+      if (!open || isMobile) {
+        setDropUp(false)
+        return
+      }
+      const el = triggerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const spaceBelow = window.innerHeight - rect.bottom
+      const spaceAbove = rect.top
+      /* Abre para cima perto do rodapé fixo (ex.: Gerar Petição). */
+      setDropUp(spaceBelow < 280 && spaceAbove > spaceBelow)
+    }, [open, isMobile])
 
     const text = isLight ? '#1E1E1E' : '#fff'
     const muted = isLight ? '#5E5E5E' : '#9ca3af'
@@ -374,7 +389,9 @@ export const ClienteCombobox = forwardRef<ClienteComboboxHandle, ClienteCombobox
         className={
           isMobile
             ? 'fixed inset-x-0 bottom-0 z-[90] max-h-[85vh] flex flex-col rounded-t-2xl shadow-2xl'
-            : 'absolute left-0 right-0 top-full mt-1.5 z-[80] max-h-[min(70vh,420px)] flex flex-col rounded-2xl shadow-xl overflow-hidden'
+            : dropUp
+              ? 'absolute left-0 right-0 bottom-full mb-1.5 z-[120] max-h-[min(70vh,420px)] flex flex-col rounded-2xl shadow-xl overflow-hidden'
+              : 'absolute left-0 right-0 top-full mt-1.5 z-[120] max-h-[min(70vh,420px)] flex flex-col rounded-2xl shadow-xl overflow-hidden'
         }
         style={{
           background: panelBg,

@@ -106,7 +106,7 @@ import {
   shortcutSidebarToggle,
   OPEN_NOTIFICATIONS_EVENT,
 } from '@/lib/dashboard-keyboard'
-import { atuacaoEscolhidaNestaSessao } from '@/lib/escritorio'
+import { atuacaoEscolhidaNestaSessao, temPendenteOnboardingAtuacao } from '@/lib/escritorio'
 import {
   applyThemePreference,
   normalizeThemePreference,
@@ -119,6 +119,75 @@ import {
 } from '@/lib/theme-preference'
 
 type Lawyer = SessionLawyer
+
+type DashboardNavItem = {
+  href: string
+  label: string
+  icon: typeof LayoutGrid
+}
+
+/** Fonte única de rotas/rótulos da sidebar (também usada no título do header). */
+const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
+  { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
+  { href: '/ia', icon: Sparkles, label: 'Marple IA' },
+  { href: '/gerar-peca', icon: FileText, label: 'Gerar peça' },
+  { href: '/documentos', icon: FileText, label: 'Meus documentos' },
+  { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
+  { href: '/processos', icon: Scale, label: 'Processos' },
+  { href: '/prazos', icon: Clock, label: 'Prazos' },
+  { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
+  { href: '/clientes', icon: Users, label: 'Clientes' },
+  { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
+  { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
+  { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
+  { href: '/newsletter', icon: Mail, label: 'Newsletter' },
+  { href: '/institucional', icon: Building2, label: 'Institucional' },
+  { href: '/escritorio', icon: Building2, label: 'Escritório' },
+  { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
+  { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
+  { href: '/controladoria', icon: BarChart3, label: 'Controladoria' },
+  { href: '/financeiro', icon: Wallet, label: 'Financeiro' },
+  { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
+  { href: '/configuracoes', icon: Settings, label: 'Configurações' },
+  { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
+  { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
+  { href: '/admin', icon: ShieldCheck, label: 'Painel Admin' },
+]
+
+const DASHBOARD_NAV_BY_HREF: Record<string, DashboardNavItem> = Object.fromEntries(
+  DASHBOARD_NAV_ITEMS.map((item) => [item.href, item]),
+)
+
+/** Aliases de rota que herdam o rótulo de outro item da sidebar (ex.: Gerar peça). */
+const DASHBOARD_NAV_ALIASES: Record<string, string> = {
+  '/agentes': '/gerar-peca',
+  '/modelos': '/gerar-peca',
+  '/modelos-prontos': '/gerar-peca',
+}
+
+function navItem(href: string): DashboardNavItem {
+  const item = DASHBOARD_NAV_BY_HREF[href]
+  if (!item) throw new Error(`Item de nav ausente: ${href}`)
+  return item
+}
+
+/** Resolve o nome da página atual a partir do pathname (prefixo mais longo). Sem match → null. */
+function resolveDashboardPageTitle(pathname: string): string | null {
+  const aliasHref = DASHBOARD_NAV_ALIASES[pathname]
+  if (aliasHref) return DASHBOARD_NAV_BY_HREF[aliasHref]?.label ?? null
+
+  const sorted = [...DASHBOARD_NAV_ITEMS].sort((a, b) => b.href.length - a.href.length)
+  for (const item of sorted) {
+    if (item.href === '/dashboard') {
+      if (pathname === '/dashboard') return item.label
+      continue
+    }
+    if (pathname === item.href || pathname.startsWith(`${item.href}/`)) {
+      return item.label
+    }
+  }
+  return null
+}
 
 // Recorta um trecho do conteúdo em torno do termo buscado, para mostrar
 // por que um documento apareceu no resultado da busca.
@@ -329,9 +398,9 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         const papel = String(lawyer!.office_role || '')
         const convidado = papel === 'member'
         if (
-          Boolean(lawyer!._needs_onboarding_atuacao) &&
           !convidado &&
-          !atuacaoEscolhidaNestaSessao()
+          !atuacaoEscolhidaNestaSessao() &&
+          (Boolean(lawyer!._needs_onboarding_atuacao) || temPendenteOnboardingAtuacao())
         ) {
           router.replace('/onboarding')
           return
@@ -363,7 +432,9 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       return
     }
     const notices: SystemNotice[] = []
-    if (legalNoticePendente()) notices.push(buildLegalNotice())
+    const contaCriadaEm =
+      (lawyer as { created_at?: string | null } | null)?.created_at ?? null
+    if (legalNoticePendente(contaCriadaEm)) notices.push(buildLegalNotice())
     const prog = progressoCadastro
     const avisoNoBanner = pathname === '/dashboard'
     if (
@@ -633,7 +704,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         .map((d: any) => ({
           type: 'Documento',
           label: d.title || d.type || 'Documento',
-          href: d.client_id ? `/clientes/${d.client_id}` : '/documentos',
+          href: `/documentos?doc=${encodeURIComponent(d.id)}`,
           clienteNome: d.client_name || undefined,
           trecho:
             !d.encontradoNoTitulo && d.encontradoNoConteudo
@@ -741,14 +812,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
-            { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
-            { href: '/ia', icon: Sparkles, label: 'Marple IA' },
-            { href: '/gerar-peca', icon: FileText, label: 'Gerar peça' },
-            { href: '/documentos', icon: FileText, label: 'Meus documentos' },
-            { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
-            { href: '/processos', icon: Scale, label: 'Processos' },
-            { href: '/prazos', icon: Clock, label: 'Prazos' },
-            { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
+            navItem('/dashboard'),
+            navItem('/ia'),
+            navItem('/gerar-peca'),
+            navItem('/documentos'),
+            navItem('/tarefas'),
+            navItem('/processos'),
+            navItem('/prazos'),
+            navItem('/ferramentas'),
           ],
           modulosAtivos,
         ),
@@ -761,11 +832,11 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
-            { href: '/clientes', icon: Users, label: 'Clientes' },
-            { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
-            { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
-            { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
-            { href: '/newsletter', icon: Mail, label: 'Newsletter' },
+            navItem('/clientes'),
+            navItem('/contratos'),
+            navItem('/jurisprudencia'),
+            navItem('/blog'),
+            navItem('/newsletter'),
           ],
           modulosAtivos,
         ),
@@ -778,19 +849,13 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
-            { href: '/institucional', icon: Building2, label: 'Institucional' },
-            ...(temEscritorioOperacional
-              ? [{ href: '/escritorio', icon: Building2, label: 'Escritório' }]
-              : []),
-            { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
-            { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
-            ...(verControladoria
-              ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
-              : []),
-            ...(verFinanceiro
-              ? [{ href: '/financeiro', icon: Wallet, label: 'Financeiro' }]
-              : []),
-            { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
+            navItem('/institucional'),
+            ...(temEscritorioOperacional ? [navItem('/escritorio')] : []),
+            navItem('/equipe'),
+            navItem('/chat'),
+            ...(verControladoria ? [navItem('/controladoria')] : []),
+            ...(verFinanceiro ? [navItem('/financeiro')] : []),
+            navItem('/jurisdicao'),
           ],
           modulosAtivos,
         ),
@@ -804,20 +869,20 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         ...filtrarPorFuncoes(
           filtrarPorModulos(
             [
-              { href: '/configuracoes', icon: Settings, label: 'Configurações' },
-              { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
-              { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
+              navItem('/configuracoes'),
+              navItem('/assinatura'),
+              navItem('/suporte'),
             ],
             modulosAtivos,
           ),
           funcoesEfetivo,
         ),
-        ...(isAdmin
-          ? [{ href: '/admin', icon: ShieldCheck, label: 'Painel Admin' }]
-          : []),
+        ...(isAdmin ? [navItem('/admin')] : []),
       ],
     },
   ].filter((section) => section.items.length > 0)
+
+  const pageTitle = resolveDashboardPageTitle(pathname)
 
   function isSidebarItemActive(href: string) {
     if (href === '/gerar-peca') {
@@ -1034,15 +1099,24 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             {/* Hambúrguer só entre 768px e 1023px — no celular a barra de baixo substitui o menu */}
             <button
               type="button"
-              className="hidden md:flex lg:hidden items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
+              className="marple-tablet-menu-btn items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
               onClick={() => setMenuOpen(true)}
               aria-label="Abrir menu"
               style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: isLight ? '#1E1E1E' : '#fff' }}
             >
               <Menu size={18}/>
             </button>
-            {/* Logo só na lateral (#18) — topo: busca / tema / perfil */}
-            <div className="flex-1 min-w-0" aria-hidden />
+            {/* Logo só na lateral (#18) — topo: título da página + busca / tema / perfil */}
+            <div className="flex-1 min-w-0" aria-hidden={pageTitle ? undefined : true}>
+              {pageTitle ? (
+                <span
+                  className="hidden md:block text-sm font-medium truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {pageTitle}
+                </span>
+              ) : null}
+            </div>
             <div className="flex items-center gap-2 ml-auto relative flex-shrink-0">
               {showSearch && (
                 <div className="absolute right-0 top-12 w-80 z-50">
@@ -1053,7 +1127,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                     onKeyDown={e => {
                       if (e.key === 'Enter' && searchTerm) {
                         const rota = rotaMap[categoriaTop || ''] || '/jurisprudencia'
-                        localStorage.setItem('marple_search', searchTerm)
+                        // Só grava filtro de clientes quando a navegação é para /clientes.
+                        if (rota.startsWith('/clientes')) {
+                          localStorage.setItem('marple_search_clientes', searchTerm)
+                        } else if (rota.startsWith('/jurisprudencia')) {
+                          localStorage.setItem('marple_search', searchTerm)
+                        } else if (rota.startsWith('/documentos')) {
+                          localStorage.setItem('marple_search', searchTerm)
+                        }
                         router.push(rota)
                         setShowSearch(false)
                         setSearchTerm('')
@@ -1077,7 +1158,15 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                           key={idx}
                           href={r.href}
                           onClick={() => {
-                            localStorage.setItem('marple_search', searchTerm)
+                            if (r.type === 'Cliente' || r.href.startsWith('/clientes')) {
+                              localStorage.setItem('marple_search_clientes', searchTerm)
+                            } else if (
+                              r.type === 'Jurisprudência' ||
+                              r.href.startsWith('/jurisprudencia') ||
+                              r.href.startsWith('/documentos')
+                            ) {
+                              localStorage.setItem('marple_search', searchTerm)
+                            }
                             setShowSearch(false)
                             setSearchTerm('')
                             setSearchResults([])
@@ -1170,6 +1259,10 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                 showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
                 themePref={themePref}
                 onThemeChange={(pref) => void persistThemePreference(pref)}
+                onOpen={() => {
+                  setShowNotif(false)
+                  setShowSearch(false)
+                }}
                 onOpenSupport={() => setSupportOpen(true)}
                 onSignOut={async () => {
                   await supabase.auth.signOut()
@@ -1191,7 +1284,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       </div>
       {menuOpen && (
         <div
-          className="fixed inset-0 z-40 hidden md:block lg:hidden"
+          className="marple-tablet-menu-overlay fixed inset-0 z-[65]"
           style={{ background: 'rgba(0,0,0,0.5)' }}
           onClick={() => setMenuOpen(false)}
           aria-hidden

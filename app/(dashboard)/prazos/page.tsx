@@ -274,11 +274,11 @@ export default function PrazosPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowBusca(v => !v)}
-            className="flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-colors"
+            className="btn-glass flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-bold transition-colors"
             style={{
-              background: showBusca ? 'rgba(59,130,246,0.15)' : 'transparent',
-              color: '#3B82F6',
-              border: '1px solid rgba(59,130,246,0.35)',
+              background: showBusca ? 'rgba(212,175,55,0.15)' : undefined,
+              color: '#D4AF37',
+              border: '1px solid rgba(212,175,55,0.35)',
             }}
           >
             <UserSearch size={16}/> Buscar por OAB/CPF
@@ -518,10 +518,15 @@ export default function PrazosPage() {
 
       {/* MODAL NOVO PRAZO */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }} onClick={() => setShowForm(false)}>
-          <div className="w-full max-w-md rounded-2xl p-6" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.2)' }} onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-white mb-4">Novo Prazo</h2>
-            <div className="space-y-3">
+        <div className="marple-modal-overlay" onClick={() => setShowForm(false)}>
+          <div className="marple-modal-shell max-w-md" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.2)' }} onClick={e => e.stopPropagation()}>
+            <div className="marple-modal-header px-6 pt-5 pb-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+              <h2 className="text-lg font-bold text-white">Novo Prazo</h2>
+              <button type="button" onClick={() => setShowForm(false)} className="text-gray-500 hover:text-white" aria-label="Fechar">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="marple-modal-body px-6 py-4 space-y-3">
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Título *</label>
                 <input value={form.titulo} onChange={e => setForm(f => ({ ...f, titulo: e.target.value }))}
@@ -570,15 +575,15 @@ export default function PrazosPage() {
                   <option value="urgente" style={{ background: '#111' }}>Urgente</option>
                 </select>
               </div>
-              <div className="flex gap-2 pt-2">
-                <button onClick={salvarPrazo} disabled={salvando || !form.titulo || !form.data_prazo}
-                  className="btn-gold flex-1 py-2.5 rounded-xl text-sm font-bold">
-                  {salvando ? 'Salvando...' : 'Salvar Prazo'}
-                </button>
-                <button onClick={() => setShowForm(false)} className="px-4 py-2.5 rounded-xl text-sm" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-                  Cancelar
-                </button>
-              </div>
+            </div>
+            <div className="marple-modal-footer flex gap-2 px-6 py-4 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+              <button onClick={salvarPrazo} disabled={salvando || !form.titulo || !form.data_prazo}
+                className="btn-gold flex-1 py-2.5 rounded-xl text-sm font-bold">
+                {salvando ? 'Salvando...' : 'Salvar Prazo'}
+              </button>
+              <button onClick={() => setShowForm(false)} className="px-4 py-2.5 rounded-xl text-sm" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
+                Cancelar
+              </button>
             </div>
           </div>
         </div>

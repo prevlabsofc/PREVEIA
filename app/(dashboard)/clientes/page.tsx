@@ -42,6 +42,8 @@ import { cpfDigitos } from '@/lib/clientes-cpf'
 import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { isClienteArquivado } from '@/lib/client-archive'
 import { formatarNome } from '@/lib/texto'
+import { mascaraTelefone } from '@/lib/mascaras-documento'
+import { showToast } from '@/lib/ui/toast'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import {
@@ -88,8 +90,8 @@ function iniciais(nome: string) {
 }
 
 const zonaColors = {
-  rural: { bg: 'rgba(34,197,94,0.1)', color: '#22C55E', border: 'rgba(34,197,94,0.2)', label: '🌾 Rural' },
-  urban: { bg: 'rgba(59,130,246,0.1)', color: '#3B82F6', border: 'rgba(59,130,246,0.2)', label: '🏢 Urbano' },
+  rural: { bg: 'rgba(34,197,94,0.1)', color: '#22C55E', border: 'rgba(34,197,94,0.2)', label: 'Rural' },
+  urban: { bg: 'rgba(59,130,246,0.1)', color: '#3B82F6', border: 'rgba(59,130,246,0.2)', label: 'Urbano' },
 }
 
 export default function ClientesPage() {
@@ -247,9 +249,11 @@ export default function ClientesPage() {
     } finally {
       setLoading(false)
     }
-    const termoBusca = localStorage.getItem('marple_search')
+    // Só aplica busca do topo quando a navegação foi intencional para /clientes.
+    const termoBusca = localStorage.getItem('marple_search_clientes')
     if (termoBusca) {
       setSearch(termoBusca)
+      localStorage.removeItem('marple_search_clientes')
       localStorage.removeItem('marple_search')
     }
   }, [accessible, currentOffice?.id, listScope, selectedOfficeId])
@@ -276,7 +280,33 @@ export default function ClientesPage() {
   }
 
   async function handleSave() {
-    if (!validateForm()) return
+    if (!validateForm()) {
+      const ordem = ['name', 'cpf', 'phone', 'zone', 'sexo']
+      const e: Record<string, string> = {}
+      if (!form.name.trim()) e.name = 'Nome obrigatório'
+      else if (form.name.trim().split(' ').length < 2) e.name = 'Informe nome e sobrenome'
+      if (!form.cpf) e.cpf = 'CPF obrigatório'
+      else if (!validarCPF(form.cpf)) e.cpf = 'CPF inválido'
+      if (!form.phone.trim()) e.phone = 'Telefone obrigatório'
+      if (!form.zone) e.zone = 'Zona obrigatória'
+      if (!form.sexo || (form.sexo !== 'masculino' && form.sexo !== 'feminino')) {
+        e.sexo = 'Informe o sexo da parte autora'
+      }
+      const key = ordem.find((k) => e[k]) || Object.keys(e)[0] || ''
+      showToast(e[key] || 'Preencha os campos obrigatórios', 'erro')
+      requestAnimationFrame(() => {
+        const el =
+          document.querySelector(`[data-field="${key}"]`) ||
+          document.querySelector('.cliente-form-error')
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        const focusable =
+          el instanceof HTMLElement && el.matches('input,select,textarea')
+            ? el
+            : el?.querySelector('input,select,textarea')
+        if (focusable instanceof HTMLElement) focusable.focus()
+      })
+      return
+    }
     setSaving(true)
     setCpfDuplicado(null)
     const { data: { user } } = await supabase.auth.getUser()
@@ -756,7 +786,7 @@ export default function ClientesPage() {
           <div className="flex-1 min-w-48 relative">
             <Search size={15} color="#555" className="absolute left-3 top-1/2 -translate-y-1/2" />
             <input value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar por nome ou CPF..."
+              placeholder="Buscar nome ou CPF"
               className="w-full h-9 pl-9 pr-4 rounded-xl text-sm outline-none"
               style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#fff' }} spellCheck={true} />
           </div>
@@ -768,7 +798,10 @@ export default function ClientesPage() {
           <div className="mb-4 p-4 rounded-2xl flex items-center gap-3 flex-wrap" style={{ background: 'rgba(212,175,55,0.05)', border: '1px solid rgba(212,175,55,0.15)' }}>
             <div className="flex items-center gap-2 flex-shrink-0">
               <Download size={16} color="#D4AF37"/>
-              <span className="text-sm font-medium" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Exportar {clients.length} clientes:</span>
+              <span className="text-sm font-medium" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                Exportar {clients.length}{' '}
+                {clients.length === 1 ? 'cliente' : 'clientes'}:
+              </span>
             </div>
             <div className="relative" ref={exportMenuRef}>
               <button
@@ -839,7 +872,7 @@ export default function ClientesPage() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
+        <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}>
           {filtered.map((client, i) => {
             const zona = zonaColors[client.zone as keyof typeof zonaColors] || zonaColors.rural
             return (
@@ -849,8 +882,8 @@ export default function ClientesPage() {
                 className="p-5 rounded-2xl group transition-all hover:border-yellow-500/30"
                 style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)' }}
               >
-                <div className="flex items-start justify-between mb-4">
-                  <Link href={`/clientes/${client.id}`} className="flex items-center gap-3 min-w-0">
+                <div className="flex items-start gap-3 mb-4">
+                  <Link href={`/clientes/${client.id}`} className="flex items-start gap-3 min-w-0 flex-1">
                     <div className="relative flex-shrink-0">
                       <div className="w-12 h-12 rounded-full flex items-center justify-center font-black text-base"
                         style={{ background: '#D4AF37', color: '#000' }}>
@@ -859,9 +892,21 @@ export default function ClientesPage() {
                       <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border-2"
                         style={{ borderColor: '#111' }} />
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <div className="font-bold text-sm truncate hover:underline" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{formatarNome(client.name) || client.name}</div>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="font-bold text-sm leading-snug line-clamp-2 break-words hover:underline"
+                        style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+                        title={formatarNome(client.name) || client.name}
+                      >
+                        {formatarNome(client.name) || client.name}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+                          style={{ background: zona.bg, color: zona.color, border: `1px solid ${zona.border}` }}
+                        >
+                          {zona.label}
+                        </span>
                         {isClienteArquivado(client) && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(136,136,136,0.18)', color: '#888' }}>
                             Arquivado
@@ -885,15 +930,11 @@ export default function ClientesPage() {
                           podeApagar={false}
                         />
                       </div>
-                      <div className="text-xs" style={{ color: '#555' }}>
+                      <div className="text-xs mt-0.5" style={{ color: '#555' }}>
                         CPF {cpfMascarado(client.cpf)}
                       </div>
                     </div>
                   </Link>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full font-medium flex-shrink-0"
-                    style={{ background: zona.bg, color: zona.color, border: `1px solid ${zona.border}` }}>
-                    {zona.label}
-                  </span>
                 </div>
 
                 {/* Stats — contagens via documents.client_id */}
@@ -1004,11 +1045,17 @@ export default function ClientesPage() {
                 <div>
                   <label className="block text-[10px] font-bold tracking-widest mb-1.5"
                     style={{ color: 'rgba(212,175,55,0.7)' }}>NOME COMPLETO*</label>
-                  <input type="text" value={form.name} placeholder="Maria da Silva"
+                  <input
+                    type="text"
+                    data-field="name"
+                    value={form.name}
+                    placeholder="Maria da Silva"
                     style={{ ...inputStyle, borderColor: errors.name ? '#EF4444' : 'rgba(212,175,55,0.2)' }}
-                    onChange={e => setForm(p => ({ ...p, name: e.target.value }))} spellCheck={true} />
+                    onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
+                    spellCheck={true}
+                  />
                   {errors.name && (
-                    <p className="text-xs mt-1 flex items-center gap-1" style={{ color: '#EF4444' }}>
+                    <p className="cliente-form-error text-xs mt-1 flex items-center gap-1" style={{ color: '#EF4444' }}>
                       <AlertCircle size={11} /> {errors.name}
                     </p>
                   )}
@@ -1019,14 +1066,20 @@ export default function ClientesPage() {
                   <div>
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5"
                       style={{ color: 'rgba(212,175,55,0.7)' }}>CPF*</label>
-                    <input type="text" value={form.cpf} placeholder="000.000.000-00" maxLength={14}
+                    <input
+                      type="text"
+                      data-field="cpf"
+                      value={form.cpf}
+                      placeholder="000.000.000-00"
+                      maxLength={14}
                       style={{ ...inputStyle, borderColor: errors.cpf || cpfDuplicado ? '#EF4444' : 'rgba(212,175,55,0.2)' }}
                       onChange={e => {
                         setCpfDuplicado(null)
                         setForm(p => ({ ...p, cpf: mascaraCPF(e.target.value) }))
-                      }} spellCheck={true} />
+                      }}
+                    />
                     {errors.cpf && (
-                      <p className="text-xs mt-1 flex items-center gap-1" style={{ color: '#EF4444' }}>
+                      <p className="cliente-form-error text-xs mt-1 flex items-center gap-1" style={{ color: '#EF4444' }}>
                         <AlertCircle size={11} /> {errors.cpf}
                       </p>
                     )}
@@ -1112,16 +1165,30 @@ export default function ClientesPage() {
                   <div>
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5"
                       style={{ color: 'rgba(212,175,55,0.7)' }}>TELEFONE*</label>
-                    <input type="text" value={form.phone} placeholder="(99) 9 9999-9999"
+                    <input
+                      type="text"
+                      data-field="phone"
+                      value={form.phone}
+                      placeholder="(99) 9 9999-9999"
                       style={{ ...inputStyle, borderColor: errors.phone ? '#EF4444' : 'rgba(212,175,55,0.2)' }}
-                      onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} spellCheck={true} />
+                      onChange={e => setForm(p => ({ ...p, phone: mascaraTelefone(e.target.value) }))}
+                      inputMode="tel"
+                    />
+                    {errors.phone ? (
+                      <p className="cliente-form-error text-[11px] mt-1" style={{ color: '#EF4444' }}>{errors.phone}</p>
+                    ) : null}
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5"
                       style={{ color: 'rgba(212,175,55,0.7)' }}>WHATSAPP</label>
-                    <input type="text" value={form.whatsapp} placeholder="(99) 9 9999-9999"
+                    <input
+                      type="text"
+                      value={form.whatsapp}
+                      placeholder="(99) 9 9999-9999"
                       style={inputStyle}
-                      onChange={e => setForm(p => ({ ...p, whatsapp: e.target.value }))} spellCheck={true} />
+                      onChange={e => setForm(p => ({ ...p, whatsapp: mascaraTelefone(e.target.value) }))}
+                      inputMode="tel"
+                    />
                   </div>
                 </div>
 

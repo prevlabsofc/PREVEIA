@@ -56,11 +56,31 @@ export function nomePadraoEscritorio(nomePessoa: string | null | undefined): str
 
 /** Evita o layout devolver o usuário a /onboarding depois que ele já escolheu o tipo. */
 export const ATUACAO_ESCOLHIDA_SESSION_KEY = 'marple_atuacao_escolhida'
+const PENDENTE_ONBOARDING_ATUACAO_KEY = 'marple_pendente_onboarding_atuacao'
+
+export function marcarPendenteOnboardingAtuacao(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.setItem(PENDENTE_ONBOARDING_ATUACAO_KEY, '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function temPendenteOnboardingAtuacao(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return sessionStorage.getItem(PENDENTE_ONBOARDING_ATUACAO_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 export function marcarAtuacaoEscolhidaNestaSessao(): void {
   if (typeof window === 'undefined') return
   try {
     sessionStorage.setItem(ATUACAO_ESCOLHIDA_SESSION_KEY, '1')
+    sessionStorage.removeItem(PENDENTE_ONBOARDING_ATUACAO_KEY)
   } catch {
     /* ignore */
   }

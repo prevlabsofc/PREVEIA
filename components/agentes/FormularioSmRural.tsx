@@ -556,15 +556,15 @@ export function FormularioSmRural({
               subsecaoManual
                 ? '__manual__'
                 : formData.subsecao_judiciaria &&
-                    listarSubsecoesUf(formData.autor_uf || 'MA').includes(
+                    listarSubsecoesUf(formData.autor_uf || '').includes(
                       formatarSubsecaoUf(
                         formData.subsecao_judiciaria,
-                        formData.autor_uf || 'MA',
+                        formData.autor_uf || '',
                       ),
                     )
                   ? formatarSubsecaoUf(
                       formData.subsecao_judiciaria,
-                      formData.autor_uf || 'MA',
+                      formData.autor_uf || '',
                     )
                   : formData.subsecao_judiciaria
                     ? '__manual__'
@@ -595,7 +595,7 @@ export function FormularioSmRural({
             style={errBorder(formErrors.subsecao_judiciaria)}
           >
             <option value="" style={optStyle}>Selecione</option>
-            {listarSubsecoesUf(formData.autor_uf || 'MA').map(s => (
+            {listarSubsecoesUf(formData.autor_uf || '').map(s => (
               <option key={s} value={s} style={optStyle}>{s}</option>
             ))}
             <option value="__manual__" style={optStyle}>Outra (digitar)</option>

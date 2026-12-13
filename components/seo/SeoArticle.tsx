@@ -61,13 +61,13 @@ export function SeoArticle({
           <span style={{ color: '#D4AF37' }}>ple</span>
         </Link>
         <nav className="flex flex-wrap items-center gap-3 text-sm">
-          <Link href="/sobre" style={{ color: '#c4c4c4' }}>
+          <Link href="/sobre" prefetch={false} style={{ color: '#c4c4c4' }}>
             Sobre
           </Link>
-          <Link href="/perguntas-frequentes" style={{ color: '#c4c4c4' }}>
+          <Link href="/perguntas-frequentes" prefetch={false} style={{ color: '#c4c4c4' }}>
             FAQ
           </Link>
-          <Link href="/registro" style={{ color: '#D4AF37' }}>
+          <Link href="/registro" prefetch={false} style={{ color: '#D4AF37' }}>
             Criar conta
           </Link>
         </nav>
@@ -130,6 +130,7 @@ export function SeoArticle({
         <p className="mt-10">
           <Link
             href="/registro"
+            prefetch={false}
             className="inline-flex px-5 py-3 rounded-xl font-semibold"
             style={{ background: 'linear-gradient(135deg, #D4AF37, #F0D060)', color: '#000' }}
           >
@@ -141,13 +142,13 @@ export function SeoArticle({
       <footer className="border-t px-5 py-8 text-sm" style={{ borderColor: 'rgba(255,255,255,0.08)' }}>
         <div className="max-w-3xl mx-auto flex flex-wrap gap-x-4 gap-y-2" style={{ color: '#9ca3af' }}>
           {links.map((item) => (
-            <Link key={item.path} href={item.path}>
+            <Link key={item.path} href={item.path} prefetch={false}>
               {item.keyword}
             </Link>
           ))}
-          <Link href="/perguntas-frequentes">perguntas frequentes</Link>
-          <Link href="/termos">termos</Link>
-          <Link href="/privacidade">privacidade</Link>
+          <Link href="/perguntas-frequentes" prefetch={false}>perguntas frequentes</Link>
+          <Link href="/termos" prefetch={false}>termos</Link>
+          <Link href="/privacidade" prefetch={false}>privacidade</Link>
         </div>
       </footer>
     </div>

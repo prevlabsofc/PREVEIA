@@ -17,6 +17,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PageTitle } from '@/components/ui/PageTitle'
 import type { Feedback } from '@/components/clientes/clientes-shared'
 import type { Database } from '@/lib/supabase/database.types'
+import { isSuperAdmin } from '@/lib/auth/super-admin'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -41,6 +42,7 @@ export default function JurisprudenciaPage() {
   const [importMsg, setImportMsg] = useState('')
 
   const [lawyerId, setLawyerId] = useState<string | null>(null)
+  const [podeAdministrarBase, setPodeAdministrarBase] = useState(false)
   const [lidas, setLidas] = useState<Set<string>>(new Set())
   const [apenasNaoLidas, setApenasNaoLidas] = useState(false)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
@@ -82,6 +84,12 @@ export default function JurisprudenciaPage() {
     const { data: { user } } = await supabase.auth.getUser()
     setLawyerId(user?.id ?? null)
     if (user) {
+      const { data: law } = await supabase
+        .from('lawyers')
+        .select('role, is_super_admin')
+        .eq('id', user.id)
+        .maybeSingle()
+      setPodeAdministrarBase(isSuperAdmin(law))
       const { data: vistas, error } = await supabase
         .from('jurisprudencia_visualizacoes')
         .select('jurisprudencia_id')
@@ -114,6 +122,11 @@ export default function JurisprudenciaPage() {
 
   useEffect(() => { load() }, [])
 
+  // TODO-INTEGRACAO: UI de admin (+ Nova / Importação) visível a qualquer usuário;
+  // insert direto em public.jurisprudencias (base GLOBAL) sem checagem is_super_admin
+  // no client. Sem policy RLS restritiva nas migrations do repo → risco de escrita
+  // aberta. Fix proposto: gate UI por is_super_admin + RLS INSERT/UPDATE/DELETE
+  // só super admin; SELECT autenticado; rota API admin se precisar.
   async function handleSave() {
     if (!form.assunto || !form.ementa) return
     setSaving(true)
@@ -232,12 +245,14 @@ export default function JurisprudenciaPage() {
       }
       subtitle="Cadastre e gerencie decisões judiciais para a base de conhecimento."
       actions={
-        <button
-          onClick={() => setShowModal(true)}
-          className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
-        >
-          + Nova Jurisprudência
-        </button>
+        podeAdministrarBase ? (
+          <button
+            onClick={() => setShowModal(true)}
+            className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
+          >
+            + Nova Jurisprudência
+          </button>
+        ) : null
       }
     >
       <FeedbackToast feedback={feedback} />
@@ -333,23 +348,29 @@ export default function JurisprudenciaPage() {
             </button>
           </div>
 
-          <div className="p-5 rounded-2xl" style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}>
-            <div className="flex items-center gap-2 mb-2">
-              <Filter size={14} color="#3B82F6" />
-              <span className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Importação em Massa</span>
+          {podeAdministrarBase ? (
+            <div className="p-5 rounded-2xl" style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}>
+              <div className="flex items-center gap-2 mb-2">
+                <Filter size={14} color="#3B82F6" />
+                <span className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Importação em Massa</span>
+              </div>
+              <p className="text-xs mb-3" style={{ color: '#666' }}>Atualize sua base via arquivos CSV.</p>
+              <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportCSV} style={{ display: 'none' }} />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={importing}
+                className="btn-glass w-full h-9 rounded-lg text-xs font-bold transition-all hover:opacity-90"
+                style={{ color: '#D4AF37', border: '1px solid rgba(212,175,55,0.35)' }}
+              >
+                {importing ? 'Importando...' : 'Selecionar Arquivo'}
+              </button>
+              <p className="text-[10px] mt-2 text-center" style={{ color: '#555' }}>Formatos suportados: CSV (UTF-8)</p>
+              {importMsg && (
+                <p className="text-[10px] mt-2 text-center" style={{ color: importMsg.includes('sucesso') ? '#22C55E' : '#EF4444' }}>{importMsg}</p>
+              )}
             </div>
-            <p className="text-xs mb-3" style={{ color: '#666' }}>Atualize sua base via arquivos CSV.</p>
-            <input ref={fileInputRef} type="file" accept=".csv" onChange={handleImportCSV} style={{ display: 'none' }} />
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={importing}
-              className="w-full h-9 rounded-lg text-xs font-bold transition-all hover:opacity-90"
-              style={{ background: '#3B82F6', color: '#fff' }}>
-              {importing ? 'Importando...' : 'Selecionar Arquivo'}
-            </button>
-            <p className="text-[10px] mt-2 text-center" style={{ color: '#555' }}>Formatos suportados: CSV (UTF-8)</p>
-            {importMsg && (
-              <p className="text-[10px] mt-2 text-center" style={{ color: importMsg.includes('sucesso') ? '#22C55E' : '#EF4444' }}>{importMsg}</p>
-            )}
-          </div>
+          ) : null}
         </div>
 
         <div className="col-span-2 space-y-4">
@@ -371,7 +392,7 @@ export default function JurisprudenciaPage() {
               <p className="text-sm" style={{ color: '#555' }}>
                 {searchDebounced ? `Sem resultados para “${searchDebounced}”.` : 'Comece criando uma nova ou ajuste os filtros.'}
               </p>
-              {sugestoes.length === 0 && !searchDebounced && (
+              {podeAdministrarBase && sugestoes.length === 0 && !searchDebounced && (
                 <button
                   onClick={() => setShowModal(true)}
                   className="btn-gold mt-4 px-5 py-2 rounded-xl text-sm font-bold"
@@ -505,18 +526,19 @@ export default function JurisprudenciaPage() {
       <AnimatePresence>
         {showModal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
+            className="marple-modal-overlay"
+            onClick={() => setShowModal(false)}>
             <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }}
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl"
-              style={{ background: '#0A0800', border: '1px solid rgba(212,175,55,0.2)' }}>
-              <div className="flex items-center justify-between p-6 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+              className="marple-modal-shell max-w-lg"
+              style={{ background: '#0A0800', border: '1px solid rgba(212,175,55,0.2)' }}
+              onClick={(e) => e.stopPropagation()}>
+              <div className="marple-modal-header p-5 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
                 <h2 className="font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Nova Jurisprudência</h2>
-                <button onClick={() => setShowModal(false)} className="text-gray-600 hover:text-white">
+                <button type="button" onClick={() => setShowModal(false)} className="text-gray-600 hover:text-white" aria-label="Fechar">
                   <X size={20} />
                 </button>
               </div>
-              <div className="p-6 space-y-4">
+              <div className="marple-modal-body p-5 space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>TRIBUNAL*</label>
@@ -578,20 +600,20 @@ export default function JurisprudenciaPage() {
                     ))}
                   </div>
                 </div>
-                <div className="flex gap-3 pt-2">
-                  <button onClick={() => setShowModal(false)}
-                    className="flex-1 h-11 rounded-xl text-sm font-medium transition-all hover:bg-white/5"
-                    style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-                    Cancelar
-                  </button>
-                  <button
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="btn-gold flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
-                  >
-                    {saving ? <><Loader2 size={15} className="animate-spin" /> Salvando...</> : '✓ Salvar'}
-                  </button>
-                </div>
+              </div>
+              <div className="marple-modal-footer flex gap-3 p-5 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+                <button onClick={() => setShowModal(false)}
+                  className="flex-1 h-11 rounded-xl text-sm font-medium transition-all hover:bg-white/5"
+                  style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
+                  Cancelar
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="btn-gold flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
+                >
+                  {saving ? <><Loader2 size={15} className="animate-spin" /> Salvando...</> : '✓ Salvar'}
+                </button>
               </div>
             </motion.div>
           </motion.div>

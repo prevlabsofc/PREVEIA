@@ -269,6 +269,20 @@ body.marple-drawer-open {
   touch-action: none;
 }
 
+/* Gaveta/menu acima da barra de baixo; itens finais não ficam atrás dela */
+body.marple-menu-open .marple-sidebar {
+  z-index: 70 !important;
+  pointer-events: auto !important;
+}
+body.marple-menu-open .marple-mobile-bottom-nav {
+  z-index: 45 !important;
+}
+@media (max-width: 767px) {
+  body.marple-menu-open .marple-sidebar-nav {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* Autofill Safari — evita fundo amarelo e zoom em inputs <16px no iPhone */
 input,
 textarea,
@@ -480,6 +494,89 @@ html.light .marple-dashboard-header {
   }
 }
 
+/*
+ * Breakpoints de navegação (fonte da verdade):
+ * <768px  → só MobileBottomNav
+ * 768–1023px → botão de menu no header (sem barra de baixo)
+ * ≥1024px → sidebar fixa
+ */
+.marple-mobile-bottom-nav {
+  display: block;
+}
+@media (min-width: 768px) {
+  .marple-mobile-bottom-nav {
+    display: none !important;
+  }
+}
+.marple-tablet-menu-btn {
+  display: none !important;
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .marple-tablet-menu-btn {
+    display: flex !important;
+  }
+}
+/* Overlay do menu: mobile + tablet (fecha ao tocar fora; cobre conteúdo) */
+.marple-tablet-menu-overlay {
+  display: none !important;
+}
+@media (max-width: 1023px) {
+  .marple-tablet-menu-overlay {
+    display: block !important;
+  }
+}
+
+/* FAB suporte + toasts: reservar canto inferior direito no desktop */
+@media (min-width: 768px) {
+  .marple-dashboard-main {
+    padding-right: 4.75rem;
+    padding-bottom: 5.25rem;
+  }
+}
+.marple-notif-toast,
+[class*='go395'] > div {
+  margin-bottom: 4.5rem !important;
+  margin-right: 0.5rem !important;
+}
+
+/* Modais padronizados — acima da sidebar, cabem em ~640px de altura */
+.marple-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.marple-modal-shell {
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1rem;
+}
+.marple-modal-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.marple-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.marple-modal-footer {
+  flex-shrink: 0;
+}
+
 body::before {
   content: '';
   position: fixed;
@@ -601,30 +698,30 @@ body::before {
   transform: translateY(-1px);
 }
 
-/* CARDS GLASS */
+/* CARDS GLASS — brilho uniforme (180deg); sem faixa diagonal/vertical do 135deg */
 .glass {
-  background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.025));
+  background: linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.03) 55%, rgba(255,255,255,0.02) 100%);
   backdrop-filter: blur(22px) saturate(170%);
   -webkit-backdrop-filter: blur(22px) saturate(170%);
   border: 1px solid rgba(255,255,255,0.1);
-  box-shadow: 0 8px 36px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.18), inset 0 -1px 2px rgba(0,0,0,0.25);
+  box-shadow: 0 8px 36px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18);
 }
 
 .glass-gold {
-  background: linear-gradient(135deg, rgba(212,175,55,0.12), rgba(212,175,55,0.03));
+  background: linear-gradient(180deg, rgba(212,175,55,0.11) 0%, rgba(212,175,55,0.04) 55%, rgba(255,255,255,0.02) 100%);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid rgba(212,175,55,0.22);
-  box-shadow: 0 8px 36px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.15), 0 0 50px rgba(212,175,55,0.08);
+  box-shadow: 0 8px 36px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.15), 0 0 50px rgba(212,175,55,0.08);
 }
 
 .glass-card {
-  background: linear-gradient(135deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
+  background: linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.03) 55%, rgba(255,255,255,0.02) 100%);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
   border: 1px solid rgba(255,255,255,0.09);
   border-radius: 18px;
-  box-shadow: 0 6px 28px rgba(0,0,0,0.4), inset 0 1px 1px rgba(255,255,255,0.15);
+  box-shadow: 0 6px 28px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.15);
   transition: all 0.35s cubic-bezier(0.4,0,0.2,1);
 }
 .glass-card:hover {

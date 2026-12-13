@@ -55,14 +55,23 @@ export default function EtapaFunilCliente({
 
     const { error } = await supabaseBrowser
       .from('clients')
-      .update(updateEtapaPayload(destino))
+      .update(
+        updateEtapaPayload(destino) as unknown as import('@/lib/supabase/database.types').Database['public']['Tables']['clients']['Update'],
+      )
       .eq('id', clientId)
 
     setSalvando(false)
 
     if (error) {
       onAtualizar({ stage: origem })
-      mostrarFeedback('erro', `Não foi possível atualizar a etapa: ${error.message}`)
+      console.error('[funil] atualizar etapa:', error.message)
+      const tecnico = /stage|column|schema cache/i.test(error.message || '')
+      mostrarFeedback(
+        'erro',
+        tecnico
+          ? 'Não foi possível salvar a etapa do funil. Se o problema persistir, contate o suporte.'
+          : `Não foi possível atualizar a etapa: ${error.message}`,
+      )
       return
     }
 

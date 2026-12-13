@@ -30,9 +30,16 @@ export function useViewMode(): [ViewMode, (m: ViewMode) => void] {
   const [mode, setMode] = useState<ViewMode>('cards')
 
   useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 767px)').matches
+    const key = mobile ? `${STORAGE_KEY}_mobile` : STORAGE_KEY
     try {
-      const salvo = window.localStorage.getItem(STORAGE_KEY)
-      if (isViewMode(salvo)) setMode(salvo)
+      const salvo = window.localStorage.getItem(key)
+      if (isViewMode(salvo)) {
+        setMode(salvo)
+      } else if (mobile) {
+        /* Celular: padrão Cards (não herda Funil do desktop). */
+        setMode('cards')
+      }
     } catch {
       /* localStorage indisponível (modo privado): mantém o padrão. */
     }
@@ -41,7 +48,9 @@ export function useViewMode(): [ViewMode, (m: ViewMode) => void] {
   function alterar(m: ViewMode) {
     setMode(m)
     try {
-      window.localStorage.setItem(STORAGE_KEY, m)
+      const mobile = window.matchMedia('(max-width: 767px)').matches
+      const key = mobile ? `${STORAGE_KEY}_mobile` : STORAGE_KEY
+      window.localStorage.setItem(key, m)
     } catch {
       /* preferência não persiste, mas a troca de visão continua funcionando. */
     }

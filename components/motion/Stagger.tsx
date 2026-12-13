@@ -34,7 +34,13 @@ export function Stagger({ children, disabled, ...rest }: ContainerProps) {
   }
   return (
     <InStaggerContext.Provider value={true}>
-      <motion.div variants={stagger} initial="hidden" animate="show" {...rest}>
+      <motion.div
+        variants={stagger}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.1 }}
+        {...rest}
+      >
         {children}
       </motion.div>
     </InStaggerContext.Provider>
@@ -60,7 +66,8 @@ export function FadeUp({ children, index = 0, as = 'div', ...rest }: ItemProps) 
       {...(!inStagger
         ? {
             initial: 'hidden' as const,
-            animate: 'show' as const,
+            whileInView: 'show' as const,
+            viewport: { once: true, amount: 0.1 },
             transition: {
               ...fadeUpTransition,
               delay: staggerIndex(index) * 0.05,

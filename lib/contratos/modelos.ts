@@ -89,12 +89,31 @@ OAB/{{oab_uf}} {{oab_numero}}              CPF {{cpf_cliente}}
 
 export type VariaveisContratoModelo = Record<string, string>
 
+/** Campos do advogado que nunca devem virar `[marcador]` na prévia/documento. */
+const VARS_ADV_CRITICAS = new Set(['oab_numero', 'oab_uf', 'cpf_advogado'])
+
 export function preencherModelo(
   template: string,
   vars: VariaveisContratoModelo,
 ): string {
   return template.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, key: string) => {
     const v = vars[key]
-    return v != null && String(v).trim() !== '' ? String(v) : `[${key}]`
+    if (v != null && String(v).trim() !== '') return String(v)
+    // Sem dado: string vazia (nunca colchetes crus no documento).
+    if (VARS_ADV_CRITICAS.has(key)) return ''
+    return `[${key}]`
   })
+}
+
+/** True se faltam CPF/OAB do advogado para gerar contrato/procuração. */
+export function faltamDadosAdvogadoContrato(vars: {
+  cpf_advogado?: string
+  oab_numero?: string
+  oab_uf?: string
+}): string[] {
+  const faltando: string[] = []
+  if (!String(vars.cpf_advogado || '').replace(/\D/g, '')) faltando.push('CPF')
+  if (!String(vars.oab_numero || '').trim()) faltando.push('OAB')
+  if (!String(vars.oab_uf || '').trim()) faltando.push('UF da OAB')
+  return faltando
 }

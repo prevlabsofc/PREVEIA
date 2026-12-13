@@ -78,7 +78,12 @@ export default function ClientesKanban({
     setMovendo((p) => ({ ...p, [id]: true }))
     onPatch(id, patchPorTransicaoEtapa(destino))
 
-    const { error } = await supabaseBrowser.from('clients').update(updateEtapaPayload(destino)).eq('id', id)
+    const { error } = await supabaseBrowser
+      .from('clients')
+      .update(
+        updateEtapaPayload(destino) as unknown as import('@/lib/supabase/database.types').Database['public']['Tables']['clients']['Update'],
+      )
+      .eq('id', id)
 
     setMovendo((p) => {
       const n = { ...p }
@@ -128,7 +133,7 @@ export default function ClientesKanban({
 
   return (
     <div>
-      <p className="text-[11px] mb-3" style={{ color: '#666' }}>
+      <p className="hidden md:block text-[11px] mb-3" style={{ color: '#666' }}>
         Arraste os cards entre as colunas ou, com o card em foco, use{' '}
         <span style={{ color: '#D4AF37' }}>Alt + ← / →</span> para avançar e retroceder a etapa. O seletor
         &quot;Mover para&quot; dentro do card funciona no celular e com leitor de tela.

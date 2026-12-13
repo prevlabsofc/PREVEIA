@@ -17,7 +17,7 @@
 
 /** Só colunas tipadas em database.types (clients). Aliases legados ficam no normalize. */
 export const CLIENTS_COLUMNS =
-  'id, lawyer_id, office_id, assigned_lawyer_id, name, cpf, rg, birth_date, email, phone, whatsapp, profession, status, zone, sexo, cep, address, rua, numero, bairro, city, state, notes, observacoes_relevantes, created_at, updated_at' as const
+  'id, lawyer_id, office_id, assigned_lawyer_id, name, cpf, rg, birth_date, email, phone, whatsapp, profession, status, zone, sexo, cep, address, rua, numero, bairro, city, state, notes, observacoes_relevantes, tipo_beneficio, stage, created_at, updated_at' as const
 
 export const CLIENTS_SELECT_SAFE = CLIENTS_COLUMNS
 
@@ -190,9 +190,14 @@ export async function fetchClientsByLawyer(
   }
 }
 
-/** Sem coluna de etapa — no-op no banco. */
-export function updateEtapaFunilPayload(_destino: string): Record<string, never> {
-  return {}
+/** Atualiza `clients.stage` e sincroniza `status` nas etapas finais. */
+export function updateEtapaFunilPayload(destino: string): {
+  stage: string
+  status: 'active' | 'archived'
+} {
+  const stage = String(destino || '').trim() || 'atendimento_triagem'
+  const arquivar = stage === 'concluido' || stage === 'protocolado'
+  return { stage, ...updateArquivadoPayload(arquivar) }
 }
 
 /** Arquivamento via `status` (`active` | `archived`). */

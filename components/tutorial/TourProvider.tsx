@@ -400,7 +400,7 @@ export function TourProvider({
         const base =
           peticoesUsadas == null
             ? 'Aqui você acompanha o uso do plano (ilustração se a cota ainda não carregou).'
-            : `Uso atual: ${peticoesUsadas} petição${peticoesUsadas === 1 ? '' : 'ões'} neste ciclo.`
+            : `Uso atual: ${peticoesUsadas} ${peticoesUsadas === 1 ? 'petição' : 'petições'} neste ciclo.`
         return {
           ...s,
           description: zeroPet

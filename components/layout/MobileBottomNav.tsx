@@ -24,8 +24,8 @@ type Props = {
 
 const PRIMARY = [
   { id: 'inicio', href: '/dashboard', label: 'Início', icon: LayoutGrid },
-  { id: 'ia', href: '/ia', label: 'Marple IA', icon: Sparkles },
-  { id: 'gerar-peca', href: '/gerar-peca', label: 'Gerar peça', icon: FileText },
+  { id: 'ia', href: '/ia', label: 'IA', icon: Sparkles },
+  { id: 'gerar-peca', href: '/gerar-peca', label: 'Peças', icon: FileText },
   { id: 'clientes', href: '/clientes', label: 'Clientes', icon: Users },
 ] as const
 
@@ -73,7 +73,7 @@ export function MobileBottomNav({
   return (
     <>
       <nav
-        className="marple-mobile-bottom-nav md:hidden fixed z-[55] left-3 right-3"
+        className="marple-mobile-bottom-nav fixed z-[55] left-3 right-3"
         style={{
           bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
         }}
@@ -115,7 +115,7 @@ export function MobileBottomNav({
                 aria-current={active ? 'page' : undefined}
               >
                 <Icon size={18} strokeWidth={active ? 2.25 : 1.75} />
-                <span className="text-[10px] font-semibold leading-none truncate max-w-full">
+                <span className="text-[9px] font-semibold leading-none whitespace-nowrap">
                   {item.label}
                 </span>
               </Link>

@@ -294,7 +294,7 @@ export default function LoginPage() {
 
           <p className="text-center text-sm mt-6" style={{ color: muted }}>
             Não tem conta?{' '}
-            <Link href="/registro" className="font-semibold" style={{ color: link }}>
+            <Link href="/registro" prefetch={false} className="font-semibold" style={{ color: link }}>
               Criar conta grátis →
             </Link>
           </p>

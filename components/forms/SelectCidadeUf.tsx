@@ -31,17 +31,21 @@ export function SelectCidadeUf({
 }: Props) {
   const [cidades, setCidades] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [listaIndisponivel, setListaIndisponivel] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     if (!uf) {
       setCidades([])
+      setListaIndisponivel(false)
       return
     }
     setLoading(true)
+    setListaIndisponivel(false)
     listarCidadesPorUf(uf).then((lista) => {
       if (cancelled) return
       setCidades(lista)
+      setListaIndisponivel(lista.length === 0)
       setLoading(false)
       if (cidade && lista.length > 0 && !lista.includes(cidade)) {
         // Mantém valor digitado/legado se a lista não trouxer match exato
@@ -106,16 +110,23 @@ export function SelectCidadeUf({
             ))}
           </select>
         ) : (
-          <input
-            value={cidade}
-            required={required}
-            disabled={!uf}
-            onChange={(e) => onCidadeChange(e.target.value)}
-            placeholder={loading ? 'Carregando…' : 'Cidade'}
-            className={inputClassName}
-            style={{ height: 48 }}
-            spellCheck
-          />
+          <>
+            <input
+              value={cidade}
+              required={required}
+              disabled={!uf}
+              onChange={(e) => onCidadeChange(e.target.value)}
+              placeholder={loading ? 'Carregando…' : 'Digite a cidade'}
+              className={inputClassName}
+              style={{ height: 48 }}
+              spellCheck
+            />
+            {listaIndisponivel && !loading && uf ? (
+              <p className="text-[11px] mt-1.5" style={{ color: labelColor }}>
+                Lista de cidades indisponível no momento. Digite a cidade manualmente.
+              </p>
+            ) : null}
+          </>
         )}
       </div>
     </div>

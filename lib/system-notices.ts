@@ -6,6 +6,9 @@
 export const LEGAL_NOTICE_KEY = 'marple_legal_notice_v2026_12_10'
 export const CADASTRO_NOTICE_DISMISS_PREFIX = 'marple_cadastro_notice_dismissed:'
 
+/** Data ISO da atualização de Termos/Privacidade deste aviso. */
+export const LEGAL_NOTICE_ATUALIZADO_EM = '2026-12-10T12:00:00.000Z'
+
 export type SystemNotice = {
   id: string
   title: string
@@ -16,7 +19,19 @@ export type SystemNotice = {
   created_at: string
 }
 
-export function legalNoticePendente(): boolean {
+/**
+ * Conta criada depois da atualização dos Termos não recebe o aviso.
+ * `createdAt` = lawyers.created_at (ou auth.users.created_at).
+ */
+export function legalNoticeAplicaParaConta(createdAt?: string | null): boolean {
+  if (!createdAt) return true
+  const t = Date.parse(createdAt)
+  if (!Number.isFinite(t)) return true
+  return t < Date.parse(LEGAL_NOTICE_ATUALIZADO_EM)
+}
+
+export function legalNoticePendente(createdAt?: string | null): boolean {
+  if (!legalNoticeAplicaParaConta(createdAt)) return false
   try {
     return localStorage.getItem(LEGAL_NOTICE_KEY) !== '1'
   } catch {
@@ -58,7 +73,7 @@ export function buildLegalNotice(): SystemNotice {
       { label: 'Privacidade', href: '/privacidade' },
     ],
     kind: 'legal',
-    created_at: '2026-12-10T12:00:00.000Z',
+    created_at: LEGAL_NOTICE_ATUALIZADO_EM,
   }
 }
 

@@ -326,14 +326,20 @@ export function CartilhasPanel({
         </GlassCard>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {itens.map((item) => (
+          {itens.map((item) => {
+            const corpoTxt = String(item.corpo || '').trim()
+            const emPreparacao =
+              (!corpoTxt || /^conteúdo em preparação$/i.test(corpoTxt)) &&
+              !item.arquivo_path
+            const pub = !emPreparacao
+            return (
             <GlassCard key={item.id} className="p-4 space-y-3">
               <div>
                 <p className="text-sm font-semibold" style={{ color: text }}>
                   {item.titulo}
                 </p>
                 <p className="text-xs mt-1 line-clamp-2" style={{ color: muted }}>
-                  {item.corpo || 'Conteúdo em preparação'}
+                  {corpoTxt || 'Conteúdo em preparação'}
                 </p>
               </div>
               {verId === item.id ? (
@@ -344,7 +350,7 @@ export function CartilhasPanel({
                     color: muted,
                   }}
                 >
-                  {item.corpo || 'Conteúdo em preparação'}
+                  {corpoTxt || 'Conteúdo em preparação'}
                 </div>
               ) : null}
               <div className="flex flex-wrap gap-2">
@@ -367,8 +373,9 @@ export function CartilhasPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === item.id}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg"
+                  disabled={!pub || busyId === item.id}
+                  title={pub ? undefined : 'Disponível quando houver conteúdo publicado'}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ border: '1px solid rgba(212,175,55,0.35)', color: '#D4AF37' }}
                   onClick={() => void baixarPdf(item)}
                 >
@@ -376,8 +383,9 @@ export function CartilhasPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === item.id}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg"
+                  disabled={!pub || busyId === item.id}
+                  title={pub ? undefined : 'Disponível quando houver conteúdo publicado'}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ border: '1px solid rgba(212,175,55,0.35)', color: '#D4AF37' }}
                   onClick={() => void copiarLink(item)}
                 >
@@ -385,8 +393,9 @@ export function CartilhasPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === item.id}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg"
+                  disabled={!pub || busyId === item.id}
+                  title={pub ? undefined : 'Disponível quando houver conteúdo publicado'}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ border: '1px solid rgba(212,175,55,0.35)', color: '#D4AF37' }}
                   onClick={() => void enviarWhatsApp(item)}
                 >
@@ -394,7 +403,8 @@ export function CartilhasPanel({
                 </button>
               </div>
             </GlassCard>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

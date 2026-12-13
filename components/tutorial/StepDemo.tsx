@@ -449,7 +449,7 @@ function ConsumoDemo({
           {real
             ? usado <= 0
               ? 'Nenhuma petição ainda neste ciclo'
-              : `${usado} petição${usado === 1 ? '' : 'ões'} gerada${usado === 1 ? '' : 's'}`
+              : `${usado} ${usado === 1 ? 'petição gerada' : 'petições geradas'}`
             : 'Dados reais aparecem no card Consumo da sidebar'}
         </p>
       </div>

@@ -80,6 +80,8 @@ const SEDES_TRF1: Record<string, readonly string[]> = {
 /** Vínculos município → subseção confirmados além das sedes. */
 const EXTRAS_CONFIRMADOS: Omit<MapeamentoSubsecao, 'trf' | 'fonte'>[] = [
   { municipio: 'Lago da Pedra', uf: 'MA', subsecao: 'Bacabal' },
+  // TODO-INTEGRACAO Fernando valida: Campinas/SP (e demais municípios do TRF3)
+  // não estão neste mapa — hoje só TRF1 + extras confirmados. Arquivo: lib/jurisdicao/subsecoes.ts
 ]
 
 function sedesParaMapeamento(): MapeamentoSubsecao[] {

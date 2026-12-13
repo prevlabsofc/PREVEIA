@@ -6,8 +6,21 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 
-/** CPF fictício válido (dígitos verificadores ok) — exclusivo para exemplo. */
-export const CPF_CLIENTE_EXEMPLO = '39053344705'
+/**
+ * Identificador claramente fictício (não é CPF de pessoa).
+ * Aceito só para clientes com `is_exemplo = true` — ver `ehCpfExemploFicticio`.
+ * Contas já existentes com o CPF antigo não são alteradas sem migration.
+ */
+export const CPF_CLIENTE_EXEMPLO = '00000000000'
+
+/** CPF antigo do seed (antes da troca) — só para reconhecimento, não para novos seeds. */
+export const CPF_CLIENTE_EXEMPLO_LEGADO = '39053344705'
+
+/** True se o valor é o identificador fictício do cliente de exemplo. */
+export function ehCpfExemploFicticio(cpf: string | null | undefined): boolean {
+  const d = String(cpf || '').replace(/\D/g, '')
+  return d === CPF_CLIENTE_EXEMPLO || d === CPF_CLIENTE_EXEMPLO_LEGADO
+}
 
 export const NOME_CLIENTE_EXEMPLO = 'Maria Exemplo (cliente fictícia)'
 
@@ -131,7 +144,7 @@ async function seedDocumentosExemplo(
 
 Excelentíssimo(a) Senhor(a) Doutor(a) Juiz(a) Federal,
 
-MARIA EXEMPLO (cliente fictícia), brasileira, costureira, inscrita no CPF fictício 390.533.447-05, residente em Campinas/SP, por intermédio de seu advogado, vem respeitosamente ajuizar
+MARIA EXEMPLO (cliente fictícia), brasileira, costureira, inscrita no CPF fictício 000.000.000-00, residente em Campinas/SP, por intermédio de seu advogado, vem respeitosamente ajuizar
 
 AÇÃO PREVIDENCIÁRIA DE APOSENTADORIA POR IDADE
 

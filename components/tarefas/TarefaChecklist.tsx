@@ -113,6 +113,8 @@ export function TarefaChecklist({
             )}
             <button
               type="button"
+              role="checkbox"
+              aria-checked={item.feito}
               onClick={() => toggle(item.id)}
               disabled={readOnly}
               className="mt-0.5 shrink-0 tarefa-checklist-icon-btn"

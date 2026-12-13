@@ -39,6 +39,8 @@ import {
   EstiloFormatacao,
 } from '@/components/ia/peticao/form'
 import { toDateInputValue } from '@/lib/to-date-input'
+import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
+import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 
 type ClienteOpt = { id: string; name: string; cpf?: string | null }
 
@@ -287,6 +289,7 @@ export function PeticaoFormStepView({
       .filter(s => s.id !== 'resumo')
       .map(s => ({ id: s.id, label: s.label, valor: valorDaSecao(s.id) }))
     const avisos = handlers.avisosResumo || []
+    const alertasConsistencia = alertasConsistenciaPeca(liveForm)
     return (
       <div className="peticao-form w-full">
         <FormSection title="Resumo — conferir antes de gerar">
@@ -400,6 +403,14 @@ export function PeticaoFormStepView({
                   </button>
                 </div>
               )}
+              <AlertasConsistenciaPeca
+                alertas={alertasConsistencia}
+                isLight={isLight}
+                gerando={streaming}
+                onGerarMesmoAssim={() =>
+                  handlers.onGerar({ usarMemoria: data.usarMemoria !== false })
+                }
+              />
               <PeticaoContinuarBtn
                 onClick={() => handlers.onGerar({ usarMemoria: data.usarMemoria !== false })}
                 label="Gerar petição"
@@ -735,10 +746,10 @@ function SecaoCampos({
                 subsecaoManual
                   ? '__manual__'
                   : form.subsecao_judiciaria &&
-                      listarSubsecoesUf(form.autor_uf || 'MA').includes(
-                        formatarSubsecaoUf(form.subsecao_judiciaria, form.autor_uf || 'MA'),
+                      listarSubsecoesUf(form.autor_uf || '').includes(
+                        formatarSubsecaoUf(form.subsecao_judiciaria, form.autor_uf || ''),
                       )
-                    ? formatarSubsecaoUf(form.subsecao_judiciaria, form.autor_uf || 'MA')
+                    ? formatarSubsecaoUf(form.subsecao_judiciaria, form.autor_uf || '')
                     : form.subsecao_judiciaria
                       ? '__manual__'
                       : ''
@@ -754,7 +765,7 @@ function SecaoCampos({
               }}
             >
               <option value="" style={optStyle}>Selecione</option>
-              {listarSubsecoesUf(form.autor_uf || 'MA').map(s => (
+              {listarSubsecoesUf(form.autor_uf || '').map(s => (
                 <option key={s} value={s} style={optStyle}>{s}</option>
               ))}
               <option value="__manual__" style={optStyle}>Outra (digitar)</option>

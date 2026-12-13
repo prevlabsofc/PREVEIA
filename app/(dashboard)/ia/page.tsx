@@ -33,6 +33,7 @@ import {
   type IaMessage,
   isFormStepMessage,
   isToolCardMessage,
+  marcarConteudoInterrompido,
   messagesParaConsultora,
   memoriaDaConversa,
 } from '@/lib/ia-message'
@@ -68,6 +69,7 @@ import {
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import {
   formSmTemErros,
+  primeiroErroFormSm,
   validarFormularioSm,
   type ErrosFormSm,
 } from '@/lib/validar-form-peticao'
@@ -1163,7 +1165,7 @@ function IAPageInner() {
 
   function rolarEDestacarErro(erros: ErrosFormSm, toastMsg?: string) {
     setPetErrors(erros)
-    const primeiro = Object.keys(erros).find(k => erros[k as keyof ErrosFormSm])
+    const primeiro = primeiroErroFormSm(erros)
     if (primeiro) {
       requestAnimationFrame(() => {
         const el =
@@ -1202,13 +1204,16 @@ function IAPageInner() {
   }
 
   function montarAvisosResumo(erros: ErrosFormSm, agentKey: string) {
-    return Object.keys(erros)
-      .filter(k => erros[k as keyof ErrosFormSm])
-      .map(campo => ({
-        campo,
-        label: LABELS_CAMPO_PETICAO[campo] || campo,
-        step: secaoDoCampo(campo, agentKey),
-      }))
+    const primeiro = primeiroErroFormSm(erros)
+    const resto = Object.keys(erros).filter(
+      (k) => k !== primeiro && erros[k as keyof ErrosFormSm],
+    )
+    const ordenados = primeiro ? [primeiro, ...resto] : resto
+    return ordenados.map((campo) => ({
+      campo,
+      label: LABELS_CAMPO_PETICAO[campo] || campo,
+      step: secaoDoCampo(campo, agentKey),
+    }))
   }
 
   function validarSecaoAtual(step: PeticaoChatStepId): boolean {
@@ -2232,6 +2237,7 @@ function IAPageInner() {
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let acc = ''
+      let respostaInterrompida = false
       const cardMsgs: IaMessage[] = []
 
       // NDJSON (tool calling) ou texto puro (fallback legado)
@@ -2286,6 +2292,9 @@ function IAPageInner() {
                   return { ...c, messages: [...c.messages, cardMsg] }
                 }))
               }
+            } else if (evt.type === 'done') {
+              const stop = (evt as { stop_reason?: string | null }).stop_reason
+              if (stop === 'max_tokens') respostaInterrompida = true
             } else if (evt.type === 'error') {
               throw new Error(evt.message || 'Erro na IA')
             }
@@ -2307,10 +2316,22 @@ function IAPageInner() {
         }
       }
 
+      const textoAssistant = acc.trim()
+        ? respostaInterrompida
+          ? marcarConteudoInterrompido(acc)
+          : acc
+        : ''
       const finalMsgs: IaMessage[] = [
         ...currentMsgs,
-        ...(acc.trim()
-          ? [{ role: 'assistant' as const, content: acc, memoria }]
+        ...(textoAssistant
+          ? [
+              {
+                role: 'assistant' as const,
+                content: textoAssistant,
+                memoria,
+                respostaInterrompida,
+              },
+            ]
           : []),
         ...cardMsgs,
         ...cardsAnexo,
@@ -3424,7 +3445,7 @@ function IAPageInner() {
                             void enviar()
                           }
                         }}
-                        placeholder="Pergunte ao Marple… (/ atalhos)"
+                        placeholder="Pergunte ao Marple…"
                         className="w-full bg-transparent outline-none resize-none py-2.5 px-1 leading-6 text-sm"
                         style={{
                           color: isLight ? '#18213A' : '#F5F0E6',
@@ -3574,6 +3595,30 @@ function IAPageInner() {
                         )}
                         {msg.role === 'assistant' && msg.content && (
                           <>
+                            {msg.respostaInterrompida ? (
+                              <div
+                                className="mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                                style={{
+                                  background: 'rgba(212,175,55,0.1)',
+                                  border: '1px solid rgba(212,175,55,0.35)',
+                                  color: isLight ? '#5E5E5E' : '#ccc',
+                                }}
+                              >
+                                <span>Resposta interrompida</span>
+                                <button
+                                  type="button"
+                                  className="btn-gold px-3 py-1 rounded-lg text-[11px] font-bold"
+                                  disabled={loading}
+                                  onClick={() =>
+                                    void enviar(
+                                      'Continue a resposta anterior exatamente de onde parou, sem repetir o que já foi enviado.',
+                                    )
+                                  }
+                                >
+                                  Continuar
+                                </button>
+                              </div>
+                            ) : null}
                             <AvisoCitacao text={msg.content} isLight={isLight} className="mt-3" />
                             {isMobile && !loading && (
                               <IaAssistantActions content={msg.content} isLight={isLight} />
@@ -3779,8 +3824,8 @@ function IAPageInner() {
                     }}
                     placeholder={
                       fluxoAtivo
-                        ? 'Envie dados em texto livre ou continue nas caixinhas…'
-                        : 'Pergunte ao Marple… (/ atalhos)'
+                        ? 'Continue em texto…'
+                        : 'Pergunte ao Marple…'
                     }
                     className="w-full bg-transparent outline-none resize-none py-2.5 px-1 leading-6 text-sm"
                     style={{
@@ -4028,7 +4073,7 @@ function IAPageInner() {
                     void enviar()
                   }
                 }}
-                placeholder="Pergunte ao Marple… (/ atalhos)"
+                placeholder="Pergunte ao Marple…"
                 className="flex-1 min-w-0 bg-transparent outline-none resize-none py-2.5 px-1 leading-6"
                 style={{
                   color: isLight ? '#18213A' : '#F5F0E6',

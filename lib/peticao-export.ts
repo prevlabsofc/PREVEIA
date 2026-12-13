@@ -75,29 +75,21 @@ export function normalizarEstiloPeticao(v: unknown): EstiloPeticao {
   return v === 'classico' ? 'classico' : 'moderno'
 }
 
-/** Resolve cidade/UF do advogado sem renderizar "undefined/MA". */
+/** Resolve cidade/UF do advogado sem inventar sede (ex.: São Luís/MA). */
 export function resolverLocalAdvogado(adv: DadosAdvogadoPeticao | null | undefined): {
   cidade: string
   uf: string
   localFormatado: string
 } {
-  let cidade = String(adv?.cidade || adv?.city || '').trim()
-  let uf = String(adv?.estado || adv?.state || adv?.oab_uf || '')
+  const cidade = String(adv?.cidade || adv?.city || '').trim()
+  const uf = String(adv?.estado || adv?.state || adv?.oab_uf || '')
     .trim()
     .toUpperCase()
-
-  // Fallback sede MA: se não houver cidade cadastrada, usa São Luís/MA
-  if (!cidade) {
-    if (!uf || uf === 'MA') {
-      cidade = 'São Luís'
-      uf = 'MA'
-    }
-  }
 
   if (cidade && uf) return { cidade, uf, localFormatado: `${cidade}/${uf}` }
   if (cidade) return { cidade, uf, localFormatado: cidade }
   if (uf) return { cidade: '', uf, localFormatado: `[Cidade]/${uf}` }
-  return { cidade: 'São Luís', uf: 'MA', localFormatado: 'São Luís/MA' }
+  return { cidade: '', uf: '', localFormatado: '[Cidade/UF]' }
 }
 
 export function dataPorExtenso(data = new Date()): string {
