@@ -92,6 +92,9 @@ export const ERRO_DATA_FATO_AUSENTE =
  * Salário mínimo vigente na data de referência.
  * Sem data e sem exigir → mínimo vigente (hoje).
  * Com `exigirDataDoFato: true` e sem data → lança Error (petição SM).
+ *
+ * Fonte preferencial em runtime assíncrono: tabela `valores_oficiais`
+ * (chave salario_minimo). Este sync mantém fallback do JSON local.
  */
 export function getSalarioMinimo(
   dataReferencia?: Date | string | null,
@@ -99,6 +102,46 @@ export function getSalarioMinimo(
 ): number {
   const info = resolverSalarioMinimo(dataReferencia, opts)
   return info.mensal
+}
+
+/**
+ * Preferir `valores_oficiais` (monitor). Fallback: JSON local.
+ */
+export async function getSalarioMinimoOficial(
+  dataReferencia?: Date | string | null,
+  opts?: { exigirDataDoFato?: boolean },
+): Promise<number> {
+  try {
+    const { tryCreateAdminClient } = await import('@/lib/supabase/admin')
+    const admin = tryCreateAdminClient()
+    if (admin) {
+      const { obterNumeroValor } = await import('@/lib/monitor-fontes/valores')
+      const parsed = dataReferencia
+        ? (() => {
+            try {
+              const d =
+                typeof dataReferencia === 'string'
+                  ? dataReferencia.slice(0, 10)
+                  : dataReferencia instanceof Date
+                    ? dataReferencia.toISOString().slice(0, 10)
+                    : null
+              return d
+            } catch {
+              return null
+            }
+          })()
+        : undefined
+      const v = await obterNumeroValor(
+        admin,
+        'salario_minimo',
+        parsed || undefined,
+      )
+      if (v != null) return v
+    }
+  } catch {
+    /* soft-fail → JSON */
+  }
+  return getSalarioMinimo(dataReferencia, opts)
 }
 
 /** Resolve valor + data de início da vigência aplicada (para nota da planilha). */

@@ -7,6 +7,7 @@ import { Mail, ArrowLeft, Loader2, CheckCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
 import type { Database } from '@/lib/supabase/database.types'
+import { TurnstileWidget } from '@/components/auth/TurnstileWidget'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -16,6 +17,7 @@ export default function RecuperarPage() {
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [isLight, setIsLight] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -37,6 +39,19 @@ export default function RecuperarPage() {
     e.preventDefault()
     setLoading(true)
     setError('')
+    const gate = await fetch('/api/auth/verificar-turnstile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        turnstile_token: turnstileToken,
+        contexto: 'recuperar',
+      }),
+    }).then((r) => r.json()).catch(() => ({ ok: true, skipped: true }))
+    if (gate && gate.ok === false) {
+      setError(gate.message || 'Verificação de segurança falhou.')
+      setLoading(false)
+      return
+    }
     const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: `${window.location.origin}/redefinir`,
     })
@@ -89,6 +104,10 @@ export default function RecuperarPage() {
                     <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="seu@email.com" required className="input-glass w-full pl-12 pr-4" style={{ height: 52 }}/>
                   </div>
                 </div>
+                <TurnstileWidget
+                  onToken={setTurnstileToken}
+                  theme={isLight ? 'light' : 'dark'}
+                />
                 {error && <p className="text-sm" style={{ color: '#EF4444' }}>{error}</p>}
                 <button type="submit" disabled={loading} className="btn-gold w-full rounded-2xl font-bold text-sm flex items-center justify-center gap-2" style={{ height: 52 }}>
                   {loading ? <><Loader2 size={18} className="animate-spin"/> Enviando...</> : 'Enviar link de recuperação'}

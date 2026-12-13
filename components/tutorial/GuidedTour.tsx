@@ -563,7 +563,15 @@ export function GuidedTour({
         animate={{ opacity: entered ? 1 : 0 }}
         transition={{ duration: reduce ? 0.12 : 0.18, ease: 'easeOut' }}
         style={{ background: spotlight ? 'transparent' : colors.overlay }}
-        onClick={() => finish(true)}
+        onPointerUp={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          finish(true)
+        }}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
       />
 
       {/* Spotlight cutout */}
@@ -600,7 +608,15 @@ export function GuidedTour({
         <div
           className="absolute inset-0 z-[1]"
           style={{ pointerEvents: 'auto' }}
-          onClick={() => finish(true)}
+          onPointerUp={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            finish(true)
+          }}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
         />
       )}
 

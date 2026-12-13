@@ -20,6 +20,13 @@ export type DocumentoChatAberto = {
   revisaoStatus?: RevisaoStatus | null
   highlightTrecho?: string | null
   estilo?: string | null
+  /** Feature 8: instrução de edição pelo chat (dispara prévia ao vivo). */
+  instrucaoEdicao?: string | null
+  /** .docx original em base64 (fidelidade ao aplicar ops). */
+  docxBase64?: string | null
+  modeloArquivoPath?: string | null
+  /** Aba inicial ao abrir (ex.: alterações após tool editar_documento). */
+  abaInicial?: 'documento' | 'alteracoes' | 'revisao' | null
 }
 
 type DocumentoChatContextValue = {
@@ -28,6 +35,10 @@ type DocumentoChatContextValue = {
   fechar: () => void
   destacarTrecho: (trecho: string | null) => void
   atualizarAberto: (patch: Partial<DocumentoChatAberto>) => void
+  /** Abre o painel e inicia edição ao vivo com a instrução. */
+  abrirParaEdicao: (
+    doc: DocumentoChatAberto & { instrucaoEdicao: string },
+  ) => void
 }
 
 const DocumentoChatContext = createContext<DocumentoChatContextValue | null>(null)
@@ -53,9 +64,29 @@ export function DocumentoChatProvider({ children }: { children: ReactNode }) {
     setAberto((prev) => (prev ? { ...prev, ...patch } : prev))
   }, [])
 
+  const abrirParaEdicao = useCallback(
+    (doc: DocumentoChatAberto & { instrucaoEdicao: string }) => {
+      if (!doc.documentId) return
+      setAberto({
+        ...doc,
+        title: doc.title || 'Documento',
+        abaInicial: 'alteracoes',
+        instrucaoEdicao: doc.instrucaoEdicao,
+      })
+    },
+    [],
+  )
+
   const value = useMemo(
-    () => ({ aberto, abrir, fechar, destacarTrecho, atualizarAberto }),
-    [aberto, abrir, fechar, destacarTrecho, atualizarAberto],
+    () => ({
+      aberto,
+      abrir,
+      fechar,
+      destacarTrecho,
+      atualizarAberto,
+      abrirParaEdicao,
+    }),
+    [aberto, abrir, fechar, destacarTrecho, atualizarAberto, abrirParaEdicao],
   )
 
   return (
@@ -74,6 +105,7 @@ export function useDocumentoChat(): DocumentoChatContextValue {
       fechar: () => {},
       destacarTrecho: () => {},
       atualizarAberto: () => {},
+      abrirParaEdicao: () => {},
     }
   }
   return ctx

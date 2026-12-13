@@ -12,6 +12,7 @@ import { MSG_CREDENCIAIS, mensagemErroAuth } from '@/lib/auth/auth-errors'
 import { resolvePostLoginPath } from '@/lib/auth/post-login'
 import { clearPanelPreference } from '@/lib/auth/panel-preference'
 import { trackEvent } from '@/lib/analytics/client'
+import { TurnstileWidget } from '@/components/auth/TurnstileWidget'
 
 export default function LoginPage() {
   const supabase = createClientComponentClient()
@@ -22,6 +23,8 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [isLight, setIsLight] = useState(false)
   const [nextPath, setNextPath] = useState<string | undefined>(undefined)
+  const [exigeTurnstile, setExigeTurnstile] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
     check()
@@ -50,12 +53,37 @@ export default function LoginPage() {
     e.preventDefault()
     setLoading(true)
     setError('')
+    const emailNorm = email.trim()
+
+    if (exigeTurnstile) {
+      const gate = await fetch('/api/auth/login-gate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailNorm,
+          acao: 'verificar',
+          turnstile_token: turnstileToken,
+        }),
+      }).then((r) => r.json()).catch(() => null)
+      if (gate && gate.ok === false) {
+        setError(gate.message || 'Verificação de segurança falhou.')
+        setLoading(false)
+        return
+      }
+    }
+
     const { data, error: authErr } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: emailNorm,
       password,
     })
     console.log('Auth result:', { user: data?.user?.id, error: authErr?.message, code: authErr?.code, status: authErr?.status, name: authErr?.name })
     if (authErr) {
+      const falha = await fetch('/api/auth/login-gate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailNorm, acao: 'falha' }),
+      }).then((r) => r.json()).catch(() => null)
+      if (falha?.exige_turnstile) setExigeTurnstile(true)
       setError(mensagemErroAuth(authErr, 'login'))
       setLoading(false)
       return
@@ -65,6 +93,11 @@ export default function LoginPage() {
       setLoading(false)
       return
     }
+    void fetch('/api/auth/login-gate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: emailNorm, acao: 'sucesso' }),
+    }).catch(() => {})
     const { data: lawyer, error: lawyerErr } = await supabase
       .from('lawyers')
       .select('role, is_super_admin, onboarding_done')
@@ -203,6 +236,13 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
+
+            {exigeTurnstile && (
+              <TurnstileWidget
+                onToken={setTurnstileToken}
+                theme={isLight ? 'light' : 'dark'}
+              />
+            )}
 
             <button
               type="submit"

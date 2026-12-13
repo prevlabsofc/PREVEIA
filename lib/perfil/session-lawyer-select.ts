@@ -35,7 +35,7 @@ export const SESSION_LAWYER_SELECT = [
   'onboarding_done',
   'is_super_admin',
   'tutorial_concluido',
-  'tutorial_chat_concluido',
+  // tutorial_chat_concluido: query separada (fetch-tutorial-chat) — soft-fail
   'endereco_mesmo_escritorio',
   'cor_peticao',
   'modulos_ativos',

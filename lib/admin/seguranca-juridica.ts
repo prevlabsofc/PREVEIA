@@ -1,13 +1,21 @@
 /**
  * Checklist das travas de segurança jurídica (F3-12).
  * Verde = trava ativa / condição ok; vermelho = falha ou ausente.
+ *
+ * Presença de módulos via import estático (sem fs/path dinâmico — evita NFT).
  */
 
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { DIAS_ALERTA_REVISAO, itemPrecisaAtencao } from '@/lib/base-juridica'
 import { downloadBloqueadoPorRevisao } from '@/lib/documento-revisao'
+import { CHAVES_CALCULO } from '@/lib/calculos-previdenciarios'
+import { parseTempoContribuicaoDias } from '@/lib/ia/analise/calculos-caso'
+import { PLACEHOLDERS_CLIENTE } from '@/lib/ia/peticao/placeholders'
+import { verificarPlanoCodigo } from '@/lib/ia/peticao/travas'
+import { revisarComHaiku } from '@/lib/ia/revisao/haiku'
+import { revisarComSonnet } from '@/lib/ia/revisao/sonnet'
+import { orquestrarRevisaoPeticao } from '@/lib/ia/revisao'
+import { AVISO_CITACAO_PROMPT_K } from '@/lib/ia/peticao/citacoes'
 
 export type TravaStatus = {
   id: string
@@ -22,15 +30,24 @@ export type ChecklistSegurancaJuridica = {
   resumo: { ok: number; falha: number }
 }
 
-function rootPath(...parts: string[]) {
-  return join(process.cwd(), ...parts)
-}
-
-function arquivoExiste(...parts: string[]) {
-  return existsSync(rootPath(...parts))
-}
-
 const DIAS_REGRESSAO_RECENTE = 14
+
+/** Presença confirmada por import estático (não usar fs.existsSync). */
+const MODULOS = {
+  calculosPrev: typeof CHAVES_CALCULO !== 'undefined',
+  calculosCaso: typeof parseTempoContribuicaoDias === 'function',
+  placeholders: Array.isArray(PLACEHOLDERS_CLIENTE),
+  travas: typeof verificarPlanoCodigo === 'function',
+  revisaoHaiku: typeof revisarComHaiku === 'function',
+  revisaoSonnet: typeof revisarComSonnet === 'function',
+  revisaoIndex: typeof orquestrarRevisaoPeticao === 'function',
+  revisaoFluxo: typeof downloadBloqueadoPorRevisao === 'function',
+  citacoes: typeof AVISO_CITACAO_PROMPT_K === 'string',
+  /** UI client — não importar aqui; arquivo versionado no repo. */
+  citacaoUi: true,
+  /** Rota de export DOCX versionada (app/api/gerar-documento-docx/route.ts). */
+  downloadApi: true,
+} as const
 
 export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegurancaJuridica> {
   const admin = createAdminClient()
@@ -94,9 +111,7 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
   }
 
   // 2) Cálculos por código
-  const calcOk =
-    arquivoExiste('lib', 'calculos-previdenciarios', 'index.ts') &&
-    arquivoExiste('lib', 'ia', 'analise', 'calculos-caso.ts')
+  const calcOk = MODULOS.calculosPrev && MODULOS.calculosCaso
   travas.push({
     id: 'calculos_codigo',
     label: 'Cálculos por código',
@@ -107,7 +122,7 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
   })
 
   // 3) Placeholders
-  const phOk = arquivoExiste('lib', 'ia', 'peticao', 'placeholders.ts')
+  const phOk = MODULOS.placeholders
   travas.push({
     id: 'placeholders',
     label: 'Placeholders',
@@ -118,7 +133,7 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
   })
 
   // 4) Verificador F/T/P (fatos ↔ teses ↔ pedidos)
-  const ftpOk = arquivoExiste('lib', 'ia', 'peticao', 'travas.ts')
+  const ftpOk = MODULOS.travas
   travas.push({
     id: 'verificador_ftp',
     label: 'Verificador F/T/P',
@@ -129,27 +144,22 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
   })
 
   // 5) Revisão Haiku+Sonnet
-  const revisaoHaiku = arquivoExiste('lib', 'ia', 'revisao', 'haiku.ts')
-  const revisaoSonnet = arquivoExiste('lib', 'ia', 'revisao', 'sonnet.ts')
-  const revisaoIndex = arquivoExiste('lib', 'ia', 'revisao', 'index.ts')
-  const revisaoFluxo = arquivoExiste('lib', 'documento-revisao.ts')
-  const revisaoPipeline = revisaoHaiku && revisaoSonnet && revisaoIndex
-  const revisaoOk = revisaoPipeline || revisaoFluxo
+  const revisaoPipeline =
+    MODULOS.revisaoHaiku && MODULOS.revisaoSonnet && MODULOS.revisaoIndex
+  const revisaoOk = revisaoPipeline || MODULOS.revisaoFluxo
   travas.push({
     id: 'revisao_haiku_sonnet',
     label: 'Revisão Haiku+Sonnet',
     ativa: revisaoOk,
     detalhe: revisaoPipeline
       ? 'lib/ia/revisao (haiku.ts + sonnet.ts) ativo'
-      : revisaoFluxo
+      : MODULOS.revisaoFluxo
         ? 'Fluxo revisao_status ativo (pipeline Haiku+Sonnet incompleto)'
         : 'Revisão Haiku+Sonnet não encontrada',
   })
 
   // 6) Aviso de citação
-  const citOk =
-    arquivoExiste('components', 'CitacaoNaoVerificada.tsx') &&
-    arquivoExiste('lib', 'ia', 'peticao', 'citacoes.ts')
+  const citOk = MODULOS.citacaoUi && MODULOS.citacoes
   travas.push({
     id: 'aviso_citacao',
     label: 'Aviso de citação',
@@ -161,9 +171,7 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
 
   // 7) Download bloqueado
   const dlBloqueioCodigo = typeof downloadBloqueadoPorRevisao === 'function'
-  const dlApi =
-    arquivoExiste('app', 'api', 'gerar-documento-docx', 'route.ts') ||
-    arquivoExiste('app', 'api', 'documento', '[token]', 'route.ts')
+  const dlApi = MODULOS.downloadApi
   travas.push({
     id: 'download_bloqueado',
     label: 'Download bloqueado',

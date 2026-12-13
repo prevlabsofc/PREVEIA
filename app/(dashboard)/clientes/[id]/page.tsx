@@ -48,6 +48,7 @@ import FeedbackToast from '@/components/clientes/FeedbackToast'
 import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { formatarNome } from '@/lib/texto'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
@@ -89,6 +90,22 @@ export default function ClienteDetalhesPage() {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState<any>({})
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: String(form.cep || ''),
+    logradouroAtual: String(form.rua || ''),
+    bairroAtual: String(form.bairro || ''),
+    enabled: editing,
+    onApply: (end) => {
+      setForm((f: Record<string, unknown>) => ({
+        ...f,
+        cep: end.cep,
+        rua: end.logradouro,
+        bairro: end.bairro,
+        city: end.cidade,
+        state: end.uf,
+      }))
+    },
+  })
   const [isLight, setIsLight] = useState(false)
   const [podeMover, setPodeMover] = useState(false)
   const [showAddPeticao, setShowAddPeticao] = useState(false)
@@ -193,11 +210,28 @@ export default function ClienteDetalhesPage() {
 
   async function salvar() {
     setSaving(true)
-    const payload = {
+    const payload: Record<string, unknown> = {
       name: form.name,
       cpf: form.cpf,
       rg: form.rg || null,
       birth_date: form.birth_date || null,
+      data_nascimento: form.data_nascimento || form.birth_date || null,
+      estado_civil: form.estado_civil || null,
+      nacionalidade: form.nacionalidade || null,
+      rg_orgao_emissor: form.rg_orgao_emissor || null,
+      rg_uf: form.rg_uf || null,
+      complemento: form.complemento || null,
+      sabe_assinar: form.sabe_assinar ?? null,
+      rogado_nome: form.rogado_nome || null,
+      rogado_cpf: form.rogado_cpf || null,
+      rogado_rg: form.rogado_rg || null,
+      representante_nome: form.representante_nome || null,
+      representante_cpf: form.representante_cpf || null,
+      representante_rg: form.representante_rg || null,
+      representante_estado_civil: form.representante_estado_civil || null,
+      representante_profissao: form.representante_profissao || null,
+      representante_qualidade: form.representante_qualidade || null,
+      curatela: form.curatela ?? null,
       phone: form.phone,
       whatsapp: form.whatsapp,
       email: form.email,
@@ -213,9 +247,9 @@ export default function ClienteDetalhesPage() {
       state: form.state,
       notes: form.notes,
     }
-    const { error } = await supabase.from('clients').update(asDbPatch<'clients'>(payload as Record<string, unknown>)).eq('id', id)
+    const { error } = await supabase.from('clients').update(asDbPatch<'clients'>(payload)).eq('id', id)
     if (error) {
-      if (/rua|numero|bairro|sexo/i.test(error.message)) {
+      if (/rua|numero|bairro|sexo|data_nascimento|estado_civil|sabe_assinar|rogado|representante|curatela|nacionalidade|complemento|rg_/i.test(error.message)) {
         const retryPayload: Record<string, unknown> = { ...payload }
         if (/rua|numero|bairro/i.test(error.message)) {
           delete retryPayload.rua
@@ -223,7 +257,28 @@ export default function ClienteDetalhesPage() {
           delete retryPayload.bairro
         }
         if (/sexo/i.test(error.message)) delete retryPayload.sexo
-        const retry = await supabase.from('clients').update(asDbPatch<'clients'>(retryPayload as Record<string, unknown>)).eq('id', id)
+        for (const k of [
+          'data_nascimento',
+          'estado_civil',
+          'nacionalidade',
+          'rg_orgao_emissor',
+          'rg_uf',
+          'complemento',
+          'sabe_assinar',
+          'rogado_nome',
+          'rogado_cpf',
+          'rogado_rg',
+          'representante_nome',
+          'representante_cpf',
+          'representante_rg',
+          'representante_estado_civil',
+          'representante_profissao',
+          'representante_qualidade',
+          'curatela',
+        ]) {
+          if (new RegExp(k, 'i').test(error.message)) delete retryPayload[k]
+        }
+        const retry = await supabase.from('clients').update(asDbPatch<'clients'>(retryPayload)).eq('id', id)
         if (retry.error) {
           console.error('[clientes/id] salvar:', retry.error.message)
           mostrarFeedback('erro', `Erro ao salvar: ${retry.error.message}`)
@@ -530,9 +585,18 @@ export default function ClienteDetalhesPage() {
                         })()}
                       </>
                     ) : field === 'cep' ? (
-                      <input type="text" value={form.cep || ''} placeholder="00000-000" maxLength={9}
-                        onChange={e => setForm((f: any) => ({ ...f, cep: mascaraCEP(e.target.value) }))}
-                        className="input-glass w-full px-3 text-sm" style={{ height: 36 }} spellCheck={true} />
+                      <div>
+                        <input type="text" value={form.cep || ''} placeholder="00000-000" maxLength={9}
+                          onChange={e => setForm((f: Record<string, unknown>) => ({ ...f, cep: mascaraCEP(e.target.value) }))}
+                          className="input-glass w-full px-3 text-sm" style={{ height: 36 }}
+                          aria-busy={cepLoading}
+                          spellCheck={true} />
+                        {(cepLoading || cepErro) ? (
+                          <p className="text-[10px] mt-0.5" style={{ color: '#888' }}>
+                            {cepLoading ? 'Buscando CEP…' : cepErro}
+                          </p>
+                        ) : null}
+                      </div>
                     ) : (
                       <input type={type === 'sexo' ? 'text' : type} value={form[field] || ''} onChange={e => setForm((f: any) => ({ ...f, [field]: e.target.value }))} className="input-glass w-full px-3 text-sm" style={{ height: 36 }} spellCheck={type === 'text'}/>
                     )
@@ -546,6 +610,211 @@ export default function ClienteDetalhesPage() {
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Qualificação para modelos prontos (contrato/procuração) */}
+          <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+            <p className="text-xs font-semibold mb-3" style={{ color: isLight ? '#1E1E1E' : '#ddd' }}>
+              Dados para documentos (modelos prontos)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { label: 'Estado civil', field: 'estado_civil' },
+                { label: 'Nacionalidade', field: 'nacionalidade' },
+                { label: 'Data de nascimento', field: 'data_nascimento', type: 'date' },
+                { label: 'RG — órgão emissor', field: 'rg_orgao_emissor' },
+                { label: 'RG — UF', field: 'rg_uf' },
+                { label: 'Complemento do endereço', field: 'complemento' },
+              ].map(({ label, field, type }) => (
+                <label key={field} className="block text-[10px] text-gray-500">
+                  {label}
+                  {editing ? (
+                    <input
+                      type={type || 'text'}
+                      className="input-glass w-full mt-0.5 px-3 text-sm"
+                      style={{ height: 36 }}
+                      value={String(form[field] ?? '')}
+                      onChange={(e) =>
+                        setForm((f: Record<string, unknown>) => ({
+                          ...f,
+                          [field]: e.target.value,
+                        }))
+                      }
+                    />
+                  ) : (
+                    <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
+                      {String(client?.[field] ?? '—')}
+                    </div>
+                  )}
+                </label>
+              ))}
+              <label className="block text-[10px] text-gray-500">
+                Sabe assinar?
+                {editing ? (
+                  <select
+                    className="input-glass w-full mt-0.5 px-3 text-sm"
+                    style={{ height: 36 }}
+                    value={
+                      form.sabe_assinar === false
+                        ? 'nao'
+                        : form.sabe_assinar === true
+                          ? 'sim'
+                          : ''
+                    }
+                    onChange={(e) =>
+                      setForm((f: Record<string, unknown>) => ({
+                        ...f,
+                        sabe_assinar:
+                          e.target.value === 'sim'
+                            ? true
+                            : e.target.value === 'nao'
+                              ? false
+                              : null,
+                      }))
+                    }
+                  >
+                    <option value="">—</option>
+                    <option value="sim">Sim</option>
+                    <option value="nao">Não</option>
+                  </select>
+                ) : (
+                  <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
+                    {client?.sabe_assinar === false
+                      ? 'Não'
+                      : client?.sabe_assinar === true
+                        ? 'Sim'
+                        : '—'}
+                  </div>
+                )}
+              </label>
+              <label className="block text-[10px] text-gray-500">
+                Curatela / interdição?
+                {editing ? (
+                  <select
+                    className="input-glass w-full mt-0.5 px-3 text-sm"
+                    style={{ height: 36 }}
+                    value={
+                      form.curatela === true
+                        ? 'sim'
+                        : form.curatela === false
+                          ? 'nao'
+                          : ''
+                    }
+                    onChange={(e) =>
+                      setForm((f: Record<string, unknown>) => ({
+                        ...f,
+                        curatela:
+                          e.target.value === 'sim'
+                            ? true
+                            : e.target.value === 'nao'
+                              ? false
+                              : null,
+                      }))
+                    }
+                  >
+                    <option value="">—</option>
+                    <option value="sim">Sim</option>
+                    <option value="nao">Não</option>
+                  </select>
+                ) : (
+                  <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
+                    {client?.curatela === true
+                      ? 'Sim'
+                      : client?.curatela === false
+                        ? 'Não'
+                        : '—'}
+                  </div>
+                )}
+              </label>
+            </div>
+
+            {(editing || form.sabe_assinar === false || client?.sabe_assinar === false) && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                {[
+                  { label: 'Rogado — nome', field: 'rogado_nome' },
+                  { label: 'Rogado — CPF', field: 'rogado_cpf' },
+                  { label: 'Rogado — RG', field: 'rogado_rg' },
+                ].map(({ label, field }) => (
+                  <label key={field} className="block text-[10px] text-gray-500">
+                    {label}
+                    {editing ? (
+                      <input
+                        className="input-glass w-full mt-0.5 px-3 text-sm"
+                        style={{ height: 36 }}
+                        value={String(form[field] ?? '')}
+                        onChange={(e) =>
+                          setForm((f: Record<string, unknown>) => ({
+                            ...f,
+                            [field]: e.target.value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
+                        {String(client?.[field] ?? '—')}
+                      </div>
+                    )}
+                  </label>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+              {[
+                { label: 'Representante legal — nome', field: 'representante_nome' },
+                { label: 'Representante — CPF', field: 'representante_cpf' },
+                { label: 'Representante — RG', field: 'representante_rg' },
+                { label: 'Representante — estado civil', field: 'representante_estado_civil' },
+                { label: 'Representante — profissão', field: 'representante_profissao' },
+              ].map(({ label, field }) => (
+                <label key={field} className="block text-[10px] text-gray-500">
+                  {label}
+                  {editing ? (
+                    <input
+                      className="input-glass w-full mt-0.5 px-3 text-sm"
+                      style={{ height: 36 }}
+                      value={String(form[field] ?? '')}
+                      onChange={(e) =>
+                        setForm((f: Record<string, unknown>) => ({
+                          ...f,
+                          [field]: e.target.value,
+                        }))
+                      }
+                    />
+                  ) : (
+                    <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
+                      {String(client?.[field] ?? '—')}
+                    </div>
+                  )}
+                </label>
+              ))}
+              <label className="block text-[10px] text-gray-500">
+                Qualidade (pai/mãe/tutor/curador)
+                {editing ? (
+                  <select
+                    className="input-glass w-full mt-0.5 px-3 text-sm"
+                    style={{ height: 36 }}
+                    value={String(form.representante_qualidade || '')}
+                    onChange={(e) =>
+                      setForm((f: Record<string, unknown>) => ({
+                        ...f,
+                        representante_qualidade: e.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">—</option>
+                    <option value="pai">pai</option>
+                    <option value="mãe">mãe</option>
+                    <option value="tutor">tutor</option>
+                    <option value="curador">curador</option>
+                  </select>
+                ) : (
+                  <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
+                    {String(client?.representante_qualidade ?? '—')}
+                  </div>
+                )}
+              </label>
+            </div>
           </div>
         </GlassCard>
 

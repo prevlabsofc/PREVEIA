@@ -14,75 +14,15 @@ import {
   normalizarPlano,
 } from '@/lib/planos/limites'
 
-/** Domínios descartáveis conhecidos (lista enxuta + extensível). */
-const EMAILS_DESCARTAVEIS = new Set(
-  [
-    'mailinator.com',
-    'guerrillamail.com',
-    'guerrillamailblock.com',
-    'sharklasers.com',
-    'grr.la',
-    'guerrillamail.info',
-    'guerrillamail.biz',
-    'guerrillamail.de',
-    'guerrillamail.net',
-    'spam4.me',
-    'trashmail.com',
-    'trashmail.me',
-    'trashmail.net',
-    'tempmail.com',
-    'temp-mail.org',
-    'temp-mail.io',
-    'tmpmail.org',
-    'tmpmail.net',
-    '10minutemail.com',
-    '10minutemail.net',
-    'yopmail.com',
-    'yopmail.fr',
-    'discard.email',
-    'discardmail.com',
-    'mailnesia.com',
-    'maildrop.cc',
-    'getnada.com',
-    'emailondeck.com',
-    'throwaway.email',
-    'fakeinbox.com',
-    'mohmal.com',
-    'tempail.com',
-    'tempr.email',
-    'dispostable.com',
-    'mailcatch.com',
-    'inboxkitten.com',
-    'mailsac.com',
-    'mailnull.com',
-    'spamgourmet.com',
-    'mintemail.com',
-    'mytemp.email',
-    'tempinbox.com',
-    'burnermail.io',
-  ].map((d) => d.toLowerCase()),
-)
+import {
+  dominioEmail,
+  ehEmailDescartavel,
+} from '@/lib/seguranca/emails-descartaveis'
+
+export { dominioEmail, ehEmailDescartavel }
 
 function adminClient(): SupabaseClient | null {
   return tryCreateAdminClient()
-}
-
-export function dominioEmail(email: string): string {
-  const parts = String(email || '')
-    .trim()
-    .toLowerCase()
-    .split('@')
-  return parts.length === 2 ? parts[1]! : ''
-}
-
-export function ehEmailDescartavel(email: string): boolean {
-  const dom = dominioEmail(email)
-  if (!dom) return false
-  if (EMAILS_DESCARTAVEIS.has(dom)) return true
-  // Padrões comuns: tempmail.*, trashmail.*, etc.
-  return /^(temp|trash|fake|spam|discard|throwaway|guerrilla)/i.test(
-    dom.split('.')[0] || '',
-  )
 }
 
 export function ipDaRequisicao(req: Request): string {

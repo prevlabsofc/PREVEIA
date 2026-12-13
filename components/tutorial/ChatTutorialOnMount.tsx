@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { useTour } from '@/components/tutorial/TourProvider'
 import { useProfile } from '@/components/providers/ProfileProvider'
+import { readTutorialChatLocal } from '@/lib/perfil/fetch-tutorial-chat'
 
 const SESSION_PREFIX = 'marple:tutorial_chat_shown:'
 
@@ -33,7 +34,8 @@ type Props = {
 }
 
 /**
- * Tutorial do chat IA: só na 1ª entrada (tutorial_chat_concluido = false).
+ * Tutorial do chat IA: só na 1ª entrada na conta (tutorial_chat_concluido).
+ * Fallback localStorage se o save no banco falhou — não reaparece.
  * Não abre junto com o tutorial geral do dashboard.
  */
 export function ChatTutorialOnMount({ enabled = true, delayMs = 900 }: Props) {
@@ -46,7 +48,7 @@ export function ChatTutorialOnMount({ enabled = true, delayMs = 900 }: Props) {
     if (!ready || loading || !lawyer?.id) return
     if (mainOpen) return
     if (lawyer.onboarding_done === false) return
-    if (lawyer.tutorial_chat_concluido === true) {
+    if (lawyer.tutorial_chat_concluido === true || readTutorialChatLocal(lawyer.id)) {
       tried.current = true
       return
     }

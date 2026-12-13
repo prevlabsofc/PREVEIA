@@ -4,6 +4,10 @@ import {
   corte30DiasIso,
   type NotifAba,
 } from '@/lib/notifications'
+import {
+  escapePostgrestOrEq,
+  montarOr,
+} from '@/lib/seguranca/postgrest-escape'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,7 +35,12 @@ export async function GET(req: Request) {
   let q = sessao.supabase
     .from('notifications')
     .select('*')
-    .or(`user_id.eq.${uid},lawyer_id.eq.${uid}`)
+    .or(
+      montarOr(
+        escapePostgrestOrEq('user_id', uid),
+        escapePostgrestOrEq('lawyer_id', uid),
+      ),
+    )
     .is('ocultada_em', null)
     .gte('created_at', corte)
     .order('created_at', { ascending: false })
@@ -100,7 +109,12 @@ export async function DELETE(req: Request) {
   const { error: delErr } = await sessao.supabase
     .from('notifications')
     .delete()
-    .or(`user_id.eq.${uid},lawyer_id.eq.${uid}`)
+    .or(
+      montarOr(
+        escapePostgrestOrEq('user_id', uid),
+        escapePostgrestOrEq('lawyer_id', uid),
+      ),
+    )
 
   if (delErr) {
     await sessao.supabase.from('notifications').delete().eq('lawyer_id', uid)

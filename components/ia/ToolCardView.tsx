@@ -310,7 +310,7 @@ export function ToolCardView({
               }}
               onClick={() => handlers.onConfirmarEdicao(true)}
             >
-              Confirmar e gerar nova versão
+              Abrir prévia ao vivo
             </button>
             <button
               type="button"

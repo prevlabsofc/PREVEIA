@@ -32,6 +32,9 @@ import {
   Sun,
   BarChart3,
   FlaskConical,
+  Clock,
+  Play,
+  RefreshCw,
 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -44,8 +47,14 @@ import { AdminBaseJuridica } from '@/components/admin/AdminBaseJuridica'
 import { AdminFaq } from '@/components/admin/AdminFaq'
 import { AdminFeedbacks } from '@/components/feedback/AdminFeedbacks'
 import { AdminSegurancaJuridica } from '@/components/admin/AdminSegurancaJuridica'
+import { AdminSegurancaOps } from '@/components/admin/AdminSegurancaOps'
 import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
+import {
+  filtrarMenuAdminPorPapel,
+  isAdminConteudoLawyer,
+  podeAcessarAdminPanel,
+} from '@/lib/auth/admin-conteudo'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
 import {
   LineChart,
@@ -72,6 +81,7 @@ interface Lawyer {
   oab_uf: string
   plan: string
   role: string
+  papel_plataforma?: string | null
   is_super_admin?: boolean | null
   docs_trial_used: number
   created_at: string
@@ -97,6 +107,23 @@ export default function AdminPanel() {
   const [adminReply, setAdminReply] = useState('')
   const [sendingReply, setSendingReply] = useState(false)
   const [logs, setLogs] = useState<any[]>([])
+  const [cronTarefas, setCronTarefas] = useState<Array<{ id: string; label: string }>>([])
+  const [cronExecucoes, setCronExecucoes] = useState<
+    Array<{
+      id: string
+      tarefa: string
+      status: string
+      inicio: string
+      fim: string
+      duracao_ms: number
+      erro: string | null
+      origem: string
+    }>
+  >([])
+  const [cronMigrationPendente, setCronMigrationPendente] = useState(false)
+  const [cronLoading, setCronLoading] = useState(false)
+  const [cronRodando, setCronRodando] = useState<string | null>(null)
+  const [cronMsg, setCronMsg] = useState('')
   const [totalDocs, setTotalDocs] = useState(0)
   const [docsHoje, setDocsHoje] = useState(0)
   const [docsSemana, setDocsSemana] = useState(0)
@@ -197,27 +224,43 @@ export default function AdminPanel() {
 
       const { data, error } = await fetchOwnLawyerProfile(supabase, user)
       if (error) console.error('lawyers query:', null, error)
-      if (!isSuperAdmin(data as { role?: string | null; is_super_admin?: boolean | null } | null)) {
+      const accessFields = data as {
+        role?: string | null
+        is_super_admin?: boolean | null
+        papel_plataforma?: string | null
+        status?: string | null
+      } | null
+      if (!podeAcessarAdminPanel(accessFields)) {
         router.replace('/dashboard')
         return
       }
       const profile = data as unknown as Lawyer
       setLawyer(profile)
       setPerfilForm({ name: profile.name || '', email: profile.email || '' })
-      // Lista de usuários via API protegida (requireSuperAdmin → 403 se não for).
-      const usersRes = await fetch('/api/admin/usuarios')
-      if (usersRes.status === 403 || usersRes.status === 401) {
-        router.replace('/dashboard')
+      const souSuper = isSuperAdmin(accessFields)
+      // Admin de conteúdo: vai para área permitida (sem dados de usuários/financeiro).
+      if (!souSuper && isAdminConteudoLawyer(accessFields)) {
+        router.replace('/admin/modelos-prontos')
         return
       }
-      const usersJson = await usersRes.json().catch(() => ({}))
-      const lawyersData = (usersJson.lawyers || []) as Lawyer[]
-      console.log('lawyers query:', lawyersData.length, usersRes.ok ? null : usersJson.error)
-      setAllLawyers(lawyersData)
+
+      // Lista de usuários: só super admin.
+      let lawyersData: Lawyer[] = []
+      if (souSuper) {
+        const usersRes = await fetch('/api/admin/usuarios')
+        if (usersRes.status === 403 || usersRes.status === 401) {
+          router.replace('/dashboard')
+          return
+        }
+        const usersJson = await usersRes.json().catch(() => ({}))
+        lawyersData = (usersJson.lawyers || []) as Lawyer[]
+        console.log('lawyers query:', lawyersData.length, usersRes.ok ? null : usersJson.error)
+        setAllLawyers(lawyersData)
+      }
 
       const totalLawyersCount = lawyersData.length
 
-      const mrrInit = lawyersData.reduce((sum, l) => {
+      const mrrInit = lawyersData.reduce((sum: number, l: Lawyer) => {
         const prices: Record<string, number> = {
           starter: 97,
           plus: 197,
@@ -261,8 +304,8 @@ export default function AdminPanel() {
       setPlanoMaisVendido(top ? `${top[0]} (${top[1]} users)` : 'Nenhum')
 
       const recHoje = lawyersDataList
-        .filter((l) => new Date(l.created_at) >= hoje && l.plan !== 'trial')
-        .reduce((s, l) => {
+        .filter((l: Lawyer) => new Date(l.created_at) >= hoje && l.plan !== 'trial')
+        .reduce((s: number, l: Lawyer) => {
           const prices: Record<string, number> = { starter: 97, plus: 197, premium: 397, enterprise: 797 }
           return s + (prices[l.plan] || 0)
         }, 0)
@@ -338,6 +381,13 @@ export default function AdminPanel() {
   }, [])
 
   useEffect(() => {
+    if (tab === 'crons') {
+      void carregarCrons()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
+  useEffect(() => {
     const mrrVal = allLawyers.reduce((sum, l) => {
       const prices: Record<string, number> = {
         starter: 97,
@@ -366,13 +416,14 @@ export default function AdminPanel() {
       </div>
     )
 
-  const sidebarSections = [
+  const sidebarSectionsRaw = [
     {
       title: 'PAINEL',
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'advogados', label: 'Advogados', icon: Users },
         { id: 'documentos_admin', label: 'Documentos', icon: FileText },
+        { id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
       ],
     },
     {
@@ -401,17 +452,27 @@ export default function AdminPanel() {
         { id: 'api', label: 'API Claude', icon: Cpu },
         { id: 'oab_tabelas', label: 'Tabelas OAB', icon: FileText },
         { id: 'base_juridica', label: 'Base jurídica', icon: FileText },
+        { id: 'monitor_fontes', label: 'Monitor fontes', icon: Bell },
+        { id: 'orientacoes', label: 'Orientações', icon: FileText },
+        { id: 'cartilhas', label: 'Cartilhas', icon: FileText },
         { id: 'faq_chat', label: 'FAQ do chat', icon: FileText },
         { id: 'seguranca_juridica', label: 'Segurança jurídica', icon: Lock },
+        { id: 'seguranca_ops', label: 'Segurança (SEC-2)', icon: Lock },
         { id: 'fila_modelos', label: 'Fila modelos', icon: FileText },
         { id: 'modelos_prontos', label: 'Modelos prontos', icon: FileText },
         { id: 'curso_conteudo', label: 'Curso', icon: FileText },
+        { id: 'crons', label: 'Crons', icon: Clock },
         { id: 'sistema', label: 'Sistema', icon: Settings },
         { id: 'configuracao', label: 'Configuração', icon: Settings },
         { id: 'logs', label: 'Logs', icon: FileText },
       ],
     },
   ]
+
+  const sidebarSections = filtrarMenuAdminPorPapel(sidebarSectionsRaw, {
+    isSuper: isSuperAdmin(lawyer),
+    isAdminConteudo: isAdminConteudoLawyer(lawyer),
+  })
 
   const tabLabel =
     sidebarSections.flatMap((s) => s.items).find((i) => i.id === tab)?.label || 'Dashboard'
@@ -625,6 +686,55 @@ export default function AdminPanel() {
     setTickets(prev => prev.map(t => (t.id === id ? { ...t, status } : t)))
   }
 
+  async function carregarCrons() {
+    setCronLoading(true)
+    setCronMsg('')
+    try {
+      const res = await fetch('/api/admin/cron')
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setCronMsg(json.error || 'Falha ao carregar crons')
+        return
+      }
+      setCronTarefas(json.tarefas || [])
+      setCronExecucoes(json.execucoes || [])
+      setCronMigrationPendente(Boolean(json.migrationPendente))
+    } catch {
+      setCronMsg('Erro de rede ao carregar crons')
+    } finally {
+      setCronLoading(false)
+    }
+  }
+
+  async function rodarCronAgora(tarefa: string | 'todas') {
+    setCronRodando(tarefa)
+    setCronMsg('')
+    try {
+      const body =
+        tarefa === 'todas' ? { todas: true } : { tarefa }
+      const res = await fetch('/api/admin/cron', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setCronMsg(json.error || 'Falha ao executar')
+        return
+      }
+      setCronMsg(
+        tarefa === 'todas'
+          ? `Diário concluído (${json.duracao_total_ms ?? '?'} ms)`
+          : `${tarefa}: ${json.status} (${json.duracao_ms ?? '?'} ms)`,
+      )
+      await carregarCrons()
+    } catch {
+      setCronMsg('Erro de rede ao executar cron')
+    } finally {
+      setCronRodando(null)
+    }
+  }
+
   async function salvarPerfilAdmin() {
     if (!lawyer) return
     setSavingPerfil(true)
@@ -717,8 +827,20 @@ export default function AdminPanel() {
                           router.push('/admin/modelos-prontos')
                           return
                         }
+                        if (item.id === 'monitor_fontes') {
+                          router.push('/admin/monitor')
+                          return
+                        }
                         if (item.id === 'curso_conteudo') {
                           router.push('/admin/curso')
+                          return
+                        }
+                        if (item.id === 'relatorios') {
+                          router.push('/admin/relatorios')
+                          return
+                        }
+                        if (item.id === 'orientacoes' || item.id === 'cartilhas') {
+                          router.push('/institucional')
                           return
                         }
                         setTab(item.id)
@@ -1075,7 +1197,7 @@ export default function AdminPanel() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                      {['Nome', 'Email', 'Plano', 'Docs', 'Custo API', 'Receita', 'Lucro', 'Cadastro', 'Status', 'Ações'].map(h => (
+                      {['Nome', 'Email', 'Plano', 'Docs', 'Custo API', 'Receita', 'Lucro', 'Cadastro', 'Status', 'Papel', 'Ações'].map(h => (
                         <th key={h} className="text-left px-4 py-3 text-xs font-bold whitespace-nowrap" style={{ color: '#888' }}>{h}</th>
                       ))}
                     </tr>
@@ -1106,6 +1228,43 @@ export default function AdminPanel() {
                               className="text-[10px] px-2 py-1 rounded-lg" style={{ background: '#1A1A1A', color: l.status === 'suspended' ? '#EF4444' : '#22C55E', border: '1px solid rgba(255,255,255,0.1)' }}>
                               <option value="active">Ativo</option>
                               <option value="suspended">Suspenso</option>
+                            </select>
+                          </td>
+                          <td className="px-4 py-3">
+                            <select
+                              value={l.papel_plataforma || ''}
+                              onChange={async (e) => {
+                                const papel = e.target.value
+                                const res = await fetch('/api/admin/usuarios/papel', {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    user_id: l.id,
+                                    papel_plataforma: papel || null,
+                                  }),
+                                })
+                                if (!res.ok) return
+                                setAllLawyers((prev) =>
+                                  prev.map((x) =>
+                                    x.id === l.id
+                                      ? {
+                                          ...x,
+                                          papel_plataforma: papel || null,
+                                          role: papel === 'admin_conteudo' ? 'admin_conteudo' : x.role,
+                                        }
+                                      : x,
+                                  ),
+                                )
+                              }}
+                              className="text-[10px] px-2 py-1 rounded-lg"
+                              style={{
+                                background: '#1A1A1A',
+                                color: l.papel_plataforma === 'admin_conteudo' ? '#D4AF37' : '#ccc',
+                                border: '1px solid rgba(255,255,255,0.1)',
+                              }}
+                            >
+                              <option value="">—</option>
+                              <option value="admin_conteudo">Admin conteúdo</option>
                             </select>
                           </td>
                           <td className="px-4 py-3">
@@ -1642,10 +1801,165 @@ export default function AdminPanel() {
           </motion.div>
         )}
 
+        {tab === 'seguranca_ops' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <AdminSegurancaOps isLight={isLight} />
+          </motion.div>
+        )}
+
         {tab === 'fila_modelos' && (
           <div className="max-w-4xl">
             <FilaCorrecaoPainel escopo="marple" isLight={isLight} />
           </div>
+        )}
+
+        {tab === 'crons' && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+            <GlassCard intensity={0.5} style={{ padding: 24 }}>
+              <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+                <div>
+                  <h3 className="font-bold text-white flex items-center gap-2">
+                    <Clock size={18} color="#D4AF37" /> Cron diário
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Único agendamento Vercel (06:00 BRT). Rotas antigas seguem para disparo manual.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void carregarCrons()}
+                    disabled={cronLoading}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs text-gray-300"
+                    style={{ background: 'rgba(255,255,255,0.06)' }}
+                  >
+                    <RefreshCw size={14} className={cronLoading ? 'animate-spin' : ''} /> Atualizar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void rodarCronAgora('todas')}
+                    disabled={Boolean(cronRodando)}
+                    className="btn-gold flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs"
+                  >
+                    {cronRodando === 'todas' ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Play size={14} />
+                    )}
+                    Rodar todas
+                  </button>
+                </div>
+              </div>
+              {cronMigrationPendente && (
+                <p className="text-xs mb-3" style={{ color: '#EAB308' }}>
+                  Migration `20270105_CRONS` pendente — copie `_COPIAR_NO_SUPABASE_20270105_CRONS.sql` no Supabase.
+                </p>
+              )}
+              {cronMsg && (
+                <p className="text-xs mb-3 text-gray-400">{cronMsg}</p>
+              )}
+              <div className="space-y-2">
+                {(cronTarefas.length
+                  ? cronTarefas
+                  : [
+                      { id: 'armazenamento-lixeira', label: 'Lixeira armazenamento' },
+                      { id: 'retencao-lgpd', label: 'Retenção LGPD' },
+                      { id: 'lembretes-ativacao', label: 'Lembretes ativação' },
+                      { id: 'cobranca-pix', label: 'Cobrança Pix' },
+                      { id: 'intimacoes', label: 'Intimações DJEN' },
+                      { id: 'alerta-custo-ia', label: 'Alerta custo IA' },
+                      { id: 'monitor-fontes', label: 'Monitor de fontes' },
+                      { id: 'varredura-modelos', label: 'Varredura modelos' },
+                    ]
+                ).map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl"
+                    style={{ background: 'rgba(255,255,255,0.02)' }}
+                  >
+                    <div>
+                      <p className="text-sm text-white">{t.label}</p>
+                      <p className="text-[11px] text-gray-500 font-mono">{t.id}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void rodarCronAgora(t.id)}
+                      disabled={Boolean(cronRodando)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
+                      style={{
+                        background: 'rgba(212,175,55,0.15)',
+                        color: '#D4AF37',
+                      }}
+                    >
+                      {cronRodando === t.id ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Play size={13} />
+                      )}
+                      Rodar agora
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+
+            <GlassCard intensity={0.5} style={{ padding: 24 }}>
+              <h3 className="font-bold text-white mb-4">Últimas execuções</h3>
+              {cronLoading && !cronExecucoes.length ? (
+                <p className="text-sm text-gray-500 flex items-center gap-2">
+                  <Loader2 size={14} className="animate-spin" /> Carregando…
+                </p>
+              ) : !cronExecucoes.length ? (
+                <p className="text-sm text-gray-500">Nenhuma execução registrada ainda.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="text-gray-500 border-b border-white/5">
+                        <th className="py-2 pr-3 font-medium">Início</th>
+                        <th className="py-2 pr-3 font-medium">Tarefa</th>
+                        <th className="py-2 pr-3 font-medium">Status</th>
+                        <th className="py-2 pr-3 font-medium">ms</th>
+                        <th className="py-2 pr-3 font-medium">Origem</th>
+                        <th className="py-2 font-medium">Erro</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cronExecucoes.map((e) => (
+                        <tr key={e.id} className="border-b border-white/5 text-gray-300">
+                          <td className="py-2 pr-3 whitespace-nowrap">
+                            {new Date(e.inicio).toLocaleString('pt-BR', {
+                              timeZone: 'America/Sao_Paulo',
+                            })}
+                          </td>
+                          <td className="py-2 pr-3 font-mono">{e.tarefa}</td>
+                          <td className="py-2 pr-3">
+                            <span
+                              style={{
+                                color:
+                                  e.status === 'ok'
+                                    ? '#22C55E'
+                                    : e.status === 'pulado'
+                                      ? '#EAB308'
+                                      : '#EF4444',
+                              }}
+                            >
+                              {e.status}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-3">{e.duracao_ms}</td>
+                          <td className="py-2 pr-3">{e.origem}</td>
+                          <td className="py-2 text-gray-500 max-w-[220px] truncate">
+                            {e.erro || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </GlassCard>
+          </motion.div>
         )}
 
         {tab === 'sistema' && (

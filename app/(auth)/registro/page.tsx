@@ -25,6 +25,7 @@ import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
 import { TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
 import type { TablesInsert } from '@/lib/supabase/database.types'
 import { trackEvent } from '@/lib/analytics/client'
+import { TurnstileWidget } from '@/components/auth/TurnstileWidget'
 
 type ConviteStatus = 'nenhum' | 'verificando' | 'valido' | 'invalido'
 type ConviteMotivo = 'invalido' | 'usado' | 'revogado' | 'expirado' | null
@@ -44,6 +45,15 @@ export default function RegistroPage() {
       router.replace(`/convite/${encodeURIComponent(c)}`)
       return
     }
+    // Indicação Z4: ?ref= ou cookie marple_ref
+    const refQ = (params.get('ref') || '').trim().toUpperCase()
+    if (refQ) {
+      try {
+        document.cookie = `marple_ref=${encodeURIComponent(refQ)};path=/;max-age=${30 * 86400};samesite=lax`
+      } catch {
+        /* cookie opcional */
+      }
+    }
   }, [router])
 
   const supabase = createClientComponentClient()
@@ -61,6 +71,7 @@ export default function RegistroPage() {
   const [error, setError] = useState('')
   const [accept, setAccept] = useState(false)
   const [isLight, setIsLight] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -116,6 +127,21 @@ export default function RegistroPage() {
       return
     }
     setLoading(true)
+    const gate = await fetch('/api/auth/verificar-turnstile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        turnstile_token: turnstileToken,
+        contexto: 'registro',
+      }),
+    })
+      .then((r) => r.json())
+      .catch(() => ({ ok: true, skipped: true }))
+    if (gate && gate.ok === false) {
+      setError(gate.message || 'Verificação de segurança falhou.')
+      setLoading(false)
+      return
+    }
     const { data, error: signErr } = await supabase.auth.signUp({
       email: form.email.trim(),
       password: form.password,
@@ -254,6 +280,35 @@ export default function RegistroPage() {
       trackEvent('cadastro', { com_convite: temConvite })
       if (temConvite) {
         trackEvent('convite_aceito', { via: 'registro' })
+      }
+
+      // Indicação Z4 (não conflita com convite de escritório)
+      try {
+        const params = new URLSearchParams(window.location.search)
+        const cookieRef = document.cookie
+          .split(';')
+          .map((p) => p.trim())
+          .find((p) => p.startsWith('marple_ref='))
+          ?.split('=')[1]
+        const codigoRef = (
+          params.get('ref') ||
+          (cookieRef ? decodeURIComponent(cookieRef) : '') ||
+          ''
+        )
+          .trim()
+          .toUpperCase()
+        if (codigoRef.length >= 4) {
+          void fetch('/api/indicacao/registrar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              codigo: codigoRef,
+              dispositivoExtra: `${screen.width}x${screen.height}`,
+            }),
+          }).catch(() => {})
+        }
+      } catch {
+        /* indicação opcional */
       }
 
       // Dono: etapa "Como você atua?". Convidado já faz parte de um escritório.
@@ -554,6 +609,11 @@ export default function RegistroPage() {
                 .
               </span>
             </label>
+
+            <TurnstileWidget
+              onToken={setTurnstileToken}
+              theme={isLight ? 'light' : 'dark'}
+            />
 
             <button
               type="submit"

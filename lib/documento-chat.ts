@@ -58,6 +58,8 @@ export function rotuloTipoDocumentoChat(
   const map: Record<string, string> = {
     contrato: 'Contrato',
     procuracao: 'Procuração',
+    modelo_pronto: 'Modelo pronto',
+    'contrato-honorarios': 'Contrato de Honorários',
     procuração: 'Procuração',
     analise: 'Análise',
     analise_previdenciaria: 'Análise previdenciária',

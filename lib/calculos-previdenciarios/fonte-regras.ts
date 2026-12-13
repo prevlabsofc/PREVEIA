@@ -55,6 +55,7 @@ export function mapaDeItens(itens: BaseJuridicaItem[]): MapaValoresRegras {
  * Busca itens vigentes tipo "valor" na base jurídica.
  * Regras numéricas (carência, idade) devem estar cadastradas como valor
  * com identificador `regra.*` (ver TIPOS da base — não há tipo "regra" separado).
+ * Sobrescreve com `valores_oficiais` quando existirem (monitor de fontes).
  */
 export async function carregarValoresRegras(opts?: {
   client?: Client
@@ -67,7 +68,34 @@ export async function carregarValoresRegras(opts?: {
   if (res.error) {
     return { mapa: {}, error: res.error }
   }
-  return { mapa: mapaDeItens(res.itens), error: null }
+  const mapa: Record<string, number> = { ...mapaDeItens(res.itens) }
+
+  try {
+    const client = opts?.client
+    if (client) {
+      const { data } = await client
+        .from('valores_oficiais')
+        .select('chave, valor, status, vigencia_inicio')
+        .in('status', ['vigente', 'agendado'])
+        .limit(50)
+      const hoje = new Date().toISOString().slice(0, 10)
+      for (const row of data || []) {
+        if (row.status === 'agendado' && row.vigencia_inicio > hoje) continue
+        const chave = String(row.chave || '')
+        const n = Number(row.valor)
+        if (!chave || !Number.isFinite(n)) continue
+        const id =
+          chave.startsWith('valor.') || chave.startsWith('regra.')
+            ? chave
+            : `valor.${chave}`
+        mapa[id] = n
+      }
+    }
+  } catch {
+    /* soft-fail se migration ainda não aplicada */
+  }
+
+  return { mapa, error: null }
 }
 
 export function obterNumero(

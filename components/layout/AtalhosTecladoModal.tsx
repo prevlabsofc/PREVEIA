@@ -10,8 +10,8 @@ type Props = {
 
 const ROWS = [
   { keys: shortcutSidebarToggle(), desc: 'Recolher ou expandir o menu lateral' },
-  { keys: shortcutNovaConversaIa(), desc: 'Nova conversa na IA Geral' },
-  { keys: shortcutNovaConversaIaAlt(), desc: 'Nova conversa na IA Geral (alternativo)' },
+  { keys: shortcutNovaConversaIa(), desc: 'Nova conversa na Marple IA' },
+  { keys: shortcutNovaConversaIaAlt(), desc: 'Nova conversa na Marple IA (alternativo)' },
   { keys: '?', desc: 'Mostrar esta lista de atalhos' },
   { keys: 'Esc', desc: 'Fechar modais e painéis abertos' },
 ]

@@ -1544,7 +1544,15 @@ export async function listarHistoricoConsumo(opts: {
     .limit(lim)
 
   if (opts.officeId) {
-    q = q.or(`user_id.eq.${opts.userId},office_id.eq.${opts.officeId}`)
+    const { montarOr, escapePostgrestOrEq } = await import(
+      '@/lib/seguranca/postgrest-escape'
+    )
+    q = q.or(
+      montarOr(
+        escapePostgrestOrEq('user_id', opts.userId),
+        escapePostgrestOrEq('office_id', opts.officeId),
+      ),
+    )
   } else {
     q = q.eq('user_id', opts.userId)
   }

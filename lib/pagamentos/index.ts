@@ -49,6 +49,14 @@ export {
   PIX_DIAS_GRACE,
   PIX_DIAS_ANTES_VENCIMENTO,
   PIX_DIAS_LEMBRETE_APOS_VENCIMENTO,
+  DESCONTO_ANUAL_PCT,
+  REGRA_CANCELAMENTO_ASSINATURA,
+  INDICACAO_DIAS_ARREPENDIMENTO,
+  INDICACAO_RECOMPENSA,
+  INDICACAO_LIMITE_RECOMPENSAS_MES,
+  rotuloDescontoAnual,
+  linkIndicacao,
+  appBaseUrl,
 } from '@/lib/pagamentos/constantes'
 
 export function provedorCheckout(): ProvedorPagamento {

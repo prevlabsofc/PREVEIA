@@ -47,13 +47,17 @@ Colunas **reais confirmadas** em produção (usar SOMENTE estas em select/insert
 | `modulos_ativos` | jsonb |
 | `dias_sem_contato_alerta` | |
 | `is_super_admin` | |
+| `papel_plataforma` | `admin_conteudo` etc. (Tarefa C / migration `20270103_C_personalizacao`) |
 | `endereco_citacao_inss` | |
 | `endereco_mesmo_escritorio` | boolean |
+| `codigo_indicacao`, `indicado_por_id` | Z4 — link de indicação (migration `20270104_Z4_anual_indicacao`) |
 
 **Não existem em produção (não selecionar/inserir):** `nome`, `user_id`, `docs_used`, `cargo`, `avatar_url`, `profiles`, `asaas_*`.
 
 **Pendentes de migration** (código soft-fail até copiar `_COPIAR_NO_SUPABASE_LAWYERS_COLUNAS_PENDENTES.sql`):
 `estilo_peticao`, `theme_preference`, `tutorial_passo`, `tutorial_minis`, `ia_aprender`, `ia_compartilhar_memoria_escritorio`, `atuo_sem_sociedade`, `endereco_cep` / `endereco_logradouro` / `endereco_numero` / `endereco_complemento` / `endereco_bairro` / `endereco_cidade` / `endereco_uf`.
+
+**Tarefa D (autônomo)** — migration `20270108_D_sobre_escritorio`: `sobre_slogan`, `sobre_texto`, `sobre_areas`, `sobre_exibir` (espelho do card Sobre em `offices`).
 
 ### `ia_memoria`
 
@@ -73,6 +77,7 @@ Itens aprendidos (estilo/teses/preferências/rejeições). Preferências boolean
 | `retencao_anexos_meses` | Prompt U — meses após encerramento do caso (padrão 12); migration `20261222_U_lgpd` |
 | `retencao_cancelamento_inicio` / `exclusao_programada_em` / `retencao_aviso_d7_em` / `retencao_aviso_d1_em` | Prompt V / T-04 — janela de 30 dias pós-cancelamento/bloqueio |
 | `descricao_curta` | Frase/resumo opcional (até ~60 chars) no topo da sidebar; se preenchida, substitui a linha automática (migration 20270116) |
+| `sobre_slogan` / `sobre_texto` / `sobre_areas` / `sobre_exibir` | Card "Sobre o escritório" ao clicar na logo (Tarefa D, migration `20270108_D`); contatos reutilizam `telefone`, `email_comercial`, endereço |
 
 ### LGPD (Prompt U — `20261222_U_lgpd`)
 
@@ -214,6 +219,20 @@ Plano do escritório: assinatura **ativa** por `office_id` (raiz) / dono → fal
 
 Enterprise → UI: **"Uso ilimitado"**.
 
+Preço anual: `mensal × 12 × (1 − DESCONTO_ANUAL_PCT/100)` em `lib/pagamentos/constantes.ts` (`DESCONTO_ANUAL_PCT` começa em `0` até Kauã definir). Cotas continuam mensais no ciclo anual.
+
+### Indicação (PROMPT Z4 — `20270104_Z4_anual_indicacao`)
+
+| Tabela / coluna | Notas |
+|--------|--------|
+| `lawyers.codigo_indicacao` | Código do link `marple.com.br/r/CODIGO` (unique parcial) |
+| `lawyers.indicado_por_id` | → `lawyers.id` (denormalizado) |
+| `indicacoes` | Relação indicador→indicado; status `pendente` / `aguardando_arrependimento` / `liberada` / `bloqueada` / `cancelada` |
+| Recompensa | Só após 1º pagamento confirmado + `INDICACAO_DIAS_ARREPENDIMENTO` (7); cron `indicacao-recompensas` |
+| Antifraude | Mesmo CPF/OAB/CNPJ/cartão/IP/dispositivo; autoindicação; limite mensal |
+
+Migration: `20270104_Z4_anual_indicacao.sql` (+ `_COPIAR_NO_SUPABASE_20270104_Z4_anual_indicacao.sql`).
+
 ---
 
 ## Chat
@@ -253,7 +272,7 @@ Enterprise → UI: **"Uso ilimitado"**.
 | `identificador_norm` | Unique — chave de comparação |
 | `ementa`, `fonte_url` | Texto curto + URL oficial |
 | `vigencia_inicio`, `vigencia_fim` | date |
-| `status` | `rascunho` \| `vigente` \| `revogado` |
+| `status` | `rascunho` \| `pendente` \| `vigente` \| `revogado` (`pendente` = monitor aguardando admin_conteudo) |
 | `revisado_em`, `revisado_por` | → `lawyers.id` |
 | `observacoes`, `created_at`, `updated_at` | |
 
@@ -317,6 +336,101 @@ RLS: SELECT autenticado; escrita só `is_super_admin`.
 - `meta` jsonb — bases percentuais, forma de pagamento, recurso, oab_uf, etc.
 - `tipo` aceita também `mesclado`
 - `etapa` aceita além do legado: `fixo`, `parcela`, `percentual_retroativo`, `percentual_proveito`, `percentual_danos`, `minimo`, `recurso`
+
+---
+
+## Modelos prontos (base Custódio / genéricos)
+
+Tabela existente: `conteudo_modelos_prontos` (+ `conteudo_acessos` / visibilidade público/liberado/específico).
+
+Migration `20261231_MODELOS_base` (+ `_COPIAR_NO_SUPABASE_20261231_MODELOS_base.sql`) adiciona:
+
+| Coluna / recurso | Notas |
+|--------|--------|
+| `slug`, `familia`, `chave_modelo` | `custodio` \| `generico` \| `proprio`; chaves contrato/procurações |
+| `arquivo_imprimir_*` / `arquivo_template_*` | originais/ vs custodio\|generico/ |
+| `office_id`, `modo_preenchimento` | `campos` \| `so_imprimir` |
+| Bucket privado `modelos-base` | Download só via signed URL / API |
+| `offices.dados_documentos` | jsonb — Institucional → Dados para documentos |
+| `clients.*` qualificação | `nacionalidade`, `rg_*`, `sabe_assinar`, `rogado_*`, `representante_*`, `curatela`, `complemento` (+ `data_nascimento` / `estado_civil` se ainda faltarem) |
+
+Seed local: `npx tsx scripts/modelos/seed-modelos.ts` (service_role).
+
+Categoria `declaracao` usada em Docs Rápidos (Institucional).
+
+---
+
+## Institucional (Tarefa B)
+
+Migration: `20270102_B_institucional.sql` (+ `_COPIAR_NO_SUPABASE_20270102_B_institucional.sql`).
+
+### `conteudo_institucional`
+
+| Coluna | Notas |
+|--------|--------|
+| `tipo` | `orientacao` \| `cartilha` \| `secao_item` |
+| `secao_id` | → `secoes_institucionais` (só secao_item) |
+| `titulo`, `corpo` | Corpo texto rico; seed Marple = "Conteúdo em preparação" |
+| `arquivo_path` | Path no bucket `institucional` |
+| `origem` | `marple` \| `escritorio` \| `pessoal` |
+| `office_id`, `owner_id` | Escopo |
+| `visibilidade` | `publico` \| `escritorio` \| `privado` |
+| `ativo`, `ordem` | |
+
+RLS: marple leitura autenticada / escrita `is_admin_conteudo()` (hoje = `is_super_admin`, TODO-INTEGRACAO); escritorio membros; pessoal só dono.
+
+### `secoes_institucionais`
+
+| Coluna | Notas |
+|--------|--------|
+| `office_id`, `nome`, `icone`, `ordem` | Até 10 seções por escritório (app) |
+
+### `cartilha_links_publicos`
+
+| Coluna | Notas |
+|--------|--------|
+| `token`, `conteudo_id`, `expira_em` | Link público 30 dias, sem PII |
+| `created_by` | → `lawyers.id` |
+
+Rota pública: `/cartilha/[token]`.
+
+### `uso_eventos`
+
+| Coluna | Notas |
+|--------|--------|
+| `office_id`, `user_id` | Sem PII de cliente |
+| `recurso` | `doc_rapido` \| `orientacao` \| `cartilha` \| `secao` |
+| `acao` | `ver` \| `baixar` \| `preencher` \| `compartilhar` \| `criar` |
+| `item_id` | uuid opcional |
+
+Bucket privado: `institucional` (signed URL).
+
+Função: `is_admin_conteudo()` — super admin OU `papel_plataforma`/`role` = `admin_conteudo` (migration `20270103_C_personalizacao`).
+
+---
+
+## Personalização / Relatórios / Revisão (Tarefa C)
+
+Migration: `20270103_C_personalizacao.sql` (+ `_COPIAR_NO_SUPABASE_20270103_C_personalizacao.sql`).
+
+### `personalizacao`
+
+| Coluna | Notas |
+|--------|--------|
+| `escopo` | `office` \| `user` |
+| `office_id`, `user_id` | Office: user_id null; user: user_id = lawyers.id |
+| `chave` | Função (`peticao`, …) ou `doc:tipo:id` |
+| `ativo` | boolean — ausente = ligado |
+
+### `conteudo_versoes`
+
+Histórico de uploads (PDF/DOCX/DOTX). Nova versão **não** apaga a anterior. Status: `rascunho` → `em_revisao` → `publicado` / `arquivado`.
+
+### `revisao_conteudo` / `revisao_conteudo_ignorados`
+
+Relatório pré-publicação (código + IA `revisao_conteudo` em `ia_usage`, sem cota do escritório).
+
+UI: `/configuracoes/personalizacao`, `/admin/relatorios` (só super admin).
 
 ---
 
@@ -444,12 +558,82 @@ Trigger Fase 3: ao gerar (`status = generated` + `pendente`) → `em_revisao` (n
 
 ---
 
+## Monitor de fontes oficiais
+
+Migration: `20270107_MONITOR_fontes.sql` (+ `_COPIAR_NO_SUPABASE_20270107_MONITOR_fontes.sql`).
+
+### Autorização / auditoria
+
+| Regra | Detalhe |
+|--------|---------|
+| Aprovar normas/jurisprudência/correções | Somente `papel_plataforma`/`role` = `admin_conteudo` |
+| Super admin | Cópia dos avisos + painel `/admin/monitor` em **leitura** |
+| Fallback | Se **não** houver admin_conteudo ativo, super admin pode aprovar |
+| Auditoria | `monitor_itens.aprovado_por`, `aprovado_em`, `comentario` (e espelho em rejeição) |
+
+Funções SQL: `is_admin_conteudo()` (super **ou** admin_conteudo), `existe_admin_conteudo_ativo()`, `pode_aprovar_monitor()`.
+
+### `fontes_monitoradas`
+
+| Coluna | Notas |
+|--------|--------|
+| `tipo` | `api` \| `pagina` \| `rss` |
+| `categoria` | `valor` \| `norma` \| `jurisprudencia` |
+| `frequencia` | `diaria` \| `semanal` |
+| `ultimo_hash`, `ultima_checagem`, `ultimo_erro`, `erros_seguidos` | Saúde da fonte |
+
+### `valores_oficiais`
+
+| Coluna | Notas |
+|--------|--------|
+| `chave` | `salario_minimo`, `teto_rgps`, `limite_rpv`, `inpc_mes`, `ipca_mes`, … |
+| `status` | `vigente` \| `agendado` \| `desfeito` \| `pendente_aprovacao` |
+| `aplicado_por` | `ia` ou uuid do lawyer |
+| `versao_anterior` | jsonb para Desfazer |
+
+### `monitor_itens`
+
+Fila do painel: pendentes / aplicados_ia / aprovado / rejeitado; link+trecho obrigatórios.
+
+### `monitor_gasto_diario`
+
+Acumulado diário de custo IA (`acao` em `ia_usage` = `monitor_fontes`).
+
+`base_juridica_itens.status` passa a aceitar também `pendente`.
+
+Cron: tarefa `monitor-fontes` dentro de `/api/cron/diario` (único cron Hobby).
+
+---
+
+## `cron_execucoes` (Hobby — cron diário consolidado)
+
+Migration: `20270105_CRONS.sql` (+ `_COPIAR_NO_SUPABASE_20270105_CRONS.sql`).
+
+| Coluna | Notas |
+|--------|--------|
+| `tarefa` | `armazenamento-lixeira`, `retencao-lgpd`, `lembretes-ativacao`, `cobranca-pix`, `intimacoes`, `alerta-custo-ia`, `monitor-fontes`, `varredura-modelos` |
+| `status` | `ok` \| `erro` \| `pulado` |
+| `inicio` / `fim` / `duracao_ms` | Medição por tarefa |
+| `resultado` | jsonb resumo |
+| `erro` | mensagem se `status=erro` |
+| `origem` | `cron` \| `admin` \| `manual` |
+| `acionado_por` | → `lawyers.id` (quando origem admin) |
+
+RLS: SELECT só `is_super_admin()`; escrita via `service_role`.
+
+Agendamento: `vercel.json` → `/api/cron/diario` às `0 9 * * *` (06:00 BRT). Rotas antigas `/api/cron/*` permanecem para disparo manual.
+
+---
+
 ## Migrations de referência
 
 - Tasks: `20261213_tasks.sql`, `20261217_tasks_tipo_assignees_watchers.sql`, `20261223_tasks_horarios_anonimato_eventos.sql`
+- Monitor fontes: `20270107_MONITOR_fontes.sql`
+- Crons: `20270105_CRONS.sql`
 - Revisão petição (M): `20261221_M_revisao_pos_geracao.sql`
 - Cota: `20261228_cota_limites_planos.sql`, `20261229_cota_escopo_office_atomico.sql`
 - Assinaturas: `20261231_checkout_asaas_assinaturas.sql`
+- Anual + indicação (Z4): `20270104_Z4_anual_indicacao.sql`
 - Chat: `20261210_chat_v2.sql`, `20270102_chat_grupos_whatsapp.sql`, `20270106_chat_rls_grupo_admin_fundo.sql`
 - Offices: `20261210_offices_institucional.sql`, `20261212_office_roles_permissoes_convites.sql`
 - Modelos pessoais: `20261222_modelos_pessoais_clonagem.sql`, `20270108_modelos_pessoais_usos_revisao.sql`

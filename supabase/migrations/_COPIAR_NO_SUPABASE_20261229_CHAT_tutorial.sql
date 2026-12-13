@@ -16,7 +16,7 @@ where l.tutorial_chat_concluido = false
     exists (
       select 1
       from public.ia_conversations c
-      where c.user_id = l.id
+      where c.lawyer_id = l.id
     )
     or coalesce(l.docs_used_total, 0) > 0
     or coalesce(l.docs_count, 0) > 0

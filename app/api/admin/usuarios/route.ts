@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const { data, error } = await admin
     .from('lawyers')
     .select(
-      'id, name, email, oab_number, oab_uf, plan, role, is_super_admin, docs_trial_used, created_at, status, office_role, cargo',
+      'id, name, email, oab_number, oab_uf, plan, role, papel_plataforma, is_super_admin, docs_trial_used, created_at, status, office_role, cargo',
     )
     .order('created_at', { ascending: false })
 

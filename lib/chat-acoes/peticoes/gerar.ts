@@ -14,6 +14,13 @@ import {
   montarBlocoResumosAnexos,
 } from '@/lib/chat-acoes/peticoes/anexos'
 import { chamarGerarDocumento } from '@/lib/chat-acoes/peticoes/api'
+import {
+  avaliarRegrasElegibilidade,
+  mensagemChatRegras,
+  podeGerarComRegras,
+  type ClienteRegrasPeticao,
+} from '@/lib/peticoes/regras-elegibilidade'
+import { logAvisoPeticaoIgnorado } from '@/lib/peticoes/log-aviso-ignorado'
 
 export type InputGerarPeticaoChat = {
   cliente_id?: string | null
@@ -28,6 +35,8 @@ export type InputGerarPeticaoChat = {
   observacoes?: string | null
   form_data?: Record<string, string | number | boolean | null> | null
   anexos_paths?: string[] | null
+  /** true = usuário confirmou "gerar mesmo assim" após avisos jurídicos. */
+  ignorar_avisos?: boolean | null
 }
 
 export function camposFaltandoGerarPeticao(
@@ -101,6 +110,62 @@ export async function gerarPeticaoPeloChat(
     }
   }
 
+  const formExtra = opts.input.form_data || {}
+  let clienteRegras: ClienteRegrasPeticao | null = null
+  const clienteId = (opts.input.cliente_id || '').trim()
+  if (clienteId) {
+    const { data: cliRow } = await supabase
+      .from('clients')
+      .select('sexo, cpf, birth_date, email, cep, state, name')
+      .eq('id', clienteId)
+      .maybeSingle()
+    if (cliRow) {
+      clienteRegras = {
+        name: cliRow.name,
+        sexo: cliRow.sexo,
+        cpf: cliRow.cpf,
+        birth_date: cliRow.birth_date,
+        email: cliRow.email,
+        cep: cliRow.cep,
+        state: cliRow.state,
+      }
+    }
+  }
+
+  const formParaRegras: Record<string, unknown> = {
+    ...formExtra,
+    der: opts.input.der || formExtra.der || '',
+    nb: opts.input.nb || formExtra.nb || '',
+  }
+  if (clienteRegras?.name && !formParaRegras.nome) {
+    formParaRegras.nome = clienteRegras.name
+  }
+
+  const ignorarAvisos = opts.input.ignorar_avisos === true
+  const regras = avaliarRegrasElegibilidade(
+    agentType,
+    formParaRegras,
+    clienteRegras,
+  )
+  if (!podeGerarComRegras(regras, { ignorarAvisos })) {
+    return {
+      ok: false,
+      codigo: 'validacao',
+      mensagem: mensagemChatRegras(regras),
+    }
+  }
+  if (ignorarAvisos && regras.avisos.length > 0) {
+    const { data: auth } = await supabase.auth.getUser()
+    const uid = auth?.user?.id
+    if (uid) {
+      await logAvisoPeticaoIgnorado(supabase, {
+        lawyerId: uid,
+        agentType,
+        avisos: regras.avisos,
+      })
+    }
+  }
+
   const resumos = await carregarResumosAnexos(supabase, {
     conversationId: opts.conversationId,
     clientId: opts.input.cliente_id,
@@ -109,7 +174,6 @@ export async function gerarPeticaoPeloChat(
   const blocoAnexos = montarBlocoResumosAnexos(resumos)
 
   const docs = listaDocumentos(opts.input.documentos)
-  const formExtra = opts.input.form_data || {}
   const formData: Record<string, unknown> = {
     ...formExtra,
     fatos: opts.input.fatos || formExtra.fatos || '',
@@ -140,6 +204,8 @@ export async function gerarPeticaoPeloChat(
       clientName: opts.input.cliente_nome?.trim() || null,
       observacoes: opts.input.observacoes?.trim() || null,
       usarMemoria: true,
+      ignorarAvisos,
+      cienciaAlertas: ignorarAvisos,
     },
   })
 

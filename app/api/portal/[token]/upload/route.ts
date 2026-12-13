@@ -21,6 +21,8 @@ import {
   ipDaRequisicao,
   userAgentDaRequisicao,
 } from '@/lib/portal/tokens'
+import { validarUploadBuffer } from '@/lib/seguranca/upload'
+import { checarRateLimit, RATE_UPLOAD, resposta429 } from '@/lib/seguranca'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -66,8 +68,17 @@ export async function POST(
     }
 
     const ip = ipDaRequisicao(req) || 'unknown'
+    const rl = await checarRateLimit({
+      chave: `portal-upload:${link.id}:${ip}`,
+      limite: RATE_UPLOAD.limite,
+      janelaSegundos: RATE_UPLOAD.janelaSegundos,
+      ip,
+      rota: '/api/portal/[token]/upload',
+    })
+    if (!rl.ok) return resposta429()
+    // Fallback legado em memória
     if (!rateLimit(`portal-upload:${link.id}:${ip}`, 20, 60_000)) {
-      return Response.json({ error: 'Muitas requisições.' }, { status: 429 })
+      return resposta429()
     }
 
     const ct = req.headers.get('content-type') || ''
@@ -145,14 +156,34 @@ export async function POST(
     }
 
     const bytes = Buffer.from(await file.arrayBuffer())
+    const magic = validarUploadBuffer({
+      buffer: bytes,
+      nome,
+      mimeDeclarado: mime,
+      mimesPermitidos: [
+        'application/pdf',
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/heic',
+      ],
+    })
+    if (!magic.ok) {
+      return Response.json(
+        { error: magic.codigo, message: magic.message },
+        { status: 400 },
+      )
+    }
     const ext =
-      isPdf
+      magic.mimeDetectado === 'application/pdf'
         ? 'pdf'
-        : mime.includes('png')
+        : magic.mimeDetectado.includes('png')
           ? 'png'
-          : mime.includes('webp')
+          : magic.mimeDetectado.includes('webp')
             ? 'webp'
-            : 'jpg'
+            : magic.mimeDetectado.includes('heic')
+              ? 'heic'
+              : 'jpg'
     const path = `portal/${link.client_id}/${checklistItemId}/${randomUUID()}.${ext}`
 
     const { error: upErr } = await admin.storage

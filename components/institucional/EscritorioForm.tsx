@@ -7,6 +7,7 @@ import { GlassCard } from '@/components/GlassCard'
 import { CnpjPrimeiroSection } from '@/components/escritorio/CnpjPrimeiroSection'
 import { LogoDropField } from '@/components/media/LogoDropField'
 import { mascaraCEP } from '@/lib/formatar-endereco'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { cnpjSomenteDigitos } from '@/lib/escritorio'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import {
@@ -97,8 +98,23 @@ export function EscritorioForm({
   officeId,
   showLogo = true,
 }: Props) {
-  const [cepBuscando, setCepBuscando] = useState(false)
   const [cnpjSubmitted, setCnpjSubmitted] = useState(false)
+  const { loading: cepBuscando, erro: cepErro } = useCepAutofill({
+    cep: form.cep,
+    logradouroAtual: form.logradouro,
+    bairroAtual: form.bairro,
+    enabled: !readOnly,
+    onApply: (end) => {
+      setForm((f) => ({
+        ...f,
+        cep: end.cep,
+        logradouro: end.logradouro,
+        bairro: end.bairro,
+        cidade: end.cidade,
+        uf: end.uf,
+      }))
+    },
+  })
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
   const cnpjValidarRef = useRef<(() => boolean) | null>(null)
   const { fieldRefs, trySubmit, hasError, asteriskColor } = useSubmitValidation()
@@ -141,30 +157,6 @@ export function EscritorioForm({
     color: title,
   }
   const labelCls = 'block text-xs font-medium mb-1.5'
-
-  async function onCepChange(raw: string) {
-    const masked = mascaraCEP(raw)
-    setField('cep', masked)
-    const n = masked.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepBuscando(true)
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
-      const data = await res.json()
-      if (data?.erro) return
-      setForm((f) => ({
-        ...f,
-        cep: mascaraCEP(n),
-        logradouro: data.logradouro || f.logradouro,
-        bairro: data.bairro || f.bairro,
-        cidade: data.localidade || f.cidade,
-        uf: (data.uf || f.uf).toUpperCase(),
-        complemento: data.complemento || f.complemento,
-      }))
-    } finally {
-      setCepBuscando(false)
-    }
-  }
 
   return (
     <GlassCard intensity={0.4} style={{ padding: 28 }}>
@@ -305,6 +297,9 @@ export function EscritorioForm({
           <div ref={(el) => { campoRefs.current.cep = el; campoRefs.current.endereco = el }}>
             <label className={labelCls} style={{ color: muted }}>
               CEP {cepBuscando && <Loader2 size={12} className="inline animate-spin ml-1" />}
+              {!cepBuscando && cepErro ? (
+                <span className="font-normal ml-1" style={{ color: muted }}>· {cepErro}</span>
+              ) : null}
             </label>
             <input
               className={inputCls}
@@ -312,7 +307,8 @@ export function EscritorioForm({
               value={form.cep}
               disabled={readOnly}
               placeholder="00000-000"
-              onChange={(e) => void onCepChange(e.target.value)}
+              onChange={(e) => setField('cep', mascaraCEP(e.target.value))}
+              aria-busy={cepBuscando}
             />
           </div>
           <div className="md:col-span-2">

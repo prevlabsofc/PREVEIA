@@ -89,12 +89,16 @@ export async function POST(req: Request) {
 
     if (
       asaasSubId &&
-      String(sub?.provedor || 'asaas').toLowerCase() === 'asaas'
+      String(sub?.provedor || 'asaas').toLowerCase() === 'asaas' &&
+      !asaasSubId.startsWith('anual-parc:')
     ) {
       const r = await cancelarAsaasSubscription(asaasSubId)
       if (!r.ok) {
         return Response.json({ error: r.error }, { status: 502 })
       }
+      cancelouGateway = true
+    } else if (asaasSubId?.startsWith('anual-parc:')) {
+      // Anual parcelado: sem subscription Asaas — só flag local até fim do período
       cancelouGateway = true
     }
 

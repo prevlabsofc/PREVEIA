@@ -49,6 +49,15 @@ import {
   normalizarConfig,
   type ModulosAtivos,
 } from '@/lib/modulos-escritorio'
+import {
+  EVENTO_PERSONALIZACAO,
+  filtrarPorFuncoes,
+  getFuncoesAtivas,
+  isFuncaoAtiva,
+  chaveFuncaoPorRota,
+  MSG_FUNCAO_DESATIVADA,
+  type FuncoesAtivasMap,
+} from '@/lib/personalizacao'
 import { getIsSuperAdmin } from '@/lib/auth/super-admin'
 import { AuthProvider } from '@/components/providers/AuthProvider'
 import {
@@ -69,8 +78,10 @@ import { VersionUpdateNotice } from '@/components/VersionUpdateNotice'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import { AvisoPlano } from '@/components/planos/AvisoPlano'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
+import { LoadingGate } from '@/components/layout/LoadingGate'
 import { FeedbackProvider } from '@/components/feedback/FeedbackProvider'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
+import { SobreLogoModal } from '@/components/layout/SobreLogoModal'
 import {
   buildCadastroNotice,
   buildLegalNotice,
@@ -143,6 +154,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     loading: profileLoading,
     patchLawyer,
     ready: profileReady,
+    error: profileError,
+    refreshLawyer,
   } = useProfile()
   const officeScope = useOfficeScopeOptional()
   const { progresso: progressoCadastro } = useCadastroIncompleto()
@@ -163,6 +176,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const sidebarNavRef = useRef<HTMLElement | null>(null)
   const [categoriaTop, setCategoriaTop] = useState<string | undefined>()
   const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
+  const [funcoesEfetivo, setFuncoesEfetivo] = useState<FuncoesAtivasMap | null>(null)
   const [modulosCarregados, setModulosCarregados] = useState(false)
   const [toastModulo, setToastModulo] = useState(false)
   const [showAtalhos, setShowAtalhos] = useState(false)
@@ -335,14 +349,47 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   }, [lawyer?.id, lawyer?.office_id])
 
   useEffect(() => {
+    let cancelled = false
+    async function loadFuncoes() {
+      if (!lawyer?.id) return
+      try {
+        const r = await getFuncoesAtivas(supabase, {
+          userId: lawyer.id,
+          officeId: lawyer.office_id,
+        })
+        if (!cancelled) setFuncoesEfetivo(r.efetivo)
+      } catch {
+        if (!cancelled) setFuncoesEfetivo(null)
+      }
+    }
+    void loadFuncoes()
+    function onPers() {
+      void loadFuncoes()
+    }
+    window.addEventListener(EVENTO_PERSONALIZACAO, onPers)
+    window.addEventListener('marple:office-updated', onPers)
+    return () => {
+      cancelled = true
+      window.removeEventListener(EVENTO_PERSONALIZACAO, onPers)
+      window.removeEventListener('marple:office-updated', onPers)
+    }
+  }, [lawyer?.id, lawyer?.office_id, supabase])
+
+  useEffect(() => {
     if (!modulosCarregados || !pathname) return
     const id = moduloIdPorHref(pathname)
     if (!id) return
     if (!isModuloAtivo(modulosAtivos, id)) {
       setToastModulo(true)
       router.replace('/dashboard')
+      return
     }
-  }, [pathname, modulosAtivos, modulosCarregados])
+    const chave = chaveFuncaoPorRota(pathname)
+    if (chave && !isFuncaoAtiva(funcoesEfetivo, chave)) {
+      setToastModulo(true)
+      router.replace('/dashboard')
+    }
+  }, [pathname, modulosAtivos, modulosCarregados, funcoesEfetivo, router])
 
   useEffect(() => {
     if (!toastModulo) return
@@ -394,7 +441,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(t)
   }, [supportOpen])
 
-  useEscapeKey(showSobre, () => setShowSobre(false))
+  // ESC do Sobre fica no SobreLogoModal (card + Marple)
   useEscapeKey(showAtalhos, () => setShowAtalhos(false))
   useEscapeKey(menuOpen, () => setMenuOpen(false))
 
@@ -538,18 +585,23 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     setSearchResults(results)
   }
 
-  if (loading || !bootDone)
+  if (loading || !bootDone) {
     return (
-      <div
-        className="min-h-screen flex items-center justify-center"
-        style={{ background: '#0A0A0A' }}
-      >
-        <div
-          className="w-8 h-8 rounded-full border-2 animate-spin"
-          style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
-        />
+      <div style={{ background: '#0A0A0A' }}>
+        <LoadingGate
+          loading={loading || !bootDone}
+          error={profileError?.message ?? null}
+          fullScreen
+          onRetry={() => {
+            setBootDone(false)
+            void refreshLawyer(true)
+          }}
+        >
+          {null}
+        </LoadingGate>
       </div>
     )
+  }
 
   const initials =
     lawyer?.name
@@ -584,55 +636,64 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const sidebarSections = [
     {
       title: 'PRINCIPAL',
-      items: filtrarPorModulos(
-        [
-          { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
-          { href: '/institucional', icon: Building2, label: 'Institucional' },
-          { href: '/escritorio', icon: Building2, label: 'Escritório' },
-          { href: '/documentos', icon: FileText, label: 'Documentos' },
-          { href: '/clientes', icon: Users, label: 'Clientes' },
-          { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
-          { href: '/modelos-prontos', icon: BookOpen, label: 'Modelos Prontos' },
-        ],
-        modulosAtivos
+      items: filtrarPorFuncoes(
+        filtrarPorModulos(
+          [
+            { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
+            { href: '/institucional', icon: Building2, label: 'Institucional' },
+            { href: '/escritorio', icon: Building2, label: 'Escritório' },
+            { href: '/documentos', icon: FileText, label: 'Documentos' },
+            { href: '/clientes', icon: Users, label: 'Clientes' },
+            { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
+            { href: '/modelos-prontos', icon: BookOpen, label: 'Modelos Prontos' },
+          ],
+          modulosAtivos,
+        ),
+        funcoesEfetivo,
       ),
     },
     {
       title: 'GESTÃO',
-      items: filtrarPorModulos(
-        [
-          { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
-          { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
-          { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
-          ...(verControladoria
-            ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
-            : []),
-          ...(verFinanceiro
-            ? [{ href: '/financeiro', icon: Wallet, label: 'Financeiro' }]
-            : []),
-        ],
-        modulosAtivos
+      items: filtrarPorFuncoes(
+        filtrarPorModulos(
+          [
+            { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
+            { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
+            { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
+            ...(verControladoria
+              ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
+              : []),
+            ...(verFinanceiro
+              ? [{ href: '/financeiro', icon: Wallet, label: 'Financeiro' }]
+              : []),
+          ],
+          modulosAtivos,
+        ),
+        funcoesEfetivo,
       ),
     },
     {
       title: 'SISTEMA',
       items: [
-        ...filtrarPorModulos(
-          [
-            { href: '/agentes', icon: FileText, label: 'Petição' },
-            { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
-            { href: '/processos', icon: Scale, label: 'Processos' },
-            { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
-            { href: '/prazos', icon: Clock, label: 'Prazos' },
-            { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
-            { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
-            { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
-            { href: '/newsletter', icon: Mail, label: 'Newsletter' },
-            { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
-            { href: '/configuracoes', icon: Settings, label: 'Configurações' },
-            { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
-          ],
-          modulosAtivos
+        ...filtrarPorFuncoes(
+          filtrarPorModulos(
+            [
+              { href: '/agentes', icon: FileText, label: 'Petição' },
+              { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
+              { href: '/processos', icon: Scale, label: 'Processos' },
+              { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
+              { href: '/prazos', icon: Clock, label: 'Prazos' },
+              { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
+              { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
+              { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
+              { href: '/newsletter', icon: Mail, label: 'Newsletter' },
+              { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
+              { href: '/configuracoes', icon: Settings, label: 'Configurações' },
+              { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
+            ],
+            modulosAtivos,
+          ),
+          funcoesEfetivo,
         ),
         ...(isAdmin
           ? [{ href: '/admin', icon: ShieldCheck, label: 'Painel Admin' }]
@@ -641,17 +702,20 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     },
   ].filter((section) => section.items.length > 0)
 
-  const topNavPrimary = filtrarPorModulos(
-    [
-      { href: '/dashboard', label: 'Dashboard', tour: 'dashboard' },
-      { href: '/institucional', label: 'Institucional', tour: 'institucional' },
-      { href: '/ia', label: 'IA Geral', tour: 'ia-geral' },
-      { href: '/agentes', label: 'Petição', tour: 'peticao' },
-      { href: '/escritorio', label: 'Escritório', tour: 'escritorio' },
-      { href: '/clientes', label: 'Clientes', tour: 'clientes' },
-      { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
-    ],
-    modulosAtivos
+  const topNavPrimary = filtrarPorFuncoes(
+    filtrarPorModulos(
+      [
+        { href: '/dashboard', label: 'Dashboard', tour: 'dashboard' },
+        { href: '/institucional', label: 'Institucional', tour: 'institucional' },
+        { href: '/ia', label: 'Marple IA', tour: 'ia-geral' },
+        { href: '/agentes', label: 'Petição', tour: 'peticao' },
+        { href: '/escritorio', label: 'Escritório', tour: 'escritorio' },
+        { href: '/clientes', label: 'Clientes', tour: 'clientes' },
+        { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
+      ],
+      modulosAtivos,
+    ),
+    funcoesEfetivo,
   )
 
   const topNavMais = filtrarPorModulos(
@@ -702,7 +766,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     >
     <PeticaoGateProvider>
     <MembroPerfilProvider>
-    <div className="flex min-h-screen min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
+    <div className="flex min-h-[100dvh] min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
       {/* SIDEBAR — mobile: 100% fora da tela sem borda/sombra; desktop: painel flutuante */}
       <aside
         className={`marple-sidebar fixed z-50 flex flex-col transition-transform duration-300 ease-out ${
@@ -759,10 +823,22 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         {/* Nav sections — scroll interno sempre do topo ao abrir */}
         <nav
           ref={sidebarNavRef}
-          className={`flex-1 overflow-y-auto overscroll-contain ${sidebarCollapsed ? 'px-1.5' : 'px-3'}`}
+          className={`marple-sidebar-nav flex-1 overflow-y-auto overscroll-contain ${
+            sidebarCollapsed ? 'px-2 pt-1' : 'px-3 pt-1'
+          }`}
         >
-          {sidebarSections.map((section) => (
-            <div key={section.title} className="mb-5">
+          {sidebarSections.map((section, sectionIdx) => (
+            <div key={section.title} className={sectionIdx === 0 ? 'mb-3' : 'mb-3'}>
+              {sectionIdx > 0 && (
+                <div
+                  className="mx-2 mb-3"
+                  style={{
+                    height: 1,
+                    background: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
+                  }}
+                  aria-hidden
+                />
+              )}
               {!sidebarCollapsed && (
                 <div
                   className="px-3 mb-2 text-[9px] font-bold tracking-[0.2em]"
@@ -771,7 +847,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                   {section.title}
                 </div>
               )}
-              <div className="space-y-0.5">
+              <div className="flex flex-col gap-0.5">
                 {section.items.map((item) => {
                   const active = pathname === item.href
                   const Icon = item.icon
@@ -781,8 +857,9 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
                       title={sidebarCollapsed ? item.label : undefined}
+                      aria-label={sidebarCollapsed ? item.label : undefined}
                       data-tour={tourAttrPorHref[item.href]}
-                      className={`marple-sidebar-item relative flex items-center rounded-xl text-sm font-medium transition-all duration-200 ${
+                      className={`marple-sidebar-item group relative flex items-center rounded-[var(--radius-md,12px)] text-sm font-medium transition-all duration-200 ${
                         active ? 'marple-sidebar-item--active' : ''
                       } ${
                         sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5'
@@ -800,6 +877,11 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                       {sidebarCollapsed && item.href === '/chat' && (
                         <span className="absolute right-1 top-1">
                           <ChatUnreadBadge />
+                        </span>
+                      )}
+                      {sidebarCollapsed && (
+                        <span className="marple-sidebar-tooltip" role="tooltip">
+                          {item.label}
                         </span>
                       )}
                     </Link>
@@ -1051,60 +1133,11 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         }}
       />
       <SupportChat defaultOpen={supportOpen} />
-      {showSobre && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(12px)' }} onClick={() => setShowSobre(false)}>
-          <div className="w-full max-w-2xl rounded-3xl p-8 overflow-auto max-h-[85vh]" style={{ background: isLight ? '#FFFFFF' : '#0A0A0A', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.25)', boxShadow: isLight ? '0 20px 60px rgba(0,0,0,0.12)' : '0 20px 60px rgba(0,0,0,0.7)' }} onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                {/* Logo sempre em fundo escuro para garantir visibilidade */}
-                <div style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', background: '#1A1A14', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/logo.png" alt="Marple" style={{ width: '80%', height: '80%', objectFit: 'contain' }}/>
-                </div>
-                <div>
-                  <div className="text-2xl font-black">
-                    <span className="text-gradient-gold">Mar</span>
-                    <span style={{ color: isLight ? '#1E1E1E' : '#ffffff' }}>ple</span>
-                  </div>
-                  <div className="text-[10px] tracking-[0.25em]" style={{ color: isLight ? '#9E9E9E' : '#6b7280' }}>INTELIGÊNCIA JURÍDICA COM IA</div>
-                </div>
-              </div>
-              <button onClick={() => setShowSobre(false)} style={{ color: isLight ? '#9E9E9E' : '#6b7280', fontSize: 22, lineHeight: 1 }} aria-label="Fechar">×</button>
-            </div>
-            <div className="space-y-5 text-sm leading-relaxed" style={{ color: isLight ? '#374151' : '#d1d5db' }}>
-              <p className="text-base" style={{ color: isLight ? '#1E1E1E' : '#ffffff' }}>O <strong className="text-gradient-gold">Marple</strong> é uma plataforma SaaS de inteligência artificial voltada para advogados especializados em Direito Previdenciário brasileiro.</p>
-              <div>
-                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>🎯 Nossa Missão</h3>
-                <p>Democratizar o acesso à tecnologia jurídica de ponta, permitindo que advogados previdenciaristas atuem com mais precisão, velocidade e confiança — sem abrir mão do julgamento humano.</p>
-              </div>
-              <div>
-                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>⚡ O que o Marple faz</h3>
-                <ul className="space-y-1.5 pl-4">
-                  <li>• Geração de petições previdenciárias com IA (31 agentes especializados)</li>
-                  <li>• Análise previdenciária completa com parecer técnico, histórico jurídico e antecedentes</li>
-                  <li>• IA Consultora jurídica com histórico permanente de conversas</li>
-                  <li>• Gestão completa de clientes com importação/exportação em massa</li>
-                  <li>• Banco de jurisprudências próprio e atualizável</li>
-                  <li>• Gestão de equipe com estatísticas por membro</li>
-                  <li>• Pagamentos via PIX e cartão de crédito</li>
-                </ul>
-              </div>
-              <div>
-                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>⚠️ Importante</h3>
-                <p>O Marple é um <strong style={{ color: isLight ? '#1E1E1E' : '#ffffff' }}>acelerador com revisão humana</strong>. Todas as peças e análises geradas pela IA devem ser revisadas e assinadas pelo advogado responsável antes de qualquer uso profissional.</p>
-              </div>
-              <div>
-                <h3 className="font-bold mb-2" style={{ color: isLight ? '#A8770F' : '#F5C518' }}>📞 Contato</h3>
-                <p>Suporte: <span style={{ color: '#D4AF37' }}>suporte@marple.com.br</span></p>
-                <p>Privacidade: <span style={{ color: '#D4AF37' }}>privacidade@marple.com.br</span></p>
-              </div>
-              <div className="pt-2 border-t" style={{ borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)' }}>
-                <p className="text-xs text-center" style={{ color: isLight ? '#9E9E9E' : '#6b7280' }}>© 2026 Marple · Versão 1.0.0 · Todos os direitos reservados</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <SobreLogoModal
+        open={showSobre}
+        isLight={isLight}
+        onClose={() => setShowSobre(false)}
+      />
       {toastModulo && (
         <div
           role="status"
@@ -1117,7 +1150,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
           }}
         >
-          Este módulo está desativado para o escritório.
+          {MSG_FUNCAO_DESATIVADA}.
         </div>
       )}
 

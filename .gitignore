@@ -45,3 +45,6 @@ next-env.d.ts
 tmp-*.html
 
 scripts/verificacao-*/
+
+# Screenshots UI (Playwright)
+/ui-screens/

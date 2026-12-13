@@ -1,10 +1,10 @@
 import { redirect } from 'next/navigation'
 import { createServerComponentClient } from '@/lib/supabase/server'
-import { resolveIsSuperAdmin } from '@/lib/auth/super-admin'
+import { resolvePodeAcessarAdminMonitor } from '@/lib/auth/admin-conteudo'
 
 /**
- * Barreira server-side: /admin só se lawyers.is_super_admin = true.
- * Complementa o proxy e a checagem client-side da página.
+ * Barreira server-side: /admin para super admin OU admin_conteudo.
+ * admin_conteudo usa sobretudo /admin/monitor (aprovação de conteúdo).
  * NÃO usa cargo CEO/Dono de escritório.
  */
 export default async function AdminLayout({
@@ -21,7 +21,7 @@ export default async function AdminLayout({
     redirect('/login')
   }
 
-  const ok = await resolveIsSuperAdmin(supabase, user.id)
+  const ok = await resolvePodeAcessarAdminMonitor(supabase, user.id)
   if (!ok) {
     redirect('/dashboard')
   }

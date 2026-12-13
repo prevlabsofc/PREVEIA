@@ -86,7 +86,7 @@ export const MODULOS_CATALOGO: DefinicaoModulo[] = [
     locked: false,
     secao: 'SISTEMA',
   },
-  { id: 'ia', href: '/ia', label: 'IA Geral', locked: false, secao: 'TOPO' },
+  { id: 'ia', href: '/ia', label: 'Marple IA', locked: false, secao: 'TOPO' },
   { id: 'ferramentas', href: '/ferramentas', label: 'Ferramentas', locked: false, secao: 'SISTEMA' },
   { id: 'processos', href: '/processos', label: 'Processos', locked: false, secao: 'SISTEMA' },
   /** id legado `honorarios`; rota e rótulo atualizados para Contratos. */

@@ -3,9 +3,11 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeSanitize from 'rehype-sanitize'
 import { FontesReferencias } from '@/components/FontesReferencias'
 import { ScrollFade } from '@/components/ScrollFade'
 import { extrairFontes } from '@/lib/fontes-juridicas'
+import { REHYPE_SANITIZE_SCHEMA } from '@/lib/seguranca/sanitize-html'
 
 const GOLD = '#D4AF37'
 
@@ -240,7 +242,11 @@ export function MarkdownMessage({
       className={`markdown-message ${size === 'xs' ? 'text-xs' : 'text-sm'} ${className}`}
       style={{ color: p.text }}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeSanitize, REHYPE_SANITIZE_SCHEMA as never]]}
+        components={components}
+      >
         {corpo}
       </ReactMarkdown>
       {streaming && (

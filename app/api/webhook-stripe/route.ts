@@ -2,6 +2,12 @@ import Stripe from 'stripe'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
 import { docsLimitDoPlano } from '@/lib/planos/limites'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import {
+  marcarWebhookInvalido,
+  rateLimitWebhook,
+  registrarWebhookEvento,
+} from '@/lib/seguranca/webhook-idempotencia'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
 
@@ -13,15 +19,31 @@ const DOCS_LIMIT: Record<string, number> = {
 }
 
 export async function POST(req: Request) {
+  const ip = ipDaRequisicao(req)
+  const rl = await rateLimitWebhook('stripe', ip)
+  if (!rl.ok && rl.response) return rl.response
+
   const body = await req.text()
-  const sig = req.headers.get('stripe-signature')!
+  const sig = req.headers.get('stripe-signature') || ''
 
   let event: Stripe.Event
   try {
     event = stripe.webhooks.constructEvent(body, sig, process.env.STRIPE_WEBHOOK_SECRET!)
-  } catch (err: any) {
-    return Response.json({ error: `Webhook error: ${err.message}` }, { status: 400 })
+  } catch (err: unknown) {
+    await marcarWebhookInvalido({
+      origem: 'stripe',
+      ip,
+      motivo: err instanceof Error ? err.message : 'assinatura_invalida',
+    })
+    const message = err instanceof Error ? err.message : 'Webhook error'
+    return Response.json({ error: `Webhook error: ${message}` }, { status: 400 })
   }
+
+  await registrarWebhookEvento({
+    origem: 'stripe',
+    eventoId: event.id,
+    resumo: { type: event.type },
+  })
 
   // Verifica idempotência: se já processamos esse evento, ignora
   const { data: existing } = await supabaseAdmin.from('stripe_events').select('id').eq('id', event.id).single()

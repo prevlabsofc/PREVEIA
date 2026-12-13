@@ -51,13 +51,23 @@ import { carregarPermissoesUsuario } from '@/lib/permissions/office-roles'
 import { can } from '@/lib/permissions/can'
 import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 import { LAWYERS_COLUNAS_REAIS } from '@/lib/perfil/colunas-lawyers'
+import { fetchTutorialChatConcluido } from '@/lib/perfil/fetch-tutorial-chat'
 import { useLawyerProfile } from '@/components/providers/ProfileProvider'
+import { LoadingGate } from '@/components/layout/LoadingGate'
+import {
+  SobreEscritorioSection,
+  contatoPreviewDeOffice,
+} from '@/components/configuracoes/SobreEscritorioSection'
+import { formatarEnderecoSobre } from '@/lib/sobre-escritorio/formatar-endereco'
 import type { Database } from '@/lib/supabase/database.types'
 import type { Tables, TablesUpdate } from '@/lib/supabase/database.types'
 import { asDbPatch } from '@/lib/supabase/as-db-patch'
 
 type LawyerRow = Tables<'lawyers'> & Record<string, unknown>
-const CONFIG_LAWYER_SELECT = LAWYERS_COLUNAS_REAIS.join(', ')
+/** Select sem colunas opcionais (tutorial_chat etc.) — query isolada depois. */
+const CONFIG_LAWYER_SELECT = LAWYERS_COLUNAS_REAIS.filter(
+  (c) => c !== 'tutorial_chat_concluido',
+).join(', ')
 
 const PLANO_NOMES: Record<string, string> = {
   trial: 'Trial',
@@ -77,8 +87,10 @@ export default function ConfiguracoesPage() {
   const router = useRouter()
   const { refreshLawyer, patchLawyer } = useLawyerProfile()
   const officeScope = useOfficeScopeOptional()
-  const [me, setMe] = useState<any>(null)
+  const [me, setMe] = useState<LawyerRow | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadTick, setLoadTick] = useState(0)
   const [tab, setTab] = useState('pessoal')
   const [highlightCampo, setHighlightCampo] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -124,112 +136,172 @@ export default function ConfiguracoesPage() {
 
 
   useEffect(() => {
+    let cancelled = false
     async function load() {
-      const params = new URLSearchParams(window.location.search)
-      const tabParam = params.get('tab')
-      if (tabParam) setTab(tabParam)
-      const campoParam = params.get('campo')
-      if (campoParam) setHighlightCampo(campoParam)
+      setLoading(true)
+      setLoadError(null)
+      try {
+        const params = new URLSearchParams(window.location.search)
+        const tabParam = params.get('tab')
+        if (tabParam) setTab(tabParam)
+        const campoParam = params.get('campo')
+        if (campoParam) setHighlightCampo(campoParam)
 
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) {
+          if (!cancelled) setLoadError('Sessão não encontrada. Faça login de novo.')
+          return
+        }
 
-      const { data: rawLawyer } = await supabase
-        .from('lawyers')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle()
-      const data = rawLawyer as LawyerRow | null
-
-      // Sync email auth → lawyers após confirmação de troca
-      if (user.email && data && data.email !== user.email) {
-        await supabase.from('lawyers').update({ email: user.email }).eq('id', user.id)
-        data.email = user.email
-      }
-
-      const situacao = await avaliarSituacaoEquipe(supabase, user.id)
-      setLockedEquipe(situacao.fazParteDeEquipe)
-      setNomeEscritorioEquipe(situacao.nomeEscritorio)
-
-      setMe(data)
-      const wa = data?.whatsapp || data?.phone || ''
-      const officeName =
-        (situacao.fazParteDeEquipe && situacao.nomeEscritorio) ||
-        data?.office_name ||
-        ''
-      setForm({
-        ...(data || {}),
-        email: user.email || data?.email || '',
-        whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
-        office_name: officeName,
-        cor_peticao: data?.cor_peticao || '#1d4ed8',
-        estilo_peticao: data?.estilo_peticao === 'classico' ? 'classico' : 'moderno',
-        cidade: data?.cidade || '',
-        estado: data?.estado || data?.oab_uf || '',
-        endereco_mesmo_escritorio: data?.endereco_mesmo_escritorio !== false,
-        endereco_cep: data?.endereco_cep || '',
-        endereco_logradouro: data?.endereco_logradouro || '',
-        endereco_numero: data?.endereco_numero || '',
-        endereco_complemento: data?.endereco_complemento || '',
-        endereco_bairro: data?.endereco_bairro || '',
-        endereco_cidade: data?.endereco_cidade || '',
-        endereco_uf: data?.endereco_uf || data?.estado || '',
-        receber_lembretes: data?.receber_lembretes !== false,
-      })
-      setCorPeticao(data?.cor_peticao || '#1d4ed8')
-      if (data?.signature_url) {
-        carregarAssinaturaEscritorio(supabase, user.id, { signatureUrl: data.signature_url })
-          .then((a) => setAssinaturaPreview(a?.dataUrl ?? null))
-      }
-
-      if (data?.office_id) {
-        const { data: of } = await supabase
-          .from('offices')
-          .select('id, nome, logo_url, cidade, uf, owner_id')
-          .eq('id', data.office_id)
+        const { data: rawLawyer, error: lawyerErr } = await supabase
+          .from('lawyers')
+          .select(CONFIG_LAWYER_SELECT)
+          .eq('id', user.id)
           .maybeSingle()
-        if (of) {
-          const tipo = normalizarTipoAtuacao(
-            data.atuo_sem_sociedade ? 'autonomo' : 'escritorio',
-          )
-          setTipoAtuacao(tipo)
-          setForm((f: Record<string, unknown>) => ({
-            ...f,
-            office_name: of.nome || f.office_name,
-            office_logo_url: of.logo_url || '',
-            office_descricao_curta: '',
-            office_cidade: of.cidade || '',
-            office_uf: of.uf || '',
-          }))
-          const perms = await carregarPermissoesUsuario(supabase, user.id, data.office_id)
-          const isOwner = (of as { owner_id?: string | null }).owner_id === user.id
-          setCanEditOfficeLogo(
-            !!(
-              isOwner ||
-              perms.isDono ||
-              perms.context?.isDono ||
-              can(perms.context, 'edit_office') ||
-              perms.permissions?.edit_office
-            ),
-          )
-        } else {
-          setTipoAtuacao(data.atuo_sem_sociedade ? 'autonomo' : 'escritorio')
+
+        if (lawyerErr) {
+          console.error('[configuracoes] lawyers:', lawyerErr.message)
+          if (!cancelled) {
+            setLoadError('Não foi possível carregar seus dados. Tente de novo.')
+          }
+          return
+        }
+
+        const data = { ...(rawLawyer as LawyerRow | null) } as LawyerRow | null
+
+        // Coluna opcional — query isolada, soft-fail.
+        if (data?.id) {
+          const chatDone = await fetchTutorialChatConcluido(supabase, data.id)
+          if (chatDone !== null) data.tutorial_chat_concluido = chatDone
+        }
+
+        // Sync email auth → lawyers após confirmação de troca
+        if (user.email && data && data.email !== user.email) {
+          await supabase.from('lawyers').update({ email: user.email }).eq('id', user.id)
+          data.email = user.email
+        }
+
+        const situacao = await avaliarSituacaoEquipe(supabase, user.id)
+        if (cancelled) return
+        setLockedEquipe(situacao.fazParteDeEquipe)
+        setNomeEscritorioEquipe(situacao.nomeEscritorio)
+
+        setMe(data)
+        const wa = data?.whatsapp || data?.phone || ''
+        const officeName =
+          (situacao.fazParteDeEquipe && situacao.nomeEscritorio) ||
+          data?.office_name ||
+          ''
+        const extra = (data || {}) as Record<string, unknown>
+        setForm({
+          ...(data || {}),
+          email: user.email || data?.email || '',
+          whatsapp: wa ? mascaraWhatsApp(String(wa)) : '',
+          office_name: officeName,
+          cor_peticao: data?.cor_peticao || '#1d4ed8',
+          estilo_peticao: extra.estilo_peticao === 'classico' ? 'classico' : 'moderno',
+          cidade: data?.cidade || '',
+          estado: data?.estado || data?.oab_uf || '',
+          endereco_mesmo_escritorio: data?.endereco_mesmo_escritorio !== false,
+          endereco_cep: (extra.endereco_cep as string) || '',
+          endereco_logradouro: (extra.endereco_logradouro as string) || '',
+          endereco_numero: (extra.endereco_numero as string) || '',
+          endereco_complemento: (extra.endereco_complemento as string) || '',
+          endereco_bairro: (extra.endereco_bairro as string) || '',
+          endereco_cidade: (extra.endereco_cidade as string) || '',
+          endereco_uf: (extra.endereco_uf as string) || data?.estado || '',
+          receber_lembretes: extra.receber_lembretes !== false,
+        })
+        setCorPeticao(data?.cor_peticao || '#1d4ed8')
+        if (data?.signature_url) {
+          carregarAssinaturaEscritorio(supabase, user.id, { signatureUrl: data.signature_url })
+            .then((a) => {
+              if (!cancelled) setAssinaturaPreview(a?.dataUrl ?? null)
+            })
+        }
+
+        if (data?.office_id) {
+          const { data: of } = await supabase
+            .from('offices')
+            .select(
+              'id, nome, logo_url, cidade, uf, owner_id, telefone, email_comercial, logradouro, numero, complemento, bairro, cep',
+            )
+            .eq('id', data.office_id)
+            .maybeSingle()
+          if (of && !cancelled) {
+            const tipo = normalizarTipoAtuacao(
+              extra.atuo_sem_sociedade ? 'autonomo' : 'escritorio',
+            )
+            setTipoAtuacao(tipo)
+            const officeRow = of as {
+              nome?: string | null
+              logo_url?: string | null
+              cidade?: string | null
+              uf?: string | null
+              telefone?: string | null
+              email_comercial?: string | null
+              logradouro?: string | null
+              numero?: string | null
+              complemento?: string | null
+              bairro?: string | null
+              cep?: string | null
+            }
+            setForm((f: Record<string, unknown>) => ({
+              ...f,
+              office_name: officeRow.nome || f.office_name,
+              office_logo_url: officeRow.logo_url || '',
+              office_descricao_curta: '',
+              office_cidade: officeRow.cidade || '',
+              office_uf: officeRow.uf || '',
+              office_telefone: officeRow.telefone || '',
+              office_email_comercial: officeRow.email_comercial || '',
+              office_logradouro: officeRow.logradouro || '',
+              office_numero: officeRow.numero || '',
+              office_complemento: officeRow.complemento || '',
+              office_bairro: officeRow.bairro || '',
+              office_cep: officeRow.cep || '',
+            }))
+            const perms = await carregarPermissoesUsuario(supabase, user.id, data.office_id)
+            const isOwner = (of as { owner_id?: string | null }).owner_id === user.id
+            setCanEditOfficeLogo(
+              !!(
+                isOwner ||
+                perms.isDono ||
+                perms.context?.isDono ||
+                can(perms.context, 'edit_office') ||
+                perms.permissions?.edit_office
+              ),
+            )
+          } else if (!cancelled) {
+            setTipoAtuacao(extra.atuo_sem_sociedade ? 'autonomo' : 'escritorio')
+            setCanEditOfficeLogo(false)
+          }
+        } else if (!cancelled) {
+          setTipoAtuacao(extra.atuo_sem_sociedade ? 'autonomo' : 'escritorio')
           setCanEditOfficeLogo(false)
         }
-      } else {
-        setTipoAtuacao(data?.atuo_sem_sociedade ? 'autonomo' : 'escritorio')
-        setCanEditOfficeLogo(false)
-      }
 
-      const identities = user.identities || []
-      const g = identities.find((i) => i.provider === 'google') || null
-      setGoogleIdentity(g)
-      setGoogleLinked(!!g)
-      setHasPasswordProvider(identities.some((i) => i.provider === 'email'))
-      setLoading(false)
+        const identities = user.identities || []
+        const g = identities.find((i) => i.provider === 'google') || null
+        if (!cancelled) {
+          setGoogleIdentity(g)
+          setGoogleLinked(!!g)
+          setHasPasswordProvider(identities.some((i) => i.provider === 'email'))
+        }
+      } catch (e) {
+        console.error('[configuracoes] load:', e)
+        if (!cancelled) {
+          setLoadError('Erro ao carregar configurações. Tente de novo.')
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
     }
-    load()
-  }, [])
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [loadTick])
 
   async function vincularGoogle() {
     setGoogleMsg('')
@@ -280,6 +352,17 @@ export default function ConfiguracoesPage() {
     delete payload.office_descricao_curta
     delete payload.office_cidade
     delete payload.office_uf
+    delete payload.office_telefone
+    delete payload.office_email_comercial
+    delete payload.office_logradouro
+    delete payload.office_numero
+    delete payload.office_complemento
+    delete payload.office_bairro
+    delete payload.office_cep
+    delete payload.sobre_slogan
+    delete payload.sobre_texto
+    delete payload.sobre_areas
+    delete payload.sobre_exibir
     // Colunas fora da lista real de produção (evita 42703)
     delete payload.estilo_peticao
     delete payload.theme_preference
@@ -350,6 +433,7 @@ export default function ConfiguracoesPage() {
 
   async function trocarSenha() {
     setPwdMsg('')
+    if (!me?.email) { setPwdMsg('E-mail da conta não encontrado.'); return }
     if (!currentPwd) { setPwdMsg('Digite sua senha atual.'); return }
     if (newPwd.length < 8) { setPwdMsg('A nova senha deve ter no mínimo 8 caracteres.'); return }
     if (newPwd !== confirmPwd) { setPwdMsg('As senhas novas não coincidem.'); return }
@@ -375,12 +459,6 @@ export default function ConfiguracoesPage() {
     window.location.href = '/'
   }
 
-  if (loading) return (
-    <div className="min-h-[80vh] flex items-center justify-center">
-      <div className="w-8 h-8 rounded-full border-2 animate-spin" style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}/>
-    </div>
-  )
-
   const tabs = [
     { id: 'pessoal', label: 'Meus dados', icon: User },
     { id: 'profissional', label: 'Profissional', icon: Briefcase },
@@ -390,6 +468,7 @@ export default function ConfiguracoesPage() {
     { id: 'armazenamento', label: 'Armazenamento', icon: HardDrive },
     { id: 'privacidade', label: 'Privacidade e dados', icon: Shield },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
+    { id: 'personalizacao', label: 'Personalização', icon: Settings },
     { id: 'assinatura', label: 'Assinatura Digital', icon: PenTool },
     { id: 'notificacoes', label: 'Notificações', icon: Bell },
     { id: 'plano', label: 'Plano', icon: CreditCard },
@@ -450,6 +529,12 @@ export default function ConfiguracoesPage() {
         },
       ]}
     >
+      <LoadingGate
+        loading={loading}
+        error={loadError}
+        isLight={isLight}
+        onRetry={() => setLoadTick((n) => n + 1)}
+      >
 
       <FadeUp index={0}>
         <div className="mb-6">
@@ -783,12 +868,81 @@ export default function ConfiguracoesPage() {
                 Não reenvia o mesmo alerta em menos de 7 dias.
               </p>
             </div>
+            {me?.id ? (
+              <SobreEscritorioSection
+                isLight={isLight}
+                canEdit={ehAutonomo ? true : canEditOfficeLogo}
+                modo={ehAutonomo ? 'lawyer' : 'office'}
+                lawyerId={me.id}
+                officeId={me.office_id || null}
+                contato={
+                  ehAutonomo
+                    ? {
+                        nome: String(form.name || me.name || 'Advogado'),
+                        logoUrl: form.logo_url || me.logo_url || null,
+                        telefone: form.whatsapp || form.phone || me.whatsapp || me.phone || null,
+                        email: form.email || me.email || null,
+                        endereco: formatarEnderecoSobre({
+                          logradouro: form.endereco_logradouro as string | null,
+                          numero: form.endereco_numero as string | null,
+                          complemento: form.endereco_complemento as string | null,
+                          bairro: form.endereco_bairro as string | null,
+                          cidade:
+                            (form.endereco_cidade as string | null) ||
+                            form.cidade ||
+                            me.cidade,
+                          uf:
+                            (form.endereco_uf as string | null) ||
+                            form.estado ||
+                            me.estado,
+                          cep: (form.endereco_cep as string | null) || form.cep || me.cep,
+                          endereco: form.endereco || me.endereco,
+                        }),
+                      }
+                    : contatoPreviewDeOffice({
+                        nome: form.office_name || me.office_name,
+                        logo_url: form.office_logo_url || null,
+                        telefone: (form.office_telefone as string) || null,
+                        email_comercial: (form.office_email_comercial as string) || null,
+                        logradouro: (form.office_logradouro as string) || null,
+                        numero: (form.office_numero as string) || null,
+                        complemento: (form.office_complemento as string) || null,
+                        bairro: (form.office_bairro as string) || null,
+                        cidade: form.office_cidade || null,
+                        uf: form.office_uf || null,
+                        cep: (form.office_cep as string) || null,
+                      })
+                }
+                labelCls={labelCls}
+                inputCls={inputCls}
+              />
+            ) : null}
             <SaveBtn saving={saving} saved={saved} onClick={salvar}/>
           </div>
         )}
 
         {tab === 'modulos' && me && (
           <ModulosEscritorio me={me} isLight={isLight} />
+        )}
+
+        {tab === 'personalizacao' && (
+          <FadeUp>
+            <GlassCard>
+              <p className="text-sm mb-4" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                Funções e documentos padrão do escritório — interruptores finos (além dos módulos).
+              </p>
+              <Link
+                href="/configuracoes/personalizacao"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
+                style={{
+                  background: 'linear-gradient(135deg,#D4AF37,#B8962E)',
+                  color: '#1a1a1a',
+                }}
+              >
+                Abrir personalização
+              </Link>
+            </GlassCard>
+          </FadeUp>
         )}
 
         {tab === 'assinatura' && (
@@ -1082,6 +1236,7 @@ export default function ConfiguracoesPage() {
         )}
         </TabTransition>
       </GlassCard>
+      </LoadingGate>
     </PageContainer>
   )
 }

@@ -1,5 +1,9 @@
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { corte30DiasIso } from '@/lib/notifications'
+import {
+  escapePostgrestOrEq,
+  montarOr,
+} from '@/lib/seguranca/postgrest-escape'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -14,7 +18,12 @@ export async function GET(req: Request) {
   const { count, error } = await sessao.supabase
     .from('notifications')
     .select('id', { count: 'exact', head: true })
-    .or(`user_id.eq.${uid},lawyer_id.eq.${uid}`)
+    .or(
+      montarOr(
+        escapePostgrestOrEq('user_id', uid),
+        escapePostgrestOrEq('lawyer_id', uid),
+      ),
+    )
     .eq('read', false)
     .is('ocultada_em', null)
     .gte('created_at', corte)

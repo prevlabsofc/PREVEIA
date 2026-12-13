@@ -40,6 +40,18 @@ export function rowModeloPronto(row: Record<string, unknown>): ModeloPronto {
     vis_pessoas: bool(row.vis_pessoas),
     planos_liberados: planosArr(row.planos_liberados),
   })
+  const familiaRaw = strOrNull(row.familia)
+  const familia =
+    familiaRaw === 'custodio' ||
+    familiaRaw === 'generico' ||
+    familiaRaw === 'proprio'
+      ? familiaRaw
+      : null
+  const modo =
+    str(row.modo_preenchimento, 'campos') === 'so_imprimir'
+      ? 'so_imprimir'
+      : 'campos'
+
   return {
     id: str(row.id),
     titulo: str(row.titulo),
@@ -50,6 +62,19 @@ export function rowModeloPronto(row: Record<string, unknown>): ModeloPronto {
     arquivo_path: strOrNull(row.arquivo_path),
     arquivo_nome: strOrNull(row.arquivo_nome),
     arquivo_bytes: row.arquivo_bytes == null ? null : num(row.arquivo_bytes),
+    slug: strOrNull(row.slug),
+    familia,
+    chave_modelo: strOrNull(row.chave_modelo),
+    arquivo_imprimir_path: strOrNull(row.arquivo_imprimir_path),
+    arquivo_imprimir_nome: strOrNull(row.arquivo_imprimir_nome),
+    arquivo_imprimir_bytes:
+      row.arquivo_imprimir_bytes == null ? null : num(row.arquivo_imprimir_bytes),
+    arquivo_template_path: strOrNull(row.arquivo_template_path),
+    arquivo_template_nome: strOrNull(row.arquivo_template_nome),
+    arquivo_template_bytes:
+      row.arquivo_template_bytes == null ? null : num(row.arquivo_template_bytes),
+    office_id: strOrNull(row.office_id),
+    modo_preenchimento: modo,
     publicado: bool(row.publicado),
     ordem: num(row.ordem),
     created_by: strOrNull(row.created_by),

@@ -36,17 +36,18 @@ export type PropostaEdicaoChat = {
   instrucao: string
   htmlAntes: string
   htmlDepois: string
-  /** Mock até integrar lib/ia + cota. */
-  mock: true
+  /** false quando veio do stream real (/api/documento-editar). */
+  mock: boolean
 }
 
 /**
- * COTA — documentação (Prompt F):
- * - Editar à mão no TipTap NÃO consome cota de mensagens.
- * - Cada pedido no chat do editor, quando integrado, contará 1 mensagem
- *   via lib/planos/cota.ts (TODO-INTEGRACAO).
+ * COTA (feature 8 / F1-05):
+ * - Editar à mão no TipTap / painel NÃO consome cota.
+ * - Cada pedido no chat de edição = 1 mensagem (checarEConsumirCota).
+ * - Não conta como petição.
  */
 export const EDITOR_COTA_DOCS = {
   edicaoManualConsomeCota: false,
   pedidoChatConsomeMensagens: 1,
+  pedidoChatConsomePeticao: false,
 } as const

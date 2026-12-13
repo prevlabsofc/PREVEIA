@@ -7,12 +7,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Send, Plus, Loader2, ArrowDown, FileText, Eye, Paperclip, Wand2,
   SquarePen, MoreHorizontal, Camera, Image as ImageIcon, Square, ArrowLeft,
-  Search, PanelLeftOpen, History,
+  PanelLeftOpen, PanelLeftClose,
 } from 'lucide-react'
 import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
 import type { ModeloPessoal } from '@/lib/modelos-pessoais/client'
-import { BackButton } from '@/components/BackButton'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ChatTutorialOnMount } from '@/components/tutorial/ChatTutorialOnMount'
 import { HistoricoConversas, type PatchConversa } from '@/components/ia/HistoricoConversas'
@@ -58,6 +57,7 @@ import {
   validarClienteParaPeticao,
 } from '@/lib/cliente-peticao'
 import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, mascaraCEP } from '@/lib/formatar-endereco'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
 import { trfPorUf } from '@/lib/jurisdicao/trf'
 import {
@@ -190,7 +190,11 @@ export default function IAPage() {
 
 function IAPageInner() {
   const router = useRouter()
-  const { aberto: docPainelAberto, abrir: abrirDocumentoPainel } = useDocumentoChat()
+  const {
+    aberto: docPainelAberto,
+    abrir: abrirDocumentoPainel,
+    abrirParaEdicao,
+  } = useDocumentoChat()
   const { runWithPeticaoGate } = usePeticaoGate()
   const {
     abrirModal: abrirModalCadastro,
@@ -240,8 +244,22 @@ function IAPageInner() {
   const [petErrors, setPetErrors] = useState<ErrosFormSm>({})
   const [imagensPreview, setImagensPreview] = useState<string[]>([])
   const [imagensNomes, setImagensNomes] = useState<string[]>([])
-  const [cepLoading, setCepLoading] = useState(false)
   const [subsecaoManual, setSubsecaoManual] = useState(false)
+  const atualizarEnderecoRef = useRef<(patch: Record<string, string>) => void>(() => {})
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: petForm.autor_cep || '',
+    logradouroAtual: petForm.autor_logradouro,
+    bairroAtual: petForm.autor_bairro,
+    onApply: (end) => {
+      atualizarEnderecoRef.current({
+        autor_logradouro: end.logradouro,
+        autor_bairro: end.bairro,
+        autor_municipio: end.cidade,
+        autor_uf: end.uf,
+        autor_cep: end.cep,
+      })
+    },
+  })
   const lawyerOabs = profileOabs
   const lawyerOabLegado = {
     oab_number: profileLawyer?.oab_number ?? undefined,
@@ -462,30 +480,43 @@ function IAPageInner() {
   }, [profileLawyer, lawyerOabs, currentOffice?.nome, currentOffice?.logo_url])
 
   useEffect(() => {
+    let cancelled = false
     async function loadConversas() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      setUserId(user.id)
-      const [{ data }, { data: cli }] = await Promise.all([
-        supabase.from('ia_conversations').select('*').eq('lawyer_id', user.id).order('updated_at', { ascending: false }),
-        supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
-      ])
-      const lista = ((data as Conversa[]) || []).slice().sort((a, b) => {
-        const ap = a.pinned ? 1 : 0
-        const bp = b.pinned ? 1 : 0
-        if (ap !== bp) return bp - ap
-        if (ap && bp) {
-          const pa = a.pinned_at ? new Date(a.pinned_at).getTime() : 0
-          const pb = b.pinned_at ? new Date(b.pinned_at).getTime() : 0
-          if (pa !== pb) return pb - pa
+      try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) {
+          if (!cancelled) setLoadingConversas(false)
+          return
         }
-        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-      })
-      setConversas(lista)
-      setClientes((cli as Cliente[]) || [])
-      setLoadingConversas(false)
+        setUserId(user.id)
+        const [{ data }, { data: cli }] = await Promise.all([
+          supabase.from('ia_conversations').select('*').eq('lawyer_id', user.id).order('updated_at', { ascending: false }),
+          supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
+        ])
+        if (cancelled) return
+        const lista = ((data as Conversa[]) || []).slice().sort((a, b) => {
+          const ap = a.pinned ? 1 : 0
+          const bp = b.pinned ? 1 : 0
+          if (ap !== bp) return bp - ap
+          if (ap && bp) {
+            const pa = a.pinned_at ? new Date(a.pinned_at).getTime() : 0
+            const pb = b.pinned_at ? new Date(b.pinned_at).getTime() : 0
+            if (pa !== pb) return pb - pa
+          }
+          return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        })
+        setConversas(lista)
+        setClientes((cli as Cliente[]) || [])
+      } catch (e) {
+        console.error('[ia] loadConversas:', e)
+      } finally {
+        if (!cancelled) setLoadingConversas(false)
+      }
     }
-    loadConversas()
+    void loadConversas()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -1060,26 +1091,7 @@ function IAPageInner() {
       return next
     })
   }
-
-  async function buscarCep(cepRaw: string) {
-    const n = cepRaw.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepLoading(true)
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
-      const data = await res.json()
-      if (!data.erro) {
-        atualizarEndereco({
-          autor_logradouro: data.logradouro || '',
-          autor_bairro: data.bairro || '',
-          autor_municipio: data.localidade || '',
-          autor_uf: data.uf || '',
-          autor_cep: mascaraCEP(n),
-        })
-      }
-    } catch { /* ignore */ }
-    setCepLoading(false)
-  }
+  atualizarEnderecoRef.current = atualizarEndereco
 
   async function selecionarCliente(clienteId: string) {
     setPetClientId(clienteId)
@@ -1565,6 +1577,8 @@ function IAPageInner() {
           observacoes: petObs.trim() || null,
           usarMemoria: opts?.usarMemoria !== false,
           semMemoria: opts?.usarMemoria === false,
+          ignorarAvisos: Boolean(opts?.ciencia || opts?.ignorarAlertas),
+          cienciaAlertas: Boolean(opts?.ciencia),
         }),
       })
 
@@ -1902,7 +1916,6 @@ function IAPageInner() {
       setImagensPreview(prev => prev.filter((_, idx) => idx !== i))
       setImagensNomes(prev => prev.filter((_, idx) => idx !== i))
     },
-    buscarCep,
     atualizarEndereco,
     setSubsecaoManual,
     onAvaliarPecaGerada: (opts) => {
@@ -2354,6 +2367,10 @@ function IAPageInner() {
     }
   }
 
+  function fecharSlashMenu() {
+    setInput((v) => v.replace(/(^|\s)\/[a-zA-Z0-9\-]*$/, '$1').trimEnd())
+  }
+
   function aplicarAtalho(atalho: ChatAtalho) {
     setInput((v) => v.replace(/(^|\s)\/[a-zA-Z0-9\-]*$/, '$1').trimEnd())
     if (atalho.preencher) {
@@ -2501,15 +2518,54 @@ function IAPageInner() {
       }
     },
     onConfirmarEdicao: (confirmar) => {
+      const cardMsg = messages.find(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'editar_documento' &&
+          (m.toolCard.status === 'pending' || m.toolCard.status === 'active'),
+      )
+      const cardEdicao =
+        cardMsg && isToolCardMessage(cardMsg) && cardMsg.toolCard.kind === 'editar_documento'
+          ? cardMsg.toolCard
+          : null
+
       patchToolCard(
-        (m) => isToolCardMessage(m) && m.toolCard.kind === 'editar_documento' && (m.toolCard.status === 'pending' || m.toolCard.status === 'active'),
-        (card) => ({ ...card, status: confirmar ? 'done' : 'cancelled' } as typeof card),
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'editar_documento' &&
+          (m.toolCard.status === 'pending' || m.toolCard.status === 'active'),
+        (card) =>
+          ({ ...card, status: confirmar ? 'done' : 'cancelled' }) as typeof card,
       )
-      void enviar(
-        confirmar
-          ? 'Confirmado: gere a nova versão mantendo a original salva.'
-          : 'Cancelei a edição do documento.',
-      )
+      if (!confirmar) {
+        void enviar('Cancelei a edição do documento.')
+        return
+      }
+      // Feature 8: abre painel lateral e inicia prévia ao vivo (1 mensagem de cota no stream).
+      const docMeta = cardEdicao?.documento as
+        | {
+            id?: string
+            title?: string
+            agentType?: string | null
+            clientName?: string | null
+            trecho?: string
+          }
+        | null
+        | undefined
+      const docId =
+        cardEdicao?.documentoId ||
+        docMeta?.id ||
+        `local-edicao-${Date.now()}`
+      abrirParaEdicao({
+        documentId: String(docId),
+        title: docMeta?.title || 'Documento',
+        text: docMeta?.trecho || undefined,
+        agentType: docMeta?.agentType,
+        clientName: docMeta?.clientName,
+        instrucaoEdicao:
+          cardEdicao?.instrucoes || 'Ajuste o documento conforme combinado.',
+        abaInicial: 'alteracoes',
+      })
     },
     onCorrigirAlerta: (alerta: AlertaRevisao) => {
       void abrirEtapaParaEdicao(alerta.step, alerta.campo)
@@ -3098,7 +3154,7 @@ function IAPageInner() {
   const tituloConversa =
     active?.title && !/^nova conversa$/i.test(active.title.trim())
       ? active.title
-      : 'IA Geral'
+      : 'Marple IA'
 
   return (
     <PageContainer
@@ -3109,97 +3165,57 @@ function IAPageInner() {
     >
       {/* AvisoPlano: Agente 1-B — já no layout do dashboard (não duplicar). */}
       <ChatTutorialOnMount enabled={!loadingConversas} />
-      {/* ESQUERDA — desktop; recolhível estilo ChatGPT */}
+      {/* ESQUERDA — card único estilo ChatGPT (sem faixa de ícones) */}
       <div
         className="hidden md:flex flex-shrink-0 flex-col min-h-0 overflow-hidden"
         data-tour="ia-sidebar"
         style={{
-          width: historicoRecolhido ? 52 : 280,
-          transition: reduceMotion ? undefined : 'width 200ms ease',
+          width: historicoRecolhido ? 0 : 280,
+          opacity: historicoRecolhido ? 0 : 1,
+          pointerEvents: historicoRecolhido ? 'none' : 'auto',
+          transition: reduceMotion ? undefined : 'width 200ms ease, opacity 160ms ease',
           background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.02)',
           borderRight: historicoRecolhido
             ? 'none'
             : `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}`,
         }}
       >
-        {historicoRecolhido ? (
-          <div className="flex flex-col items-center gap-2 py-2 px-1 h-full">
-            <BackButton iconOnly />
+        <div className="flex flex-col h-full min-h-0 p-3 gap-2" style={{ width: 280 }}>
+          <div className="flex items-center gap-2 flex-shrink-0">
             <button
               type="button"
-              aria-label="Nova conversa"
-              title={`Nova conversa · ${shortcutNovaConversaIa()}`}
               onClick={() => void novaConversa()}
-              className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors"
-              style={{
-                background: 'rgba(212,175,55,0.16)',
-                border: '1px solid rgba(212,175,55,0.4)',
-                color: '#D4AF37',
-              }}
+              title={`Nova conversa · ${shortcutNovaConversaIa()} · ${shortcutNovaConversaIaAlt()}`}
+              className="btn-gold flex-1 flex items-center justify-center gap-2 h-10 rounded-[var(--radius-md,12px)] text-sm"
             >
-              <Plus size={16} />
+              <Plus size={16} /> Nova conversa
             </button>
             <button
               type="button"
-              aria-label="Buscar no histórico"
-              title="Buscar"
-              onClick={() => expandirHistorico({ focarBusca: true })}
-              className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+              aria-label="Recolher histórico"
+              title="Recolher"
+              onClick={() => setHistoricoRecolhido(true)}
+              className="w-10 h-10 rounded-[var(--radius-md,12px)] flex items-center justify-center flex-shrink-0 transition-colors hover:bg-[rgba(212,175,55,0.1)]"
               style={{ color: isLight ? '#666' : '#999' }}
             >
-              <Search size={16} />
-            </button>
-            <button
-              type="button"
-              aria-label="Expandir histórico"
-              title="Histórico"
-              onClick={() => expandirHistorico()}
-              className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
-              style={{ color: '#D4AF37' }}
-            >
-              <History size={16} />
-            </button>
-            <button
-              type="button"
-              aria-label="Expandir painel"
-              title="Expandir"
-              onClick={() => expandirHistorico()}
-              className="mt-auto mb-1 w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
-              style={{ color: isLight ? '#666' : '#999' }}
-            >
-              <PanelLeftOpen size={16} />
+              <PanelLeftClose size={16} />
             </button>
           </div>
-        ) : (
-          <>
-            <div className="flex items-center gap-2 mb-2 flex-shrink-0">
-              <BackButton iconOnly />
-              <button
-                type="button"
-                onClick={() => void novaConversa()}
-                title={`Nova conversa · ${shortcutNovaConversaIa()} · ${shortcutNovaConversaIaAlt()}`}
-                className="btn-gold flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm"
-              >
-                <Plus size={16} /> Nova conversa
-              </button>
-            </div>
-            <div className="flex flex-1 flex-col min-h-0 p-3 overflow-hidden">
-              <HistoricoConversas
-                conversas={conversas}
-                clientes={clientes}
-                activeId={activeId}
-                loading={loadingConversas}
-                isLight={isLight}
-                onSelecionar={setActiveId}
-                onExcluir={apagarConversa}
-                onAtualizar={atualizarConversa}
-                onRenomearPasta={renomearPasta}
-                onRecolher={() => setHistoricoRecolhido(true)}
-                focarBuscaTick={focarBuscaTick}
-              />
-            </div>
-          </>
-        )}
+          <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
+            <HistoricoConversas
+              conversas={conversas}
+              clientes={clientes}
+              activeId={activeId}
+              loading={loadingConversas}
+              isLight={isLight}
+              onSelecionar={setActiveId}
+              onExcluir={apagarConversa}
+              onAtualizar={atualizarConversa}
+              onRenomearPasta={renomearPasta}
+              focarBuscaTick={focarBuscaTick}
+            />
+          </div>
+        </div>
       </div>
 
       {/* CENTRO — conversa (tela cheia, sem cartão) */}
@@ -3209,6 +3225,21 @@ function IAPageInner() {
           disabled={loading || petStreaming}
           onFiles={(files) => void anexos.addFiles(files)}
         >
+          {/* Desktop: reabrir histórico quando recolhido */}
+          {historicoRecolhido && (
+            <div className="hidden md:flex items-center gap-2 px-3 pt-2 flex-shrink-0">
+              <button
+                type="button"
+                aria-label="Expandir histórico"
+                title="Histórico"
+                onClick={() => expandirHistorico()}
+                className="w-10 h-10 rounded-[var(--radius-md,12px)] flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+                style={{ color: '#D4AF37' }}
+              >
+                <PanelLeftOpen size={16} />
+              </button>
+            </div>
+          )}
           {/* Topo mobile: ← sair · menu · título · nova conversa */}
           <div
             className="md:hidden grid grid-cols-[auto_1fr_auto] items-center gap-1 px-2 flex-shrink-0"
@@ -3218,12 +3249,13 @@ function IAPageInner() {
               background: isLight ? 'rgba(248,248,248,0.92)' : 'rgba(5,5,5,0.92)',
               borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}`,
               backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
             }}
           >
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                aria-label="Sair da IA Geral"
+                aria-label="Sair da Marple IA"
                 onClick={pedirSairDaIa}
                 className="w-10 h-10 rounded-full flex items-center justify-center"
                 style={{
@@ -3290,7 +3322,7 @@ function IAPageInner() {
             ].join(' ')}
           >
             {isEmptyState ? (
-              <div className="w-full max-w-3xl mx-auto flex flex-col items-center text-center">
+              <div className="w-full max-w-[760px] mx-auto flex flex-col items-center text-center">
                 <motion.h2
                   initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -3348,6 +3380,7 @@ function IAPageInner() {
                           ativoIdx={Math.min(slashIdx, slashAtalhos.length - 1)}
                           isLight={isLight}
                           onEscolher={aplicarAtalho}
+                          onFechar={fecharSlashMenu}
                         />
                       )}
                       <textarea
@@ -3381,7 +3414,7 @@ function IAPageInner() {
                             }
                             if (e.key === 'Escape') {
                               e.preventDefault()
-                              setInput((v) => v.replace(/(^|\s)\/[a-zA-Z0-9\-]*$/, '$1').trimEnd())
+                              fecharSlashMenu()
                               return
                             }
                           }
@@ -3434,10 +3467,11 @@ function IAPageInner() {
                   verMaisAberto={verMaisAtalhos}
                   onVerMais={setVerMaisAtalhos}
                   onEscolher={aplicarAtalho}
+                  slashAberto={slashAtalhos.length > 0}
                 />
               </div>
             ) : (
-              <div className="w-full max-w-3xl mx-auto min-w-0 space-y-4 max-md:space-y-5">
+              <div className="w-full max-w-[760px] mx-auto min-w-0 space-y-4 max-md:space-y-5">
                 {messages.map((msg, i) => (
                   <motion.div
                     key={i}
@@ -3455,6 +3489,7 @@ function IAPageInner() {
                         formErrors={petErrors}
                         imagensPreview={imagensPreview}
                         cepLoading={cepLoading}
+                        cepErro={cepErro}
                         subsecaoManual={subsecaoManual}
                         streaming={petStreaming && i === messages.length - 1}
                         handlers={handlers}
@@ -3592,7 +3627,7 @@ function IAPageInner() {
           {/* Composer desktop — só com mensagens (tela vazia usa o do centro) */}
           {!isEmptyState && (
           <div className="hidden md:block px-4 pb-4 pt-2 flex-shrink-0">
-            <div className="w-full max-w-3xl mx-auto">
+            <div className="w-full max-w-[760px] mx-auto">
               {showPeticaoSide && (
                 <div className="flex gap-2 mb-2 overflow-x-auto items-center">
                   <button
@@ -3696,6 +3731,7 @@ function IAPageInner() {
                       ativoIdx={Math.min(slashIdx, slashAtalhos.length - 1)}
                       isLight={isLight}
                       onEscolher={aplicarAtalho}
+                      onFechar={fecharSlashMenu}
                     />
                   )}
                   <textarea
@@ -3729,7 +3765,7 @@ function IAPageInner() {
                         }
                         if (e.key === 'Escape') {
                           e.preventDefault()
-                          setInput((v) => v.replace(/(^|\s)\/[a-zA-Z0-9\-]*$/, '$1').trimEnd())
+                          fecharSlashMenu()
                           return
                         }
                       }
@@ -3960,14 +3996,13 @@ function IAPageInner() {
                 /
               </button>
               {slashAtalhos.length > 0 && (
-                <div className="absolute left-3 right-3 bottom-full z-30">
-                  <ChatSlashMenu
-                    atalhos={slashAtalhos}
-                    ativoIdx={Math.min(slashIdx, slashAtalhos.length - 1)}
-                    isLight={isLight}
-                    onEscolher={aplicarAtalho}
-                  />
-                </div>
+                <ChatSlashMenu
+                  atalhos={slashAtalhos}
+                  ativoIdx={Math.min(slashIdx, slashAtalhos.length - 1)}
+                  isLight={isLight}
+                  onEscolher={aplicarAtalho}
+                  onFechar={fecharSlashMenu}
+                />
               )}
               <textarea
                 ref={mobileInputRef}

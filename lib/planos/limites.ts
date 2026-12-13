@@ -3,6 +3,8 @@
  * Fonte da verdade para cotas, /assinatura, checkout e Admin.
  */
 
+import { DESCONTO_ANUAL_PCT } from '@/lib/pagamentos/constantes'
+
 export type PlanoLimiteId =
   | 'trial'
   | 'starter'
@@ -779,10 +781,15 @@ export function precoMensalDoPlano(plan: string | null | undefined): number {
 }
 
 /**
- * Preço anual = mensal × 10 (2 meses grátis).
+ * Preço anual (base / Pix) = mensal × 12 × (1 − DESCONTO_ANUAL_PCT/100).
+ * Com DESCONTO_ANUAL_PCT = 0 → 12× o mensal (sem inventar desconto).
+ * Cálculo canônico no servidor via precoDoCiclo / APIs de checkout.
  */
 export function precoAnualDoPlano(plan: string | null | undefined): number {
-  return precoMensalDoPlano(plan) * 10
+  const mensal = precoMensalDoPlano(plan)
+  const pct = Number(DESCONTO_ANUAL_PCT) || 0
+  const fator = Math.max(0, 1 - pct / 100)
+  return Math.round(mensal * 12 * fator * 100) / 100
 }
 
 export type CicloCobranca = 'mensal' | 'anual'

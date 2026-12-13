@@ -6,7 +6,7 @@ import { LargeModal } from '@/components/ui/LargeModal'
 import { CnpjPrimeiroSection } from '@/components/escritorio/CnpjPrimeiroSection'
 import { cnpjSomenteDigitos, mascaraCNPJ, type Office } from '@/lib/escritorio'
 import { mascaraCEP } from '@/lib/formatar-endereco'
-import { buscarEnderecoViaCep } from '@/lib/viacep'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { showToast } from '@/lib/ui/toast'
 import {
   FORM_ERROR_BORDER,
@@ -99,8 +99,24 @@ export function FilialModal({
 }: Props) {
   const [form, setForm] = useState<FormState>(() => empty())
   const [saving, setSaving] = useState(false)
-  const [cepLoading, setCepLoading] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: form.cep,
+    logradouroAtual: form.logradouro,
+    bairroAtual: form.bairro,
+    enabled: open,
+    onApply: (end) => {
+      setDirty(true)
+      setForm((f) => ({
+        ...f,
+        cep: end.cep,
+        logradouro: end.logradouro,
+        bairro: end.bairro,
+        cidade: end.cidade,
+        uf: end.uf,
+      }))
+    },
+  })
   const [cnpjSubmitted, setCnpjSubmitted] = useState(false)
   const cnpjValidarRef = useRef<(() => boolean) | null>(null)
   const { setSubmitted, fieldRefs, trySubmit, hasError, asteriskColor } =
@@ -135,27 +151,6 @@ export function FilialModal({
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setDirty(true)
     setForm((f) => ({ ...f, [key]: value }))
-  }
-
-  async function onCepBlur() {
-    const digits = form.cep.replace(/\D/g, '')
-    if (digits.length !== 8) return
-    setCepLoading(true)
-    try {
-      const end = await buscarEnderecoViaCep(digits)
-      if (!end) return
-      setForm((f) => ({
-        ...f,
-        cep: end.cep,
-        logradouro: end.logradouro || f.logradouro,
-        bairro: end.bairro || f.bairro,
-        cidade: end.cidade || f.cidade,
-        uf: end.uf || f.uf,
-        complemento: end.complemento || f.complemento,
-      }))
-    } finally {
-      setCepLoading(false)
-    }
   }
 
   async function salvar() {
@@ -317,13 +312,13 @@ export function FilialModal({
             />,
           )}
           {field(
-            `CEP ${cepLoading ? '…' : ''}`,
+            `CEP ${cepLoading ? '…' : cepErro ? `· ${cepErro}` : ''}`,
             <input
               className={inputCls}
               style={inputStyle}
               value={form.cep}
               onChange={(e) => set('cep', mascaraCEP(e.target.value))}
-              onBlur={() => void onCepBlur()}
+              aria-busy={cepLoading}
             />,
           )}
           {field(

@@ -24,6 +24,10 @@ export type AssinaturaMetadata = {
   lembrete_d3_em?: string | null
   acesso_bloqueado_em?: string | null
   cancel_at_period_end?: boolean
+  /** Hash do cartão (antifraude indicação Z4). */
+  cartao_hash?: string | null
+  indicacao_bonus_meses?: number
+  ultima_recompensa_indicacao?: string | null
   [key: string]: unknown
 }
 

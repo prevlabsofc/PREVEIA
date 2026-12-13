@@ -31,6 +31,7 @@ import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { trfPorUf } from '@/lib/jurisdicao/trf'
 import { juntarEnderecoLegado, mascaraCEP } from '@/lib/formatar-endereco'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import {
   fetchClientsByScope,
   filtrarPorEscritoriosSelecionados,
@@ -112,7 +113,21 @@ export default function ClientesPage() {
     whatsapp_opt_in: false,
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [cepLoading, setCepLoading] = useState(false)
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: form.cep,
+    logradouroAtual: form.rua,
+    bairroAtual: form.bairro,
+    onApply: (end) => {
+      setForm((p) => ({
+        ...p,
+        cep: end.cep,
+        rua: end.logradouro,
+        bairro: end.bairro,
+        city: end.cidade,
+        state: end.uf,
+      }))
+    },
+  })
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
   const [importMsg, setImportMsg] = useState('')
@@ -243,26 +258,6 @@ export default function ClientesPage() {
     setLoading(true)
     void loadClients()
   }, [loadClients, scopeReady])
-
-  async function buscarCEP(cep: string) {
-    const n = cep.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepLoading(true)
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
-      const data = await res.json()
-      if (!data.erro) {
-        setForm(p => ({
-          ...p,
-          rua: data.logradouro || p.rua,
-          bairro: data.bairro || p.bairro,
-          city: data.localidade || '',
-          state: data.uf || '',
-        }))
-      }
-    } catch {}
-    setCepLoading(false)
-  }
 
   function validateForm() {
     const e: Record<string, string> = {}
@@ -1175,17 +1170,21 @@ export default function ClientesPage() {
                       onChange={e => {
                         const v = mascaraCEP(e.target.value)
                         setForm(p => ({ ...p, cep: v }))
-                        if (v.replace(/\D/g, '').length === 8) buscarCEP(v)
-                      }} spellCheck={true} />
+                      }}
+                      aria-busy={cepLoading}
+                      spellCheck={true} />
                     {cepLoading && (
                       <Loader2 size={14} color="#D4AF37"
                         className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin" />
                     )}
-                    {!cepLoading && form.city && (
+                    {!cepLoading && !cepErro && form.city && (
                       <CheckCircle2 size={14} color="#22C55E"
                         className="absolute right-3 top-1/2 -translate-y-1/2" />
                     )}
                   </div>
+                  {cepErro ? (
+                    <p className="text-[10px] mt-1" style={{ color: '#888' }}>{cepErro}</p>
+                  ) : null}
                 </div>
 
                 {/* Rua + Número */}

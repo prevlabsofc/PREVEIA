@@ -14,6 +14,10 @@ import {
   textoEhOptOut,
 } from '@/lib/whatsapp/webhook-parse'
 import type { WhatsAppMsgStatus } from '@/lib/whatsapp/tipos'
+import {
+  escapePostgrestOrIlike,
+  montarOr,
+} from '@/lib/seguranca/postgrest-escape'
 
 type AdminClient = SupabaseClient<Database>
 
@@ -39,7 +43,15 @@ async function resolverClientePorTelefone(
     const { data } = await db
       .from('clients')
       .select('id, office_id, name, whatsapp, phone')
-      .or(`whatsapp.ilike.%${v.slice(-11)}%,phone.ilike.%${v.slice(-11)}%`)
+      .or(
+        (() => {
+          const dig = v.slice(-11).replace(/[^0-9]/g, '')
+          return montarOr(
+            escapePostgrestOrIlike('whatsapp', `%${dig}%`),
+            escapePostgrestOrIlike('phone', `%${dig}%`),
+          )
+        })(),
+      )
       .limit(5)
 
     if (data && data.length === 1) {

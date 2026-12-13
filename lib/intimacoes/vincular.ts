@@ -38,7 +38,15 @@ export async function vincularPorNumeroProcesso(
 
   let q = db.from('processos').select('id, numero, cliente, cliente_id, lawyer_id, office_id')
   if (opts.officeId) {
-    q = q.or(`office_id.eq.${opts.officeId},lawyer_id.eq.${opts.lawyerId}`)
+    const { montarOr, escapePostgrestOrEq } = await import(
+      '@/lib/seguranca/postgrest-escape'
+    )
+    q = q.or(
+      montarOr(
+        escapePostgrestOrEq('office_id', opts.officeId),
+        escapePostgrestOrEq('lawyer_id', opts.lawyerId),
+      ),
+    )
   } else if (opts.memberIds && opts.memberIds.length > 0) {
     q = q.in('lawyer_id', opts.memberIds)
   } else {

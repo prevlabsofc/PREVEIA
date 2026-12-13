@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { writeFile } from 'fs/promises'
+import { mkdir, writeFile } from 'fs/promises'
 import path from 'path'
+
+/** Pasta fixa — evita path dinâmico na raiz (NFT / file tracing). */
+const TMP_DIR = path.join(process.cwd(), 'tmp')
 
 /** Só para teste local — salva PDF (ou imagem) gerado no browser. */
 export async function POST(req: NextRequest) {
@@ -12,8 +15,9 @@ export async function POST(req: NextRequest) {
   const name =
     ct.includes('image') || req.headers.get('x-filename')?.endsWith('.jpg')
       ? 'tmp-pdf-page1.jpg'
-      : 'petição - ana-lucia-ferreira.pdf'
-  const out = path.join(process.cwd(), name)
+      : 'peticao-dev.pdf'
+  const out = path.join(TMP_DIR, name)
+  await mkdir(TMP_DIR, { recursive: true })
   await writeFile(out, buf)
   return NextResponse.json({ ok: true, path: out, bytes: buf.length })
 }

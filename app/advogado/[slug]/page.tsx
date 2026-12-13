@@ -18,10 +18,18 @@ async function resolverAdvogadoPorSlug(slugRaw: string) {
 
   // Compat: OAB antiga sem barra (ex.: 886-2016) ou só número
   const oabNorm = slug.replace(/-/g, '/')
+  const { montarOr, escapePostgrestOrEq } = await import(
+    '@/lib/seguranca/postgrest-escape'
+  )
   const { data: byOab } = await supabase
     .from('lawyers')
     .select('*')
-    .or(`oab_number.eq.${slug},oab_number.eq.${oabNorm}`)
+    .or(
+      montarOr(
+        escapePostgrestOrEq('oab_number', slug),
+        escapePostgrestOrEq('oab_number', oabNorm),
+      ),
+    )
     .maybeSingle()
   if (byOab) return byOab
 

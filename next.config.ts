@@ -2,6 +2,36 @@
 import path from "path";
 import { withSentryConfig } from "@sentry/nextjs/config";
 
+const supabaseHost = (() => {
+  try {
+    const u = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    return u ? new URL(u).origin : "https://*.supabase.co";
+  } catch {
+    return "https://*.supabase.co";
+  }
+})();
+
+const posthogHost =
+  process.env.NEXT_PUBLIC_POSTHOG_HOST?.replace(/\/$/, "") ||
+  "https://us.i.posthog.com";
+
+/** CSP: Anthropic só no servidor (não liberar connect-src para api.anthropic.com). */
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "form-action 'self'",
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://js.sentry-cdn.com https://browser.sentry-cdn.com ${posthogHost}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  `connect-src 'self' ${supabaseHost} wss://*.supabase.co https://*.sentry.io https://*.ingest.sentry.io ${posthogHost} https://challenges.cloudflare.com`,
+  "frame-src 'self' https://challenges.cloudflare.com",
+  "worker-src 'self' blob:",
+  "media-src 'self' blob:",
+].join("; ");
+
 const nextConfig: NextConfig = {
   // Permite builds isolados em paralelo (PREVEIA_DIST_DIR=.next-xxx).
   ...(process.env.PREVEIA_DIST_DIR
@@ -13,6 +43,31 @@ const nextConfig: NextConfig = {
   },
   // sharp: rasterização opcional da timeline no DOCX SM Rural
   serverExternalPackages: ['sharp', '@resvg/resvg-js'],
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: contentSecurityPolicy,
+          },
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value:
+              "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)",
+          },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ];
+  },
 };
 
 const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim();

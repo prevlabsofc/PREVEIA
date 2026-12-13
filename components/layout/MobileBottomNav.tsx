@@ -55,7 +55,7 @@ type Props = {
 
 const PRIMARY = [
   { id: 'inicio', href: '/dashboard', label: 'Início', icon: LayoutGrid },
-  { id: 'ia', href: '/ia', label: 'IA Geral', icon: Sparkles },
+  { id: 'ia', href: '/ia', label: 'Marple IA', icon: Sparkles },
   { id: 'peticao', href: '/agentes', label: 'Petição', icon: FileText },
   { id: 'clientes', href: '/clientes', label: 'Clientes', icon: Users },
 ] as const

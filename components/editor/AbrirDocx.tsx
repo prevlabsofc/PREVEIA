@@ -5,7 +5,20 @@ import { FileUp, Loader2 } from 'lucide-react'
 import { docxParaHtml } from '@/lib/editor/docx-io'
 
 type Props = {
-  onHtml: (html: string, meta: { nomeArquivo: string; avisos: string[] }) => void
+  onHtml: (
+    html: string,
+    meta: { nomeArquivo: string; avisos: string[]; docxBase64?: string },
+  ) => void
+}
+
+function arrayBufferParaBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf)
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
 }
 
 export function AbrirDocx({ onHtml }: Props) {
@@ -20,10 +33,11 @@ export function AbrirDocx({ onHtml }: Props) {
     try {
       const buf = await file.arrayBuffer()
       const { html, mensagens } = await docxParaHtml(buf)
-      onHtml(html, { nomeArquivo: file.name, avisos: mensagens })
+      const docxBase64 = arrayBufferParaBase64(buf)
+      onHtml(html, { nomeArquivo: file.name, avisos: mensagens, docxBase64 })
       if (mensagens.length) {
         setAviso(
-          `Importado com avisos (${mensagens.length}). Formatações avançadas do Word podem não ter sido preservadas.`,
+          `Importado com avisos (${mensagens.length}). Formatações avançadas do Word podem não ter sido preservadas na prévia — o .docx original é guardado para o aceite.`,
         )
       }
     } catch (e) {

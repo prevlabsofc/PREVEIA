@@ -53,6 +53,11 @@ export const LAWYERS_COLUNAS_REAIS = [
   'tutorial_chat_concluido',
   'selfie_url',
   'endereco_mesmo_escritorio',
+  // Tarefa D — após aplicar 20270108_D_sobre_escritorio
+  'sobre_slogan',
+  'sobre_texto',
+  'sobre_areas',
+  'sobre_exibir',
 ] as const
 
 export type LawyerColunaReal = (typeof LAWYERS_COLUNAS_REAIS)[number]

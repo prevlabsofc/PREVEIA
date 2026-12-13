@@ -38,6 +38,13 @@ const schemaGerarPeticao = z.object({
   observacoes: z.string().optional().nullable(),
   form_data: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional().nullable(),
   anexos_paths: z.array(z.string()).optional().nullable(),
+  ignorar_avisos: z
+    .boolean()
+    .optional()
+    .nullable()
+    .describe(
+      'true = gerar mesmo assim após avisos jurídicos (não ignora bloqueios objetivos)',
+    ),
 })
 
 const schemaPonto = z.object({

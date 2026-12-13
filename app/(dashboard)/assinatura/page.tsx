@@ -21,6 +21,10 @@ import {
   type PlanoLimiteId,
 } from '@/lib/planos/limites'
 import {
+  REGRA_CANCELAMENTO_ASSINATURA,
+  rotuloDescontoAnual,
+} from '@/lib/pagamentos/constantes'
+import {
   formatarPrecoBrl,
   listarPacotesComerciais,
   precoNoCartao,
@@ -587,19 +591,24 @@ export default function AssinaturaPage() {
             style={{ color: anual ? textMain : textMuted }}
           >
             Anual
-            <span
-              className="ml-1.5 text-[10px] px-2 py-0.5 rounded-md font-bold"
-              style={{
-                background: isLight
-                  ? 'rgba(217,162,27,0.15)'
-                  : 'rgba(217,162,27,0.2)',
-                color: GOLD,
-              }}
-            >
-              2 meses grátis
-            </span>
+            {rotuloDescontoAnual() && (
+              <span
+                className="ml-1.5 text-[10px] px-2 py-0.5 rounded-md font-bold"
+                style={{
+                  background: isLight
+                    ? 'rgba(217,162,27,0.15)'
+                    : 'rgba(217,162,27,0.2)',
+                  color: GOLD,
+                }}
+              >
+                {rotuloDescontoAnual()}
+              </span>
+            )}
           </span>
         </div>
+        <p className="mt-2 text-xs" style={{ color: textMuted }}>
+          Cotas renovam todo mês, mesmo no anual. {REGRA_CANCELAMENTO_ASSINATURA}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-6 items-stretch">

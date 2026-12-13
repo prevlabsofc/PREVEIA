@@ -33,6 +33,9 @@ import {
 } from '@/lib/validar-form-peticao'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import type { EstiloPeticao } from '@/lib/peticao-export'
+import { CampoSexoParteAutoraSm } from '@/components/agentes/CampoSexoParteAutoraSm'
+import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
+import type { ResultadoRegras } from '@/lib/peticoes/regras-elegibilidade'
 
 export type FormularioAgenteGenericoProps = {
   agentKey: string
@@ -64,6 +67,11 @@ export type FormularioAgenteGenericoProps = {
   progressoLabel?: string
   /** Quando false, o rodapé fica no shell do modal (fora da área rolável). */
   showFooter?: boolean
+  geracaoBloqueada?: boolean
+  clienteSexoCadastro?: string | null
+  regrasResultado?: ResultadoRegras | null
+  onGerarMesmoAssim?: () => void
+  onFocarCampoRegra?: (campo: string) => void
 }
 
 export function FormularioAgenteGenerico({
@@ -94,9 +102,18 @@ export function FormularioAgenteGenerico({
   gerando = false,
   progressoLabel,
   showFooter = true,
+  geracaoBloqueada = false,
+  regrasResultado = null,
+  onGerarMesmoAssim,
+  onFocarCampoRegra,
+  clienteSexoCadastro,
 }: FormularioAgenteGenericoProps) {
   void _clientes
   const isSm = agentKey.includes('salario-maternidade')
+  const isPensao = agentKey.startsWith('pensao-morte')
+  const isIncapacidade =
+    agentKey === 'auxilio-incapacidade' || agentKey === 'apos-invalidez'
+  const isBpc = agentKey.startsWith('bpc-')
   const mostraProvas =
     agentKey.includes('rural') ||
     agentKey.includes('pescador') ||
@@ -117,6 +134,16 @@ export function FormularioAgenteGenerico({
 
   return (
     <div className="peticao-form form-agente-generico">
+      {regrasResultado ? (
+        <RegrasElegibilidadeResumo
+          resultado={regrasResultado}
+          isLight={isLight}
+          gerando={gerando}
+          onFocarCampo={onFocarCampoRegra}
+          onGerarMesmoAssim={onGerarMesmoAssim}
+        />
+      ) : null}
+
       <FormSection title="Cliente">
         <FormField
           label="Cliente"
@@ -169,7 +196,147 @@ export function FormularioAgenteGenerico({
           optionStyle={optStyle}
           className="mb-1 space-y-3"
         />
+
+        <div className="peticao-form-grid-2">
+          <FormField label="Data de nascimento">
+            <input
+              type="date"
+              min="1900-01-01"
+              max="2100-12-31"
+              className="input-glass w-full"
+              data-field="data_nascimento"
+              value={formData.data_nascimento || ''}
+              onChange={e =>
+                setFormData(p => ({ ...p, data_nascimento: e.target.value }))
+              }
+            />
+          </FormField>
+          <FormField label="DER / data do requerimento">
+            <input
+              type="date"
+              min="1900-01-01"
+              max="2100-12-31"
+              className="input-glass w-full"
+              data-field="data_requerimento"
+              value={formData.data_requerimento || formData.der || ''}
+              onChange={e =>
+                setFormData(p => ({
+                  ...p,
+                  data_requerimento: e.target.value,
+                  der: e.target.value,
+                }))
+              }
+            />
+          </FormField>
+        </div>
       </FormSection>
+
+      {isPensao ? (
+        <FormSection title="Pensão por morte">
+          <FormField
+            label="Data do óbito"
+            required
+            error={(formErrors as Record<string, string | undefined>).data_obito}
+          >
+            <input
+              type="date"
+              min="1900-01-01"
+              max="2100-12-31"
+              className="input-glass w-full"
+              data-field="data_obito"
+              value={formData.data_obito || ''}
+              onChange={e =>
+                setFormData(p => ({ ...p, data_obito: e.target.value }))
+              }
+            />
+          </FormField>
+          <FormField label="Vínculo do dependente">
+            <input
+              type="text"
+              placeholder="Ex.: cônjuge, filho(a), companheiro(a)"
+              className="input-glass w-full"
+              data-field="vinculo_dependente"
+              value={formData.vinculo_dependente || ''}
+              onChange={e =>
+                setFormData(p => ({
+                  ...p,
+                  vinculo_dependente: e.target.value,
+                }))
+              }
+            />
+          </FormField>
+        </FormSection>
+      ) : null}
+
+      {isIncapacidade ? (
+        <FormSection title="Incapacidade">
+          <FormField
+            label="Data de início da incapacidade (DII)"
+            required
+            error={(formErrors as Record<string, string | undefined>).dii}
+          >
+            <input
+              type="date"
+              min="1900-01-01"
+              max="2100-12-31"
+              className="input-glass w-full"
+              data-field="dii"
+              value={formData.dii || formData.data_inicio_incapacidade || ''}
+              onChange={e =>
+                setFormData(p => ({
+                  ...p,
+                  dii: e.target.value,
+                  data_inicio_incapacidade: e.target.value,
+                }))
+              }
+            />
+          </FormField>
+          <FormField label="Data de filiação (opcional)">
+            <input
+              type="date"
+              min="1900-01-01"
+              max="2100-12-31"
+              className="input-glass w-full"
+              data-field="data_filiacao"
+              value={formData.data_filiacao || ''}
+              onChange={e =>
+                setFormData(p => ({ ...p, data_filiacao: e.target.value }))
+              }
+            />
+          </FormField>
+        </FormSection>
+      ) : null}
+
+      {isBpc ? (
+        <FormSection title="Renda familiar (BPC/LOAS)">
+          <div className="peticao-form-grid-2">
+            <FormField label="Renda familiar total (R$)">
+              <input
+                type="text"
+                placeholder="Ex.: 1500,00"
+                className="input-glass w-full"
+                data-field="renda_familiar"
+                value={formData.renda_familiar || ''}
+                onChange={e =>
+                  setFormData(p => ({ ...p, renda_familiar: e.target.value }))
+                }
+              />
+            </FormField>
+            <FormField label="Pessoas no núcleo">
+              <input
+                type="number"
+                min={1}
+                className="input-glass w-full"
+                data-field="qtd_nucleo"
+                value={formData.qtd_nucleo || ''}
+                onChange={e =>
+                  setFormData(p => ({ ...p, qtd_nucleo: e.target.value }))
+                }
+              />
+            </FormField>
+          </div>
+        </FormSection>
+      ) : null}
 
       {temModelos ? (
         <FormSection title="Modelo da petição">
@@ -184,57 +351,20 @@ export function FormularioAgenteGenerico({
       {isSm && (
         <>
           <FormSection title="Parte autora">
-            <FormField
-              label="Sexo da parte autora"
-              required
-              error={formErrors.sexo_parte_autora}
-              help={
+            <CampoSexoParteAutoraSm
+              formData={formData}
+              setFormData={setFormData}
+              formErrors={formErrors}
+              setFormErrors={setFormErrors}
+              optStyle={optStyle}
+              selectedClientId={selectedClientId}
+              clienteSexoCadastro={clienteSexoCadastro}
+              selectStyle={
                 formErrors.sexo_parte_autora
-                  ? undefined
-                  : 'Define a concordância (agricultor/agricultora). Homem também pode requerer SM.'
+                  ? { borderColor: '#ef4444', borderWidth: 1 }
+                  : undefined
               }
-            >
-              <select
-                className="input-glass w-full"
-                value={formData.sexo_parte_autora || ''}
-                onChange={e => {
-                  const v = e.target.value
-                  setFormData(p => ({
-                    ...p,
-                    sexo_parte_autora: v,
-                    atividade: flexionarAtividadeTimeline(
-                      p.atividade || p.profession || p.ocupacao || '',
-                      v,
-                    ),
-                    profession: flexionarAtividadeTimeline(
-                      p.profession || p.atividade || '',
-                      v,
-                    ),
-                  }))
-                  setFormErrors(p => ({
-                    ...p,
-                    sexo_parte_autora: v
-                      ? undefined
-                      : 'Informe o sexo da parte autora',
-                  }))
-                }}
-                style={
-                  formErrors.sexo_parte_autora
-                    ? { borderColor: '#ef4444', borderWidth: 1 }
-                    : undefined
-                }
-              >
-                <option value="" style={optStyle}>
-                  Selecione
-                </option>
-                <option value="masculino" style={optStyle}>
-                  Masculino
-                </option>
-                <option value="feminino" style={optStyle}>
-                  Feminino
-                </option>
-              </select>
-            </FormField>
+            />
           </FormSection>
 
           <FormSection title="Informações do filho">
@@ -309,10 +439,13 @@ export function FormularioAgenteGenerico({
                       ...p,
                       data_nascimento_crianca: e.target.value,
                     }))
-                    const erros = validarFormularioSm({
-                      ...formData,
-                      data_nascimento_crianca: e.target.value,
-                    })
+                    const erros = validarFormularioSm(
+                      {
+                        ...formData,
+                        data_nascimento_crianca: e.target.value,
+                      },
+                      { agentType: agentKey },
+                    )
                     setFormErrors(p => ({
                       ...p,
                       data_nascimento_crianca: erros.data_nascimento_crianca,
@@ -443,10 +576,13 @@ export function FormularioAgenteGenerico({
                       ...p,
                       data_requerimento: e.target.value,
                     }))
-                    const erros = validarFormularioSm({
-                      ...formData,
-                      data_requerimento: e.target.value,
-                    })
+                    const erros = validarFormularioSm(
+                      {
+                        ...formData,
+                        data_requerimento: e.target.value,
+                      },
+                      { agentType: agentKey },
+                    )
                     setFormErrors(p => ({
                       ...p,
                       data_requerimento: erros.data_requerimento,
@@ -482,10 +618,13 @@ export function FormularioAgenteGenerico({
                       ...p,
                       data_indeferimento: e.target.value,
                     }))
-                    const erros = validarFormularioSm({
-                      ...formData,
-                      data_indeferimento: e.target.value,
-                    })
+                    const erros = validarFormularioSm(
+                      {
+                        ...formData,
+                        data_indeferimento: e.target.value,
+                      },
+                      { agentType: agentKey },
+                    )
                     setFormErrors(p => ({
                       ...p,
                       data_requerimento: erros.data_requerimento,
@@ -617,7 +756,9 @@ export function FormularioAgenteGenerico({
             type="button"
             className="peticao-btn-primary"
             onClick={onGerar}
-            disabled={gerando}
+            disabled={gerando || geracaoBloqueada}
+            aria-disabled={gerando || geracaoBloqueada}
+            data-testid="sm-gerar-peticao"
           >
             {gerando ? (
               progressoLabel || 'Gerando…'

@@ -7,6 +7,10 @@
  * numero, bairro, city, state, notes, observacoes_relevantes, sexo, status,
  * tipo_beneficio, status, created_at, ultimo_contato, lembrete_enviado_em
  *
+ * Pendentes MODELOS (soft-fail até migration 20261231_MODELOS_base):
+ * nacionalidade, rg_orgao_emissor, rg_uf, complemento, sabe_assinar,
+ * rogado_*, representante_*, curatela
+ *
  * Aliases de UI (não são colunas): nome, telefone, stage, etapa_funil, last_contact_at…
  * `etapa_funil` / `arquivado` / `stage` — não selecionar até confirmados em schema-producao.
  */

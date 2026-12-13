@@ -4,6 +4,8 @@
 
 export const BUCKET_CONTEUDO_MODELOS = 'conteudo-modelos' as const
 export const BUCKET_CONTEUDO_CURSO = 'conteudo-curso' as const
+/** Bucket privado dos 12 .docx base (originais/custodio/generico). */
+export const BUCKET_MODELOS_BASE = 'modelos-base' as const
 
 export const PLANOS_CONTEUDO = [
   'trial',
@@ -33,6 +35,8 @@ export type AcessoConteudo = {
   created_at: string
 }
 
+export type FamiliaModeloPronto = 'custodio' | 'generico' | 'proprio'
+
 export type ModeloPronto = VisibilidadeConteudo & {
   id: string
   titulo: string
@@ -43,6 +47,18 @@ export type ModeloPronto = VisibilidadeConteudo & {
   arquivo_path: string | null
   arquivo_nome: string | null
   arquivo_bytes: number | null
+  /** MODELOS-PRONTOS — origem/familia */
+  slug: string | null
+  familia: FamiliaModeloPronto | null
+  chave_modelo: string | null
+  arquivo_imprimir_path: string | null
+  arquivo_imprimir_nome: string | null
+  arquivo_imprimir_bytes: number | null
+  arquivo_template_path: string | null
+  arquivo_template_nome: string | null
+  arquivo_template_bytes: number | null
+  office_id: string | null
+  modo_preenchimento: 'campos' | 'so_imprimir'
   publicado: boolean
   ordem: number
   created_by: string | null
@@ -105,6 +121,7 @@ export const CATEGORIAS_MODELO_PRONTO = [
   'peticao',
   'procuracao',
   'requerimento',
+  'declaracao',
   'outro',
 ] as const
 
@@ -116,6 +133,7 @@ export function rotuloCategoriaModelo(cat: string): string {
     peticao: 'Petição',
     procuracao: 'Procuração',
     requerimento: 'Requerimento',
+    declaracao: 'Declaração',
     outro: 'Outro',
     geral: 'Geral',
   }

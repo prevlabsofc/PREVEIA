@@ -10,11 +10,41 @@ import type {
   FiltrosModelosProntos,
   ModeloPronto,
 } from '@/lib/conteudo/tipos'
-import { BUCKET_CONTEUDO_MODELOS } from '@/lib/conteudo/tipos'
+import { BUCKET_CONTEUDO_MODELOS, BUCKET_MODELOS_BASE } from '@/lib/conteudo/tipos'
 import { urlAssinadaTemporaria } from '@/lib/armazenamento/uso'
 import type { Database } from '@/lib/supabase/database.types'
 
 type Client = SupabaseClient<Database>
+
+function bucketDoPath(storagePath: string | null | undefined): string {
+  const p = String(storagePath || '')
+  if (
+    p.startsWith('originais/') ||
+    p.startsWith('custodio/') ||
+    p.startsWith('generico/') ||
+    p.startsWith('proprio/')
+  ) {
+    return BUCKET_MODELOS_BASE
+  }
+  return BUCKET_CONTEUDO_MODELOS
+}
+
+async function baixarBytesPath(
+  supabase: Client,
+  storagePath: string,
+): Promise<Buffer | null> {
+  const bucket = bucketDoPath(storagePath)
+  const { data, error } = await supabase.storage.from(bucket).download(storagePath)
+  if (error || !data) {
+    // Fallback: tentar o outro bucket (legado ↔ novo)
+    const outro =
+      bucket === BUCKET_MODELOS_BASE ? BUCKET_CONTEUDO_MODELOS : BUCKET_MODELOS_BASE
+    const second = await supabase.storage.from(outro).download(storagePath)
+    if (second.error || !second.data) return null
+    return Buffer.from(await second.data.arrayBuffer())
+  }
+  return Buffer.from(await data.arrayBuffer())
+}
 
 export async function listarModelosProntos(
   supabase: Client,
@@ -112,12 +142,16 @@ export async function salvarAcessosModelo(
 export async function urlAssinadaModelo(
   supabase: Client,
   modelo: ModeloPronto,
-  expiresIn = 3600,
+  expiresIn = 600,
 ): Promise<string | null> {
-  if (!modelo.arquivo_path) return null
+  const path =
+    modelo.arquivo_imprimir_path ||
+    modelo.arquivo_template_path ||
+    modelo.arquivo_path
+  if (!path) return null
   return urlAssinadaTemporaria(supabase, {
-    bucket: BUCKET_CONTEUDO_MODELOS,
-    path: modelo.arquivo_path,
+    bucket: bucketDoPath(path),
+    path,
     expiresIn,
   })
 }
@@ -126,13 +160,67 @@ export async function baixarBytesModelo(
   supabase: Client,
   modelo: ModeloPronto,
 ): Promise<Buffer | null> {
-  if (!modelo.arquivo_path) return null
-  const { data, error } = await supabase.storage
-    .from(BUCKET_CONTEUDO_MODELOS)
-    .download(modelo.arquivo_path)
-  if (error || !data) return null
-  const ab = await data.arrayBuffer()
-  return Buffer.from(ab)
+  const path =
+    modelo.arquivo_template_path ||
+    modelo.arquivo_path ||
+    modelo.arquivo_imprimir_path
+  if (!path) return null
+  return baixarBytesPath(supabase, path)
+}
+
+export async function baixarBytesImprimir(
+  supabase: Client,
+  modelo: ModeloPronto,
+): Promise<Buffer | null> {
+  const path =
+    modelo.arquivo_imprimir_path ||
+    modelo.arquivo_path ||
+    modelo.arquivo_template_path
+  if (!path) return null
+  return baixarBytesPath(supabase, path)
+}
+
+export async function baixarBytesTemplate(
+  supabase: Client,
+  modelo: ModeloPronto,
+): Promise<Buffer | null> {
+  const path =
+    modelo.arquivo_template_path ||
+    modelo.arquivo_path ||
+    modelo.arquivo_imprimir_path
+  if (!path) return null
+  return baixarBytesPath(supabase, path)
+}
+
+export async function obterModeloPorSlug(
+  supabase: Client,
+  slug: string,
+): Promise<ModeloPronto | null> {
+  const { data, error } = await supabase
+    .from('conteudo_modelos_prontos')
+    .select('*')
+    .eq('slug', slug)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) return null
+  return rowModeloPronto(data as Record<string, unknown>)
+}
+
+export async function obterModeloPorChaveFamilia(
+  supabase: Client,
+  chave: string,
+  familia: 'custodio' | 'generico',
+): Promise<ModeloPronto | null> {
+  const { data, error } = await supabase
+    .from('conteudo_modelos_prontos')
+    .select('*')
+    .eq('chave_modelo', chave)
+    .eq('familia', familia)
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) return null
+  return rowModeloPronto(data as Record<string, unknown>)
 }
 
 export function categoriasUnicas(modelos: ModeloPronto[]): string[] {

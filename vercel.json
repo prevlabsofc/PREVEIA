@@ -2,48 +2,8 @@
   "regions": ["gru1"],
   "crons": [
     {
-      "path": "/api/sync-jurisprudencias",
-      "schedule": "0 6 * * *"
-    },
-    {
-      "path": "/api/monitorar-processos",
-      "schedule": "0 3 * * *"
-    },
-    {
-      "path": "/api/lembretes-contato",
-      "schedule": "30 7 * * *"
-    },
-    {
-      "path": "/api/lembretes-prazo-tarefas",
-      "schedule": "0 8 * * *"
-    },
-    {
-      "path": "/api/cron/lembretes-ativacao",
-      "schedule": "0 13 * * *"
-    },
-    {
-      "path": "/api/cron/armazenamento-lixeira",
-      "schedule": "15 4 * * *"
-    },
-    {
-      "path": "/api/cron/varredura-modelos",
-      "schedule": "0 5 1 * *"
-    },
-    {
-      "path": "/api/cron/retencao-lgpd",
-      "schedule": "30 4 * * *"
-    },
-    {
-      "path": "/api/cron/cobranca-pix",
-      "schedule": "0 12 * * *"
-    },
-    {
-      "path": "/api/cron/intimacoes",
+      "path": "/api/cron/diario",
       "schedule": "0 9 * * *"
-    },
-    {
-      "path": "/api/cron/alerta-custo-ia",
-      "schedule": "0 14 * * *"
     }
   ]
 }

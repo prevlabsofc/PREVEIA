@@ -2,16 +2,16 @@ import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { SESSION_LAWYER_SELECT } from '@/lib/perfil/session-lawyer-select'
 import { isUndefinedColumnError } from '@/lib/supabase/query-errors'
 
-/** Select sem colunas novas até a migration ser aplicada no Dashboard. */
-const SESSION_LAWYER_SELECT_LEGACY = SESSION_LAWYER_SELECT.split(', ')
-  .filter((c) => c !== 'tutorial_chat_concluido')
-  .join(', ')
+/** Select mínimo se alguma coluna do canônico ainda não existir no schema cache. */
+const SESSION_LAWYER_SELECT_MIN =
+  'id, email, name, plan, role, status, office_id, office_role, office_name, onboarding_done, tutorial_concluido, logo_url, selfie_url, is_super_admin, created_at'
 
 /**
  * Busca o perfil em `lawyers` do usuário autenticado.
  * Usa maybeSingle (evita PGRST116 de .single() com 0 ou >1 rows).
  * Fallback por e-mail quando o id bate no auth mas a linha ainda não sincronizou.
  * Colunas explícitas — sem select('*').
+ * `tutorial_chat_concluido` NÃO entra aqui (query isolada).
  */
 export async function fetchOwnLawyerProfile(
   // Aceita cliente tipado com Database (schema genérico diverge entre versões do supabase-js).
@@ -27,7 +27,7 @@ export async function fetchOwnLawyerProfile(
     .maybeSingle()
 
   if (byId.error && isUndefinedColumnError(byId.error)) {
-    selectCols = SESSION_LAWYER_SELECT_LEGACY
+    selectCols = SESSION_LAWYER_SELECT_MIN
     byId = await supabase
       .from('lawyers')
       .select(selectCols)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import {
   atalhosDestaque,
@@ -9,6 +9,11 @@ import {
 } from '@/lib/chat-atalhos'
 import { ChatAtalhoIconeView } from '@/components/ia/ChatAtalhoIcone'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import {
+  createPointerGate,
+  SAFE_ACTIVATE_GUARD_MS,
+} from '@/lib/ui/safe-pointer-activate'
+import { filtrarAtalhosPorFuncoes, type FuncoesAtivasMap } from '@/lib/personalizacao'
 
 type Props = {
   isLight: boolean
@@ -16,6 +21,8 @@ type Props = {
   verMaisAberto: boolean
   onVerMais: (open: boolean) => void
   onEscolher: (atalho: ChatAtalho) => void
+  /** Quando o menu "/" está aberto — reduz opacidade dos cards. */
+  slashAberto?: boolean
 }
 
 function Chip({
@@ -23,22 +30,40 @@ function Chip({
   isLight,
   disabled,
   onEscolher,
+  gate,
 }: {
   atalho: ChatAtalho
   isLight: boolean
   disabled?: boolean
   onEscolher: (a: ChatAtalho) => void
+  gate: ReturnType<typeof createPointerGate>
 }) {
   return (
     <button
       type="button"
-      onClick={() => onEscolher(atalho)}
       disabled={disabled}
-      className="flex items-center gap-2 text-xs h-10 px-3 rounded-xl text-left transition-colors disabled:opacity-50 min-w-0"
+      className="flex items-center gap-2 text-xs h-10 px-3 rounded-[var(--radius-md,12px)] text-left transition-colors disabled:opacity-50 min-w-0"
       style={{
         background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
         border: isLight ? '1px solid rgba(0,0,0,0.08)' : '1px solid rgba(255,255,255,0.1)',
         color: isLight ? '#374151' : '#c8c4ba',
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        gate.onPointerDown(e)
+      }}
+      onPointerUp={(e) => {
+        if (e.button !== 0) return
+        if (!gate.shouldActivate(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        onEscolher(atalho)
+      }}
+      onPointerCancel={() => gate.cancel()}
+      onClick={(e) => {
+        // Só pointerup dispara a ação — evita click fantasma pós-overlay.
+        e.preventDefault()
+        e.stopPropagation()
       }}
     >
       <ChatAtalhoIconeView id={atalho.icone} size={14} className="flex-shrink-0" />
@@ -53,40 +78,102 @@ export function ChatAtalhosPainel({
   verMaisAberto,
   onVerMais,
   onEscolher,
+  slashAberto = false,
 }: Props) {
-  const destaque = atalhosDestaque()
-  const grupos = atalhosPorGrupo()
-
-  useEscapeKey(verMaisAberto, () => onVerMais(false))
+  const [funcoes, setFuncoes] = useState<FuncoesAtivasMap | null>(null)
+  const destaque = useMemo(
+    () => filtrarAtalhosPorFuncoes(atalhosDestaque(), funcoes),
+    [funcoes],
+  )
+  const grupos = useMemo(() => {
+    return atalhosPorGrupo()
+      .map((g) => ({
+        ...g,
+        itens: filtrarAtalhosPorFuncoes(g.itens, funcoes),
+      }))
+      .filter((g) => g.itens.length > 0)
+  }, [funcoes])
+  const gateRef = useRef(createPointerGate())
+  const gate = gateRef.current
 
   useEffect(() => {
-    if (!verMaisAberto) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/personalizacao')
+        if (!res.ok) return
+        const json = await res.json()
+        if (!cancelled) setFuncoes(json.efetivo || null)
+      } catch {
+        /* soft-fail */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEscapeKey(verMaisAberto, () => {
+    onVerMais(false)
+    gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
+  })
+
+  useEffect(() => {
+    gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
+  }, [gate])
+
+  useEffect(() => {
+    if (!verMaisAberto) {
+      gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
+      return
+    }
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = prev
+      gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
     }
-  }, [verMaisAberto])
+  }, [verMaisAberto, gate])
 
   return (
     <>
-      <div className="w-full max-w-xl mx-auto">
+      <div
+        className="w-full max-w-[760px] mx-auto transition-opacity duration-200"
+        style={{
+          opacity: slashAberto ? 0.28 : 1,
+          pointerEvents: slashAberto ? 'none' : undefined,
+        }}
+        aria-hidden={slashAberto || undefined}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {destaque.map((a) => (
             <Chip
               key={a.id}
               atalho={a}
               isLight={isLight}
-              disabled={disabled}
+              disabled={disabled || slashAberto}
               onEscolher={onEscolher}
+              gate={gate}
             />
           ))}
         </div>
         <div className="flex justify-center mt-3">
           <button
             type="button"
-            onClick={() => onVerMais(true)}
-            className="text-[12px] font-medium px-3 py-1.5 rounded-lg transition-colors"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              gate.onPointerDown(e)
+            }}
+            onPointerUp={(e) => {
+              if (e.button !== 0) return
+              if (!gate.shouldActivate(e)) return
+              onVerMais(true)
+            }}
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            className="text-[12px] font-medium px-3 py-1.5 rounded-[var(--radius-sm,8px)] transition-colors"
             style={{ color: '#D4AF37' }}
           >
             Ver mais
@@ -101,7 +188,16 @@ export function ChatAtalhosPainel({
             className="absolute inset-0"
             aria-label="Fechar atalhos"
             style={{ background: 'rgba(0,0,0,0.45)' }}
-            onClick={() => onVerMais(false)}
+            onPointerUp={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              onVerMais(false)
+              gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
+            }}
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
           />
           <div
             role="dialog"
@@ -113,6 +209,7 @@ export function ChatAtalhosPainel({
               border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
               boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="flex items-center justify-between px-4 py-3 flex-shrink-0"
@@ -129,8 +226,17 @@ export function ChatAtalhosPainel({
               <button
                 type="button"
                 aria-label="Fechar"
-                onClick={() => onVerMais(false)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center"
+                onPointerUp={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  onVerMais(false)
+                  gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
+                }}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                }}
+                className="w-8 h-8 rounded-[var(--radius-sm,8px)] flex items-center justify-center"
                 style={{ color: isLight ? '#666' : '#999' }}
               >
                 <X size={16} />
@@ -151,17 +257,30 @@ export function ChatAtalhosPainel({
                         key={a.id}
                         type="button"
                         disabled={disabled}
-                        onClick={() => {
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return
+                          gate.onPointerDown(e)
+                        }}
+                        onPointerUp={(e) => {
+                          if (e.button !== 0) return
+                          if (!gate.shouldActivate(e)) return
+                          e.preventDefault()
+                          e.stopPropagation()
                           onVerMais(false)
+                          gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
                           onEscolher(a)
                         }}
-                        className="w-full flex items-start gap-3 px-2.5 py-2.5 rounded-xl text-left transition-colors disabled:opacity-50"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                        }}
+                        className="w-full flex items-start gap-3 px-2.5 py-2.5 rounded-[var(--radius-md,12px)] text-left transition-colors disabled:opacity-50"
                         style={{
                           color: isLight ? '#18213A' : '#F5F0E6',
                         }}
                       >
                         <span
-                          className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
+                          className="w-8 h-8 rounded-[var(--radius-sm,8px)] flex items-center justify-center flex-shrink-0 mt-0.5"
                           style={{
                             background: isLight
                               ? 'rgba(212,175,55,0.1)'

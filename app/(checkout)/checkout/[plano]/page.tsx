@@ -48,6 +48,10 @@ import {
   precoPixCheio,
 } from '@/lib/pagamentos/precos'
 import {
+  REGRA_CANCELAMENTO_ASSINATURA,
+  rotuloDescontoAnual,
+} from '@/lib/pagamentos/constantes'
+import {
   FORM_ASTERISK_MUTED,
   FORM_ERROR_BORDER,
   FORM_ERROR_MSG,
@@ -935,7 +939,9 @@ function CheckoutInner() {
                     { id: 'mensal' as const, label: 'Mensal' },
                     {
                       id: 'anual' as const,
-                      label: 'Anual · 2 meses grátis',
+                      label: rotuloDescontoAnual()
+                        ? `Anual · ${rotuloDescontoAnual()}`
+                        : 'Anual',
                     },
                   ] as const
                 ).map((opt) => {
@@ -963,6 +969,10 @@ function CheckoutInner() {
                   )
                 })}
               </div>
+              <p className="mt-2 text-[11px] leading-snug" style={{ color: MUTED }}>
+                Cotas (petições, mensagens, anexos) renovam todo mês — mesmo no
+                plano anual.
+              </p>
             </section>
           )}
 
@@ -1390,6 +1400,19 @@ function CheckoutInner() {
                 }}
               >
                 {erro}
+              </p>
+            )}
+
+            {!soPacote && (
+              <p
+                className="mt-3 rounded-md px-3 py-2 text-[11px] leading-snug"
+                style={{
+                  background: 'rgba(24,33,58,0.04)',
+                  color: MUTED,
+                  border: `1px solid ${BORDER}`,
+                }}
+              >
+                {REGRA_CANCELAMENTO_ASSINATURA}
               </p>
             )}
 

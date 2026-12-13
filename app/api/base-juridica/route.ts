@@ -73,8 +73,16 @@ export async function GET(req: NextRequest) {
     if (status) query = query.eq('status', status)
     if (tipo) query = query.eq('tipo', tipo)
     if (q) {
-      const like = `%${q.replace(/%/g, '')}%`
-      query = query.or(`identificador.ilike.${like},ementa.ilike.${like}`)
+      const { montarOr, escapePostgrestOrIlike } = await import(
+        '@/lib/seguranca/postgrest-escape'
+      )
+      const like = `%${q.replace(/%/g, '').replace(/,/g, ' ')}%`
+      query = query.or(
+        montarOr(
+          escapePostgrestOrIlike('identificador', like),
+          escapePostgrestOrIlike('ementa', like),
+        ),
+      )
     }
 
     const { data, error } = await query

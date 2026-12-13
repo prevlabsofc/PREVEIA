@@ -57,6 +57,8 @@ export function DocumentoEditor({
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
   const [refreshVersoes, setRefreshVersoes] = useState(0)
   const [aba, setAba] = useState<'chat' | 'versoes'>('chat')
+  /** .docx original (base64) para aplicar as mesmas ops no aceite. */
+  const [docxBase64, setDocxBase64] = useState<string | null>(null)
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -143,6 +145,7 @@ export function DocumentoEditor({
           <AbrirDocx
             onHtml={(h, meta) => {
               setHtmlNoEditor(h)
+              if (meta.docxBase64) setDocxBase64(meta.docxBase64)
               const nome = meta.nomeArquivo.replace(/\.docx$/i, '')
               if (nome && titulo === tituloInicial) {
                 setTitulo(nome)
@@ -225,14 +228,16 @@ export function DocumentoEditor({
 
         {aba === 'chat' ? (
           <ChatEdicaoPanel
+            documentId={documentId}
             htmlAtual={html}
+            docxBase64={docxBase64}
             onAplicar={(h) => {
               setHtmlNoEditor(h)
             }}
             onDesfazerProposta={(antes) => setHtmlNoEditor(antes)}
-            onAceitar={() => {
-              // Persiste snapshot origem=chat (quando houver documentId).
-              // Cota: ainda não debitada — TODO-INTEGRACAO lib/planos/cota.ts
+            onAceitar={(_html, meta) => {
+              if (meta?.docxBase64) setDocxBase64(meta.docxBase64)
+              // Cota já debitada no stream (1 mensagem). Persiste versão origem=chat.
               void salvarVersao('chat')
             }}
           />

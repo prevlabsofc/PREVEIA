@@ -19,6 +19,10 @@ import {
 } from '@/lib/tarefas-eventos'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
+import {
+  escapePostgrestOrEq,
+  montarOr,
+} from '@/lib/seguranca/postgrest-escape'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -173,7 +177,12 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/tarefas/[id]'>
 
   let fetchQ = sessao.supabase.from('tasks').select('*').eq('id', id)
   if (perms.officeId) {
-    fetchQ = fetchQ.or(`office_id.eq.${perms.officeId},office_id.is.null`)
+    fetchQ = fetchQ.or(
+      montarOr(
+        escapePostgrestOrEq('office_id', perms.officeId),
+        'office_id.is.null',
+      ),
+    )
   } else {
     fetchQ = fetchQ.is('office_id', null)
   }
@@ -534,7 +543,12 @@ export async function DELETE(req: Request, ctx: RouteContext<'/api/tarefas/[id]'
 
   let fetchQ = sessao.supabase.from('tasks').select('id, criado_por, office_id').eq('id', id)
   if (perms.officeId) {
-    fetchQ = fetchQ.or(`office_id.eq.${perms.officeId},office_id.is.null`)
+    fetchQ = fetchQ.or(
+      montarOr(
+        escapePostgrestOrEq('office_id', perms.officeId),
+        'office_id.is.null',
+      ),
+    )
   } else {
     fetchQ = fetchQ.is('office_id', null)
   }

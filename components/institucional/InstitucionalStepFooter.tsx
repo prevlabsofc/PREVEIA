@@ -21,13 +21,13 @@ function primaryLabel(
   isDonoFlow: boolean,
   isLastStep?: boolean,
 ): string {
-  if (isLastStep && (tab === 'advogado' || tab === 'escritorio')) {
-    return 'Salvar e concluir ✓'
+  if (isLastStep && (tab === 'advogado' || tab === 'escritorio' || tab === 'cargos')) {
+    return tab === 'cargos' ? 'Concluir configuração ✓' : 'Salvar e concluir ✓'
   }
   switch (tab) {
-    case 'escritorio':
-      return 'Salvar e continuar → Advogado'
     case 'advogado':
+      return 'Salvar e continuar'
+    case 'escritorio':
       return 'Salvar e continuar → Equipe'
     case 'equipe':
       return isDonoFlow
@@ -49,7 +49,7 @@ export function InstitucionalStepFooter({
   isLastStep,
 }: Props) {
   const showBack = !!onBack
-  const showSkip = tab === 'equipe' && isDonoFlow && !!onSkip
+  const showSkip = !!onSkip && (tab === 'equipe' || tab === 'advogado' || tab === 'escritorio')
   const primary = primaryLabel(tab, isDonoFlow, isLastStep)
 
   useEffect(() => {

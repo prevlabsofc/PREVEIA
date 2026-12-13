@@ -14,6 +14,7 @@ import {
 } from '@/lib/validar-form-peticao'
 import { isAgenteSalarioMaternidade, isAgenteSmRural } from '@/lib/agentes/catalogo'
 import { secaoDoCampo, type PeticaoChatStepId } from '@/lib/agentes/peticao-chat-fluxo'
+import { avaliarRegrasElegibilidade } from '@/lib/peticoes/regras-elegibilidade'
 
 export type AlertaRevisao = {
   id: string
@@ -175,6 +176,35 @@ export function revisarDadosPeticao(
         sugestao: 'Preencha o período de atividade rural (ex.: “Desde os 12 anos de idade”).',
         severidade: 'aviso',
         step: secaoDoCampo('periodo_segurado', agentKey || undefined),
+      })
+    }
+  }
+
+  // Motor unificado de elegibilidade (bloqueios + avisos jurídicos)
+  if (agentKey) {
+    const regras = avaliarRegrasElegibilidade(agentKey, form)
+    for (const b of regras.bloqueios) {
+      if (alertas.some((a) => a.id === b.id || a.campo === b.campo)) continue
+      alertas.push({
+        id: b.id,
+        campo: b.campo,
+        label: LABELS[b.campo] || b.campo || b.id,
+        mensagem: b.mensagem,
+        sugestao: b.fonte,
+        severidade: 'erro',
+        step: secaoDoCampo(b.campo, agentKey),
+      })
+    }
+    for (const av of regras.avisos) {
+      if (alertas.some((a) => a.id === av.id)) continue
+      alertas.push({
+        id: av.id,
+        campo: av.campo,
+        label: LABELS[av.campo] || av.campo || av.id,
+        mensagem: av.mensagem,
+        sugestao: 'Confira antes de gerar. Se estiver ciente, use “Gerar mesmo assim”.',
+        severidade: 'aviso',
+        step: secaoDoCampo(av.campo, agentKey),
       })
     }
   }

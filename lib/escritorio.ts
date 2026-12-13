@@ -34,6 +34,11 @@ export type Office = {
   onboarding_escritorio_concluido?: boolean | null
   herda_modelos_matriz?: boolean | null
   herda_checklists_matriz?: boolean | null
+  /** Tarefa D — card Sobre (migration 20270108_D) */
+  sobre_slogan?: string | null
+  sobre_texto?: string | null
+  sobre_areas?: string[] | null
+  sobre_exibir?: boolean | null
 }
 
 export function normalizarTipoAtuacao(

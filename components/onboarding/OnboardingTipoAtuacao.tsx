@@ -5,6 +5,7 @@ import { Building2, Check, Loader2, Lock, User } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { CnpjPrimeiroSection } from '@/components/escritorio/CnpjPrimeiroSection'
 import { mascaraCEP } from '@/lib/formatar-endereco'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { cnpjSomenteDigitos, type TipoAtuacao } from '@/lib/escritorio'
 import { UFS_BRASIL } from '@/lib/estados-brasil'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
@@ -48,8 +49,22 @@ export function OnboardingTipoAtuacao({
   lockedEquipe = false,
   nomeEscritorioEquipe = null,
 }: Props) {
-  const [cepBuscando, setCepBuscando] = useState(false)
   const [cnpjSubmitted, setCnpjSubmitted] = useState(false)
+  const { loading: cepBuscando, erro: cepErro } = useCepAutofill({
+    cep: form.cep,
+    logradouroAtual: form.logradouro,
+    bairroAtual: form.bairro,
+    onApply: (end) => {
+      setForm((f) => ({
+        ...f,
+        cep: end.cep,
+        logradouro: end.logradouro,
+        bairro: end.bairro,
+        cidade: end.cidade,
+        uf: end.uf,
+      }))
+    },
+  })
   const cnpjValidarRef = useRef<(() => boolean) | null>(null)
   const { fieldRefs, trySubmit, hasError, asteriskColor, setSubmitted } = useSubmitValidation()
 
@@ -77,30 +92,6 @@ export function OnboardingTipoAtuacao({
       form.telefone ||
       form.email_intimacao,
   )
-
-  async function onCepChange(raw: string) {
-    const masked = mascaraCEP(raw)
-    setField('cep', masked)
-    const n = masked.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepBuscando(true)
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
-      const data = await res.json()
-      if (data?.erro) return
-      setForm((f) => ({
-        ...f,
-        cep: mascaraCEP(n),
-        logradouro: data.logradouro || f.logradouro,
-        bairro: data.bairro || f.bairro,
-        cidade: data.localidade || f.cidade,
-        uf: (data.uf || f.uf).toUpperCase(),
-        complemento: data.complemento || f.complemento,
-      }))
-    } finally {
-      setCepBuscando(false)
-    }
-  }
 
   function CardOpcao({
     tipo,
@@ -348,13 +339,17 @@ export function OnboardingTipoAtuacao({
                 <div>
                   <label className={labelCls} style={{ color: muted }}>
                     CEP {cepBuscando ? <Loader2 size={12} className="inline animate-spin ml-1" /> : null}
+                    {!cepBuscando && cepErro ? (
+                      <span className="font-normal ml-1">· {cepErro}</span>
+                    ) : null}
                   </label>
                   <input
                     className={inputCls}
                     style={inputStyle}
                     value={form.cep}
                     placeholder="00000-000"
-                    onChange={(e) => void onCepChange(e.target.value)}
+                    onChange={(e) => setField('cep', mascaraCEP(e.target.value))}
+                    aria-busy={cepBuscando}
                   />
                 </div>
                 <div className="md:col-span-2">

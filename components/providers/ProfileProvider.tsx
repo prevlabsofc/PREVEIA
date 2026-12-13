@@ -24,6 +24,7 @@ import {
   SESSION_LAWYER_STALE_MS,
   type SessionLawyer,
 } from '@/lib/perfil/session-lawyer-select'
+import { fetchTutorialChatConcluido } from '@/lib/perfil/fetch-tutorial-chat'
 import { PROFILE_UPDATED_EVENT } from '@/lib/perfil/profile-events'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import {
@@ -107,7 +108,12 @@ async function fetchProfileBundle(authUser: User): Promise<ProfileBundle> {
   }
   const oabs = oabsErr ? [] : ((oabsData || []) as LawyerOab[])
 
+  // Coluna opcional: nunca derruba o perfil.
   if (base) {
+    const chatDone = await fetchTutorialChatConcluido(supabase, userId)
+    if (chatDone !== null) {
+      base.tutorial_chat_concluido = chatDone
+    }
     sessionCacheSet(SESSION_CACHE_KEYS.perfil(userId), base)
   }
 

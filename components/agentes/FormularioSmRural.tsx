@@ -50,6 +50,7 @@ import {
   ClienteCombobox,
   type ClienteComboboxHandle,
 } from '@/components/clientes/ClienteCombobox'
+import { CampoSexoParteAutoraSm } from '@/components/agentes/CampoSexoParteAutoraSm'
 
 function chaveProfissao(v: string): string {
   const s = v.toLowerCase()
@@ -88,7 +89,7 @@ export type FormularioSmRuralProps = {
   corPeticao: string
   setCorPeticao: Dispatch<SetStateAction<string>>
   cepLoading: boolean
-  buscarCepAutor: (cep: string) => void
+  cepErro?: string | null
   atualizarEnderecoAutor: (patch: Record<string, string>) => void
   subsecaoManual: boolean
   setSubsecaoManual: Dispatch<SetStateAction<boolean>>
@@ -106,6 +107,8 @@ export type FormularioSmRuralProps = {
   gerando?: boolean
   progressoLabel?: string
   showFooter?: boolean
+  geracaoBloqueada?: boolean
+  clienteSexoCadastro?: string | null
 }
 
 export function FormularioSmRural({
@@ -129,7 +132,7 @@ export function FormularioSmRural({
   corPeticao,
   setCorPeticao,
   cepLoading,
-  buscarCepAutor,
+  cepErro = null,
   atualizarEnderecoAutor,
   subsecaoManual,
   setSubsecaoManual,
@@ -145,6 +148,8 @@ export function FormularioSmRural({
   gerando = false,
   progressoLabel,
   showFooter = true,
+  geracaoBloqueada = false,
+  clienteSexoCadastro,
 }: FormularioSmRuralProps) {
   void _clientes
   const avisoSexo = avisoNomeSexoIncompativel(
@@ -267,7 +272,7 @@ export function FormularioSmRural({
               onBlur={e => {
                 const erros = validarFormularioSm(
                   { ...formData, cpf: e.target.value },
-                  { rural: true },
+                  { rural: true, agentType },
                 )
                 setFormErrors(p => ({ ...p, cpf: erros.cpf }))
               }}
@@ -287,7 +292,7 @@ export function FormularioSmRural({
               onBlur={e => {
                 const erros = validarFormularioSm(
                   { ...formData, data_nascimento: e.target.value },
-                  { rural: true },
+                  { rural: true, agentType },
                 )
                 setFormErrors(p => ({ ...p, data_nascimento: erros.data_nascimento }))
               }}
@@ -327,64 +332,46 @@ export function FormularioSmRural({
               ))}
             </select>
           </FormField>
-          <FormField
-            label="Sexo da parte autora"
-            required
-            error={formErrors.sexo_parte_autora}
-            help={
-              formErrors.sexo_parte_autora
-                ? undefined
-                : 'Define a concordância (agricultor/agricultora). Homem também pode requerer SM.'
-            }
-          >
-            <select
-              className="input-glass w-full"
-              value={formData.sexo_parte_autora || ''}
-              onChange={e => {
-                const v = e.target.value
-                const chave = chaveProfissao(
-                  formData.profession || formData.profissao || formData.atividade || '',
-                )
-                const label = chave ? labelProfissao(chave, v) : ''
-                setFormData(p => ({
-                  ...p,
-                  sexo_parte_autora: v,
-                  ...(label
-                    ? {
-                        atividade: label,
-                        profession: label,
-                        profissao: label,
-                      }
-                    : {
-                        atividade: flexionarAtividadeTimeline(
-                          p.atividade || p.profession || p.ocupacao || '',
-                          v,
-                        ),
-                        profession: flexionarAtividadeTimeline(
-                          p.profession || p.atividade || '',
-                          v,
-                        ),
-                        profissao: flexionarAtividadeTimeline(
-                          p.profissao || p.profession || p.atividade || '',
-                          v,
-                        ),
-                      }),
-                }))
-                setFormErrors(p => ({
-                  ...p,
-                  sexo_parte_autora: v ? undefined : 'Informe o sexo da parte autora',
-                }))
-              }}
-              style={errBorder(formErrors.sexo_parte_autora)}
-            >
-              <option value="" style={optStyle}>Selecione</option>
-              <option value="masculino" style={optStyle}>Masculino</option>
-              <option value="feminino" style={optStyle}>Feminino</option>
-            </select>
-            {avisoSexo ? (
-              <p className="peticao-form-help" style={{ color: '#D9A21B' }}>{avisoSexo}</p>
-            ) : null}
-          </FormField>
+          <CampoSexoParteAutoraSm
+            formData={formData}
+            setFormData={setFormData}
+            formErrors={formErrors}
+            setFormErrors={setFormErrors}
+            optStyle={optStyle}
+            selectedClientId={selectedClientId}
+            clienteSexoCadastro={clienteSexoCadastro}
+            selectStyle={errBorder(formErrors.sexo_parte_autora)}
+            onFlexionarProfissao={v => {
+              const chave = chaveProfissao(
+                formData.profession || formData.profissao || formData.atividade || '',
+              )
+              const label = chave ? labelProfissao(chave, v) : ''
+              if (label) {
+                return {
+                  atividade: label,
+                  profession: label,
+                  profissao: label,
+                }
+              }
+              return {
+                atividade: flexionarAtividadeTimeline(
+                  formData.atividade || formData.profession || formData.ocupacao || '',
+                  v,
+                ),
+                profession: flexionarAtividadeTimeline(
+                  formData.profession || formData.atividade || '',
+                  v,
+                ),
+                profissao: flexionarAtividadeTimeline(
+                  formData.profissao || formData.profession || formData.atividade || '',
+                  v,
+                ),
+              }
+            }}
+          />
+          {avisoSexo ? (
+            <p className="peticao-form-help" style={{ color: '#D9A21B' }}>{avisoSexo}</p>
+          ) : null}
         </div>
 
         <FormField label="Profissão / tipo de atividade" required error={formErrors.profissao}>
@@ -428,7 +415,7 @@ export function FormularioSmRural({
         <div className="peticao-form-grid-2">
           <FormField
             label="CEP"
-            help={cepLoading ? 'Buscando CEP…' : undefined}
+            help={cepLoading ? 'Buscando CEP…' : cepErro || undefined}
           >
             <input
               type="text"
@@ -438,8 +425,8 @@ export function FormularioSmRural({
               onChange={e => {
                 const v = mascaraCEP(e.target.value)
                 setCampo({ autor_cep: v })
-                if (v.replace(/\D/g, '').length === 8) void buscarCepAutor(v)
               }}
+              aria-busy={cepLoading}
             />
           </FormField>
           <FormField label="Número">
@@ -737,7 +724,7 @@ export function FormularioSmRural({
               onBlur={e => {
                 const erros = validarFormularioSm(
                   { ...formData, data_nascimento_crianca: e.target.value },
-                  { rural: true },
+                  { rural: true, agentType },
                 )
                 setFormErrors(p => ({
                   ...p,
@@ -761,7 +748,7 @@ export function FormularioSmRural({
               onBlur={e => {
                 const erros = validarFormularioSm(
                   { ...formData, cpf_crianca: e.target.value },
-                  { rural: true },
+                  { rural: true, agentType },
                 )
                 setFormErrors(p => ({ ...p, cpf_crianca: erros.cpf_crianca }))
               }}
@@ -829,7 +816,7 @@ export function FormularioSmRural({
               onBlur={e => {
                 const erros = validarFormularioSm(
                   { ...formData, data_requerimento: e.target.value },
-                  { rural: true },
+                  { rural: true, agentType },
                 )
                 setFormErrors(p => ({
                   ...p,
@@ -851,7 +838,7 @@ export function FormularioSmRural({
               onBlur={e => {
                 const erros = validarFormularioSm(
                   { ...formData, data_indeferimento: e.target.value },
-                  { rural: true },
+                  { rural: true, agentType },
                 )
                 setFormErrors(p => ({
                   ...p,
@@ -955,7 +942,9 @@ export function FormularioSmRural({
             type="button"
             className="peticao-btn-primary"
             onClick={onGerar}
-            disabled={gerando}
+            disabled={gerando || geracaoBloqueada}
+            aria-disabled={gerando || geracaoBloqueada}
+            data-testid="sm-gerar-peticao"
           >
             {gerando ? (
               progressoLabel || 'Gerando…'

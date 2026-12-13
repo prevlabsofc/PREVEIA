@@ -19,7 +19,7 @@ import {
   type Office,
 } from '@/lib/escritorio'
 import { mascaraCEP } from '@/lib/formatar-endereco'
-import { buscarEnderecoViaCep } from '@/lib/viacep'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import { type CanContext, type OfficeRoleRow } from '@/lib/permissions/can'
 import {
@@ -94,6 +94,22 @@ export default function EscritorioUnidadePage() {
     team_name: '',
     herda_modelos_matriz: true,
     herda_checklists_matriz: true,
+  })
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: form.cep,
+    logradouroAtual: form.logradouro,
+    bairroAtual: form.bairro,
+    enabled: podeEditar,
+    onApply: (end) => {
+      setForm((f) => ({
+        ...f,
+        cep: end.cep,
+        logradouro: end.logradouro,
+        bairro: end.bairro,
+        cidade: end.cidade,
+        uf: end.uf,
+      }))
+    },
   })
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -698,23 +714,13 @@ export default function EscritorioUnidadePage() {
                     if (key === 'uf') v = v.toUpperCase().slice(0, 2)
                     setForm((f) => ({ ...f, [key]: v }))
                   }}
-                  onBlur={
-                    key === 'cep'
-                      ? async () => {
-                          const end = await buscarEnderecoViaCep(form.cep)
-                          if (!end) return
-                          setForm((f) => ({
-                            ...f,
-                            cep: end.cep,
-                            logradouro: end.logradouro || f.logradouro,
-                            bairro: end.bairro || f.bairro,
-                            cidade: end.cidade || f.cidade,
-                            uf: end.uf || f.uf,
-                          }))
-                        }
-                      : undefined
-                  }
+                  aria-busy={key === 'cep' ? cepLoading : undefined}
                 />
+                {key === 'cep' && (cepLoading || cepErro) ? (
+                  <span className="text-[10px] mt-0.5 block" style={{ color: muted }}>
+                    {cepLoading ? 'Buscando CEP…' : cepErro}
+                  </span>
+                ) : null}
               </label>
             ))}
           </div>

@@ -25,6 +25,8 @@ export type MetadataCheckout = {
   ciclo?: CicloAssinatura | null
   pacotes?: ItemPacoteCheckout[]
   cupom?: string | null
+  /** Hash antifraude indicação (Z4). */
+  cartaoHash?: string | null
 }
 
 export async function registrarPagamentoEAtivar(opts: {
@@ -208,6 +210,21 @@ export async function registrarPagamentoEAtivar(opts: {
       })
     } catch {
       /* analytics opcional */
+    }
+
+    // Z4: indicação — marca 1º pagamento (recompensa só após arrependimento)
+    try {
+      const { marcarIndicacaoAposPagamento } = await import(
+        '@/lib/pagamentos/indicacao'
+      )
+      await marcarIndicacaoAposPagamento({
+        indicadoId: opts.meta.lawyerId,
+        paymentId: opts.paymentId,
+        cartaoHash:
+          typeof opts.meta.cartaoHash === 'string' ? opts.meta.cartaoHash : null,
+      })
+    } catch {
+      /* indicação opcional até migration */
     }
   }
 

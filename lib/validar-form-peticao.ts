@@ -2,6 +2,11 @@
  * Validação de campos do formulário de petição (Salário-Maternidade etc.).
  */
 
+import {
+  tipoCasoSmFromForm,
+  validarSexoBeneficiariaSmParto,
+} from '@/lib/agentes/salario-maternidade-sexo'
+
 const VOGALS_RE = /[aeiouáéíóúâêôãõàüAEIOUÁÉÍÓÚÂÊÔÃÕÀÜ]/u
 
 /** Nome da criança: obrigatório, min 3, só letras/espaços/acentos; rejeita lixo. */
@@ -305,7 +310,7 @@ export function validarEnderecoAutorSmRural(
 
 export function validarFormularioSm(
   form: Record<string, string>,
-  opts?: { rural?: boolean },
+  opts?: { rural?: boolean; agentType?: string },
 ): ErrosFormSm {
   const erros: ErrosFormSm = {}
   const eNome = validarNomeCrianca(form.nome_crianca || '')
@@ -314,10 +319,20 @@ export function validarFormularioSm(
   const eNb = validarNb(form.nb || '')
   if (eNb) erros.nb = eNb
 
-  const eSexo = validarSexoParteAutora(
-    form.sexo_parte_autora || form.sexo_autor || form.sexo || '',
-  )
-  if (eSexo) erros.sexo_parte_autora = eSexo
+  const sexoRaw =
+    form.sexo_parte_autora || form.sexo_autor || form.sexo || ''
+  const agentSm = opts?.agentType || 'salario-maternidade-rural'
+  const eSmSexo = validarSexoBeneficiariaSmParto({
+    agentType: agentSm,
+    sexoRaw,
+    tipoCaso: tipoCasoSmFromForm(form),
+  })
+  if (eSmSexo) {
+    erros.sexo_parte_autora = eSmSexo
+  } else {
+    const eSexo = validarSexoParteAutora(sexoRaw)
+    if (eSexo) erros.sexo_parte_autora = eSexo
+  }
 
   const eNasc = validarDataPeticao(form.data_nascimento_crianca || '', true)
   if (eNasc) erros.data_nascimento_crianca = eNasc

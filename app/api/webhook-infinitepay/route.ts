@@ -11,6 +11,11 @@ import {
 } from '@/lib/pagamentos'
 import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import type { CheckoutPagamentoRow } from '@/lib/pagamentos/assinatura-tipos'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import {
+  rateLimitWebhook,
+  registrarWebhookEvento,
+} from '@/lib/seguranca/webhook-idempotencia'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,6 +34,10 @@ type WebhookBody = {
 }
 
 export async function POST(req: Request) {
+  const ip = ipDaRequisicao(req)
+  const rl = await rateLimitWebhook('infinitepay', ip)
+  if (!rl.ok && rl.response) return rl.response
+
   const body = (await req.json().catch(() => null)) as WebhookBody | null
   if (!body || typeof body !== 'object') {
     return Response.json({ error: 'body_invalido' }, { status: 400 })
@@ -41,6 +50,15 @@ export async function POST(req: Request) {
   if (!orderNsu || !transactionNsu || !slug) {
     // Responder 200 para eventos incompletos (created etc.) e evitar retry storm
     return Response.json({ received: true, ignored: true, motivo: 'campos_ausentes' })
+  }
+
+  const idem = await registrarWebhookEvento({
+    origem: 'infinitepay',
+    eventoId: `${orderNsu}:${transactionNsu}`,
+    resumo: { orderNsu, transactionNsu, slug },
+  })
+  if (!idem.novo) {
+    return Response.json({ received: true, duplicate: true })
   }
 
   const check = await infinitePayPaymentCheck({

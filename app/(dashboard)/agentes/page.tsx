@@ -30,6 +30,7 @@ import { AgenteCatalogCard } from '@/components/agentes/AgenteCatalogCard'
 import { AgentesEstado } from '@/components/agentes/AgentesEstado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
+import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
 import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
 import { ConfigurarTimelineSm } from '@/components/peticao/ConfigurarTimelineSm'
@@ -48,6 +49,7 @@ import {
   validarClienteParaPeticao,
 } from '@/lib/cliente-peticao'
 import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, formatarMunicipioUfAutor } from '@/lib/formatar-endereco'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import {
   buscarSubsecao,
@@ -64,6 +66,17 @@ import {
   avisoPrescricaoQuinquenal,
   type ErrosFormSm,
 } from '@/lib/validar-form-peticao'
+import {
+  geracaoSmBloqueadaPorSexo,
+  tipoCasoSmFromForm,
+} from '@/lib/agentes/salario-maternidade-sexo'
+import {
+  avaliarRegrasElegibilidade,
+  errosPorCampoDeBloqueios,
+  podeGerarComRegras,
+  type ClienteRegrasPeticao,
+  type ResultadoRegras,
+} from '@/lib/peticoes/regras-elegibilidade'
 import {
   TIPOS_DOCUMENTO_AGENTE,
   isTipoDocumentoAgente,
@@ -110,6 +123,10 @@ function AgentesPageContent() {
   const [observacoesCliente, setObservacoesCliente] = useState('')
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [formErrors, setFormErrors] = useState<ErrosFormSm>({})
+  const [regrasResultado, setRegrasResultado] = useState<ResultadoRegras | null>(
+    null,
+  )
+  const [ignorarAvisosRegras, setIgnorarAvisosRegras] = useState(false)
   const [provas, setProvas] = useState<string[]>([])
   const [imagensProva, setImagensProva] = useState<File[]>([])
   const [imagensPreview, setImagensPreview] = useState<string[]>([])
@@ -140,8 +157,22 @@ function AgentesPageContent() {
   const [advPeticao, setAdvPeticao] = useState<DadosAdvogadoPeticao>({})
   const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
   const [showTimelineConfig, setShowTimelineConfig] = useState(false)
-  const [cepLoading, setCepLoading] = useState(false)
   const [subsecaoManual, setSubsecaoManual] = useState(false)
+  const atualizarEnderecoAutorRef = useRef<(patch: Record<string, string>) => void>(() => {})
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: formData.autor_cep || '',
+    logradouroAtual: formData.autor_logradouro,
+    bairroAtual: formData.autor_bairro,
+    onApply: (end) => {
+      atualizarEnderecoAutorRef.current({
+        autor_logradouro: end.logradouro,
+        autor_bairro: end.bairro,
+        autor_municipio: end.cidade,
+        autor_uf: end.uf,
+        autor_cep: end.cep,
+      })
+    },
+  })
   const [carregandoLista, setCarregandoLista] = useState(true)
   const [clienteLinkErro, setClienteLinkErro] = useState<string | null>(null)
   const [clienteLinkAviso, setClienteLinkAviso] = useState<string | null>(null)
@@ -422,7 +453,8 @@ function AgentesPageContent() {
     setSelectedAgent({ ...agent, grupo })
     setResult('')
     setContexto('')
-    setFormData({})
+    const isSm = String(agent?.key || '').includes('salario-maternidade')
+    setFormData(isSm ? { sexo_parte_autora: 'feminino' } : {})
     setFormErrors({})
     setProvas([])
     setDocFileName(slugArquivoPeticaoSm('cliente'))
@@ -474,10 +506,13 @@ function AgentesPageContent() {
     if (caso.contexto) {
       setContexto((prev) => prev || caso.contexto)
     }
+    const isSmAgente = selectedAgent?.key?.includes('salario-maternidade')
     setFormData(prev => {
       const nascCli = String(cli.data_nascimento || cli.birth_date || '')
         .trim()
         .slice(0, 10)
+      const sexoParaForm =
+        sexoCli || (isSmAgente ? 'feminino' : prev.sexo_parte_autora) || ''
       const next = {
         ...prev,
         nome: cli.name || prev.nome,
@@ -517,12 +552,18 @@ function AgentesPageContent() {
           }) ||
           formatarEnderecoQualificacao(cli) ||
           prev.endereco,
-        sexo_parte_autora: sexoCli || prev.sexo_parte_autora || '',
-        profession: flexionarAtividadeTimeline(cli.profession || prev.profession || '', sexoCli),
-        atividade: flexionarAtividadeTimeline(cli.profession || prev.atividade || '', sexoCli),
+        sexo_parte_autora: sexoParaForm,
+        profession: flexionarAtividadeTimeline(
+          cli.profession || prev.profession || '',
+          sexoParaForm,
+        ),
+        atividade: flexionarAtividadeTimeline(
+          cli.profession || prev.atividade || '',
+          sexoParaForm,
+        ),
         profissao: flexionarAtividadeTimeline(
           cli.profession || prev.profissao || prev.profession || '',
-          sexoCli,
+          sexoParaForm,
         ),
         motivo_inss: caso.motivo_inss || prev.motivo_inss || '',
         clienteId,
@@ -563,66 +604,6 @@ function AgentesPageContent() {
     })()
   }
 
-  async function buscarCepAutor(cepRaw: string) {
-    const n = cepRaw.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepLoading(true)
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${n}/json/`)
-      const data = await res.json()
-      if (!data.erro) {
-        const mun = String(data.localidade || '').trim()
-        const uf = String(data.uf || '').trim().toUpperCase()
-        const subMap = buscarSubsecao(mun, uf)
-        const trfAuto = trfPorUf(uf) || ''
-        const oabAuto = escolherOabParaPeticao(lawyerOabs, uf, {
-          oab_number: advPeticao.oab_number,
-          oab_uf: advPeticao.oab_uf,
-        })
-        setSubsecaoManual(!subMap)
-        setFormData(p => {
-          const next: Record<string, string> = {
-            ...p,
-            autor_logradouro: data.logradouro || p.autor_logradouro,
-            autor_bairro: data.bairro || p.autor_bairro,
-            autor_municipio: mun || p.autor_municipio,
-            autor_uf: uf || p.autor_uf,
-            subsecao_judiciaria: subMap || '',
-            trf: trfAuto || p.trf || '',
-            ...(oabAuto
-              ? {
-                  oab_number: oabAuto.numero,
-                  oab_uf: oabAuto.uf,
-                  ...(oabAuto.id ? { oab_id: oabAuto.id } : {}),
-                }
-              : {}),
-          }
-          next.endereco = formatarEnderecoAutorPeticao(next)
-          return next
-        })
-        if (oabAuto) {
-          setAdvPeticao((prev) => ({
-            ...prev,
-            oab_number: oabAuto.numero,
-            oab_uf: oabAuto.uf,
-          }))
-        }
-        setFormErrors(p => ({
-          ...p,
-          autor_municipio: undefined,
-          autor_uf: undefined,
-          autor_logradouro: undefined,
-          subsecao_judiciaria: subMap
-            ? undefined
-            : 'Informe a subseção judiciária competente para este município.',
-        }))
-      }
-    } catch {
-      // ViaCEP falhou — deixa preencher à mão
-    }
-    setCepLoading(false)
-  }
-
   function atualizarEnderecoAutor(patch: Record<string, string>) {
     setFormData(p => {
       const next: Record<string, string> = { ...p, ...patch }
@@ -659,7 +640,28 @@ function AgentesPageContent() {
       next.endereco = formatarEnderecoAutorPeticao(next)
       return next
     })
+    if (
+      'autor_municipio' in patch ||
+      'autor_uf' in patch ||
+      'autor_logradouro' in patch
+    ) {
+      const mun = (patch.autor_municipio || formData.autor_municipio || '').trim()
+      const uf = (patch.autor_uf || formData.autor_uf || '').trim().toUpperCase()
+      const subMap = buscarSubsecao(mun, uf)
+      setFormErrors((p) => ({
+        ...p,
+        autor_municipio: undefined,
+        autor_uf: undefined,
+        autor_logradouro: undefined,
+        subsecao_judiciaria: subMap
+          ? undefined
+          : mun && uf
+            ? 'Informe a subseção judiciária competente para este município.'
+            : p.subsecao_judiciaria,
+      }))
+    }
   }
+  atualizarEnderecoAutorRef.current = atualizarEnderecoAutor
 
   const provasOpcoes = [...PROVAS_OPCOES_SM_RURAL]
 
@@ -757,7 +759,55 @@ function AgentesPageContent() {
     return t
   }
 
-  function iniciarGeracao() {
+  function clienteParaRegras(): ClienteRegrasPeticao | null {
+    const c = selectedClientId
+      ? clientes.find((x) => x.id === selectedClientId)
+      : null
+    if (!c) return null
+    return {
+      name: c.name,
+      cpf: c.cpf,
+      birth_date: c.birth_date,
+      sexo: c.sexo || c.genero || null,
+      email: c.email,
+      cep: c.cep,
+      state: c.state,
+    }
+  }
+
+  function checarRegrasElegibilidade(opts?: {
+    ignorarAvisos?: boolean
+  }): boolean {
+    if (!selectedAgent) return false
+    const resultado = avaliarRegrasElegibilidade(
+      selectedAgent.key,
+      formData,
+      clienteParaRegras(),
+    )
+    setRegrasResultado(resultado)
+    if (!podeGerarComRegras(resultado, { ignorarAvisos: opts?.ignorarAvisos })) {
+      const errosCampo = errosPorCampoDeBloqueios(resultado.bloqueios)
+      if (Object.keys(errosCampo).length) {
+        setFormErrors((p) => ({ ...p, ...errosCampo }))
+      }
+      const primeiro =
+        resultado.bloqueios[0]?.mensagem || resultado.avisos[0]?.mensagem
+      if (primeiro) toastValidacao(primeiro)
+      requestAnimationFrame(() => {
+        const campo =
+          resultado.bloqueios[0]?.campo || resultado.avisos[0]?.campo || ''
+        const el =
+          (campo && document.querySelector(`[data-field="${campo}"]`)) ||
+          document.querySelector('[data-testid="regras-elegibilidade-resumo"]')
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        if (el instanceof HTMLElement) el.focus?.()
+      })
+      return false
+    }
+    return true
+  }
+
+  function iniciarGeracao(opts?: { ignorarAvisos?: boolean }) {
     if (!selectedAgent) return
     const nomeManual = (formData.nome || '').trim()
     if (!selectedClient && !nomeManual) {
@@ -768,6 +818,7 @@ function AgentesPageContent() {
     if (selectedAgent.key.includes('salario-maternidade')) {
       const erros = validarFormularioSm(formData, {
         rural: selectedAgent.key === 'salario-maternidade-rural',
+        agentType: selectedAgent.key,
       })
       if (formSmTemErros(erros)) {
         aplicarErrosEToast(erros)
@@ -775,6 +826,9 @@ function AgentesPageContent() {
       }
       if (!confirmarPrescricaoSeNecessario()) return
     }
+    const ignorar = Boolean(opts?.ignorarAvisos || ignorarAvisosRegras)
+    if (!checarRegrasElegibilidade({ ignorarAvisos: ignorar })) return
+    if (ignorar) setIgnorarAvisosRegras(true)
     void runWithPeticaoGate(() => {
       // SM rural: configurar timeline antes de gerar o documento final
       if (selectedAgent.key === 'salario-maternidade-rural') {
@@ -795,6 +849,7 @@ function AgentesPageContent() {
     if (selectedAgent.key.includes('salario-maternidade')) {
       const erros = validarFormularioSm(formData, {
         rural: selectedAgent.key === 'salario-maternidade-rural',
+        agentType: selectedAgent.key,
       })
       if (formSmTemErros(erros)) {
         setShowTimelineConfig(false)
@@ -805,6 +860,14 @@ function AgentesPageContent() {
         setShowTimelineConfig(false)
         return
       }
+    }
+    if (
+      !checarRegrasElegibilidade({
+        ignorarAvisos: ignorarAvisosRegras,
+      })
+    ) {
+      setShowTimelineConfig(false)
+      return
     }
     setShowTimelineConfig(false)
     setStreaming(true)
@@ -867,6 +930,8 @@ function AgentesPageContent() {
           clientName: nomeManual || null,
           // Separado do formData: grava em client_notes e não entra no prompt.
           observacoes: observacoesCliente.trim() || null,
+          ignorarAvisos: ignorarAvisosRegras,
+          cienciaAlertas: ignorarAvisosRegras,
         }),
       })
 
@@ -1183,6 +1248,24 @@ function AgentesPageContent() {
   const clientePreselecionado = selectedClientId
     ? clientes.find(c => c.id === selectedClientId)
     : null
+
+  const bloqueioGeracaoSmSexo =
+    Boolean(selectedAgent?.key?.includes('salario-maternidade')) &&
+    geracaoSmBloqueadaPorSexo({
+      agentType: selectedAgent?.key || '',
+      sexoForm: formData.sexo_parte_autora,
+      sexoClienteCadastro:
+        (clientePreselecionado as { sexo?: string | null } | undefined)?.sexo ||
+        (clientePreselecionado as { genero?: string | null } | undefined)
+          ?.genero ||
+        null,
+      tipoCaso: tipoCasoSmFromForm(formData),
+    })
+
+  const sexoClienteSelecionado =
+    (clientePreselecionado as { sexo?: string | null } | undefined)?.sexo ||
+    (clientePreselecionado as { genero?: string | null } | undefined)?.genero ||
+    null
 
   const resultEhErro = Boolean(result && (result.startsWith('⚠️') || result.startsWith('Erro') || result.startsWith('Sua sessão')))
   const resultConcluido = Boolean(result && !streaming && !resultEhErro)
@@ -1786,6 +1869,29 @@ function AgentesPageContent() {
 
                     {tab === 'form' && (
                       <div className="space-y-4">
+                        {regrasResultado &&
+                        selectedAgent.key === 'salario-maternidade-rural' ? (
+                          <RegrasElegibilidadeResumo
+                            resultado={regrasResultado}
+                            isLight={isLight}
+                            gerando={streaming}
+                            onGerarMesmoAssim={() =>
+                              iniciarGeracao({ ignorarAvisos: true })
+                            }
+                            onFocarCampo={(campo) => {
+                              const el = document.querySelector(
+                                `[data-field="${campo}"]`,
+                              )
+                              if (el instanceof HTMLElement) {
+                                el.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'center',
+                                })
+                                el.focus()
+                              }
+                            }}
+                          />
+                        ) : null}
                         {selectedAgent.key === 'salario-maternidade-rural' ? (
                           <FormularioSmRural
                             isLight={isLight}
@@ -1808,7 +1914,7 @@ function AgentesPageContent() {
                             corPeticao={corPeticao}
                             setCorPeticao={setCorPeticao}
                             cepLoading={cepLoading}
-                            buscarCepAutor={buscarCepAutor}
+                            cepErro={cepErro}
                             atualizarEnderecoAutor={atualizarEnderecoAutor}
                             subsecaoManual={subsecaoManual}
                             setSubsecaoManual={setSubsecaoManual}
@@ -1844,8 +1950,10 @@ function AgentesPageContent() {
                                 showToast('Não foi possível salvar o rascunho.')
                               }
                             }}
-                            onGerar={iniciarGeracao}
+                            onGerar={() => iniciarGeracao()}
                             gerando={streaming}
+                            geracaoBloqueada={bloqueioGeracaoSmSexo}
+                            clienteSexoCadastro={sexoClienteSelecionado}
                             progressoLabel={
                               progressStage === 'analisando'
                                 ? 'Analisando dados…'
@@ -1880,8 +1988,26 @@ function AgentesPageContent() {
                             oabs={lawyerOabs}
                             optionStyle={optionStyle}
                             showFooter={false}
-                            onGerar={iniciarGeracao}
+                            onGerar={() => iniciarGeracao()}
                             gerando={streaming}
+                            geracaoBloqueada={bloqueioGeracaoSmSexo}
+                            clienteSexoCadastro={sexoClienteSelecionado}
+                            regrasResultado={regrasResultado}
+                            onGerarMesmoAssim={() =>
+                              iniciarGeracao({ ignorarAvisos: true })
+                            }
+                            onFocarCampoRegra={(campo) => {
+                              const el = document.querySelector(
+                                `[data-field="${campo}"]`,
+                              )
+                              if (el instanceof HTMLElement) {
+                                el.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'center',
+                                })
+                                el.focus()
+                              }
+                            }}
                             progressoLabel={
                               progressStage === 'analisando'
                                 ? 'Analisando dados…'
@@ -1952,8 +2078,10 @@ function AgentesPageContent() {
                           <button
                             type="button"
                             className="peticao-btn-primary"
-                            onClick={iniciarGeracao}
-                            disabled={streaming}
+                            onClick={() => iniciarGeracao()}
+                            disabled={streaming || bloqueioGeracaoSmSexo}
+                            aria-disabled={streaming || bloqueioGeracaoSmSexo}
+                            data-testid="sm-gerar-peticao"
                           >
                             {streaming ? (
                               progressStage === 'analisando'
@@ -1973,8 +2101,10 @@ function AgentesPageContent() {
                         <button
                           type="button"
                           className="peticao-btn-primary"
-                          onClick={iniciarGeracao}
-                          disabled={streaming}
+                          onClick={() => iniciarGeracao()}
+                          disabled={streaming || bloqueioGeracaoSmSexo}
+                          aria-disabled={streaming || bloqueioGeracaoSmSexo}
+                          data-testid="sm-gerar-peticao"
                         >
                           {streaming ? (
                             progressStage === 'analisando'

@@ -133,7 +133,7 @@ export const IA_TOOLS: Anthropic.Tool[] = [
   {
     name: 'editar_documento',
     description:
-      'Solicita edição de um documento existente (por id) com instruções em linguagem natural. A UI confirma antes de gerar versão nova; a original permanece salva.',
+      'Solicita edição de um documento existente (por id) com instruções em linguagem natural. A UI abre o painel lateral com prévia ao vivo (ops por parágrafo). Conta 1 mensagem de cota; a original permanece até o advogado Aceitar.',
     input_schema: {
       type: 'object',
       properties: {
@@ -534,7 +534,7 @@ async function editarDocumentoHint(ctx: ToolCtx, input: Record<string, unknown>)
     instrucoes,
     documento: docMeta,
     prompt:
-      'Confirme as instruções de edição. A versão original permanece salva; só depois da confirmação geramos a nova.',
+      'Confirme para abrir a prévia ao vivo no painel. Operações por parágrafo; nada é salvo antes de Aceitar. Conta 1 mensagem.',
   }
 }
 

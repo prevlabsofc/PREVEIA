@@ -11,6 +11,13 @@ import {
   verificarChallengeGet,
 } from '@/lib/whatsapp/cloud-api'
 import { processarWebhookWhatsApp } from '@/lib/whatsapp/processar-webhook'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import {
+  marcarWebhookInvalido,
+  rateLimitWebhook,
+  registrarWebhookEvento,
+} from '@/lib/seguranca/webhook-idempotencia'
+import { createHash } from 'crypto'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -36,6 +43,10 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const ip = ipDaRequisicao(req)
+  const rl = await rateLimitWebhook('whatsapp', ip)
+  if (!rl.ok && rl.response) return rl.response
+
   if (!whatsappHabilitado()) {
     return Response.json({ error: 'desligado' }, { status: 503 })
   }
@@ -51,7 +62,21 @@ export async function POST(req: Request) {
     req.headers.get('X-Hub-Signature-256')
 
   if (!verificarAssinaturaMeta(rawBody, signature, cfg.appSecret)) {
+    await marcarWebhookInvalido({
+      origem: 'whatsapp',
+      ip,
+      motivo: 'assinatura_invalida',
+    })
     return Response.json({ error: 'assinatura_invalida' }, { status: 401 })
+  }
+
+  const eventoId = createHash('sha256').update(rawBody).digest('hex').slice(0, 64)
+  const idem = await registrarWebhookEvento({
+    origem: 'whatsapp',
+    eventoId,
+  })
+  if (!idem.novo) {
+    return Response.json({ ok: true, duplicate: true })
   }
 
   let body: unknown

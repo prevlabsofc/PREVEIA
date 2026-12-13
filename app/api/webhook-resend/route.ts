@@ -1,6 +1,12 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createHmac, timingSafeEqual } from 'crypto'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import {
+  marcarWebhookInvalido,
+  rateLimitWebhook,
+  registrarWebhookEvento,
+} from '@/lib/seguranca/webhook-idempotencia'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -79,6 +85,10 @@ function tagValue(
 }
 
 export async function POST(req: Request) {
+  const ip = ipDaRequisicao(req)
+  const rl = await rateLimitWebhook('resend', ip)
+  if (!rl.ok && rl.response) return rl.response
+
   const secret = process.env.RESEND_WEBHOOK_SECRET
   if (!secret) {
     return Response.json(
@@ -89,6 +99,11 @@ export async function POST(req: Request) {
 
   const rawBody = await req.text()
   if (!verificarAssinaturaSvix(rawBody, req.headers, secret)) {
+    await marcarWebhookInvalido({
+      origem: 'resend',
+      ip,
+      motivo: 'assinatura_invalida',
+    })
     return Response.json({ error: 'assinatura inválida' }, { status: 401 })
   }
 
@@ -110,6 +125,15 @@ export async function POST(req: Request) {
 
   const resendEventId = req.headers.get('svix-id') || `${emailId}:${tipo}:${event.created_at || ''}`
   const url = tipo === 'click' ? (event.data?.click?.link || null) : null
+
+  const idem = await registrarWebhookEvento({
+    origem: 'resend',
+    eventoId: resendEventId,
+    resumo: { tipo, emailId },
+  })
+  if (!idem.novo) {
+    return Response.json({ ok: true, duplicate: true })
+  }
 
   const supabase = admin()
   const agora = new Date().toISOString()

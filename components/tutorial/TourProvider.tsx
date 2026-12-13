@@ -17,6 +17,7 @@ import { useProfile } from '@/components/providers/ProfileProvider'
 import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import { avaliarFazParteDeEquipe } from '@/lib/equipe'
 import { emitProfileUpdated } from '@/lib/perfil/profile-events'
+import { writeTutorialChatLocal } from '@/lib/perfil/fetch-tutorial-chat'
 import {
   filtrarPassos,
   MINI_TOURS,
@@ -33,9 +34,30 @@ import {
 
 const PASSO_LS_PREFIX = 'marple:tutorial_passo:'
 const SHOWN_SESSION_PREFIX = 'marple:tutorial_shown_session:'
+const RETRY_CHAT_KEY = 'marple:tutorial_chat_retry:'
 
 function passoStorageKey(lawyerId: string) {
   return `${PASSO_LS_PREFIX}${lawyerId}`
+}
+
+/** Agenda retry de persistência do tutorial do chat (rede / coluna ausente). */
+function scheduleTutorialChatRetry(lawyerId: string) {
+  try {
+    localStorage.setItem(`${RETRY_CHAT_KEY}${lawyerId}`, '1')
+  } catch {
+    /* ignora */
+  }
+}
+
+function consumeTutorialChatRetry(lawyerId: string): boolean {
+  try {
+    const k = `${RETRY_CHAT_KEY}${lawyerId}`
+    if (localStorage.getItem(k) !== '1') return false
+    localStorage.removeItem(k)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function shownSessionKey(lawyerId: string) {
@@ -339,13 +361,20 @@ export function TourProvider({
           }
         }
         if (error && body.tutorial_chat_concluido !== undefined) {
-          // Coluna ainda não existe — atualiza cache local mesmo assim.
+          // Coluna ausente / rede: não reabrir tutorial — fallback local + retry depois.
           console.warn('Falha ao salvar tutorial do chat:', error.message)
+          if (lawyer.id && body.tutorial_chat_concluido === true) {
+            writeTutorialChatLocal(lawyer.id, true)
+            scheduleTutorialChatRetry(lawyer.id)
+          }
           patchProfile(patch)
           error = null
         } else if (error) {
           console.warn('Falha ao salvar progresso do tutorial:', error.message)
         } else {
+          if (lawyer.id && body.tutorial_chat_concluido === true) {
+            writeTutorialChatLocal(lawyer.id, true)
+          }
           patchProfile(patch)
           emitProfileUpdated()
         }
@@ -452,13 +481,23 @@ export function TourProvider({
       } catch {
         /* ignora */
       }
+      // Fallback imediato: erro de save não faz o tutorial reaparecer.
+      writeTutorialChatLocal(lawyer.id, true)
+      patchProfile({ tutorial_chat_concluido: true })
     }
     await persist({ tutorial_chat_concluido: true })
-  }, [lawyer?.id, persist])
+  }, [lawyer?.id, persist, patchProfile])
 
   useEffect(() => {
     if (cadastro.modalAberto) sawCadastroModal.current = true
   }, [cadastro.modalAberto])
+
+  // Retry de tutorial_chat_concluido se o save anterior falhou (localStorage marcado).
+  useEffect(() => {
+    if (!lawyer?.id || loading) return
+    if (!consumeTutorialChatRetry(lawyer.id)) return
+    void persist({ tutorial_chat_concluido: true })
+  }, [lawyer?.id, loading, persist])
 
   // Auto-start: só se tutorial_concluido=false E onboarding_done=true.
   // Nunca junto com o chat de primeiro uso (onboarding_done=false) nem com cadastro modal.

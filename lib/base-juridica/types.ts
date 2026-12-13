@@ -2,7 +2,7 @@ import type { TipoBaseJuridica } from './deteccao'
 
 export type { TipoBaseJuridica }
 
-export type StatusBaseJuridica = 'rascunho' | 'vigente' | 'revogado'
+export type StatusBaseJuridica = 'rascunho' | 'pendente' | 'vigente' | 'revogado'
 
 export type BaseJuridicaItem = {
   id: string
@@ -48,6 +48,7 @@ export const TIPOS_BASE_JURIDICA: TipoBaseJuridica[] = [
 
 export const STATUS_BASE_JURIDICA: StatusBaseJuridica[] = [
   'rascunho',
+  'pendente',
   'vigente',
   'revogado',
 ]

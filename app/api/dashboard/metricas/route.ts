@@ -9,6 +9,10 @@ import {
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { isGestaoRole } from '@/lib/escritorio'
+import {
+  escapePostgrestOrEq,
+  montarOr,
+} from '@/lib/seguranca/postgrest-escape'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -192,7 +196,12 @@ export async function GET(req: Request) {
       .select('id, status, prazo, responsavel_id, criado_por, office_id')
       .is('office_id', null)
       .neq('status', 'concluida')
-      .or(`criado_por.eq.${uid},responsavel_id.eq.${uid}`)
+      .or(
+        montarOr(
+          escapePostgrestOrEq('criado_por', uid),
+          escapePostgrestOrEq('responsavel_id', uid),
+        ),
+      )
     const ids = new Set(taskRows.map((t) => t.id))
     for (const t of pessoais || []) {
       if (!ids.has(t.id)) taskRows.push(t as typeof taskRows[0])

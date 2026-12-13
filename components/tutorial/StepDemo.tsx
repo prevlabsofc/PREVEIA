@@ -147,7 +147,7 @@ function IaDemo({ c, reduce }: { c: Palette; reduce: boolean }) {
   const phrase = 'Buscar docs do cliente João'
   return (
     <div className="h-full flex flex-col">
-      <MiniChrome c={c} title="IA Geral" />
+      <MiniChrome c={c} title="Marple IA" />
       <div className="flex-1 px-3 py-2 flex flex-col gap-2">
         <motion.div
           className="self-start max-w-[78%] rounded-lg px-2.5 py-1.5 text-[10px] leading-snug"

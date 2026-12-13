@@ -1,5 +1,9 @@
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import type { NotifCategoria } from '@/lib/notifications'
+import {
+  escapePostgrestOrEq,
+  montarOr,
+} from '@/lib/seguranca/postgrest-escape'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -30,7 +34,12 @@ export async function POST(req: Request) {
   let q = sessao.supabase
     .from('notifications')
     .update({ read: true, lida_em: new Date().toISOString(), unread_count: 0 })
-    .or(`user_id.eq.${uid},lawyer_id.eq.${uid}`)
+    .or(
+      montarOr(
+        escapePostgrestOrEq('user_id', uid),
+        escapePostgrestOrEq('lawyer_id', uid),
+      ),
+    )
     .eq('read', false)
 
   if (categoria) q = q.eq('categoria', categoria)

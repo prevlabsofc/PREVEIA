@@ -13,9 +13,11 @@ const EXEMPLOS: CasoRegressao[] = [
     agent_type: 'salario-maternidade-rural',
     entrada: {
       nome: 'Maria Teste Anonimizada',
-      cpf: '000.000.000-00',
+      sexo_parte_autora: 'feminino',
+      cpf: '529.982.247-25',
       data_nascimento: '15/03/1995',
       data_parto: '10/01/2025',
+      data_nascimento_crianca: '10/01/2025',
       municipio: 'São Luís',
       uf: 'MA',
       nb: '000.000.000-0',
@@ -23,6 +25,7 @@ const EXEMPLOS: CasoRegressao[] = [
       data_requerimento: '20/02/2025',
       data_indeferimento: '15/03/2025',
       profissao: 'agricultora',
+      periodo_segurado: 'Desde os 12 anos de idade na agricultura familiar',
       provas: [
         'Certidão de Nascido Vivo — profissão AGRICULTORA',
         'CadÚnico rural',
@@ -55,9 +58,11 @@ const EXEMPLOS: CasoRegressao[] = [
     agent_type: 'salario-maternidade-rural',
     entrada: {
       nome: 'Ana Teste Anonimizada',
-      cpf: '111.111.111-11',
+      sexo_parte_autora: 'feminino',
+      cpf: '390.533.447-05',
       data_nascimento: '22/08/1998',
       data_parto: '15/06/2023',
+      data_nascimento_crianca: '15/06/2023',
       municipio: 'Codó',
       uf: 'MA',
       nb: '111.111.111-1',
@@ -65,6 +70,7 @@ const EXEMPLOS: CasoRegressao[] = [
       data_requerimento: '01/07/2023',
       data_indeferimento: '20/07/2023',
       profissao: 'trabalhadora rural',
+      periodo_segurado: 'Desde os 14 anos em regime de economia familiar',
       provas: ['CadÚnico com endereço rural', 'Declaração de sindicato rural'],
     },
     esperado: {
@@ -88,9 +94,11 @@ const EXEMPLOS: CasoRegressao[] = [
     agent_type: 'salario-maternidade-rural',
     entrada: {
       nome: 'Francisca Teste Anonimizada',
-      cpf: '222.222.222-22',
+      sexo_parte_autora: 'feminino',
+      cpf: '153.509.460-56',
       data_nascimento: '05/11/1992',
       data_parto: '01/03/2024',
+      data_nascimento_crianca: '01/03/2024',
       municipio: 'Bacabal',
       uf: 'MA',
       nb: '222.222.222-2',
@@ -98,6 +106,7 @@ const EXEMPLOS: CasoRegressao[] = [
       data_requerimento: '15/03/2024',
       data_indeferimento: '10/04/2024',
       profissao: 'agricultora',
+      periodo_segurado: 'Desde os 12 anos na roça com a família',
       provas: ['Fotos de atividade agrícola', 'Testemunhas disponíveis'],
     },
     esperado: {

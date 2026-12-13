@@ -11,6 +11,7 @@ import {
   excluirDocumentoContrato,
   gerarContratoChat,
 } from '@/lib/chat-acoes/contratos/gerar'
+import { gerarDocumentosClienteChat } from '@/lib/chat-acoes/contratos/gerar-documentos-cliente'
 
 const schemaGerarContrato = z.object({
   cliente_id: z.string().optional().describe('UUID do cliente cadastrado'),
@@ -172,4 +173,73 @@ export const gerarContrato: ChatAcaoDefinicao<typeof schemaGerarContrato> = {
   },
 }
 
-export const ACOES_CONTRATOS: ChatAcaoDefinicao[] = [gerarContrato]
+const schemaGerarDocumentosCliente = z.object({
+  cliente_id: z.string().optional().describe('UUID do cliente vinculado'),
+  beneficio: z
+    .string()
+    .optional()
+    .describe('Benefício/objeto (ex.: Aposentadoria por Idade Rural)'),
+  forcar_procuracao: z
+    .string()
+    .optional()
+    .describe(
+      'Se ambíguo: procuracao-adulto | procuracao-a-rogo | procuracao-menor-incapaz',
+    ),
+  permitir_vazios: z
+    .boolean()
+    .optional()
+    .describe('true = gerar com ______________ nos campos faltantes'),
+  confirmar_campos_faltantes: z
+    .boolean()
+    .optional()
+    .describe('true após o advogado aceitar gerar com lacunas'),
+})
+
+export const gerarDocumentosCliente: ChatAcaoDefinicao<
+  typeof schemaGerarDocumentosCliente
+> = {
+  nome: 'gerar_documentos_cliente',
+  descricao:
+    'Gera o kit Contrato de Honorários + procuração certa (adulto / a rogo / menor-incapaz) a partir dos modelos prontos (Custódio ou genérico aprovado). A escolha da procuração é por regra de código (idade, curatela, sabe assinar) — não por IA. Se faltar dado, lista os campos e pergunta se preenche agora ou gera com espaço em branco. Se o cliente não estiver vinculado, pergunte se quer cadastrar/vincular. NÃO consome cota (só preenche campos). Se o advogado pedir alteração de cláusula jurídica, avise que muda o texto do modelo e peça confirmação antes (só naquele documento).',
+  schema: schemaGerarDocumentosCliente,
+  permissao: 'generate_contracts',
+  precisaConfirmacao: true,
+  consomeCota: false,
+  reversivel: false,
+  resumoConfirmacao: (input) => {
+    const id = input.cliente_id || 'cliente'
+    return `Gerar kit (contrato + procuração) para ${id}? Sem consumo de cota de IA.`
+  },
+  async handler(ctx, input) {
+    const resultado = await gerarDocumentosClienteChat(ctx.supabase, {
+      userId: ctx.userId,
+      officeId: ctx.officeId,
+      input: {
+        cliente_id: input.cliente_id,
+        beneficio: input.beneficio,
+        forcar_procuracao: input.forcar_procuracao,
+        permitir_vazios: input.permitir_vazios,
+        confirmar_campos_faltantes: input.confirmar_campos_faltantes,
+      },
+    })
+    if (!resultado.ok) {
+      return {
+        ok: false,
+        codigo: resultado.codigo,
+        mensagem: resultado.mensagem,
+      }
+    }
+    return {
+      ok: true,
+      mensagem: resultado.mensagem,
+      href: resultado.href,
+      hrefLabel: resultado.hrefLabel,
+      dados: resultado.dados,
+    }
+  },
+}
+
+export const ACOES_CONTRATOS: ChatAcaoDefinicao[] = [
+  gerarContrato,
+  gerarDocumentosCliente,
+]

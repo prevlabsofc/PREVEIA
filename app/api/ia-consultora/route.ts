@@ -1,6 +1,16 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { rateLimit } from '@/lib/rateLimit'
 import { sessaoComAcesso } from '@/lib/permissions/sessao'
+import {
+  checarRateLimit,
+  RATE_IA,
+  resposta429,
+} from '@/lib/seguranca'
+import {
+  estimarTokens,
+  iaEstaPausada,
+  validarEntradaIa,
+} from '@/lib/seguranca/ia-corte'
+import { emailConfirmado } from '@/lib/planos/anti-abuso'
 import { IA_TOOLS, executarTool, type ToolCtx } from '@/lib/ia/tools'
 import { MODELO_CHAT } from '@/lib/ia/modelos'
 import {
@@ -120,14 +130,41 @@ export async function POST(req: Request) {
     }
 
     const ip = ipDaRequisicao(req)
-    if (!rateLimit(ip, 30, 60000)) {
+    const userId = contexto.sessao.user.id
+
+    const rlIp = await checarRateLimit({
+      chave: `ia-ip:${ip}`,
+      limite: RATE_IA.limite,
+      janelaSegundos: RATE_IA.janelaSegundos,
+      ip,
+      userId,
+      rota: '/api/ia-consultora',
+    })
+    if (!rlIp.ok) return resposta429()
+
+    const rlUser = await checarRateLimit({
+      chave: `ia-user:${userId}`,
+      limite: RATE_IA.limite,
+      janelaSegundos: RATE_IA.janelaSegundos,
+      ip,
+      userId,
+      rota: '/api/ia-consultora',
+    })
+    if (!rlUser.ok) return resposta429()
+
+    const conf = await emailConfirmado(userId)
+    if (!conf.ok) {
       return Response.json(
-        { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
-        { status: 429 },
+        {
+          error: 'email_nao_confirmado',
+          codigo: 'email_nao_confirmado',
+          message:
+            'Confirme seu e-mail antes de usar a IA. Verifique a caixa de entrada.',
+        },
+        { status: 403 },
       )
     }
 
-    const userId = contexto.sessao.user.id
     const headerOffice = (req.headers.get('x-office-id') || '').trim() || null
 
     // Garante perfil mínimo; perguntas gerais NÃO exigem OAB/endereço completos.
@@ -151,6 +188,22 @@ export async function POST(req: Request) {
         err.codigo || err.message,
       )
       // Segue para checagem de cota (também tenta obterPerfil); resposta amigável se falhar.
+    }
+
+    const pausa = await iaEstaPausada({ officeId })
+    if (pausa.pausada) {
+      return Response.json(
+        {
+          error: 'ia_pausada',
+          codigo: 'ia_pausada',
+          message:
+            pausa.escopo === 'global'
+              ? 'A IA está temporariamente pausada por manutenção de custo. Tente mais tarde.'
+              : 'A IA deste escritório está pausada por limite de custo. Contate o suporte.',
+          motivo: pausa.motivo,
+        },
+        { status: 503 },
+      )
     }
 
     const rate = await checarRateMensagensUsuario(userId)
@@ -221,6 +274,21 @@ export async function POST(req: Request) {
 
     if (!chatInput.length) {
       return Response.json({ error: 'Mensagem vazia' }, { status: 400 })
+    }
+
+    const textoEntrada = chatInput.map((m) => m.content).join('\n')
+    const entrada = validarEntradaIa({
+      texto: textoEntrada,
+      tokensEstimados: estimarTokens(textoEntrada),
+      anexosCount: Array.isArray((memoria as { anexos?: unknown[] }).anexos)
+        ? (memoria as { anexos: unknown[] }).anexos.length
+        : 0,
+    })
+    if (!entrada.ok) {
+      return Response.json(
+        { error: entrada.codigo, codigo: entrada.codigo, message: entrada.message },
+        { status: 413 },
+      )
     }
 
     let fatosFixos = mesclarFatosFixos(

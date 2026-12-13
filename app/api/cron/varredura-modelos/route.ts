@@ -1,53 +1,36 @@
 /**
- * Cron mensal — varre modelos Marple + escritório vs base jurídica vigente
- * e enfileira sugestões (nunca altera modelos sozinho).
- *
- * Agendado em vercel.json: /api/cron/varredura-modelos
+ * Cron mensal — varredura de modelos vs base jurídica.
+ * Mantido para disparo manual; no diário só roda no dia 1 (BRT).
  */
 
 import {
   createAdminClient,
   tryCreateAdminClient,
 } from '@/lib/supabase/admin'
-import { executarVarreduraModelos } from '@/lib/modelos-correcao/varredura'
+import { executarTarefaCron, respostaCronNaoAutorizado } from '@/lib/cron'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-function autorizarCron(req: Request): boolean {
-  const secret = process.env.CRON_SECRET
-  if (!secret) return false
-  const auth = req.headers.get('authorization') || ''
-  const bearer = auth.replace(/^Bearer\s+/i, '').trim()
-  const header = req.headers.get('x-cron-secret') || ''
-  return bearer === secret || header === secret
-}
-
 export async function GET(req: Request) {
-  if (!process.env.CRON_SECRET) {
-    return Response.json(
-      { error: 'CRON_SECRET não configurado no ambiente' },
-      { status: 503 },
-    )
-  }
-  if (!autorizarCron(req)) {
-    return Response.json({ error: 'unauthorized' }, { status: 401 })
-  }
+  const denied = respostaCronNaoAutorizado(req)
+  if (denied) return denied
   if (!tryCreateAdminClient()) {
     return Response.json({ error: 'SUPABASE_SERVICE_ROLE_KEY ausente' }, { status: 503 })
   }
 
-  const admin = createAdminClient()
-  const limite = Math.min(
-    200,
-    Math.max(1, Number(new URL(req.url).searchParams.get('limit') || 80)),
-  )
-
   try {
-    const resultado = await executarVarreduraModelos(admin, { limitePorTipo: limite })
+    const r = await executarTarefaCron(createAdminClient(), 'varredura-modelos', {
+      force: true,
+      origem: 'manual',
+    })
     return Response.json({
-      ...resultado,
+      ok: r.status !== 'erro',
+      ...((r.resultado && typeof r.resultado === 'object') ? r.resultado : {}),
+      status: r.status,
+      duracao_ms: r.duracao_ms,
+      erro: r.erro,
       executadoEm: new Date().toISOString(),
     })
   } catch (e: unknown) {

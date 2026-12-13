@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import {
   Building2,
   CreditCard,
+  Gift,
   Headphones,
   LogOut,
   MessageSquare,
@@ -271,6 +272,15 @@ export function UserAvatarMenu({
           role="menuitem"
         >
           <CreditCard size={14} /> Planos e assinatura
+        </Link>
+        <Link
+          href="/indique"
+          onClick={close}
+          className={itemCls}
+          style={{ color: itemColor }}
+          role="menuitem"
+        >
+          <Gift size={14} /> Indique e ganhe
         </Link>
 
         <div

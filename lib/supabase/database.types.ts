@@ -73,6 +73,8 @@ export type Database = {
         is_super_admin: boolean | null
         endereco_citacao_inss: string | null
         endereco_mesmo_escritorio: boolean | null
+        /** Tarefa C — papel de plataforma (ex.: admin_conteudo) */
+        papel_plataforma: string | null
         /** Versão dos Termos aceita (migration 20261222_U) */
         termos_versao: string | null
         termos_aceito_em: string | null
@@ -81,6 +83,14 @@ export type Database = {
         nps_ultimo_em: string | null
         nps_dispensado_em: string | null
         nps_apos_3_peticoes: boolean | null
+        /** Tarefa D — card Sobre (autônomo); migration 20270108_D */
+        sobre_slogan: string | null
+        sobre_texto: string | null
+        sobre_areas: string[]
+        sobre_exibir: boolean
+        /** PROMPT Z4 — indicação */
+        codigo_indicacao: string | null
+        indicado_por_id: string | null
       }
       Insert: {
         id?: string
@@ -132,12 +142,19 @@ export type Database = {
         is_super_admin?: boolean | null
         endereco_citacao_inss?: string | null
         endereco_mesmo_escritorio?: boolean | null
+        papel_plataforma?: string | null
         termos_versao?: string | null
         termos_aceito_em?: string | null
         termos_aceito_ip?: string | null
         nps_ultimo_em?: string | null
         nps_dispensado_em?: string | null
         nps_apos_3_peticoes?: boolean | null
+        sobre_slogan?: string | null
+        sobre_texto?: string | null
+        sobre_areas?: string[]
+        sobre_exibir?: boolean
+        codigo_indicacao?: string | null
+        indicado_por_id?: string | null
       }
       Update: {
         id?: string
@@ -189,12 +206,19 @@ export type Database = {
         is_super_admin?: boolean | null
         endereco_citacao_inss?: string | null
         endereco_mesmo_escritorio?: boolean | null
+        papel_plataforma?: string | null
         termos_versao?: string | null
         termos_aceito_em?: string | null
         termos_aceito_ip?: string | null
         nps_ultimo_em?: string | null
         nps_dispensado_em?: string | null
         nps_apos_3_peticoes?: boolean | null
+        sobre_slogan?: string | null
+        sobre_texto?: string | null
+        sobre_areas?: string[]
+        sobre_exibir?: boolean
+        codigo_indicacao?: string | null
+        indicado_por_id?: string | null
       }
       Relationships: []
     }
@@ -381,6 +405,216 @@ export type Database = {
           substituicao_item_id?: string | null
           user_id?: string
           created_at?: string
+        }
+        Relationships: []
+      }
+      fontes_monitoradas: {
+        Row: {
+          id: string
+          nome: string
+          tipo: string
+          url: string
+          categoria: string
+          frequencia: string
+          ativo: boolean
+          ultimo_hash: string | null
+          ultima_checagem: string | null
+          ultimo_erro: string | null
+          erros_seguidos: number
+          meta: Json
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          nome: string
+          tipo: string
+          url: string
+          categoria: string
+          frequencia?: string
+          ativo?: boolean
+          ultimo_hash?: string | null
+          ultima_checagem?: string | null
+          ultimo_erro?: string | null
+          erros_seguidos?: number
+          meta?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          nome?: string
+          tipo?: string
+          url?: string
+          categoria?: string
+          frequencia?: string
+          ativo?: boolean
+          ultimo_hash?: string | null
+          ultima_checagem?: string | null
+          ultimo_erro?: string | null
+          erros_seguidos?: number
+          meta?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      valores_oficiais: {
+        Row: {
+          id: string
+          chave: string
+          valor: number
+          vigencia_inicio: string
+          fonte_url: string
+          trecho: string
+          status: string
+          aplicado_em: string | null
+          aplicado_por: string
+          versao_anterior: Json | null
+          monitor_item_id: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          chave: string
+          valor: number
+          vigencia_inicio: string
+          fonte_url: string
+          trecho: string
+          status?: string
+          aplicado_em?: string | null
+          aplicado_por: string
+          versao_anterior?: Json | null
+          monitor_item_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          chave?: string
+          valor?: number
+          vigencia_inicio?: string
+          fonte_url?: string
+          trecho?: string
+          status?: string
+          aplicado_em?: string | null
+          aplicado_por?: string
+          versao_anterior?: Json | null
+          monitor_item_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      monitor_itens: {
+        Row: {
+          id: string
+          fonte_id: string | null
+          categoria: string
+          nivel: string
+          titulo: string
+          resumo: string | null
+          o_que_mudou: string | null
+          vigencia_inicio: string | null
+          normas_afetadas: string[]
+          fonte_url: string
+          trecho: string
+          status: string
+          valor_chave: string | null
+          valor_numero: number | null
+          base_juridica_item_id: string | null
+          valores_oficiais_id: string | null
+          aprovado_por: string | null
+          aprovado_em: string | null
+          comentario: string | null
+          rejeitado_por: string | null
+          rejeitado_em: string | null
+          meta: Json
+          lembrete_3d_em: string | null
+          lembrete_7d_em: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          fonte_id?: string | null
+          categoria: string
+          nivel?: string
+          titulo: string
+          resumo?: string | null
+          o_que_mudou?: string | null
+          vigencia_inicio?: string | null
+          normas_afetadas?: string[]
+          fonte_url: string
+          trecho: string
+          status?: string
+          valor_chave?: string | null
+          valor_numero?: number | null
+          base_juridica_item_id?: string | null
+          valores_oficiais_id?: string | null
+          aprovado_por?: string | null
+          aprovado_em?: string | null
+          comentario?: string | null
+          rejeitado_por?: string | null
+          rejeitado_em?: string | null
+          meta?: Json
+          lembrete_3d_em?: string | null
+          lembrete_7d_em?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          fonte_id?: string | null
+          categoria?: string
+          nivel?: string
+          titulo?: string
+          resumo?: string | null
+          o_que_mudou?: string | null
+          vigencia_inicio?: string | null
+          normas_afetadas?: string[]
+          fonte_url?: string
+          trecho?: string
+          status?: string
+          valor_chave?: string | null
+          valor_numero?: number | null
+          base_juridica_item_id?: string | null
+          valores_oficiais_id?: string | null
+          aprovado_por?: string | null
+          aprovado_em?: string | null
+          comentario?: string | null
+          rejeitado_por?: string | null
+          rejeitado_em?: string | null
+          meta?: Json
+          lembrete_3d_em?: string | null
+          lembrete_7d_em?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      monitor_gasto_diario: {
+        Row: {
+          dia: string
+          custo_brl: number
+          custo_usd: number
+          chamadas: number
+          updated_at: string
+        }
+        Insert: {
+          dia: string
+          custo_brl?: number
+          custo_usd?: number
+          chamadas?: number
+          updated_at?: string
+        }
+        Update: {
+          dia?: string
+          custo_brl?: number
+          custo_usd?: number
+          chamadas?: number
+          updated_at?: string
         }
         Relationships: []
       }
@@ -573,6 +807,11 @@ export type Database = {
         exclusao_programada_em: string | null
         retencao_aviso_d7_em: string | null
         retencao_aviso_d1_em: string | null
+        /** Tarefa D — card Sobre; migration 20270108_D */
+        sobre_slogan: string | null
+        sobre_texto: string | null
+        sobre_areas: string[]
+        sobre_exibir: boolean
       }
       Insert: {
         id?: string
@@ -603,6 +842,10 @@ export type Database = {
         exclusao_programada_em?: string | null
         retencao_aviso_d7_em?: string | null
         retencao_aviso_d1_em?: string | null
+        sobre_slogan?: string | null
+        sobre_texto?: string | null
+        sobre_areas?: string[]
+        sobre_exibir?: boolean
       }
       Update: {
         id?: string
@@ -633,6 +876,10 @@ export type Database = {
         exclusao_programada_em?: string | null
         retencao_aviso_d7_em?: string | null
         retencao_aviso_d1_em?: string | null
+        sobre_slogan?: string | null
+        sobre_texto?: string | null
+        sobre_areas?: string[]
+        sobre_exibir?: boolean
       }
       Relationships: []
     }
@@ -2972,6 +3219,113 @@ export type Database = {
         }
         Relationships: []
       }
+      /** Cron diário consolidado — auditoria de execuções (20270105_CRONS) */
+      cron_execucoes: {
+        Row: {
+          id: string
+          tarefa: string
+          status: string
+          inicio: string
+          fim: string
+          duracao_ms: number
+          resultado: Json
+          erro: string | null
+          origem: string
+          acionado_por: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          tarefa: string
+          status: string
+          inicio: string
+          fim: string
+          duracao_ms?: number
+          resultado?: Json
+          erro?: string | null
+          origem?: string
+          acionado_por?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          tarefa?: string
+          status?: string
+          inicio?: string
+          fim?: string
+          duracao_ms?: number
+          resultado?: Json
+          erro?: string | null
+          origem?: string
+          acionado_por?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      /** PROMPT Z4 — indicação */
+      indicacoes: {
+        Row: {
+          id: string
+          indicador_id: string
+          indicado_id: string
+          codigo: string
+          status: string
+          motivo_bloqueio: string | null
+          ip_cadastro: string | null
+          dispositivo_hash: string | null
+          cartao_hash: string | null
+          primeiro_pagamento_id: string | null
+          primeiro_pagamento_em: string | null
+          elegivel_em: string | null
+          recompensa_tipo: string | null
+          recompensa_valor: number | null
+          recompensa_liberada_em: string | null
+          metadata: Json
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          indicador_id: string
+          indicado_id: string
+          codigo: string
+          status?: string
+          motivo_bloqueio?: string | null
+          ip_cadastro?: string | null
+          dispositivo_hash?: string | null
+          cartao_hash?: string | null
+          primeiro_pagamento_id?: string | null
+          primeiro_pagamento_em?: string | null
+          elegivel_em?: string | null
+          recompensa_tipo?: string | null
+          recompensa_valor?: number | null
+          recompensa_liberada_em?: string | null
+          metadata?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          indicador_id?: string
+          indicado_id?: string
+          codigo?: string
+          status?: string
+          motivo_bloqueio?: string | null
+          ip_cadastro?: string | null
+          dispositivo_hash?: string | null
+          cartao_hash?: string | null
+          primeiro_pagamento_id?: string | null
+          primeiro_pagamento_em?: string | null
+          elegivel_em?: string | null
+          recompensa_tipo?: string | null
+          recompensa_valor?: number | null
+          recompensa_liberada_em?: string | null
+          metadata?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       /** PROMPT Z3 — WhatsApp Cloud API */
       whatsapp_consentimentos: {
         Row: {
@@ -3149,6 +3503,488 @@ export type Database = {
           custo_estimado_brl?: number
           aviso_80_enviado_em?: string | null
           limite_atingido_em?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      /** Tarefa B — Institucional */
+      secoes_institucionais: {
+        Row: {
+          id: string
+          office_id: string
+          nome: string
+          icone: string
+          ordem: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          office_id: string
+          nome: string
+          icone?: string
+          ordem?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string
+          nome?: string
+          icone?: string
+          ordem?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      conteudo_institucional: {
+        Row: {
+          id: string
+          tipo: string
+          secao_id: string | null
+          titulo: string
+          corpo: string
+          arquivo_path: string | null
+          origem: string
+          office_id: string | null
+          owner_id: string | null
+          visibilidade: string
+          ativo: boolean
+          ordem: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          tipo: string
+          secao_id?: string | null
+          titulo: string
+          corpo?: string
+          arquivo_path?: string | null
+          origem: string
+          office_id?: string | null
+          owner_id?: string | null
+          visibilidade?: string
+          ativo?: boolean
+          ordem?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          tipo?: string
+          secao_id?: string | null
+          titulo?: string
+          corpo?: string
+          arquivo_path?: string | null
+          origem?: string
+          office_id?: string | null
+          owner_id?: string | null
+          visibilidade?: string
+          ativo?: boolean
+          ordem?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      cartilha_links_publicos: {
+        Row: {
+          id: string
+          token: string
+          conteudo_id: string
+          expira_em: string
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          token: string
+          conteudo_id: string
+          expira_em: string
+          created_by?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          token?: string
+          conteudo_id?: string
+          expira_em?: string
+          created_by?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      uso_eventos: {
+        Row: {
+          id: string
+          office_id: string | null
+          user_id: string | null
+          recurso: string
+          acao: string
+          item_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          office_id?: string | null
+          user_id?: string | null
+          recurso: string
+          acao: string
+          item_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          office_id?: string | null
+          user_id?: string | null
+          recurso?: string
+          acao?: string
+          item_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      personalizacao: {
+        Row: {
+          id: string
+          escopo: string
+          office_id: string | null
+          user_id: string | null
+          chave: string
+          ativo: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          escopo: string
+          office_id?: string | null
+          user_id?: string | null
+          chave: string
+          ativo?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          escopo?: string
+          office_id?: string | null
+          user_id?: string | null
+          chave?: string
+          ativo?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      conteudo_versoes: {
+        Row: {
+          id: string
+          alvo_tipo: string
+          alvo_id: string
+          versao: number
+          arquivo_path: string
+          arquivo_nome: string | null
+          arquivo_bytes: number | null
+          mime: string | null
+          status: string
+          publicado_em: string | null
+          publicado_por: string | null
+          publicado_forcado: boolean
+          criado_por: string | null
+          created_at: string
+          meta: Json
+        }
+        Insert: {
+          id?: string
+          alvo_tipo: string
+          alvo_id: string
+          versao?: number
+          arquivo_path: string
+          arquivo_nome?: string | null
+          arquivo_bytes?: number | null
+          mime?: string | null
+          status?: string
+          publicado_em?: string | null
+          publicado_por?: string | null
+          publicado_forcado?: boolean
+          criado_por?: string | null
+          created_at?: string
+          meta?: Json
+        }
+        Update: {
+          id?: string
+          alvo_tipo?: string
+          alvo_id?: string
+          versao?: number
+          arquivo_path?: string
+          arquivo_nome?: string | null
+          arquivo_bytes?: number | null
+          mime?: string | null
+          status?: string
+          publicado_em?: string | null
+          publicado_por?: string | null
+          publicado_forcado?: boolean
+          criado_por?: string | null
+          created_at?: string
+          meta?: Json
+        }
+        Relationships: []
+      }
+      revisao_conteudo: {
+        Row: {
+          id: string
+          versao_id: string
+          status: string
+          hash_texto: string | null
+          pontos: Json
+          resumo: Json
+          ia_cache: Json | null
+          erros_abertos: number
+          atencoes: number
+          sugestoes: number
+          bloqueio_lgpd: boolean
+          criado_por: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          versao_id: string
+          status?: string
+          hash_texto?: string | null
+          pontos?: Json
+          resumo?: Json
+          ia_cache?: Json | null
+          erros_abertos?: number
+          atencoes?: number
+          sugestoes?: number
+          bloqueio_lgpd?: boolean
+          criado_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          versao_id?: string
+          status?: string
+          hash_texto?: string | null
+          pontos?: Json
+          resumo?: Json
+          ia_cache?: Json | null
+          erros_abertos?: number
+          atencoes?: number
+          sugestoes?: number
+          bloqueio_lgpd?: boolean
+          criado_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      revisao_conteudo_ignorados: {
+        Row: {
+          id: string
+          revisao_id: string
+          ponto_id: string
+          justificativa: string
+          ignorado_por: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          revisao_id: string
+          ponto_id: string
+          justificativa: string
+          ignorado_por?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          revisao_id?: string
+          ponto_id?: string
+          justificativa?: string
+          ignorado_por?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      /** SEC-2 — proteção */
+      rate_limit_janelas: {
+        Row: { chave: string; janela_inicio: string; contagem: number }
+        Insert: { chave: string; janela_inicio: string; contagem?: number }
+        Update: { chave?: string; janela_inicio?: string; contagem?: number }
+        Relationships: []
+      }
+      webhook_eventos: {
+        Row: {
+          id: string
+          origem: string
+          evento_id: string
+          processado_em: string
+          payload_resumo: Json
+        }
+        Insert: {
+          id?: string
+          origem: string
+          evento_id: string
+          processado_em?: string
+          payload_resumo?: Json
+        }
+        Update: {
+          id?: string
+          origem?: string
+          evento_id?: string
+          processado_em?: string
+          payload_resumo?: Json
+        }
+        Relationships: []
+      }
+      seguranca_eventos: {
+        Row: {
+          id: string
+          tipo: string
+          severidade: string
+          ip: string | null
+          user_id: string | null
+          office_id: string | null
+          rota: string | null
+          detalhe: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          tipo: string
+          severidade?: string
+          ip?: string | null
+          user_id?: string | null
+          office_id?: string | null
+          rota?: string | null
+          detalhe?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          tipo?: string
+          severidade?: string
+          ip?: string | null
+          user_id?: string | null
+          office_id?: string | null
+          rota?: string | null
+          detalhe?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
+      trial_identidades: {
+        Row: {
+          id: string
+          tipo: string
+          valor_hash: string
+          user_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          tipo: string
+          valor_hash: string
+          user_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          tipo?: string
+          valor_hash?: string
+          user_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      ia_pausa: {
+        Row: {
+          id: string
+          escopo: string
+          office_id: string | null
+          motivo: string
+          ativo: boolean
+          criado_por: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          escopo: string
+          office_id?: string | null
+          motivo: string
+          ativo?: boolean
+          criado_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          escopo?: string
+          office_id?: string | null
+          motivo?: string
+          ativo?: boolean
+          criado_por?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      login_falhas: {
+        Row: {
+          id: string
+          email_norm: string
+          ip: string
+          tentativas: number
+          ultima_em: string
+        }
+        Insert: {
+          id?: string
+          email_norm: string
+          ip?: string
+          tentativas?: number
+          ultima_em?: string
+        }
+        Update: {
+          id?: string
+          email_norm?: string
+          ip?: string
+          tentativas?: number
+          ultima_em?: string
+        }
+        Relationships: []
+      }
+      admin_totp: {
+        Row: {
+          user_id: string
+          secret_encrypted: string
+          habilitado: boolean
+          backup_codes_hash: string[]
+          verificado_em: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          secret_encrypted: string
+          habilitado?: boolean
+          backup_codes_hash?: string[]
+          verificado_em?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          secret_encrypted?: string
+          habilitado?: boolean
+          backup_codes_hash?: string[]
+          verificado_em?: string | null
+          created_at?: string
           updated_at?: string
         }
         Relationships: []

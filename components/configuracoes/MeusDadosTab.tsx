@@ -11,7 +11,7 @@ import { AssinaturaDropField } from '@/components/media/AssinaturaDropField'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import { mascaraWhatsApp } from '@/lib/mascaras-contato'
 import { mascaraCPF, validarCpf } from '@/lib/validar-form-peticao'
-import { buscarEnderecoViaCep } from '@/lib/viacep'
+import { useCepAutofill } from '@/hooks/useCepAutofill'
 import {
   FORM_ERROR_BORDER,
   FORM_ERROR_MSG,
@@ -68,7 +68,6 @@ export function MeusDadosTab({
   const [cpfErro, setCpfErro] = useState<string | null>(null)
   const [emailMsg, setEmailMsg] = useState('')
   const [emailBusy, setEmailBusy] = useState(false)
-  const [cepLoading, setCepLoading] = useState(false)
   const [assinaturaPreview, setAssinaturaPreview] = useState<string | null>(null)
   const [officeAddr, setOfficeAddr] = useState<OfficeAddr | null>(null)
   const campoRefs = useRef<Record<string, HTMLElement | null>>({})
@@ -76,6 +75,24 @@ export function MeusDadosTab({
     useSubmitValidation()
 
   const mesmoEscritorio = form.endereco_mesmo_escritorio !== false
+  const { loading: cepLoading, erro: cepErro } = useCepAutofill({
+    cep: String(form.endereco_cep || ''),
+    logradouroAtual: String(form.endereco_logradouro || ''),
+    bairroAtual: String(form.endereco_bairro || ''),
+    enabled: !mesmoEscritorio,
+    onApply: (end) => {
+      setForm((f: Record<string, unknown>) => ({
+        ...f,
+        endereco_cep: end.cep,
+        endereco_logradouro: end.logradouro,
+        endereco_bairro: end.bairro,
+        endereco_cidade: end.cidade,
+        endereco_uf: end.uf,
+        cidade: end.cidade,
+        estado: end.uf,
+      }))
+    },
+  })
 
   useEffect(() => {
     if (!form.signature_url || !me?.id) return
@@ -149,28 +166,6 @@ export function MeusDadosTab({
       endereco_uf: officeAddr.uf || f.estado || f.endereco_uf || '',
     }))
   }, [officeAddr, setForm])
-
-  async function onCepChange(raw: string) {
-    const v = mascaraCEP(raw)
-    set('endereco_cep', v)
-    const n = v.replace(/\D/g, '')
-    if (n.length !== 8) return
-    setCepLoading(true)
-    const end = await buscarEnderecoViaCep(n)
-    setCepLoading(false)
-    if (!end) return
-    setForm((f: any) => ({
-      ...f,
-      endereco_cep: end.cep,
-      endereco_logradouro: end.logradouro || f.endereco_logradouro,
-      endereco_bairro: end.bairro || f.endereco_bairro,
-      endereco_cidade: end.cidade || f.endereco_cidade,
-      endereco_uf: end.uf || f.endereco_uf,
-      // Alinha cidade/estado do perfil se ainda vazios
-      cidade: f.cidade || end.cidade,
-      estado: f.estado || end.uf,
-    }))
-  }
 
   async function alterarEmail() {
     setEmailMsg('')
@@ -480,15 +475,16 @@ export function MeusDadosTab({
           <div className="space-y-3">
             <div>
               <label className={labelCls} style={{ color: '#bbb' }}>
-                CEP {cepLoading ? '· buscando…' : ''}
+                CEP {cepLoading ? '· buscando…' : cepErro ? `· ${cepErro}` : ''}
               </label>
               <input
                 value={form.endereco_cep || ''}
-                onChange={(e) => void onCepChange(e.target.value)}
+                onChange={(e) => set('endereco_cep', mascaraCEP(e.target.value))}
                 placeholder="00000-000"
                 inputMode="numeric"
                 className={inputCls}
                 style={{ height: 48 }}
+                aria-busy={cepLoading}
               />
             </div>
             <div>

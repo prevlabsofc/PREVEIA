@@ -29,6 +29,7 @@ export type IaAcao =
   | 'analise_previdenciaria'
   | 'analise'
   | 'revisao'
+  | 'revisao_conteudo'
   | 'outro'
 
 export type IaUsageInput = {

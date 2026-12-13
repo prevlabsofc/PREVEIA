@@ -61,7 +61,6 @@ export type PeticaoFormStepHandlers = {
   onEstilo: (v: EstiloPeticao) => void
   onImagens: (files: FileList | File[]) => void
   onRemoverImagem: (i: number) => void
-  buscarCep: (cep: string) => void
   atualizarEndereco: (patch: Record<string, string>) => void
   setSubsecaoManual: (v: boolean) => void
   /** Abre a etapa do campo pendente a partir do resumo/validação. */
@@ -83,6 +82,7 @@ export function PeticaoFormStepView({
   formErrors,
   imagensPreview,
   cepLoading,
+  cepErro = null,
   subsecaoManual,
   streaming,
   handlers,
@@ -101,6 +101,7 @@ export function PeticaoFormStepView({
   formErrors: ErrosFormSm
   imagensPreview: string[]
   cepLoading: boolean
+  cepErro?: string | null
   subsecaoManual: boolean
   streaming?: boolean
   handlers: PeticaoFormStepHandlers
@@ -443,6 +444,7 @@ export function PeticaoFormStepView({
             estilo={liveEstilo}
             imagensPreview={imagensPreview}
             cepLoading={cepLoading}
+            cepErro={cepErro}
             subsecaoManual={subsecaoManual}
             prefill={data.prefillFromText}
             handlers={handlers}
@@ -472,6 +474,7 @@ function SecaoCampos({
   estilo,
   imagensPreview,
   cepLoading,
+  cepErro = null,
   subsecaoManual,
   prefill,
   handlers,
@@ -491,6 +494,7 @@ function SecaoCampos({
   estilo: EstiloPeticao
   imagensPreview: string[]
   cepLoading: boolean
+  cepErro?: string | null
   subsecaoManual: boolean
   prefill?: Record<string, string>
   handlers: PeticaoFormStepHandlers
@@ -643,7 +647,7 @@ function SecaoCampos({
           <div className="peticao-form-grid-2">
             <FormField
               label="CEP"
-              help={cepLoading ? 'Buscando CEP…' : undefined}
+              help={cepLoading ? 'Buscando CEP…' : cepErro || undefined}
             >
               <input
                 className="input-glass w-full"
@@ -651,8 +655,8 @@ function SecaoCampos({
                 onChange={e => {
                   const v = mascaraCEP(e.target.value)
                   set({ autor_cep: v })
-                  if (v.replace(/\D/g, '').length === 8) handlers.buscarCep(v)
                 }}
+                aria-busy={cepLoading}
               />
             </FormField>
             <FormField label="Número">

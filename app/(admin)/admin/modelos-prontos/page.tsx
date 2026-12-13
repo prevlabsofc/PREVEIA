@@ -26,6 +26,7 @@ import {
   acessosTextParaBody,
 } from './_components/VisibilidadeForm'
 import { showToast } from '@/lib/ui/toast'
+import { RevisaoConteudoPainel } from '@/components/admin/RevisaoConteudoPainel'
 
 const VIS_VAZIA: VisibilidadeConteudo = {
   vis_publico: true,
@@ -63,6 +64,8 @@ export default function AdminModelosProntosPage() {
   const [form, setForm] = useState<FormState>({ ...FORM_VAZIO })
   const [acessosText, setAcessosText] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [versaoRascunhoId, setVersaoRascunhoId] = useState<string | null>(null)
+  const [textoRevisao, setTextoRevisao] = useState('')
 
   useEffect(() => {
     const check = () =>
@@ -160,6 +163,29 @@ export default function AdminModelosProntosPage() {
     }
   }
 
+  async function aprovarGenericos() {
+    if (!confirm('Aprovar e publicar todos os modelos genéricos?')) return
+    try {
+      const res = await fetch('/api/modelos-prontos/aprovar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ familia: 'generico' }),
+      })
+      const data = (await res.json()) as { error?: string; ids?: string[] }
+      if (!res.ok) {
+        showToast(data.error || 'Falha ao aprovar', 'erro')
+        return
+      }
+      showToast(
+        `Genéricos publicados (${(data.ids || []).length || 'ok'})`,
+        'ok',
+      )
+      await carregar()
+    } catch {
+      showToast('Falha ao aprovar', 'erro')
+    }
+  }
+
   async function remover(id: string) {
     if (!confirm('Excluir este modelo pronto?')) return
     const res = await fetch(`/api/modelos-prontos?id=${encodeURIComponent(id)}`, {
@@ -189,12 +215,18 @@ export default function AdminModelosProntosPage() {
         method: 'POST',
         body: fd,
       })
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json()) as {
+        error?: string
+        versao?: { id?: string }
+        message?: string
+      }
       if (!res.ok) {
         showToast(data.error || 'Upload falhou', 'erro')
         return
       }
-      showToast('Arquivo .docx enviado', 'ok')
+      setVersaoRascunhoId(data.versao?.id || null)
+      setTextoRevisao(`Modelo: ${form.titulo}\nArquivo: ${file.name}`)
+      showToast(data.message || 'Salvo como rascunho — revise antes de publicar', 'ok')
       await carregar()
     } catch {
       showToast('Upload falhou', 'erro')
@@ -243,9 +275,16 @@ export default function AdminModelosProntosPage() {
         <h1 className="text-xl font-bold" style={{ color: text }}>
           Modelos Prontos
         </h1>
+        <button
+          type="button"
+          className="btn-glass h-9 px-3 text-xs ml-auto"
+          onClick={() => void aprovarGenericos()}
+        >
+          Aprovar e publicar (genéricos)
+        </button>
         <Link
           href="/admin/curso"
-          className="ml-auto text-xs underline"
+          className="text-xs underline"
           style={{ color: '#D4AF37' }}
         >
           Gerir curso →
@@ -422,7 +461,7 @@ export default function AdminModelosProntosPage() {
                 Upload .docx
                 <input
                   type="file"
-                  accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  accept=".docx,.dotx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf"
                   className="hidden"
                   disabled={!form.id || uploading}
                   onChange={(e) =>
@@ -431,6 +470,30 @@ export default function AdminModelosProntosPage() {
                 />
               </label>
             </div>
+
+            {versaoRascunhoId && (
+              <div className="pt-4 mt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                <p className="text-xs font-semibold mb-2" style={{ color: muted }}>
+                  Revisão antes de publicar
+                </p>
+                <textarea
+                  className="input-glass w-full text-xs mb-3"
+                  rows={4}
+                  value={textoRevisao}
+                  onChange={(e) => setTextoRevisao(e.target.value)}
+                  placeholder="Cole o texto do documento (ou preview) para revisão"
+                />
+                <RevisaoConteudoPainel
+                  texto={textoRevisao}
+                  versaoId={versaoRascunhoId}
+                  isLight={isLight}
+                  onPublicado={() => {
+                    setVersaoRascunhoId(null)
+                    void carregar()
+                  }}
+                />
+              </div>
+            )}
           </div>
         </GlassCard>
       </div>

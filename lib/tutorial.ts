@@ -63,7 +63,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'ia-geral',
-    title: 'IA Geral',
+    title: 'Marple IA',
     description:
       'Peça qualquer coisa: dúvidas, petições, buscar documentos de um cliente.',
     target: '[data-tour="ia-geral"]',

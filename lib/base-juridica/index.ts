@@ -62,8 +62,16 @@ export async function buscarItens(
     }
 
     if (q) {
-      const like = `%${q.replace(/%/g, '')}%`
-      query = query.or(`identificador.ilike.${like},ementa.ilike.${like}`)
+      const { montarOr, escapePostgrestOrIlike } = await import(
+        '@/lib/seguranca/postgrest-escape'
+      )
+      const like = `%${q.replace(/%/g, '').replace(/,/g, ' ')}%`
+      query = query.or(
+        montarOr(
+          escapePostgrestOrIlike('identificador', like),
+          escapePostgrestOrIlike('ementa', like),
+        ),
+      )
     }
 
     const { data, error } = await query

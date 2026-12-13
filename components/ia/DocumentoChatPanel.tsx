@@ -13,8 +13,9 @@ import {
 import { createBrowserClient } from '@supabase/ssr'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { PeticaoRichEditor } from '@/components/peticao/PeticaoRichEditor'
-import { PeticaoAssistente } from '@/components/peticao/PeticaoAssistente'
+import { EdicaoAoVivoChat } from '@/components/ia/EdicaoAoVivoChat'
 import { PontosAtencaoRevisao } from '@/components/peticao/PontosAtencaoRevisao'
+import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
 import { EditorCabecalho } from '@/components/editor/EditorCabecalho'
 import {
   useDocumentoChat,
@@ -89,8 +90,11 @@ function DocumentoChatPanelInner({
   const [loading, setLoading] = useState(!doc.text)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
-  const [aba, setAba] = useState<Aba>('documento')
+  const [aba, setAba] = useState<Aba>(doc.abaInicial || 'documento')
   const [erro, setErro] = useState<string | null>(null)
+  const [instrucaoEdicao, setInstrucaoEdicao] = useState(
+    doc.instrucaoEdicao || null,
+  )
   const highlightRef = useRef<HTMLDivElement>(null)
   const isLocalId = doc.documentId.startsWith('local-')
 
@@ -148,7 +152,21 @@ function DocumentoChatPanelInner({
     if (doc.agentType) setAgentType(doc.agentType)
     if (doc.clientName) setClientName(doc.clientName)
     if (doc.revisaoStatus) setRevisaoStatus(doc.revisaoStatus)
-  }, [doc.documentId, doc.text, doc.title, doc.agentType, doc.clientName, doc.revisaoStatus])
+    if (doc.instrucaoEdicao) {
+      setInstrucaoEdicao(doc.instrucaoEdicao)
+      setAba('alteracoes')
+    }
+    if (doc.abaInicial) setAba(doc.abaInicial)
+  }, [
+    doc.documentId,
+    doc.text,
+    doc.title,
+    doc.agentType,
+    doc.clientName,
+    doc.revisaoStatus,
+    doc.instrucaoEdicao,
+    doc.abaInicial,
+  ])
 
   useEffect(() => {
     if (!doc.text) void carregar()
@@ -398,18 +416,38 @@ function DocumentoChatPanelInner({
                 aria-label="Conteúdo do documento no painel"
               />
             </div>
+            <div className="px-2 pb-3">
+              <CitacaoNaoVerificada
+                text={texto}
+                documentId={isLocalId ? null : doc.documentId}
+                isLight={isLight}
+                onTextChange={(v) => {
+                  setTexto(v)
+                  onAtualizar({ text: v })
+                }}
+              />
+            </div>
           </div>
         ) : null}
 
         {aba === 'alteracoes' && !loading ? (
-          <PeticaoAssistente
-            text={texto}
-            onTextChange={(v) => {
+          <EdicaoAoVivoChat
+            documentId={isLocalId ? null : doc.documentId}
+            textoInicial={texto}
+            instrucaoInicial={instrucaoEdicao}
+            isLight={isLight}
+            docxBase64={doc.docxBase64}
+            modeloArquivoPath={doc.modeloArquivoPath}
+            onTextoFinalChange={(v) => {
               setTexto(v)
               onAtualizar({ text: v })
             }}
-            isLight={isLight}
-            tipoPeca={agentType}
+            onSalvo={(v) => {
+              setTexto(v)
+              onAtualizar({ text: v, instrucaoEdicao: null })
+              setInstrucaoEdicao(null)
+              setSaveMsg('Alterações do chat salvas.')
+            }}
           />
         ) : null}
 

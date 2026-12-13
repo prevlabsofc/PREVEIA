@@ -213,10 +213,54 @@ export const asaasProvedor: ProvedorPagamento = {
         return { ok: false, error: 'Cartão ou token obrigatório', codigo: 'cartao_ausente' }
       }
 
+      // Anual parcelado: Asaas aceita installmentCount em /payments (não em subscription).
+      // Cobra o anual à vista parcelada e o período local fica YEARLY (sem recorrência Asaas).
       if (input.ciclo === 'anual' && input.parcelas && input.parcelas > 1) {
-        // Asaas subscriptions don't always support installments the same way;
-        // keep metadata for future — charge full annual in one go by default.
-        body.maxPayments = undefined
+        const payBody: Record<string, unknown> = {
+          customer: cliente.customerId,
+          billingType: 'CREDIT_CARD',
+          dueDate: hojeIsoDate(),
+          description: `Marple — Plano ${input.plano} (anual · ${input.parcelas}x)`,
+          externalReference:
+            input.externalReference || `sub:${input.lawyerId}:${input.plano}`,
+          remoteIp: input.remoteIp,
+          installmentCount: Math.min(12, Math.max(2, Math.round(input.parcelas))),
+          totalValue: Number(input.valorBrl.toFixed(2)),
+        }
+        if (input.creditCardToken) {
+          payBody.creditCardToken = input.creditCardToken
+        } else if (input.cartao) {
+          Object.assign(payBody, payloadCartao(input.cartao, input.cliente))
+        }
+
+        const { ok: okPay, data: pay } = await asaasFetch<{
+          id?: string
+          status?: string
+          creditCardToken?: string
+          installment?: string
+        }>('/payments', {
+          method: 'POST',
+          body: JSON.stringify(payBody),
+          timeoutMs: 90_000,
+        })
+
+        if (!okPay || !pay?.id) {
+          return {
+            ok: false,
+            error: erroAsaas(pay, 'Falha no parcelamento anual'),
+            codigo: 'asaas_installment',
+          }
+        }
+
+        return {
+          ok: true,
+          // Sem subscription Asaas: renovação anual manual/Pix (ver renovacao.ts)
+          subscriptionId: `anual-parc:${pay.id}`,
+          customerId: cliente.customerId,
+          paymentId: pay.id,
+          creditCardToken: pay.creditCardToken || null,
+          status: pay.status || 'PENDING',
+        }
       }
 
       const { ok, data } = await asaasFetch<{

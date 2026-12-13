@@ -17,6 +17,12 @@ import {
   currentPeriodEndComGrace,
 } from '@/lib/pagamentos/renovacao'
 import { lerMetadata, type AssinaturaRowExt } from '@/lib/pagamentos/assinatura-tipos'
+import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
+import {
+  marcarWebhookInvalido,
+  rateLimitWebhook,
+  registrarWebhookEvento,
+} from '@/lib/seguranca/webhook-idempotencia'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -38,6 +44,10 @@ const EVENTOS_FALHA = [
 ]
 
 export async function POST(req: Request) {
+  const ip = ipDaRequisicao(req)
+  const rl = await rateLimitWebhook('asaas', ip)
+  if (!rl.ok && rl.response) return rl.response
+
   const tokenEsperado = process.env.ASAAS_WEBHOOK_TOKEN?.trim()
   if (tokenEsperado) {
     const recebido =
@@ -45,6 +55,11 @@ export async function POST(req: Request) {
       req.headers.get('Asaas-Access-Token') ||
       ''
     if (recebido !== tokenEsperado) {
+      await marcarWebhookInvalido({
+        origem: 'asaas',
+        ip,
+        motivo: 'token_invalido',
+      })
       return Response.json({ error: 'token_invalido' }, { status: 401 })
     }
   }
@@ -56,6 +71,7 @@ export async function POST(req: Request) {
 
   const evt = body as {
     event?: string
+    id?: string
     payment?: {
       id?: string
       status?: string
@@ -73,6 +89,16 @@ export async function POST(req: Request) {
 
   if (!payment?.id) {
     return Response.json({ received: true, ignored: true })
+  }
+
+  const eventoId = `${event}:${payment.id}:${evt.id || ''}`
+  const idem = await registrarWebhookEvento({
+    origem: 'asaas',
+    eventoId,
+    resumo: { event, payment_id: payment.id },
+  })
+  if (!idem.novo) {
+    return Response.json({ received: true, duplicate: true })
   }
 
   const admin = tryCreateAdminClient()

@@ -64,7 +64,9 @@ export async function registrarContato(
       .from('clients')
       .update({ [COLUNA_ULTIMO_CONTATO]: iso })
       .eq('id', clientId)
-      .or(`${COLUNA_ULTIMO_CONTATO}.is.null,${COLUNA_ULTIMO_CONTATO}.lt."${iso}"`)
+      .or(
+        `${COLUNA_ULTIMO_CONTATO}.is.null,${COLUNA_ULTIMO_CONTATO}.lt.${JSON.stringify(iso)}`,
+      )
     return !error
   } catch {
     return false

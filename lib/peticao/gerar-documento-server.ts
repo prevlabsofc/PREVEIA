@@ -16,6 +16,20 @@ import {
   posProcessarPeticaoSmRural,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
+import { isAgenteSalarioMaternidade } from '@/lib/agentes/catalogo'
+import {
+  sexoBeneficiariaSmDeForm,
+  sexoEfetivoBeneficiariaSm,
+  tipoCasoSmFromForm,
+  validarSexoBeneficiariaSmParto,
+} from '@/lib/agentes/salario-maternidade-sexo'
+import {
+  avaliarRegrasElegibilidade,
+  payload422Regras,
+  podeGerarComRegras,
+  type ClienteRegrasPeticao,
+} from '@/lib/peticoes/regras-elegibilidade'
+import { logAvisoPeticaoIgnorado } from '@/lib/peticoes/log-aviso-ignorado'
 import {
   gerarDocumentoComContinuacao,
   gerarPeticaoSmRural,
@@ -197,7 +211,10 @@ export async function handleGerarDocumento(request: Request) {
       regeneracaoDe = null,
       usarMemoria = true,
       semMemoria = false,
+      ignorarAvisos = false,
+      cienciaAlertas = false,
     } = body ?? {}
+    const ignorarAvisosRegras = Boolean(ignorarAvisos || cienciaAlertas)
 
     const agentType =
       typeof rawAgentType === 'string' && rawAgentType.trim()
@@ -276,6 +293,57 @@ export async function handleGerarDocumento(request: Request) {
     const authMs = Math.round(nowMs() - tAuth0)
 
     if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 })
+
+    let clienteRegras: ClienteRegrasPeticao | null = null
+    if (normalizedClientId) {
+      const { data: cliRegrasRow } = await supabase
+        .from('clients')
+        .select('sexo, cpf, birth_date, email, cep, state')
+        .eq('id', String(normalizedClientId))
+        .maybeSingle()
+      if (cliRegrasRow) {
+        clienteRegras = {
+          sexo: cliRegrasRow.sexo,
+          cpf: cliRegrasRow.cpf,
+          birth_date: cliRegrasRow.birth_date,
+          email: cliRegrasRow.email,
+          cep: cliRegrasRow.cep,
+          state: cliRegrasRow.state,
+        }
+      }
+    }
+
+    const regrasResultado = avaliarRegrasElegibilidade(
+      agentType,
+      normalizedFormData,
+      clienteRegras,
+    )
+    if (!podeGerarComRegras(regrasResultado, { ignorarAvisos: ignorarAvisosRegras })) {
+      const payload = payload422Regras(regrasResultado)
+      return Response.json(
+        {
+          ...payload,
+          error:
+            regrasResultado.bloqueios[0]?.mensagem ||
+            regrasResultado.avisos[0]?.mensagem ||
+            payload.error,
+        },
+        { status: 422 },
+      )
+    }
+    if (ignorarAvisosRegras && regrasResultado.avisos.length > 0) {
+      const { data: lawyerRow } = await supabase
+        .from('lawyers')
+        .select('name')
+        .eq('id', user.id)
+        .maybeSingle()
+      await logAvisoPeticaoIgnorado(supabase, {
+        lawyerId: user.id,
+        lawyerName: lawyerRow?.name || null,
+        agentType,
+        avisos: regrasResultado.avisos,
+      })
+    }
 
     if (agentType === AGENT_SM_RURAL) {
       const sub = String(
@@ -643,6 +711,22 @@ export async function handleGerarDocumento(request: Request) {
             cliForPrompt?.cpf_crianca
           ) {
             formComSexo.cpf_crianca = cliForPrompt.cpf_crianca
+          }
+
+          if (isAgenteSalarioMaternidade(agentType)) {
+            const sexoEfetivo = sexoEfetivoBeneficiariaSm({
+              sexoForm: sexoBeneficiariaSmDeForm(formComSexo),
+              sexoClienteCadastro: cliForPrompt?.sexo,
+            })
+            const erroSexoSm = validarSexoBeneficiariaSmParto({
+              agentType,
+              sexoRaw: sexoEfetivo,
+              tipoCaso: tipoCasoSmFromForm(formComSexo),
+            })
+            if (erroSexoSm) {
+              emit({ type: 'error', message: erroSexoSm, codigo: 'sexo_sm' })
+              return
+            }
           }
 
           if (docsCliente?.length) {
