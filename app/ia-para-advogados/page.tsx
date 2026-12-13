@@ -18,9 +18,9 @@ const faq: readonly FaqItem[] = [
   },
   {
     id: 'faz-bem',
-    question: 'O que a IA jurídica faz bem?',
+    question: 'O que a IA jurídica faz bem na elaboração de peças?',
     answer:
-      'Rascunho, sumarização de documentos do próprio caso e organização de informações já fornecidas pelo escritório.',
+      'Rascunho de petições e documentos, sumarização de anexos do caso e organização do que o escritório já cadastrou. IA jurídico, no vocabulário de busca, refere-se ao mesmo tipo de apoio.',
   },
   {
     id: 'nao-faz',
@@ -40,7 +40,7 @@ export default function Page() {
   return (
     <SeoArticle
       path={route.path}
-      h1="IA para advogados: o que é e como usar"
+      h1="IA para advogados e IA jurídica: o que é e como usar"
       description={route.description}
       honesty={{
         href: '/ia-para-advogado-previdenciario',
@@ -110,6 +110,10 @@ export default function Page() {
       </p>
       <p className="mb-4">
         Leia{' '}
+        <Link href="/ia-juridica-para-elaboracao-de-pecas" style={{ color: '#D4AF37' }}>
+          IA jurídica para elaboração de peças
+        </Link>
+        ,{' '}
         <Link href="/ia-para-advogado-previdenciario" style={{ color: '#D4AF37' }}>
           IA para advogado previdenciário
         </Link>

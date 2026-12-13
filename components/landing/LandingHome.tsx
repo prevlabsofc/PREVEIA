@@ -1,5 +1,7 @@
 ﻿'use client'
 
+// TODO-INTEGRACAO: validar textos com o Fernando e checar o Provimento da OAB sobre publicidade.
+
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
@@ -106,14 +108,14 @@ export function LandingHome() {
             </div>
 
             <h1 className="leading-[1.08] mb-7" style={{ fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 700, fontSize: 'clamp(2.6rem,4.8vw,4.2rem)', letterSpacing: '-0.01em' }}>
-              <span style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>Inteligência que</span><br/>
-              <span style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>antecipa </span><span style={{ color: '#D4AF37' }}>decisões.</span><br/>
-              <span style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>Resultados que</span><br/>
-              <span style={{ color: '#D4AF37' }}>transformam.</span>
+              <span style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>IA para advogados</span><br/>
+              <span style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>previdenciários: do </span><span style={{ color: '#D4AF37' }}>rascunho</span><br/>
+              <span style={{ color: darkMode ? '#fff' : '#1E1E1E' }}>da petição à</span><br/>
+              <span style={{ color: '#D4AF37' }}>revisão final.</span>
             </h1>
 
             <p className="text-gray-300 text-base leading-relaxed mb-8 md:mb-10 max-w-lg font-light" style={{ color: darkMode ? undefined : '#5E5E5E' }}>
-              Marple é uma ferramenta de apoio com IA: citações verificadas, cálculos automáticos e peças para revisão do advogado — com agilidade e segurança, sem promessa de resultado.
+              Marple é ferramenta de apoio com IA jurídica: rascunhos de peças, organização do escritório e consulta à base de jurisprudências — sempre para o advogado revisar, conferir fontes e assinar.
             </p>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch gap-3 sm:gap-4 mb-10 md:mb-16 w-full max-w-md sm:max-w-none">
@@ -132,8 +134,8 @@ export function LandingHome() {
           <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ duration: 30, repeat: Infinity, ease: 'linear' }}>
             <motion.div className="absolute" style={{ top: '0%', left: '50%', transform: 'translateX(-50%)' }} animate={{ rotate: -360 }} transition={{ duration: 30, repeat: Infinity, ease: 'linear' }}>
               <GlassCard gold intensity={1.5} style={{ padding: 18, width: 170 }}>
-                <div className="text-[11px] mb-1.5 font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Jurisprudências</div>
-                <div className="text-2xl font-bold" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>2.6M+</div>
+                <div className="text-[11px] mb-1.5 font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Peças com IA</div>
+                <div className="text-lg font-bold leading-tight" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>Rascunho para revisar</div>
               </GlassCard>
             </motion.div>
             <motion.div className="absolute" style={{ top: '75%', left: '5%' }} animate={{ rotate: -360 }} transition={{ duration: 30, repeat: Infinity, ease: 'linear' }}>
@@ -149,9 +151,9 @@ export function LandingHome() {
               <GlassCard gold intensity={1.5} style={{ padding: 18, width: 160 }}>
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <Clock size={12} color="#D4AF37"/>
-                  <span className="text-[11px] font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Economia</span>
+                  <span className="text-[11px] font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Escritório</span>
                 </div>
-                <div className="text-2xl font-bold" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>98h/mês</div>
+                <div className="text-lg font-bold leading-tight" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>Organização</div>
               </GlassCard>
             </motion.div>
           </motion.div>
@@ -166,7 +168,7 @@ export function LandingHome() {
               {[
                 { icon: Shield, t: 'Seguro e Confiável', d: 'Seus dados protegidos com criptografia de nível bancário.' },
                 { icon: Zap, t: 'IA de apoio', d: 'Cálculos automáticos e citações verificadas para o advogado revisar.' },
-                { icon: Clock, t: 'Economize Tempo', d: 'Automatize pesquisas e análises e foque no que importa.' },
+                { icon: Clock, t: 'Ganhe tempo na redação', d: 'Rascunhos e organização do caso para você revisar com calma.' },
               ].map(({ icon: Icon, t, d }) => (
                 <div key={t} className="flex items-start gap-3.5">
                   <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)', border: '1px solid rgba(212,175,55,0.25)' }}>
@@ -193,7 +195,7 @@ export function LandingHome() {
         </motion.div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
           {[
-            { icon: Search, t: 'Pesquisa Inteligente', d: 'Encontre jurisprudências relevantes em segundos com IA.' },
+            { icon: Search, t: 'Base de jurisprudências', d: 'Consulte e filtre julgados cadastrados na plataforma; confira cada fonte antes de citar na peça.' },
             { icon: TrendingUp, t: 'Análise assistida', d: 'Organize cenários e fundamentos com apoio de IA — a decisão é do advogado.' },
             { icon: FileText, t: 'Peças com IA', d: 'Gere petições com cálculos automáticos e citações verificadas para revisão.' },
             { icon: Users, t: 'Gestão Completa', d: 'Organize processos, clientes e tarefas em um só lugar.' },

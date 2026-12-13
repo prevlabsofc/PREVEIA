@@ -98,8 +98,9 @@ export const FAQ_PUBLICA: readonly FaqItem[] = [
   {
     id: 'criterios-escolha',
     question: 'Qual a melhor IA para advogado previdenciário?',
+    // TODO-INTEGRACAO: validar com o Fernando.
     answer:
-      'Depende da necessidade do escritório. Compare cobertura de peças, se o fluxo exige revisão pelo advogado, segurança e LGPD, gestão de clientes, suporte e preço. Nenhuma ferramenta substitui o profissional.',
+      'Não existe uma única IA melhor; depende da etapa do trabalho e da área do direito. Uma ferramenta especializada em previdenciário costuma fazer sentido quando a rotina inclui elaboração de peças da área. Também ajuda quando clientes e processos precisam ficar organizados no mesmo fluxo em que o rascunho é produzido. No Marple, a IA gera rascunhos de petições, apoia a organização de clientes e processos e oferece chat de apoio; o advogado revisa e assina antes de usar ou protocolar.',
   },
   {
     id: 'o-que-e-ia-advogados',
@@ -131,5 +132,54 @@ export const FAQ_PUBLICA: readonly FaqItem[] = [
     question: 'A IA pode errar?',
     answer:
       'Sim. Modelos de IA podem inventar trechos, desatualizar fundamentos ou misturar fatos. Por isso a revisão humana é obrigatória antes de qualquer uso profissional.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'o-que-e-ia-juridica',
+    question: 'O que é uma IA jurídica?',
+    answer:
+      'É software que usa modelos de linguagem para sugerir textos e organizar informações jurídicas a partir do que o escritório informa. No Marple, isso aparece como rascunho de peças e chat de apoio para o advogado revisar antes de usar.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'ia-elabora-sozinha',
+    question: 'A IA jurídica elabora peças sozinha?',
+    answer:
+      'Não no sentido profissional. Ela gera rascunho; o advogado confere fatos, pedidos, documentos e fundamentos, ajusta o texto e assina o que for protocolar. No Marple, petições saem sempre como minuta para revisão.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'ia-juridica-gratuita',
+    question: 'Existe IA jurídica gratuita?',
+    answer:
+      'O Marple não oferece versão gratuita ilimitada. No cadastro há teste de 7 dias com até 5 petições no trial, sem cartão, conforme o fluxo de registro. Depois disso, o uso segue os planos pagos visíveis na assinatura.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'ia-pesquisa-jurisprudencia',
+    question: 'A IA pesquisa jurisprudência?',
+    answer:
+      'O Marple tem área de consulta a uma base de jurisprudências cadastrada, com busca por texto e opção de inserir trechos na petição; o chat de IA pode citar fundamentos como apoio. Isso não substitui a pesquisa que o advogado faz nos tribunais e nas fontes oficiais — cabe conferir cada citação antes de usar.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'previdenciario-seguridade-social',
+    question: 'Direito previdenciário e seguridade social são a mesma coisa?',
+    answer:
+      'No uso corrente, direito previdenciário costuma designar as regras de benefícios e contribuições ligadas à previdência social. Seguridade social é um conjunto mais amplo na Constituição, que inclui previdência, saúde e assistência. Para peças e atendimento, o advogado define o enquadramento do caso. No Marple, o foco é apoio a rascunhos previdenciários para revisão.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'previdenciario-na-pratica',
+    question: 'Como funciona o direito previdenciário na prática?',
+    answer:
+      'Na advocacia, costuma envolver análise de documentos do segurado, elegibilidade de benefícios, pedidos administrativos e, quando cabível, ações judiciais. Cada caso depende de fatos e provas. O Marple apoia a elaboração de rascunhos e a organização do escritório; não substitui a estratégia nem a decisão do advogado.',
+  },
+  // TODO-INTEGRACAO: validar com o Fernando antes de divulgar.
+  {
+    id: 'ia-direito-previdenciario',
+    question: 'Existe IA para direito previdenciário?',
+    answer:
+      'Sim, como ferramenta de apoio. O Marple é especializado em advocacia previdenciária: gera rascunhos de peças, organiza clientes e processos e oferece chat de IA. Tudo passa pela revisão do advogado antes de protocolo ou envio ao cliente.',
   },
 ]

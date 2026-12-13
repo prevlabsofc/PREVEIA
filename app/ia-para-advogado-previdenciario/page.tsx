@@ -40,7 +40,7 @@ export default function Page() {
   return (
     <SeoArticle
       path={route.path}
-      h1="IA para advogado previdenciário"
+      h1="IA para direito previdenciário e advogado previdenciário"
       description={route.description}
       relatedHref="/ia-para-advogados"
       relatedLabel="o que é IA para advogados"
@@ -48,13 +48,14 @@ export default function Page() {
       faq={faq}
     >
       <p className="mb-6">
-        IA para advogado previdenciário, no Marple, é um conjunto de funções de apoio: rascunho de
-        peças, organização do caso e conversa no chat. A inteligência artificial previdenciária não
-        decide o direito do cliente nem substitui a OAB de quem protocola.
+        IA para direito previdenciário, no Marple, é um conjunto de funções de apoio a quem atua como
+        advogado previdenciário: rascunho de peças, organização do caso e conversa no chat. A
+        inteligência artificial previdenciária não decide o direito do cliente nem substitui a OAB de
+        quem protocola.
       </p>
 
       <h2 className="text-white text-2xl mt-10 mb-3" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-        O que a IA previdenciária faz no Marple
+        IA para direito previdenciário: o que o Marple faz
       </h2>
       <p className="mb-4">
         A IA jurídica do produto trabalha sobre o que o escritório cadastra: cliente, documentos e

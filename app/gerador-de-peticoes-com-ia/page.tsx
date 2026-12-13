@@ -24,9 +24,15 @@ const faq: readonly FaqItem[] = [
   },
   {
     id: 'limites',
-    question: 'Quais são os limites de uma petição com inteligência artificial?',
+    question: 'Quais são os limites da IA jurídica na elaboração de peças?',
     answer:
       'Pode haver erro, omissão e texto que não combina com a prova. Sem revisão, o risco é do advogado.',
+  },
+  {
+    id: 'ia-juridico',
+    question: 'Gerador de petições e IA jurídico: é a mesma coisa?',
+    answer:
+      'No uso comum, sim: ferramenta que monta rascunho a partir dos dados do caso. O advogado revisa antes de protocolar.',
   },
 ]
 
@@ -34,7 +40,7 @@ export default function Page() {
   return (
     <SeoArticle
       path={route.path}
-      h1="Gerador de petições com IA"
+      h1="Gerador de petições com IA jurídica"
       description={route.description}
       honesty={{
         href: '/gerador-de-peticoes-previdenciarias-com-ia',
@@ -43,13 +49,14 @@ export default function Page() {
       faq={faq}
     >
       <p className="mb-6">
-        Gerar petição com IA é pedir a um modelo que monte um rascunho a partir dos dados do caso.
-        Um gerador de petições com IA não protocola e não substitui a leitura. Fazer petição com IA
-        só é uso profissional depois que o advogado revisa.
+        Gerar petição com IA jurídica é pedir a um modelo que monte um rascunho a partir dos dados do
+        caso. Um gerador de petições com IA não protocola e não substitui a leitura. Na elaboração de
+        peças, o uso profissional só começa depois que o advogado revisa — termos como IA jurídico ou
+        IA jurídica descrevem esse mesmo apoio à redação.
       </p>
 
       <h2 className="text-white text-2xl mt-10 mb-3" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-        O fluxo em geral
+        Elaboração de peças: o fluxo em geral
       </h2>
       <p className="mb-4">
         Dados do caso entram (partes, fatos, documentos). O sistema devolve um rascunho. A revisão
@@ -101,6 +108,10 @@ export default function Page() {
       </p>
       <p className="mb-4">
         Também:{' '}
+        <Link href="/ia-juridica-para-elaboracao-de-pecas" style={{ color: '#D4AF37' }}>
+          IA jurídica para elaboração de peças
+        </Link>
+        ,{' '}
         <Link href="/perguntas-frequentes" style={{ color: '#D4AF37' }}>
           perguntas frequentes
         </Link>

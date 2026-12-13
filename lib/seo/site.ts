@@ -38,11 +38,21 @@ export const PUBLIC_ROUTES: readonly PublicRouteDef[] = [
     inLlms: true,
   },
   {
-    path: '/ia-para-advogado-previdenciario',
-    titleAbsolute: 'IA para Advogado Previdenciário | Marple',
+    path: '/ia-juridica-para-elaboracao-de-pecas',
+    titleAbsolute: 'IA Jurídica para Elaboração de Peças | Marple',
     description:
-      'IA para advogado previdenciário no Marple: rascunho de peças, organização do caso e chat de apoio. O advogado revisa e assina; a ferramenta não substitui o profissional.',
-    keyword: 'IA para advogado previdenciário',
+      'IA jurídica para elaboração de peças: rascunhos para o advogado revisar, com foco em direito previdenciário no Marple. Não substitui o profissional nem promete resultado.',
+    keyword: 'IA jurídica para elaboração de peças',
+    audience: 'geral',
+    priority: 0.85,
+    inLlms: true,
+  },
+  {
+    path: '/ia-para-advogado-previdenciario',
+    titleAbsolute: 'IA para Direito Previdenciário | Marple',
+    description:
+      'IA para direito previdenciário e IA para advogado previdenciário no Marple: rascunho de peças, organização do caso e chat de apoio. O advogado revisa e assina.',
+    keyword: 'IA para direito previdenciário',
     audience: 'especifico',
     priority: 0.9,
     inLlms: true,

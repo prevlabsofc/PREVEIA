@@ -68,6 +68,10 @@ export default function Page() {
             Sobre o Marple
           </Link>
           {' · '}
+          <Link href="/ia-juridica-para-elaboracao-de-pecas" style={{ color: '#D4AF37' }}>
+            IA jurídica para elaboração de peças
+          </Link>
+          {' · '}
           <Link href="/ia-para-advogado-previdenciario" style={{ color: '#D4AF37' }}>
             IA para advogado previdenciário
           </Link>
