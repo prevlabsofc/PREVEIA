@@ -1,8 +1,8 @@
 import { isSuperAdmin, type SuperAdminFields } from '@/lib/auth/super-admin'
 
 /**
- * Destino do onboarding / chat de primeiro uso (só se onboarding_done = false).
- * /onboarding conclui ou pula e grava onboarding_done = true (1×).
+ * Rota da escolha Autônomo/Escritório. Não é mais destino automático de login:
+ * `onboarding_done === false` não bloqueia o dashboard.
  */
 export const FIRST_USE_PATH = '/onboarding'
 
@@ -28,8 +28,12 @@ export function safeInternalPath(
  * Destino pós-login (e-mail/senha, Google, /auth/callback).
  * - ?next= interno tem prioridade (ex.: /convite/[codigo])
  * - Super admin → /escolha
- * - onboarding_done === false → chat de primeiro uso
  * - padrão → /dashboard
+ *
+ * `lawyers.onboarding_done` não manda mais para /onboarding. Quem fechou a aba
+ * no meio da escolha, ou quem ficou com a flag antiga, entra no dashboard.
+ * Cadastro novo chega em /onboarding pelo redirect explícito do registro;
+ * Google novo, pelo sinal `_needs_onboarding_atuacao` no layout.
  */
 export function resolvePostLoginPath(opts: {
   lawyer?: PostLoginLawyer | null
@@ -39,8 +43,6 @@ export function resolvePostLoginPath(opts: {
   if (explicit) return explicit
 
   if (isSuperAdmin(opts.lawyer)) return '/escolha'
-
-  if (opts.lawyer?.onboarding_done === false) return FIRST_USE_PATH
 
   return '/dashboard'
 }

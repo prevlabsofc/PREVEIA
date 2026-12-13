@@ -37,8 +37,13 @@ export async function aplicarTipoAtuacao(
   if (onboardingConcluido !== undefined) {
     patch.onboarding_escritorio_concluido = onboardingConcluido
   }
-  if (tipo === 'autonomo' && nomeAdvogado) {
-    patch.nome = String(nomeAdvogado).trim() || patch.nome
+  // Nome explícito (ex.: "Escritório de Maria") prevalece sobre o nome cru do advogado.
+  const nomeExplicito =
+    officePatch && officePatch.nome != null ? String(officePatch.nome).trim() : ''
+  if (tipo === 'autonomo') {
+    const adv = nomeAdvogado ? String(nomeAdvogado).trim() : ''
+    if (nomeExplicito) patch.nome = nomeExplicito
+    else if (adv) patch.nome = adv
   }
 
   const [{ data: lawLogoRow }, { data: ofLogoRow }] = await Promise.all([
@@ -62,10 +67,9 @@ export async function aplicarTipoAtuacao(
   const lawyerPatch: Record<string, unknown> = {
     atuo_sem_sociedade: tipo === 'autonomo',
   }
-  if (tipo === 'autonomo' && nomeAdvogado) {
-    lawyerPatch.office_name = String(nomeAdvogado).trim()
-  } else if (tipo === 'escritorio' && officePatch?.nome) {
-    lawyerPatch.office_name = String(officePatch.nome).trim()
+  const nomeInstitucional = String(patch.nome || '').trim()
+  if (nomeInstitucional) {
+    lawyerPatch.office_name = nomeInstitucional
   }
   // Escritório → autônomo: se o advogado não tem logo, copia a do escritório
   // para lawyers.logo_url (campo passa a ser editado na aba Advogado).

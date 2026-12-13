@@ -110,7 +110,7 @@ export default function LoginPage() {
     // Novo login: limpa preferência anterior para o seletor /escolha funcionar de novo.
     clearPanelPreference()
     const nextParam = new URLSearchParams(window.location.search).get('next')
-    // ?next= interno respeitado; senão /dashboard (ou chat 1º uso se onboarding_done=false).
+    // ?next= interno respeitado; senão /dashboard. onboarding_done não bloqueia.
     window.location.href = resolvePostLoginPath({ lawyer, next: nextParam })
   }
 

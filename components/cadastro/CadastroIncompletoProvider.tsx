@@ -298,13 +298,9 @@ export function CadastroIncompletoProvider({ children }: { children: ReactNode }
     }
   }, [pathname])
 
-  useEffect(() => {
-    if (loading || !progresso || progresso.completo) return
-    if (!deveAbrirModalCadastro({ completo: false, pathname })) return
-    const naHome = pathname === '/dashboard' || pathname === '/ia'
-    if (!naHome) return
-    setModalOpen(true)
-  }, [loading, progresso, pathname])
+  // Não abre sozinho no dashboard/IA: isso bloqueava a entrada. O aviso
+  // dispensável é o banner/sininho "Complete seu perfil". OAB/CPF seguem
+  // no ponto de uso (petição via abrirModal({ forcar: true })).
 
   const abrirModal = useCallback(
     (opts?: { forcar?: boolean }) => {

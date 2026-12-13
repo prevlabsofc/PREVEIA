@@ -95,11 +95,7 @@ export async function criarEscritorioParaDono(
     office_id: office.id,
     office_role: 'owner',
     atuo_sem_sociedade: tipo === 'autonomo',
-  }
-  if (tipo === 'autonomo' && String(lawyer.name || '').trim()) {
-    lawyerPatch.office_name = String(lawyer.name).trim()
-  } else {
-    lawyerPatch.office_name = nome
+    office_name: nome,
   }
 
   const { error: updErr } = await supabase

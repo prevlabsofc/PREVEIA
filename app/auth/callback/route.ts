@@ -12,7 +12,7 @@ import {
  * Ex.: /auth/callback?code=...&next=/convite/CODIGO
  *
  * Destino padrão: /dashboard (não /ia).
- * Chat de primeiro uso só se lawyers.onboarding_done = false.
+ * onboarding_done não desvia o callback. Convite em ?next= ou cookie segue o escritório.
  *
  * URLs a autorizar no Supabase Auth → Redirect URLs:
  * - https://marple.com.br/auth/callback

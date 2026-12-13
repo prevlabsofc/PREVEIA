@@ -7,9 +7,11 @@ import type { ProgressoCadastro } from '@/lib/cadastro-progresso'
 type Props = {
   progresso: ProgressoCadastro
   isLight?: boolean
+  /** Dispensa o aviso (localStorage). O restante do app continua liberado. */
+  onDismiss?: () => void
 }
 
-export function BannerCadastroIncompleto({ progresso, isLight }: Props) {
+export function BannerCadastroIncompleto({ progresso, isLight, onDismiss }: Props) {
   if (progresso.completo || progresso.percent >= 100) return null
 
   const faltam = progresso.pendentes.slice(0, 3).map((p) => p.label)
@@ -17,14 +19,14 @@ export function BannerCadastroIncompleto({ progresso, isLight }: Props) {
   const destino = progresso.pendentes[0]?.href || '/configuracoes?tab=pessoal'
 
   return (
-    <Link
-      href={destino}
-      className="mb-5 block rounded-2xl px-4 py-3 transition-opacity hover:opacity-90"
+    <div
+      className="mb-5 flex items-start gap-2 rounded-2xl px-4 py-3"
       style={{
         background: isLight ? 'rgba(212,175,55,0.08)' : 'rgba(212,175,55,0.06)',
         border: '1px solid rgba(212,175,55,0.22)',
       }}
     >
+      <Link href={destino} className="block min-w-0 flex-1 transition-opacity hover:opacity-90">
       <div className="flex items-start gap-3 min-w-0">
         <AlertCircle size={16} color="#D4AF37" className="mt-0.5 flex-shrink-0" />
         <div className="min-w-0 flex-1">
@@ -33,7 +35,7 @@ export function BannerCadastroIncompleto({ progresso, isLight }: Props) {
               className="text-sm font-semibold break-words"
               style={{ color: isLight ? '#1E1E1E' : '#eee' }}
             >
-              Complete seu cadastro ({progresso.percent}%)
+              Complete seu perfil ({progresso.percent}%)
             </p>
             <span
               className="text-[11px] font-medium flex-shrink-0 self-start sm:self-center"
@@ -63,6 +65,18 @@ export function BannerCadastroIncompleto({ progresso, isLight }: Props) {
           </div>
         </div>
       </div>
-    </Link>
+      </Link>
+      {onDismiss ? (
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="flex-shrink-0 text-xs font-medium px-1"
+          style={{ color: isLight ? '#6B7280' : '#888' }}
+          aria-label="Dispensar aviso de perfil"
+        >
+          Agora não
+        </button>
+      ) : null}
+    </div>
   )
 }

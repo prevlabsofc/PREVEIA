@@ -1,0 +1,29 @@
+# Marple
+
+Marple é uma plataforma web de inteligência artificial de apoio a advogados previdenciários.
+Gera rascunhos de peças, organiza clientes e processos e oferece modelos de documentos para o advogado revisar e assinar.
+Não substitui o advogado e não promete resultado de processo.
+
+## Para advogados em geral
+
+- [IA para Advogados: o que é e como usar | Marple](https://marple.com.br/ia-para-advogados): O que é IA para advogados, o que ela faz bem, o que não faz e critérios para escolher uma ferramenta. O Marple é especializado em advocacia previdenciária.
+- [Gerador de Petições com IA | Marple](https://marple.com.br/gerador-de-peticoes-com-ia): Como gerar petição com IA: dados do caso, rascunho, revisão obrigatória e protocolo pelo advogado. No Marple o fluxo é voltado ao direito previdenciário.
+- [Sistema Jurídico para Advogados | Marple](https://marple.com.br/software-juridico-para-advogados): O que um sistema jurídico para advogados costuma reunir: clientes, processos, tarefas, equipe, documentos e segurança. O Marple foca em escritórios previdenciários.
+
+## Para advogados previdenciários
+
+- [IA para Advogado Previdenciário | Marple](https://marple.com.br/ia-para-advogado-previdenciario): IA para advogado previdenciário no Marple: rascunho de peças, organização do caso e chat de apoio. O advogado revisa e assina; a ferramenta não substitui o profissional.
+- [Gerador de Petições Previdenciárias com IA | Marple](https://marple.com.br/gerador-de-peticoes-previdenciarias-com-ia): Gere petição previdenciária com IA no Marple: cadastre o cliente, escolha a peça, revise o rascunho e baixe em .docx ou PDF. A assinatura e o protocolo são do advogado.
+- [Sistema para Advogado Previdenciário | Marple](https://marple.com.br/software-para-advogado-previdenciario): Sistema para advogado previdenciário: clientes, processos, tarefas, equipe, chat, financeiro e portal do cliente no Marple. Ferramenta de apoio ao escritório.
+
+## Sobre, FAQ e políticas
+
+- [Marple — IA Jurídica para Advogados Previdenciários](https://marple.com.br): Plataforma de IA para advogado previdenciário: gere petições para revisão, organize clientes e processos e use modelos prontos de contrato e procuração.
+- [Perguntas frequentes | Marple](https://marple.com.br/perguntas-frequentes): Perguntas frequentes sobre o Marple: o que é, para quem é, petições com IA, gestão de clientes, dados, planos e limites da ferramenta de apoio ao advogado.
+- [Sobre o Marple | Marple IA](https://marple.com.br/sobre): O que é o Marple (Marple IA, Marple jurídico): plataforma de IA para advogados previdenciários, o que faz, o que não faz, para quem é e como falar com o suporte.
+- [Termos de Uso | Marple](https://marple.com.br/termos): Termos de Uso do Marple: natureza do serviço como ferramenta de apoio, uso permitido, planos, limitação de responsabilidade e papéis de controlador e operador.
+- [Política de Privacidade | Marple](https://marple.com.br/privacidade): Política de Privacidade do Marple: papéis na LGPD, dados tratados, finalidades, contato do encarregado em privacidade@marple.com.br e direitos do titular.
+
+Páginas de contrato de honorários e procuração ainda não estão publicadas para indexação.
+
+Site: https://marple.com.br

@@ -212,6 +212,8 @@ export default function ContratosPage() {
       .join(' — ')
   }
 
+  // TODO-INTEGRACAO: OAB do advogado, se for indispensável no contrato, pedir só aqui
+  // (no gerar), com aviso — não bloquear o dashboard nem o restante do app.
   function dadosAdvogadoObrigatorios(): string[] {
     const faltando: string[] = []
     if (!(lawyer?.name || '').trim()) faltando.push('Nome do advogado (Meus dados)')

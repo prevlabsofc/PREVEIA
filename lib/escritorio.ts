@@ -47,6 +47,34 @@ export function normalizarTipoAtuacao(
   return v === 'escritorio' ? 'escritorio' : 'autonomo'
 }
 
+/** Nome inicial, editável depois em Configurações. Ex.: "Escritório de Maria da Silva". */
+export function nomePadraoEscritorio(nomePessoa: string | null | undefined): string {
+  const nome = String(nomePessoa || '').trim()
+  if (!nome) return 'Escritório'
+  return `Escritório de ${nome}`
+}
+
+/** Evita o layout devolver o usuário a /onboarding depois que ele já escolheu o tipo. */
+export const ATUACAO_ESCOLHIDA_SESSION_KEY = 'marple_atuacao_escolhida'
+
+export function marcarAtuacaoEscolhidaNestaSessao(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.setItem(ATUACAO_ESCOLHIDA_SESSION_KEY, '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function atuacaoEscolhidaNestaSessao(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return sessionStorage.getItem(ATUACAO_ESCOLHIDA_SESSION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function isTipoAutonomo(
   office: Partial<Office> | null | undefined,
   lawyerAtuoSemSociedade?: boolean | null,

@@ -34,6 +34,9 @@ import { useAuth } from '@/components/providers/AuthProvider'
 import { useProfile } from '@/components/providers/ProfileProvider'
 import { ALL_OFFICES_ID } from '@/lib/office-scope'
 import { saudacaoAdvogado } from '@/lib/nome-exibicao'
+import { BannerCadastroIncompleto } from '@/components/dashboard/BannerCadastroIncompleto'
+import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { cadastroNoticeDismissed, dismissCadastroNotice } from '@/lib/system-notices'
 import { CardPlanoAtual } from '@/components/dashboard/CardPlanoAtual'
 import { CardNotificacoes } from '@/components/dashboard/CardNotificacoes'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
@@ -77,6 +80,8 @@ export default function Dashboard() {
   const { user } = useAuth()
   const { profile, lawyer } = useProfile()
   const lawyerRow = profile ?? lawyer
+  const { progresso: progressoCadastro } = useCadastroIncompleto()
+  const [bannerDispensado, setBannerDispensado] = useState(false)
   const [periodo, setPeriodo] = useState<PeriodoChart>('semana')
   const [periodoMobile, setPeriodoMobile] = useState<'7d' | '14d' | '30d'>('7d')
   const [openSupport, setOpenSupport] = useState(false)
@@ -116,6 +121,11 @@ export default function Dashboard() {
       return Array.isArray(raw?.pontos) ? raw.pontos : []
     },
   })
+
+  useEffect(() => {
+    if (!lawyerRow?.id) return
+    setBannerDispensado(cadastroNoticeDismissed(lawyerRow.id))
+  }, [lawyerRow?.id])
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -310,8 +320,23 @@ export default function Dashboard() {
       ? 'Assistente para geração e orientação de peças com IA.'
       : `Você já gerou ${totalDocs} petição${totalDocs === 1 ? '' : 'ões'}`
 
+  const mostrarBannerPerfil = Boolean(
+    progressoCadastro && !progressoCadastro.completo && !bannerDispensado && lawyerRow?.id,
+  )
+
   return (
     <PageContainer hideBack contentClassName="overflow-x-hidden max-w-full">
+      {mostrarBannerPerfil && progressoCadastro ? (
+        <BannerCadastroIncompleto
+          progresso={progressoCadastro}
+          isLight={isLight}
+          onDismiss={() => {
+            if (!lawyerRow?.id) return
+            dismissCadastroNotice(lawyerRow.id)
+            setBannerDispensado(true)
+          }}
+        />
+      ) : null}
       {hasError ? (
         <div
           className="rounded-2xl p-6 mb-4 text-center"

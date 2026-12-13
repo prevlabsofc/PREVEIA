@@ -28,6 +28,7 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+import { nomePadraoEscritorio } from '@/lib/escritorio'
 
 export type GoogleOAuthOptions = {
   /** Caminho relativo pós-login, ex.: /convite/ABC123 ou /ia */
@@ -69,8 +70,8 @@ function safeNextPath(next?: string | null): string | null {
 
 /**
  * Inicia OAuth Google via /auth/callback?next=...
- * Sem `next`: o callback resolve /dashboard ou chat de 1º uso (onboarding_done).
- * Com `next` interno (ex. /convite/CODIGO): respeitado.
+ * Sem `next`: o callback resolve /dashboard (onboarding_done não bloqueia).
+ * Com `next` interno (ex. /convite/CODIGO): respeitado — convidado não passa pela escolha.
  */
 export async function signInWithGoogle(
   supabase: SupabaseClient,
@@ -175,12 +176,14 @@ export async function ensureLawyerProfileForOAuth(
   }
 
   if (inserted?.id) {
+    const nomeGoogle = typeof inserted.name === 'string' ? inserted.name : name
     const { officeId, error: officeErr } = await criarEscritorioParaDono(
       supabase,
       {
         id: String(inserted.id),
-        name: typeof inserted.name === 'string' ? inserted.name : null,
+        name: nomeGoogle,
         email: typeof inserted.email === 'string' ? inserted.email : null,
+        office_name: nomePadraoEscritorio(nomeGoogle),
       },
       {
         tipo_atuacao: 'autonomo',
@@ -194,7 +197,8 @@ export async function ensureLawyerProfileForOAuth(
         ...inserted,
         office_id: officeId,
         office_role: 'owner',
-        // Sinal para o layout redirecionar à etapa "Como você atua?"
+        // Sinal só desta sessão: layout manda à escolha Autônomo/Escritório.
+        // Login seguinte não recria o perfil, então a flag não volta.
         _needs_onboarding_atuacao: true,
       }
     }

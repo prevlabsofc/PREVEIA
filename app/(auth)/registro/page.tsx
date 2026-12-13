@@ -20,6 +20,7 @@ import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton'
 import { SelectCidadeUf } from '@/components/forms/SelectCidadeUf'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+import { nomePadraoEscritorio } from '@/lib/escritorio'
 import { mascaraWhatsApp, apenasDigitos } from '@/lib/mascaras-contato'
 import { ehEmailDescartavel } from '@/lib/planos/anti-abuso'
 import { TERMOS_VERSAO_ATUAL } from '@/lib/lgpd/constantes'
@@ -189,6 +190,7 @@ export default function RegistroPage() {
         phone: form.whatsapp,
         cidade: form.cidade,
         estado: form.estado,
+        // TODO-INTEGRACAO: escolha de plano (pago) volta quando os pagamentos estiverem ativos.
         plan: 'trial',
         role: 'lawyer',
         trial_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
@@ -246,6 +248,7 @@ export default function RegistroPage() {
             estado: form.estado,
             phone: form.whatsapp,
             whatsapp: form.whatsapp,
+            office_name: nomePadraoEscritorio(form.name.trim()),
           },
           {
             tipo_atuacao: 'autonomo',
@@ -311,7 +314,7 @@ export default function RegistroPage() {
         /* indicação opcional */
       }
 
-      // Dono: etapa "Como você atua?". Convidado já faz parte de um escritório.
+      // Dono: só escolhe Autônomo ou Escritório (sem formulário). Convidado entra no escritório.
       router.push(temConvite ? '/ia' : '/onboarding')
     }
   }

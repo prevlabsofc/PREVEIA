@@ -1,0 +1,1181 @@
+﻿'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter, usePathname } from 'next/navigation'
+import { createClientComponentClient } from '@/lib/supabase/client'
+import Link from 'next/link'
+import {
+  LayoutGrid,
+  FileText,
+  Users,
+  Briefcase,
+  CreditCard,
+  BookOpen,
+  BookTemplate,
+  MapPin,
+  Search,
+  Moon,
+  Sun,
+  LogOut,
+  Settings,
+  Scale,
+  LifeBuoy,
+  Menu,
+  X,
+  Calculator,
+  Clock,
+  Mail,
+  MessageSquare,
+  ShieldCheck,
+  Receipt,
+  BarChart3,
+  Building2,
+  CheckSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Wallet,
+} from 'lucide-react'
+import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
+import { podeAcessarFinanceiro } from '@/lib/permissions/financeiro'
+import { carregarPermissoesUsuario, type CanContext } from '@/lib/permissions/office-roles'
+import { SupportChat } from '@/components/SupportChat'
+import { ReaceiteTermosModal } from '@/components/lgpd/ReaceiteTermosModal'
+import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
+import { NotificationBell } from '@/components/notifications/NotificationBell'
+import { useEscapeKey } from '@/lib/use-escape-key'
+import {
+  filtrarPorModulos,
+  isModuloAtivo,
+  moduloIdPorHref,
+  normalizarConfig,
+  type ModulosAtivos,
+} from '@/lib/modulos-escritorio'
+import {
+  EVENTO_PERSONALIZACAO,
+  filtrarPorFuncoes,
+  getFuncoesAtivas,
+  isFuncaoAtiva,
+  chaveFuncaoPorRota,
+  MSG_FUNCAO_DESATIVADA,
+  type FuncoesAtivasMap,
+} from '@/lib/personalizacao'
+import { getIsSuperAdmin } from '@/lib/auth/super-admin'
+import { AuthProvider } from '@/components/providers/AuthProvider'
+import {
+  ProfileProvider,
+  useProfile,
+} from '@/components/providers/ProfileProvider'
+import { TourProvider } from '@/components/tutorial/TourProvider'
+import { OfficeProvider, useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
+import { CadastroIncompletoProvider, useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
+import { QueryProvider } from '@/components/providers/QueryProvider'
+import { AnalyticsIdentity } from '@/components/providers/AnalyticsIdentity'
+import { TopNavLinks } from '@/components/layout/TopNavLinks'
+import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
+import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
+import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
+import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
+import { VersionUpdateNotice } from '@/components/VersionUpdateNotice'
+import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
+import { AvisoPlano } from '@/components/planos/AvisoPlano'
+import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
+import { LoadingGate } from '@/components/layout/LoadingGate'
+import { FeedbackProvider } from '@/components/feedback/FeedbackProvider'
+import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
+import { SobreLogoModal } from '@/components/layout/SobreLogoModal'
+import {
+  buildCadastroNotice,
+  buildLegalNotice,
+  cadastroNoticeDismissed,
+  dismissCadastroNotice,
+  legalNoticePendente,
+  marcarLegalNoticeVisto,
+  type SystemNotice,
+} from '@/lib/system-notices'
+import type { SessionLawyer } from '@/lib/perfil/session-lawyer-select'
+import {
+  dispatchNovaConversaIa,
+  hasBlockingOverlay,
+  isAtalhosHelpKey,
+  isEditableTarget,
+  isNovaConversaShortcut,
+  isSidebarToggleShortcut,
+  shortcutNovaConversaIa,
+  shortcutSidebarToggle,
+  OPEN_NOTIFICATIONS_EVENT,
+} from '@/lib/dashboard-keyboard'
+import { atuacaoEscolhidaNestaSessao } from '@/lib/escritorio'
+import {
+  applyThemePreference,
+  normalizeThemePreference,
+  readStoredThemePreference,
+  themeMenuLabel,
+  THEME_MENU_OPTIONS,
+  toggleThemePreference,
+  writeStoredThemePreference,
+  type ThemePreference,
+} from '@/lib/theme-preference'
+
+type Lawyer = SessionLawyer
+
+// Recorta um trecho do conteúdo em torno do termo buscado, para mostrar
+// por que um documento apareceu no resultado da busca.
+function trechoComTermo(conteudo: string | null | undefined, termo: string) {
+  if (!conteudo) return undefined
+  const idx = conteudo.toLowerCase().indexOf(termo.toLowerCase())
+  if (idx < 0) return undefined
+  const inicio = Math.max(0, idx - 35)
+  const fim = Math.min(conteudo.length, idx + termo.length + 35)
+  return `${inicio > 0 ? '…' : ''}${conteudo.slice(inicio, fim).trim()}${fim < conteudo.length ? '…' : ''}`
+}
+
+export default function DashboardAppLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <QueryProvider>
+        <ProfileProvider>
+          <OfficeProvider>
+            <CadastroIncompletoProvider>
+              <FeedbackProvider>
+                <AnalyticsIdentity />
+                <DashboardLayoutInner>{children}</DashboardLayoutInner>
+              </FeedbackProvider>
+            </CadastroIncompletoProvider>
+          </OfficeProvider>
+        </ProfileProvider>
+      </QueryProvider>
+    </AuthProvider>
+  )
+}
+
+function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const {
+    lawyer,
+    loading: profileLoading,
+    patchLawyer,
+    ready: profileReady,
+    error: profileError,
+    refreshLawyer,
+  } = useProfile()
+  const officeScope = useOfficeScopeOptional()
+  const { progresso: progressoCadastro } = useCadastroIncompleto()
+  const loading = profileLoading || !profileReady
+  const [bootDone, setBootDone] = useState(false)
+  const [showSearch, setShowSearch] = useState(false)
+  const [showNotif, setShowNotif] = useState(false)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [themePref, setThemePref] = useState<ThemePreference>('system')
+  useEffect(() => {
+    setThemePref(readStoredThemePreference())
+  }, [])
+  const [searchResults, setSearchResults] = useState<any[]>([])
+  const [isLight, setIsLight] = useState(false)
+  const [showSobre, setShowSobre] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const sidebarNavRef = useRef<HTMLElement | null>(null)
+  const [categoriaTop, setCategoriaTop] = useState<string | undefined>()
+  const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
+  const [funcoesEfetivo, setFuncoesEfetivo] = useState<FuncoesAtivasMap | null>(null)
+  const [modulosCarregados, setModulosCarregados] = useState(false)
+  const [toastModulo, setToastModulo] = useState(false)
+  const [showAtalhos, setShowAtalhos] = useState(false)
+  const [canContext, setCanContext] = useState<CanContext>(null)
+  const [cotaResumo, setCotaResumo] = useState<{
+    usado: number
+    limite: number
+    ilimitado: boolean
+  } | null>(null)
+  const [systemNotices, setSystemNotices] = useState<SystemNotice[]>([])
+  const [supportOpen, setSupportOpen] = useState(false)
+  const { tarefasAbertas, chatNaoLidas } = useMobileNavBadges()
+
+  const layoutModalOpen =
+    showSearch ||
+    showNotif ||
+    showSobre ||
+    menuOpen ||
+    showAtalhos
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('marple:sidebar-collapsed')
+      if (saved === '1') setSidebarCollapsed(true)
+    } catch { /* localStorage indisponível */ }
+  }, [])
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('marple:sidebar-collapsed', next ? '1' : '0')
+      } catch { /* ignora */ }
+      return next
+    })
+  }, [])
+
+  const abrirNovaConversaIa = useCallback(() => {
+    if (pathname === '/ia') {
+      dispatchNovaConversaIa()
+      return
+    }
+    router.push('/ia?nova=1')
+  }, [pathname, router])
+  const supabase = createClientComponentClient()
+  useEffect(() => {
+    const check = () => setIsLight(document.documentElement.classList.contains('light'))
+    check()
+    const observer = new MutationObserver(check)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
+
+  const persistThemePreference = useCallback(
+    async (pref: ThemePreference) => {
+      setThemePref(pref)
+      writeStoredThemePreference(pref)
+      applyThemePreference(pref)
+      // theme_preference NÃO existe em produção até migration —
+      // persistir só em localStorage (não atualizar lawyers).
+    },
+    [],
+  )
+
+  useEffect(() => {
+    applyThemePreference(themePref)
+    if (themePref !== 'system') return
+    const mq = window.matchMedia('(prefers-color-scheme: light)')
+    const onChange = () => applyThemePreference('system')
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [themePref])
+
+  // Boot leve: perfil vem do ProfileProvider (1×). Só onboarding + notices.
+  useEffect(() => {
+    if (!profileReady) return
+    if (!lawyer) {
+      setBootDone(true)
+      router.push('/login')
+      return
+    }
+
+    let cancelled = false
+    async function boot() {
+      const fromProfile = normalizeThemePreference(
+        lawyer!.theme_preference ?? readStoredThemePreference(),
+      )
+      if (lawyer!.theme_preference) {
+        setThemePref(fromProfile)
+        writeStoredThemePreference(fromProfile)
+        applyThemePreference(fromProfile)
+      }
+
+      try {
+        if (cancelled) return
+
+        // Só Google recém-criado nesta sessão. Convidado (member) e quem já
+        // escolheu não voltam para /onboarding. onboarding_done não bloqueia.
+        const papel = String(lawyer!.office_role || '')
+        const convidado = papel === 'member'
+        if (
+          Boolean(lawyer!._needs_onboarding_atuacao) &&
+          !convidado &&
+          !atuacaoEscolhidaNestaSessao()
+        ) {
+          router.replace('/onboarding')
+          return
+        }
+
+        const notices: SystemNotice[] = []
+        if (legalNoticePendente()) notices.push(buildLegalNotice())
+        const prog = progressoCadastro
+        // No /dashboard o aviso fica no banner da página (um só). Nas outras rotas, no sininho.
+        const avisoNoBanner = pathname === '/dashboard'
+        if (
+          prog &&
+          !prog.completo &&
+          !cadastroNoticeDismissed(lawyer!.id) &&
+          !avisoNoBanner
+        ) {
+          notices.push(
+            buildCadastroNotice(
+              prog.pendentes.map((p) => p.label),
+              prog.pendentes[0]?.href || '/configuracoes?tab=pessoal',
+            ),
+          )
+        }
+        setSystemNotices(notices)
+      } catch {
+        /* avisos best-effort */
+      } finally {
+        if (!cancelled) setBootDone(true)
+      }
+    }
+
+    void boot()
+    return () => {
+      cancelled = true
+    }
+  }, [profileReady, lawyer?.id, lawyer?.office_id, lawyer?.office_role, progressoCadastro, pathname, router, supabase])
+
+  useEffect(() => {
+    async function loadPerms() {
+      if (!lawyer?.id) {
+        setCanContext(null)
+        return
+      }
+      try {
+        const perms = await carregarPermissoesUsuario(supabase, lawyer.id)
+        setCanContext(perms.context)
+      } catch {
+        setCanContext(null)
+      }
+    }
+    void loadPerms()
+  }, [lawyer?.id, lawyer?.office_id])
+
+  useEffect(() => {
+    async function loadModulos() {
+      if (!lawyer?.id) return
+      setModulosCarregados(false)
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('modulos_ativos_do_escritorio')
+      if (!rpcErr) {
+        setModulosAtivos(normalizarConfig(rpcData))
+        setModulosCarregados(true)
+        return
+      }
+      // Fallback: módulos do próprio perfil em cache (sem SELECT lawyers extra).
+      if (lawyer.modulos_ativos != null) {
+        setModulosAtivos(normalizarConfig(lawyer.modulos_ativos))
+        setModulosCarregados(true)
+        return
+      }
+      setModulosAtivos(normalizarConfig(null))
+      setModulosCarregados(true)
+    }
+    loadModulos()
+    function onAtualizado(e: Event) {
+      const detail = (e as CustomEvent).detail
+      setModulosAtivos(normalizarConfig(detail) ?? null)
+    }
+    window.addEventListener('marple:modulos-atualizados', onAtualizado)
+    return () => window.removeEventListener('marple:modulos-atualizados', onAtualizado)
+  }, [lawyer?.id, lawyer?.office_id])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadFuncoes() {
+      if (!lawyer?.id) return
+      try {
+        const r = await getFuncoesAtivas(supabase, {
+          userId: lawyer.id,
+          officeId: lawyer.office_id,
+        })
+        if (!cancelled) setFuncoesEfetivo(r.efetivo)
+      } catch {
+        if (!cancelled) setFuncoesEfetivo(null)
+      }
+    }
+    void loadFuncoes()
+    function onPers() {
+      void loadFuncoes()
+    }
+    window.addEventListener(EVENTO_PERSONALIZACAO, onPers)
+    window.addEventListener('marple:office-updated', onPers)
+    return () => {
+      cancelled = true
+      window.removeEventListener(EVENTO_PERSONALIZACAO, onPers)
+      window.removeEventListener('marple:office-updated', onPers)
+    }
+  }, [lawyer?.id, lawyer?.office_id, supabase])
+
+  useEffect(() => {
+    if (!modulosCarregados || !pathname) return
+    const id = moduloIdPorHref(pathname)
+    if (!id) return
+    if (!isModuloAtivo(modulosAtivos, id)) {
+      setToastModulo(true)
+      router.replace('/dashboard')
+      return
+    }
+    const chave = chaveFuncaoPorRota(pathname)
+    if (chave && !isFuncaoAtiva(funcoesEfetivo, chave)) {
+      setToastModulo(true)
+      router.replace('/dashboard')
+    }
+  }, [pathname, modulosAtivos, modulosCarregados, funcoesEfetivo, router])
+
+  useEffect(() => {
+    if (!toastModulo) return
+    const t = setTimeout(() => setToastModulo(false), 3500)
+    return () => clearTimeout(t)
+  }, [toastModulo])
+
+  useEffect(() => {
+    if (!lawyer?.id) return
+    let cancelled = false
+    async function carregarCota(force = false) {
+      try {
+        const { fetchConsumoComLimite, resetConsumoTentativas } = await import(
+          '@/lib/planos/consumo-fetch'
+        )
+        if (force) resetConsumoTentativas('layout')
+        const result = await fetchConsumoComLimite('layout', { force })
+        if (cancelled || !result?.ok || result.data?.indisponivel) return
+        const data = result.data
+        setCotaResumo({
+          usado: Number(data.usado ?? data.peticoes?.usado) || 0,
+          limite: Number(data.limite ?? data.peticoes?.limite) || 0,
+          ilimitado: Boolean(data.ilimitado) || data.plan === 'enterprise',
+        })
+      } catch {
+        /* ignore */
+      }
+    }
+    void carregarCota(false)
+    function onRefresh() {
+      void carregarCota(true)
+    }
+    window.addEventListener('marple:consumo-refresh', onRefresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('marple:consumo-refresh', onRefresh)
+    }
+  }, [lawyer?.id])
+
+  useEffect(() => {
+    function onAbrirNotificacoes() { setShowNotif(true) }
+    window.addEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
+    return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
+  }, [])
+
+  useEffect(() => {
+    if (!supportOpen) return
+    const t = window.setTimeout(() => setSupportOpen(false), 400)
+    return () => window.clearTimeout(t)
+  }, [supportOpen])
+
+  // ESC do Sobre fica no SobreLogoModal (card + Marple)
+  useEscapeKey(showAtalhos, () => setShowAtalhos(false))
+  useEscapeKey(menuOpen, () => setMenuOpen(false))
+
+  /* Drawer mobile: trava scroll do body e sempre abre no topo do menu */
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    if (menuOpen) {
+      document.body.classList.add('marple-menu-open')
+      const nav = sidebarNavRef.current
+      if (nav) {
+        nav.scrollTop = 0
+        requestAnimationFrame(() => {
+          nav.scrollTop = 0
+        })
+      }
+    } else {
+      document.body.classList.remove('marple-menu-open')
+    }
+    return () => document.body.classList.remove('marple-menu-open')
+  }, [menuOpen])
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (isEditableTarget(e.target)) return
+      if (hasBlockingOverlay(layoutModalOpen)) return
+
+      if (isSidebarToggleShortcut(e)) {
+        e.preventDefault()
+        toggleSidebarCollapsed()
+        return
+      }
+
+      if (isNovaConversaShortcut(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+        abrirNovaConversaIa()
+        return
+      }
+
+      if (isAtalhosHelpKey(e)) {
+        e.preventDefault()
+        setShowAtalhos(true)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [layoutModalOpen, toggleSidebarCollapsed, abrirNovaConversaIa])
+
+  const rotaMap: Record<string, string> = {
+    'Documento': '/documentos',
+    'Cliente': '/clientes',
+    'Jurisprudência': '/jurisprudencia',
+  }
+
+  async function doSearch(term: string) {
+    setSearchTerm(term)
+    if (term.length < 2) {
+      setSearchResults([])
+      setCategoriaTop(undefined)
+      return
+    }
+    if (!lawyer?.id) return
+    // Membros via OfficeProvider — sem SELECT office_members na busca.
+    let memberIds = officeScope?.memberIdsOfScope?.length
+      ? officeScope.memberIdsOfScope
+      : null
+    if (!memberIds?.length && officeScope?.loadMemberIdsOfScope) {
+      memberIds = await officeScope.loadMemberIdsOfScope()
+    }
+    if (!memberIds?.length) memberIds = [lawyer.id]
+    const [docsTitulo, docsConteudo, clients, juris] = await Promise.all([
+      supabase
+        .from('documents')
+        .select('id, title, agent_type, client_id, client_name')
+        .in('lawyer_id', memberIds)
+        .ilike('title', `%${term}%`)
+        .limit(4),
+      // Busca também dentro do texto integral da petição/documento gerado
+      // (coluna `content`), não só no título.
+      supabase
+        .from('documents')
+        .select('id, title, agent_type, client_id, client_name, content')
+        .in('lawyer_id', memberIds)
+        .ilike('content', `%${term}%`)
+        .limit(4),
+      supabase
+        .from('clients')
+        .select('id, name, status')
+        .eq('lawyer_id', lawyer.id)
+        .ilike('name', `%${term}%`)
+        .limit(4),
+      supabase
+        .from('jurisprudencias')
+        .select('id, assunto')
+        .ilike('assunto', `%${term}%`)
+        .limit(4),
+    ])
+
+    const docsPorId = new Map<string, any>()
+    for (const d of docsTitulo.data || []) docsPorId.set(d.id, { ...d, encontradoNoTitulo: true })
+    for (const d of docsConteudo.data || []) {
+      const atual = docsPorId.get(d.id)
+      if (atual) docsPorId.set(d.id, { ...atual, content: d.content, encontradoNoConteudo: true })
+      else docsPorId.set(d.id, { ...d, encontradoNoConteudo: true })
+    }
+
+    const results = [
+      ...Array.from(docsPorId.values())
+        .slice(0, 5)
+        .map((d: any) => ({
+          type: 'Documento',
+          label: d.title || d.type || 'Documento',
+          href: d.client_id ? `/clientes/${d.client_id}` : '/documentos',
+          clienteNome: d.client_name || undefined,
+          trecho:
+            !d.encontradoNoTitulo && d.encontradoNoConteudo
+              ? trechoComTermo(d.content, term)
+              : undefined,
+        })),
+      ...(clients.data || []).map((c: any) => ({
+        type: 'Cliente',
+        label: c.name,
+        href: '/clientes',
+        arquivado: c.status === 'archived',
+      })),
+      ...(juris.data || []).map((j: any) => ({
+        type: 'Jurisprudência',
+        label: j.assunto,
+        href: '/jurisprudencia',
+      })),
+    ]
+
+    const maisResultados = results.reduce((acc: any, r: any) => {
+      acc[r.type] = (acc[r.type] || 0) + 1
+      return acc
+    }, {} as Record<string, number>)
+
+    const top = Object.entries(maisResultados).sort((a: any, b: any) => b[1] - a[1])[0]?.[0] as string | undefined
+    setCategoriaTop(top)
+    setSearchResults(results)
+  }
+
+  if (loading || !bootDone) {
+    return (
+      <div style={{ background: '#0A0A0A' }}>
+        <LoadingGate
+          loading={loading || !bootDone}
+          error={profileError?.message ?? null}
+          fullScreen
+          onRetry={() => {
+            setBootDone(false)
+            void refreshLawyer(true)
+          }}
+        >
+          {null}
+        </LoadingGate>
+      </div>
+    )
+  }
+
+  const initials =
+    lawyer?.name
+      ?.split(' ')
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'AD'
+  // Painel Admin / /admin / /escolha: SOMENTE lawyers.is_super_admin.
+  // NÃO usar office_role owner nem cargo CEO/Dono do escritório.
+  const isAdmin = getIsSuperAdmin(lawyer)
+  const verControladoria = podeAcessarControladoria(
+    lawyer
+      ? {
+          cargo: (lawyer as { cargo?: string }).cargo,
+          role: (lawyer as { role?: string }).role,
+          office_role: (lawyer as { office_role?: string }).office_role,
+          canContext,
+        }
+      : null
+  )
+  const verFinanceiro = podeAcessarFinanceiro(
+    lawyer
+      ? {
+          role: (lawyer as { role?: string }).role,
+          office_role: (lawyer as { office_role?: string }).office_role,
+          canContext,
+        }
+      : null
+  )
+
+  const sidebarSections = [
+    {
+      title: 'PRINCIPAL',
+      items: filtrarPorFuncoes(
+        filtrarPorModulos(
+          [
+            { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
+            { href: '/institucional', icon: Building2, label: 'Institucional' },
+            { href: '/escritorio', icon: Building2, label: 'Escritório' },
+            { href: '/documentos', icon: FileText, label: 'Documentos' },
+            { href: '/clientes', icon: Users, label: 'Clientes' },
+            { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
+            { href: '/modelos-prontos', icon: BookOpen, label: 'Modelos Prontos' },
+          ],
+          modulosAtivos,
+        ),
+        funcoesEfetivo,
+      ),
+    },
+    {
+      title: 'GESTÃO',
+      items: filtrarPorFuncoes(
+        filtrarPorModulos(
+          [
+            { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
+            { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
+            { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
+            ...(verControladoria
+              ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
+              : []),
+            ...(verFinanceiro
+              ? [{ href: '/financeiro', icon: Wallet, label: 'Financeiro' }]
+              : []),
+          ],
+          modulosAtivos,
+        ),
+        funcoesEfetivo,
+      ),
+    },
+    {
+      title: 'SISTEMA',
+      items: [
+        ...filtrarPorFuncoes(
+          filtrarPorModulos(
+            [
+              { href: '/agentes', icon: FileText, label: 'Petição' },
+              { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
+              { href: '/processos', icon: Scale, label: 'Processos' },
+              { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
+              { href: '/prazos', icon: Clock, label: 'Prazos' },
+              { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
+              { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
+              { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
+              { href: '/newsletter', icon: Mail, label: 'Newsletter' },
+              { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
+              { href: '/configuracoes', icon: Settings, label: 'Configurações' },
+              { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
+            ],
+            modulosAtivos,
+          ),
+          funcoesEfetivo,
+        ),
+        ...(isAdmin
+          ? [{ href: '/admin', icon: ShieldCheck, label: 'Painel Admin' }]
+          : []),
+      ],
+    },
+  ].filter((section) => section.items.length > 0)
+
+  const topNavPrimary = filtrarPorFuncoes(
+    filtrarPorModulos(
+      [
+        { href: '/dashboard', label: 'Dashboard', tour: 'dashboard' },
+        { href: '/institucional', label: 'Institucional', tour: 'institucional' },
+        { href: '/ia', label: 'Marple IA', tour: 'ia-geral' },
+        { href: '/agentes', label: 'Petição', tour: 'peticao' },
+        { href: '/escritorio', label: 'Escritório', tour: 'escritorio' },
+        { href: '/clientes', label: 'Clientes', tour: 'clientes' },
+        { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
+      ],
+      modulosAtivos,
+    ),
+    funcoesEfetivo,
+  )
+
+  const topNavMais = filtrarPorModulos(
+    [
+      { href: '/equipe', label: 'Minha Equipe' },
+      { href: '/tarefas', label: 'Tarefas', tour: 'tarefas' },
+      { href: '/chat', label: 'Chat Interno', tour: 'chat' },
+      ...(verControladoria
+        ? [{ href: '/controladoria', label: 'Controladoria' }]
+        : []),
+      ...(verFinanceiro
+        ? [{ href: '/financeiro', label: 'Financeiro' }]
+        : []),
+      { href: '/documentos', label: 'Documentos' },
+      { href: '/modelos', label: 'Modelos', tour: 'modelos' },
+      { href: '/modelos-prontos', label: 'Modelos Prontos' },
+      { href: '/processos', label: 'Processos' },
+      { href: '/prazos', label: 'Prazos' },
+      { href: '/contratos', label: 'Contrato de Honorários' },
+      { href: '/jurisprudencia', label: 'Jurisprudência' },
+      { href: '/assinatura', label: 'Planos' },
+    ],
+    modulosAtivos
+  )
+
+  const tourAttrPorHref: Record<string, string> = {
+    '/dashboard': 'dashboard',
+    '/institucional': 'institucional',
+    '/ia': 'ia-geral',
+    '/agentes': 'peticao',
+    '/escritorio': 'escritorio',
+    '/clientes': 'clientes',
+    '/configuracoes': 'ajustes',
+    '/tarefas': 'tarefas',
+    '/chat': 'chat',
+    '/modelos': 'modelos',
+  }
+
+  const sidebarWidth = sidebarCollapsed ? 72 : 240
+  const mainMarginLg = sidebarCollapsed ? 'lg:ml-[5.5rem]' : 'lg:ml-64'
+
+  return (
+    <TourProvider
+      isLight={isLight}
+      lawyer={lawyer}
+      loading={loading}
+      onLawyerPatch={patchLawyer}
+    >
+    <PeticaoGateProvider>
+    <MembroPerfilProvider>
+    <div className="flex min-h-[100dvh] min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
+      {/* SIDEBAR — mobile: 100% fora da tela sem borda/sombra; desktop: painel flutuante */}
+      <aside
+        className={`marple-sidebar fixed z-50 flex flex-col transition-transform duration-300 ease-out ${
+          menuOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
+        } lg:translate-x-0 lg:pointer-events-auto ${
+          menuOpen ? '' : 'max-lg:!border-0 max-lg:!shadow-none'
+        }`}
+        style={{
+          width: sidebarWidth,
+          background: isLight ? '#FFFFFF' : '#111',
+          ['--sidebar-border' as string]: isLight ? '1px solid #EDEDED' : '1px solid #1A1A1A',
+        }}
+      >
+        {/* Logo + fechar (mobile) + toggle collapse (desktop) */}
+        <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2 px-2 py-4' : 'gap-2.5 px-4 py-4'}`}>
+          <SidebarBrand
+            collapsed={sidebarCollapsed}
+            isLight={isLight}
+            lawyerLogoUrl={lawyer?.logo_url}
+            onClickLogo={() => setShowSobre(true)}
+          />
+          <button
+            type="button"
+            className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
+            onClick={() => setMenuOpen(false)}
+            aria-label="Fechar menu"
+            style={{
+              color: isLight ? '#666' : '#888',
+              background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)',
+            }}
+          >
+            <X size={18} />
+          </button>
+          <button
+            type="button"
+            className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ml-auto"
+            onClick={toggleSidebarCollapsed}
+            title={
+              sidebarCollapsed
+                ? `Expandir menu · ${shortcutSidebarToggle()}`
+                : `Recolher menu · ${shortcutSidebarToggle()}`
+            }
+            aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+            style={{
+              color: isLight ? '#666' : '#888',
+              background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)',
+              marginLeft: sidebarCollapsed ? 0 : 'auto',
+            }}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+        </div>
+
+        {/* Nav sections — scroll interno sempre do topo ao abrir */}
+        <nav
+          ref={sidebarNavRef}
+          className={`marple-sidebar-nav flex-1 overflow-y-auto overscroll-contain ${
+            sidebarCollapsed ? 'px-2 pt-1' : 'px-3 pt-1'
+          }`}
+        >
+          {sidebarSections.map((section, sectionIdx) => (
+            <div key={section.title} className={sectionIdx === 0 ? 'mb-3' : 'mb-3'}>
+              {sectionIdx > 0 && (
+                <div
+                  className="mx-2 mb-3"
+                  style={{
+                    height: 1,
+                    background: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
+                  }}
+                  aria-hidden
+                />
+              )}
+              {!sidebarCollapsed && (
+                <div
+                  className="px-3 mb-2 text-[9px] font-bold tracking-[0.2em]"
+                  style={{ color: '#555' }}
+                >
+                  {section.title}
+                </div>
+              )}
+              <div className="flex flex-col gap-0.5">
+                {section.items.map((item) => {
+                  const active = pathname === item.href
+                  const Icon = item.icon
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMenuOpen(false)}
+                      title={sidebarCollapsed ? item.label : undefined}
+                      aria-label={sidebarCollapsed ? item.label : undefined}
+                      data-tour={tourAttrPorHref[item.href]}
+                      className={`marple-sidebar-item group relative flex items-center rounded-[var(--radius-md,12px)] text-sm font-medium transition-all duration-200 ${
+                        active ? 'marple-sidebar-item--active' : ''
+                      } ${
+                        sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5'
+                      }`}
+                      style={{
+                        background: active
+                          ? (isLight ? '#FFF4D6' : 'linear-gradient(to right, rgba(212,175,55,0.12), transparent)')
+                          : 'transparent',
+                        color: active ? (isLight ? '#B8860B' : '#D4AF37') : (isLight ? '#4F4F4F' : '#666'),
+                      }}
+                    >
+                      <Icon size={17} className="flex-shrink-0" />
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      {!sidebarCollapsed && item.href === '/chat' && <ChatUnreadBadge />}
+                      {sidebarCollapsed && item.href === '/chat' && (
+                        <span className="absolute right-1 top-1">
+                          <ChatUnreadBadge />
+                        </span>
+                      )}
+                      {sidebarCollapsed && (
+                        <span className="marple-sidebar-tooltip" role="tooltip">
+                          {item.label}
+                        </span>
+                      )}
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {/* Consumo (cotas unificadas) */}
+        <ConsumoSidebar collapsed={sidebarCollapsed} isLight={isLight} />
+
+        <SidebarPoweredBy
+          collapsed={sidebarCollapsed}
+          isLight={isLight}
+          lawyerLogoUrl={lawyer?.logo_url}
+        />
+
+        {/* Usuário */}
+        <UserAvatarMenu
+          variant="sidebar"
+          collapsed={sidebarCollapsed}
+          isLight={isLight}
+          initials={initials}
+          name={lawyer?.name}
+          email={lawyer?.email}
+          logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
+          showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
+          themePref={themePref}
+          onThemeChange={(pref) => void persistThemePreference(pref)}
+          roleLabel={isAdmin ? 'Administrador' : 'Advogado'}
+          onOpenSupport={() => setSupportOpen(true)}
+          onSignOut={async () => {
+            await supabase.auth.signOut()
+            router.push('/login')
+          }}
+        />
+      </aside>
+
+      {/* MAIN */}
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${mainMarginLg} transition-[margin] duration-300`}
+        style={{
+          background: isLight ? '#F8F8F8' : 'transparent',
+          ['--marple-sidebar-w' as string]: `${sidebarWidth + 24}px`,
+          ['--marple-header-offset' as string]: 'calc(4.5rem + env(safe-area-inset-top, 0px))',
+        }}
+      >
+        {/* TOP NAV fixo + safe-area — sem espaço vazio acima; fundo sólido */}
+        <header className="marple-dashboard-header flex items-center gap-2 sm:gap-3 px-3 sm:px-4 md:px-6 h-16 flex-shrink-0">
+          <div
+            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-2.5 sm:px-3 md:px-5 h-14 rounded-2xl overflow-visible"
+            style={{
+              background: isLight ? '#FFFFFF' : '#14120C',
+              border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.1)',
+            }}
+          >
+            {/* Hambúrguer só entre 768px e 1023px — no celular a barra de baixo substitui o menu */}
+            <button
+              type="button"
+              className="hidden md:flex lg:hidden items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Abrir menu"
+              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: isLight ? '#1E1E1E' : '#fff' }}
+            >
+              <Menu size={18}/>
+            </button>
+            <SidebarBrand
+              variant="header"
+              collapsed={false}
+              isLight={isLight}
+              lawyerLogoUrl={lawyer?.logo_url}
+              onClickLogo={() => setShowSobre(true)}
+            />
+            <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
+            <TopNavLinks
+              primary={topNavPrimary}
+              mais={topNavMais}
+              pathname={pathname}
+              isLight={isLight}
+            />
+            <div className="flex items-center gap-2 ml-auto relative flex-shrink-0">
+              {showSearch && (
+                <div className="absolute right-0 top-12 w-80 z-50">
+                  <input
+                    autoFocus
+                    value={searchTerm}
+                    onChange={(e) => doSearch(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && searchTerm) {
+                        const rota = rotaMap[categoriaTop || ''] || '/jurisprudencia'
+                        localStorage.setItem('marple_search', searchTerm)
+                        router.push(rota)
+                        setShowSearch(false)
+                        setSearchTerm('')
+                        setSearchResults([])
+                      }
+                    }}
+                    placeholder="Buscar documentos, clientes, jurisprudência..."
+                    className="input-glass w-full px-4 text-sm"
+                    style={{ height: 44 }} spellCheck={true} />
+                  {searchResults.length > 0 && (
+                    <div
+                      className="mt-2 rounded-2xl p-2 max-h-80 overflow-auto"
+                      style={{
+                        background: isLight ? '#FFFFFF' : '#141410',
+                        border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
+                        boxShadow: isLight ? '0 12px 40px rgba(0,0,0,0.12)' : '0 12px 40px rgba(0,0,0,0.6)',
+                      }}
+                    >
+                      {searchResults.map((r, idx) => (
+                        <Link
+                          key={idx}
+                          href={r.href}
+                          onClick={() => {
+                            localStorage.setItem('marple_search', searchTerm)
+                            setShowSearch(false)
+                            setSearchTerm('')
+                            setSearchResults([])
+                          }}
+                          className="flex items-start gap-3 p-2.5 rounded-lg transition-all hover:bg-white/5"
+                        >
+                          <span
+                            className="text-[9px] px-2 py-0.5 rounded-full font-bold flex-shrink-0 mt-0.5"
+                            style={{
+                              background: r.type === 'Documento' ? 'rgba(96,165,250,0.15)' : 'rgba(212,175,55,0.15)',
+                              color: r.type === 'Documento' ? '#60A5FA' : '#D4AF37',
+                            }}
+                          >
+                            {r.type}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs truncate" style={{ color: isLight ? '#1E1E1E' : '#d1d5db' }}>{r.label}</span>
+                            {r.clienteNome && (
+                              <span className="block text-[10px] truncate" style={{ color: isLight ? '#6B7280' : '#888' }}>
+                                Cliente: {r.clienteNome}
+                              </span>
+                            )}
+                            {r.trecho && (
+                              <span className="block text-[10px] italic truncate" style={{ color: isLight ? '#9E9E9E' : '#666' }}>
+                                &ldquo;{r.trecho}&rdquo;
+                              </span>
+                            )}
+                          </span>
+                          {r.arquivado && (
+                            <span
+                              className="text-[9px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ml-auto mt-0.5"
+                              style={{ background: 'rgba(136,136,136,0.2)', color: '#999' }}
+                            >
+                              Arquivado
+                            </span>
+                          )}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              <button
+                aria-label="Buscar"
+                onClick={() => {
+                  setShowSearch((s) => !s)
+                  setShowNotif(false)
+                }}
+                className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
+                style={{ color: isLight ? '#2C2C2C' : '#999' }}
+              >
+                <Search size={17} />
+              </button>
+
+              <button
+                type="button"
+                aria-label="Alternar tema"
+                title={`Tema: ${themeMenuLabel(themePref)}`}
+                onClick={() => void persistThemePreference(toggleThemePreference(themePref))}
+                className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
+                style={{ color: isLight ? '#2C2C2C' : '#999' }}
+              >
+                {isLight ? <Sun size={17} /> : <Moon size={17} />}
+              </button>
+
+              <NotificationBell
+                isLight={isLight}
+                open={showNotif}
+                onOpenChange={setShowNotif}
+                onCloseOthers={() => {
+                  setShowSearch(false)
+                }}
+                systemNotices={systemNotices}
+                onDismissSystemNotice={(id) => {
+                  setSystemNotices((prev) => prev.filter((n) => n.id !== id))
+                  if (id.startsWith('system:legal')) marcarLegalNoticeVisto()
+                  if (id.startsWith('system:cadastro') && lawyer?.id) {
+                    dismissCadastroNotice(lawyer.id)
+                  }
+                }}
+              />
+
+              <UserAvatarMenu
+                variant="header"
+                isLight={isLight}
+                initials={initials}
+                name={lawyer?.name}
+                email={lawyer?.email}
+                logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
+                showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
+                themePref={themePref}
+                onThemeChange={(pref) => void persistThemePreference(pref)}
+                onOpenSupport={() => setSupportOpen(true)}
+                onSignOut={async () => {
+                  await supabase.auth.signOut()
+                  router.push('/login')
+                }}
+              />
+            </div>
+          </div>
+        </header>
+
+        <AvisoPlano isLight={isLight} />
+
+        <main
+          className="marple-dashboard-main flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto pb-2"
+          style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
+        >
+          {children}
+        </main>
+      </div>
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-40 hidden md:block lg:hidden"
+          style={{ background: 'rgba(0,0,0,0.5)' }}
+          onClick={() => setMenuOpen(false)}
+          aria-hidden
+        />
+      )}
+      <MobileBottomNav
+        isLight={isLight}
+        modulosAtivos={modulosAtivos}
+        verFinanceiro={verFinanceiro}
+        tarefasAbertas={tarefasAbertas}
+        chatNaoLidas={chatNaoLidas}
+        themePreference={themePref}
+        onThemeChange={(pref) => void persistThemePreference(pref)}
+        onOpenSupport={() => setSupportOpen(true)}
+        onSignOut={async () => {
+          await supabase.auth.signOut()
+          router.push('/login')
+        }}
+      />
+      <SupportChat defaultOpen={supportOpen} />
+      <ReaceiteTermosModal />
+      <SobreLogoModal
+        open={showSobre}
+        isLight={isLight}
+        onClose={() => setShowSobre(false)}
+      />
+      {toastModulo && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-[70] px-4 py-3 rounded-xl text-xs font-medium max-w-sm"
+          style={{
+            background: 'rgba(40,30,10,0.96)',
+            border: '1px solid rgba(212,175,55,0.45)',
+            color: '#F0D060',
+            boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+          }}
+        >
+          {MSG_FUNCAO_DESATIVADA}.
+        </div>
+      )}
+
+      <AtalhosTecladoModal open={showAtalhos} isLight={isLight} onClose={() => setShowAtalhos(false)} />
+      <VersionUpdateNotice />
+    </div>
+    </MembroPerfilProvider>
+    </PeticaoGateProvider>
+    </TourProvider>
+  )
+}

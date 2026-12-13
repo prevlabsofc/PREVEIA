@@ -66,7 +66,7 @@ export function buildCadastroNotice(faltam: string[], href: string): SystemNotic
   const detalhe = faltam.slice(0, 2).join(', ')
   return {
     id: 'system:cadastro-incompleto',
-    title: 'Complete seu cadastro',
+    title: 'Complete seu perfil',
     body: detalhe ? `Falta: ${detalhe}` : 'Seu perfil ainda está incompleto.',
     link: href,
     kind: 'cadastro',

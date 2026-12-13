@@ -1,6 +1,10 @@
+import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { createServerComponentClient } from '@/lib/supabase/server'
 import { resolvePodeAcessarAdminMonitor } from '@/lib/auth/admin-conteudo'
+import { privateRobotsMetadata } from '@/lib/seo/private-metadata'
+
+export const metadata: Metadata = privateRobotsMetadata
 
 /**
  * Barreira server-side: /admin para super admin OU admin_conteudo.
