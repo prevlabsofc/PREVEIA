@@ -88,7 +88,9 @@ export default function PrivacidadePage() {
             <ul className="list-disc pl-5 space-y-2 mt-3">
               <li>
                 <strong className="text-white">Prestação do serviço</strong> — execução de contrato (art. 7º, V):
-                conta, geração de documentos, gestão de clientes, cálculos automáticos e citações verificadas.
+                {/* TODO-INTEGRACAO: validar com o Fernando. */}
+                conta, geração de documentos, gestão de clientes, cálculos automáticos e indicação de fontes
+                para o advogado conferir.
               </li>
               <li>
                 <strong className="text-white">Processamento por IA</strong> — execução de contrato: envio de trechos

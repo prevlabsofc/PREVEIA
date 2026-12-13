@@ -142,9 +142,10 @@ export function LandingHome() {
               <GlassCard gold intensity={1.5} style={{ padding: 18, width: 160 }}>
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <Target size={12} color="#D4AF37"/>
-                  <span className="text-[11px] font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Citações</span>
+                  <span className="text-[11px] font-medium" style={{ color: darkMode ? '#9ca3af' : '#5E5E5E' }}>Fontes</span>
                 </div>
-                <div className="text-lg font-bold leading-tight" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>Verificadas</div>
+                {/* TODO-INTEGRACAO: validar com o Fernando. */}
+                <div className="text-lg font-bold leading-tight" style={{ color: '#D4AF37', fontFamily: "'Playfair Display', serif" }}>Para conferir</div>
               </GlassCard>
             </motion.div>
             <motion.div className="absolute" style={{ top: '75%', right: '5%' }} animate={{ rotate: -360 }} transition={{ duration: 30, repeat: Infinity, ease: 'linear' }}>
@@ -166,8 +167,10 @@ export function LandingHome() {
           <GlassCard intensity={0.65} style={{ padding: 'clamp(16px, 4vw, 36px)' }}>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-12 lg:gap-16">
               {[
-                { icon: Shield, t: 'Seguro e Confiável', d: 'Seus dados protegidos com criptografia de nível bancário.' },
-                { icon: Zap, t: 'IA de apoio', d: 'Cálculos automáticos e citações verificadas para o advogado revisar.' },
+                // TODO-INTEGRACAO: validar com o Fernando.
+                { icon: Shield, t: 'Dados protegidos', d: 'Conexão protegida (HTTPS) e acesso restrito por conta e escritório.' },
+                // TODO-INTEGRACAO: validar com o Fernando.
+                { icon: Zap, t: 'IA de apoio', d: 'Cálculos automáticos e indicação de fontes para o advogado conferir.' },
                 { icon: Clock, t: 'Ganhe tempo na redação', d: 'Rascunhos e organização do caso para você revisar com calma.' },
               ].map(({ icon: Icon, t, d }) => (
                 <div key={t} className="flex items-start gap-3.5">
@@ -196,8 +199,10 @@ export function LandingHome() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
           {[
             { icon: Search, t: 'Base de jurisprudências', d: 'Consulte e filtre julgados cadastrados na plataforma; confira cada fonte antes de citar na peça.' },
-            { icon: TrendingUp, t: 'Análise assistida', d: 'Organize cenários e fundamentos com apoio de IA — a decisão é do advogado.' },
-            { icon: FileText, t: 'Peças com IA', d: 'Gere petições com cálculos automáticos e citações verificadas para revisão.' },
+            // TODO-INTEGRACAO: validar com o Fernando.
+            { icon: TrendingUp, t: 'Análise assistida', d: 'Apoia a organização de fundamentos e cenários; a decisão é do advogado.' },
+            // TODO-INTEGRACAO: validar com o Fernando.
+            { icon: FileText, t: 'Peças com IA', d: 'Gere petições com cálculos automáticos e indicação de fontes para o advogado conferir.' },
             { icon: Users, t: 'Gestão Completa', d: 'Organize processos, clientes e tarefas em um só lugar.' },
           ].map(({ icon: Icon, t, d }, i) => (
             <motion.div key={t} initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.1 }}>

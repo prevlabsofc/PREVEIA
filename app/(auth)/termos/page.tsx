@@ -41,9 +41,10 @@ export default function TermosPage() {
           <FadeUp index={2}>
           <section>
             <h2 className="text-white font-bold text-lg mb-3">2. Natureza do Serviço — ferramenta de apoio</h2>
+            {/* TODO-INTEGRACAO: validar com o Fernando. */}
             <p>
               O Marple é uma ferramenta de <strong className="text-white">apoio e aceleração</strong> para
-              profissionais do direito. As petições, pareceres, cálculos automáticos, citações verificadas e
+              profissionais do direito. As petições, pareceres, cálculos automáticos, indicações de fontes e
               análises geradas pela plataforma são <strong className="text-white">sugestões baseadas em IA</strong> e
               devem ser sempre revisadas, validadas e assinadas pelo advogado responsável antes de qualquer uso
               profissional.
@@ -62,7 +63,8 @@ export default function TermosPage() {
             <ul className="list-disc pl-5 space-y-2">
               <li>Uso exclusivo por advogados inscritos na OAB</li>
               <li>Geração de peças jurídicas para revisão e uso profissional</li>
-              <li>Pesquisa e consulta de jurisprudência com citações verificadas</li>
+              {/* TODO-INTEGRACAO: validar com o Fernando. */}
+              <li>Pesquisa e consulta de jurisprudência com indicação de fontes para o advogado conferir</li>
               <li>Cálculos automáticos e gestão de clientes e processos do escritório</li>
             </ul>
           </section>
@@ -114,9 +116,10 @@ export default function TermosPage() {
                 instruções</strong> documentadas nestes Termos e na Política de Privacidade.
               </li>
               <li>
+                {/* TODO-INTEGRACAO: validar com o Fernando. */}
                 Manter <strong className="text-white">sigilo e confidencialidade</strong> e adotar medidas técnicas e
-                organizacionais adequadas (criptografia, controle de acesso por escritório, links assinados
-                temporários para arquivos de clientes).
+                organizacionais adequadas (conexão protegida HTTPS, controle de acesso por escritório, links
+                assinados temporários para arquivos de clientes).
               </li>
               <li>
                 Processar conteúdo por IA via suboperador <strong className="text-white">Anthropic</strong> (e demais

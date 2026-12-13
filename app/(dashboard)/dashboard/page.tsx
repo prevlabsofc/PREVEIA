@@ -847,8 +847,9 @@ export default function Dashboard() {
           className="text-center mt-6 flex items-center justify-center gap-2 text-[11px]"
           style={{ color: '#555' }}
         >
-          <span className="text-gradient-gold font-bold">MARPLE</span> · Inteligência Jurídica
-          que transforma resultados. · 🔒 Segurança de nível bancário
+          {/* TODO-INTEGRACAO: validar com o Fernando. */}
+          <span className="text-gradient-gold font-bold">MARPLE</span> · Ferramenta de apoio ao
+          advogado. · Acesso controlado por escritório
         </div>
       </div>
 
