@@ -1,31 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAdminConteudo } from '@/lib/auth/admin-conteudo'
 import { supabaseConteudoFromCookies } from '@/lib/conteudo/supabase-route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * POST { id } ou { familia: 'generico' } — super admin aprova e publica.
+ * POST { id } ou { familia: 'generico' } — admin_conteudo/super aprova e publica.
  * Botão "Aprovar e publicar" no ADM.
  */
 export async function POST(req: NextRequest) {
   const supabase = await supabaseConteudoFromCookies()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  }
-
-  const { data: me } = await supabase
-    .from('lawyers')
-    .select('is_super_admin')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  if (!me?.is_super_admin) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
-  }
+  const gate = await requireAdminConteudo(supabase)
+  if (!gate.ok) return gate.response
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
   const id = String(body.id || '').trim()

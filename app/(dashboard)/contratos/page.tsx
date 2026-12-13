@@ -47,6 +47,7 @@ import {
 import { useFeedback } from '@/components/clientes/clientes-shared'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
@@ -668,12 +669,7 @@ export default function ContratosPage() {
 
   return (
     <PageContainer
-      title={
-        <span className="flex items-center gap-2">
-          <Scale size={28} color="#D4AF37" />
-          <span className="text-gradient-gold">Contrato de Honorários</span>
-        </span>
-      }
+      title={<PageTitle icon={FileText} accent="Contrato de Honorários" iconSize={28} />}
       subtitle="Contrato e Procuração são documentos independentes. Prévia ao vivo no contrato; DOCX/PDF nos downloads."
     >
       <FadeUp index={0}>
@@ -691,7 +687,10 @@ export default function ContratosPage() {
               className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
               style={
                 aba === t.id
-                  ? { background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }
+                  ? {
+                      background: 'var(--action-primary, #D4AF37)',
+                      color: 'var(--action-primary-text, #1F1F1F)',
+                    }
                   : {
                       background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
                       color: isLight ? '#333' : '#ccc',

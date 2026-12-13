@@ -273,12 +273,7 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
           type="button"
           disabled={exportando}
           onClick={() => void solicitarExport()}
-          className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold"
-          style={{
-            background: 'linear-gradient(135deg, #D4AF37, #F0D060)',
-            color: '#000',
-            opacity: exportando ? 0.7 : 1,
-          }}
+          className="btn-gold inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-70"
         >
           {exportando ? (
             <Loader2 size={14} className="animate-spin" />
@@ -388,12 +383,7 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
               type="button"
               disabled={saving}
               onClick={() => void salvarRetencao()}
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold"
-              style={{
-                background: 'linear-gradient(135deg, #D4AF37, #F0D060)',
-                color: '#000',
-                opacity: saving ? 0.7 : 1,
-              }}
+              className="btn-gold inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-70"
             >
               {saving ? (
                 <Loader2 size={14} className="animate-spin" />

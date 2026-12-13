@@ -148,11 +148,10 @@ export function DashboardMobile({
             type="button"
             onClick={() => {
               void runWithPeticaoGate(() => {
-                router.push('/agentes')
+                router.push('/gerar-peca?tab=fluxos')
               })
             }}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
-            style={{ background: '#D9A21B', color: '#18213A' }}
+            className="btn-gold inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
           >
             Gerar petição
           </button>
@@ -266,38 +265,60 @@ export function DashboardMobile({
             ))}
           </div>
         </div>
-        <p className="text-[11px] mb-3" style={{ color: mutedDetail }}>
-          Total {chartResumo.total} · Média/dia {chartResumo.media} · Melhor dia {chartResumo.melhor}
-        </p>
-        <ResponsiveContainer width="100%" height={160}>
-          <LineChart data={chartData}>
-            <XAxis dataKey="dia" stroke="#555" fontSize={10} tickLine={false} axisLine={false} />
-            <YAxis
-              stroke="#555"
-              fontSize={10}
-              tickLine={false}
-              axisLine={false}
-              allowDecimals={false}
-              width={24}
-            />
-            <Tooltip
-              contentStyle={{
-                background: isLight ? '#fff' : 'rgba(20,18,10,0.95)',
-                border: '1px solid rgba(212,175,55,0.3)',
-                borderRadius: 12,
-                fontSize: 11,
+        {chartResumo.total === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
+            <p className="text-xs" style={{ color: mutedDetail }}>
+              Você ainda não gerou petições
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                void runWithPeticaoGate(() => {
+                  router.push('/gerar-peca?tab=fluxos')
+                })
               }}
-            />
-            <Line
-              type="monotone"
-              dataKey="docs"
-              stroke="#D9A21B"
-              strokeWidth={2.5}
-              dot={{ fill: '#D9A21B', r: 3 }}
-              activeDot={{ r: 5 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+              className="btn-gold inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs"
+            >
+              Gerar primeira petição
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="text-[11px] mb-3" style={{ color: mutedDetail }}>
+              Total {chartResumo.total} · Média/dia {chartResumo.media} · Melhor dia{' '}
+              {chartResumo.melhor}
+            </p>
+            <ResponsiveContainer width="100%" height={160}>
+              <LineChart data={chartData}>
+                <XAxis dataKey="dia" stroke="#555" fontSize={10} tickLine={false} axisLine={false} />
+                <YAxis
+                  stroke="#555"
+                  fontSize={10}
+                  tickLine={false}
+                  axisLine={false}
+                  allowDecimals={false}
+                  width={24}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: isLight ? '#fff' : 'rgba(20,18,10,0.95)',
+                    border: '1px solid rgba(212,175,55,0.3)',
+                    borderRadius: 12,
+                    fontSize: 11,
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="docs"
+                  stroke="var(--action-primary, #D4AF37)"
+                  strokeWidth={2.5}
+                  dot={{ fill: 'var(--action-primary, #D4AF37)', r: 3 }}
+                  activeDot={{ r: 5 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </>
+        )}
       </div>
 
       {/* Últimas petições */}

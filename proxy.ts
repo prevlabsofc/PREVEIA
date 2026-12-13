@@ -19,8 +19,8 @@ export const config = {
   matcher: [
     /*
      * Exclui: _next/static, _next/image, favicon.ico, /api/health,
-     * e arquivos com extensão (png|jpg|jpeg|gif|svg|webp|ico|css|js|woff|woff2).
+     * e arquivos com extensão (inclui txt: /llms.txt, /llms-full.txt, /robots.txt).
      */
-    '/((?!_next/static|_next/image|favicon.ico|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?|txt)$).*)',
   ],
 }

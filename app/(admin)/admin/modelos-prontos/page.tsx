@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { createBrowserClient } from '@supabase/ssr'
 import {
   ArrowLeft,
   ArrowDown,
   ArrowUp,
+  Download,
   Loader2,
   Plus,
   Save,
@@ -27,6 +29,14 @@ import {
 } from './_components/VisibilidadeForm'
 import { showToast } from '@/lib/ui/toast'
 import { RevisaoConteudoPainel } from '@/components/admin/RevisaoConteudoPainel'
+import { isSuperAdmin } from '@/lib/auth/super-admin'
+import { fetchOwnLawyerProfile } from '@/lib/auth/lawyer-profile'
+import type { Database } from '@/lib/supabase/database.types'
+
+const supabase = createBrowserClient<Database>(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+)
 
 const VIS_VAZIA: VisibilidadeConteudo = {
   vis_publico: true,
@@ -58,12 +68,14 @@ const FORM_VAZIO: FormState = {
 
 export default function AdminModelosProntosPage() {
   const [isLight, setIsLight] = useState(false)
+  const [isSuper, setIsSuper] = useState(false)
   const [modelos, setModelos] = useState<ModeloPronto[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState<FormState>({ ...FORM_VAZIO })
   const [acessosText, setAcessosText] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [baixando, setBaixando] = useState(false)
   const [versaoRascunhoId, setVersaoRascunhoId] = useState<string | null>(null)
   const [textoRevisao, setTextoRevisao] = useState('')
 
@@ -79,8 +91,25 @@ export default function AdminModelosProntosPage() {
     return () => obs.disconnect()
   }, [])
 
+  useEffect(() => {
+    void (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) return
+      const { data } = await fetchOwnLawyerProfile(supabase, user)
+      setIsSuper(isSuperAdmin(data))
+    })()
+  }, [])
+
   const muted = isLight ? '#5E5E5E' : '#888'
   const text = isLight ? '#1E1E1E' : '#fff'
+  const modeloSelecionado = modelos.find((m) => m.id === form.id)
+  const temArquivo = Boolean(
+    modeloSelecionado?.arquivo_path ||
+      modeloSelecionado?.arquivo_imprimir_path ||
+      modeloSelecionado?.arquivo_template_path,
+  )
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -187,6 +216,10 @@ export default function AdminModelosProntosPage() {
   }
 
   async function remover(id: string) {
+    if (!isSuper) {
+      showToast('Somente super admin pode excluir', 'erro')
+      return
+    }
     if (!confirm('Excluir este modelo pronto?')) return
     const res = await fetch(`/api/modelos-prontos?id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -199,6 +232,33 @@ export default function AdminModelosProntosPage() {
     if (form.id === id) novo()
     showToast('Excluído', 'ok')
     await carregar()
+  }
+
+  async function baixarArquivoAtual() {
+    if (!form.id || !temArquivo) return
+    setBaixando(true)
+    try {
+      const res = await fetch(
+        `/api/modelos-prontos?admin=1&id=${encodeURIComponent(form.id)}`,
+      )
+      const data = (await res.json()) as {
+        signedUrl?: string | null
+        error?: string
+      }
+      if (!res.ok || !data.signedUrl) {
+        // Fallback: rota de download com logo
+        window.open(
+          `/api/modelos-prontos/download?id=${encodeURIComponent(form.id)}`,
+          '_blank',
+        )
+        return
+      }
+      window.open(data.signedUrl, '_blank')
+    } catch {
+      showToast('Falha ao baixar arquivo', 'erro')
+    } finally {
+      setBaixando(false)
+    }
   }
 
   async function uploadDocx(file: File | null) {
@@ -349,14 +409,16 @@ export default function AdminModelosProntosPage() {
                   >
                     <ArrowDown className="w-3.5 h-3.5" style={{ color: muted }} />
                   </button>
-                  <button
-                    type="button"
-                    className="p-1"
-                    aria-label="Excluir"
-                    onClick={() => void remover(m.id)}
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                  </button>
+                  {isSuper && (
+                    <button
+                      type="button"
+                      className="p-1"
+                      aria-label="Excluir"
+                      onClick={() => void remover(m.id)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -469,6 +531,21 @@ export default function AdminModelosProntosPage() {
                   }
                 />
               </label>
+              {temArquivo && (
+                <button
+                  type="button"
+                  className="btn-glass h-9 px-3 text-xs inline-flex items-center gap-1.5"
+                  disabled={baixando}
+                  onClick={() => void baixarArquivoAtual()}
+                >
+                  {baixando ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Baixar arquivo atual
+                </button>
+              )}
             </div>
 
             {versaoRascunhoId && (

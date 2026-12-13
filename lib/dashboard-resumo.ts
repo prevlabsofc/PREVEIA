@@ -109,3 +109,21 @@ export function normalizarResumo(raw: unknown): DashboardResumoPayload {
     },
   }
 }
+
+/** Monta payload a partir das métricas da API REST (fallback se a RPC falhar). */
+export function resumoDeMetricasApi(
+  metricas: DashboardMetricas,
+): DashboardResumoPayload {
+  const base = resumoVazio()
+  return {
+    ...base,
+    peticoes_total: metricas.peticoes.total,
+    peticoes_mes: metricas.peticoes.esteMes,
+    clientes_ativos: metricas.clientes.total,
+    clientes_novos_mes: metricas.clientes.esteMes,
+    tarefas_abertas: metricas.tarefas.abertas,
+    tarefas_atrasadas: metricas.tarefas.atrasadas,
+    prazos_semana: metricas.prazos.estaSemana,
+    prazo_proximo: metricas.prazos.proximo,
+  }
+}

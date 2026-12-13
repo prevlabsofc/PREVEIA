@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { LifeBuoy, Plus, X, Send, Loader2, CheckCircle, Clock, AlertCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageTitle } from '@/components/ui/PageTitle'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -80,9 +81,8 @@ export default function SuportePage() {
     <div className="p-8 max-w-4xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-            <LifeBuoy size={28} color="#D4AF37"/>
-            <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Central de <span className="text-gradient-gold">Suporte</span></span>
+          <h1 className="text-3xl font-black mb-1">
+            <PageTitle icon={LifeBuoy} lead="Central de" accent="Suporte" iconSize={28} />
           </h1>
           <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Abra um chamado e nossa equipe responderá em breve</p>
         </div>

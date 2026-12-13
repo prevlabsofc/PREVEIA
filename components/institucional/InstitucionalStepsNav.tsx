@@ -123,9 +123,7 @@ export function InstitucionalStepsNav({
                     }
                   >
                     {completo ? (
-                      <Check size={13} strokeWidth={3} />
-                    ) : !completo && faltando > 0 && !active ? (
-                      faltando
+                      <Check size={13} strokeWidth={3} aria-hidden />
                     ) : (
                       step.number
                     )}

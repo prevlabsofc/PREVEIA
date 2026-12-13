@@ -4,10 +4,11 @@ import { useParams, useRouter } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Sparkles, Plus, Eye, Briefcase, User, Scale, Handshake } from 'lucide-react'
+import { Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Sparkles, Plus, Eye, Briefcase, User, Scale, Handshake, Users } from 'lucide-react'
 import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import HistoricoAprovacoesCliente from '@/components/clientes/HistoricoAprovacoesCliente'
 import EtapaFunilCliente from '@/components/clientes/EtapaFunilCliente'
 import { ResumoDocumentosCliente } from '@/components/clientes/ResumoDocumentosCliente'
@@ -431,7 +432,12 @@ export default function ClienteDetalhesPage() {
 
   return (
     <PageContainer
-      title={formatarNome(client.name) || client.name || 'Cliente'}
+      title={
+        <PageTitle
+          icon={Users}
+          accent={formatarNome(client.name) || client.name || 'Cliente'}
+        />
+      }
       backFallback="/clientes"
       actions={
         <div className="flex items-center gap-2 flex-wrap justify-end">

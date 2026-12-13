@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import {
   listarModelosEscritorio,
   listarModelosUnificados,
@@ -31,6 +33,9 @@ import {
 } from '@/lib/modelos'
 import { MeusModelosSection } from '@/components/modelos/MeusModelosSection'
 import { FilaCorrecaoPainel } from '@/components/modelos/FilaCorrecaoPainel'
+import { DetalhesTecnicos } from '@/components/ui/DetalhesTecnicos'
+import { useProfile } from '@/components/providers/ProfileProvider'
+import { isAdminConteudoLawyer } from '@/lib/auth/admin-conteudo'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(
@@ -44,7 +49,46 @@ const ICONE_TIPO: Record<TipoModeloDocumento, typeof FileText> = {
   contrato_honorarios: FileText,
 }
 
+function ModelosRouteRedirect() {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  useEffect(() => {
+    if (pathname !== '/modelos') return
+    const q = new URLSearchParams(searchParams.toString())
+    q.set('tab', 'meus-modelos')
+    router.replace(`/gerar-peca?${q.toString()}`)
+  }, [pathname, router, searchParams])
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center">
+      <div
+        className="w-8 h-8 rounded-full border-2 animate-spin"
+        style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
+      />
+    </div>
+  )
+}
+
 export default function ModelosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[40vh] flex items-center justify-center">
+          <div
+            className="w-8 h-8 rounded-full border-2 animate-spin"
+            style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
+          />
+        </div>
+      }
+    >
+      <ModelosRouteRedirect />
+    </Suspense>
+  )
+}
+
+export function ModelosPageContent({ embedded = false }: { embedded?: boolean }) {
+  const { profile } = useProfile()
+  const verTecnicos = isAdminConteudoLawyer(profile)
   const [isLight, setIsLight] = useState(false)
   const [lawyerId, setLawyerId] = useState('')
   const [autorNome, setAutorNome] = useState<string | null>(null)
@@ -126,31 +170,24 @@ export default function ModelosPage() {
   const corTexto = isLight ? '#1E1E1E' : '#fff'
   const corSec = isLight ? '#5E5E5E' : '#9ca3af'
 
-  return (
-    <PageContainer
-      title={
-        <span className="flex items-center gap-2">
-          <BookTemplate size={28} color="#D4AF37" />
-          <span>Modelos</span>
-          <span className="text-gradient-gold">de documento</span>
-        </span>
-      }
-      subtitle="Modelos do escritório (clonagem DOCX / criar à mão / chat) + padrões do sistema com {{variáveis}}."
-      actions={
-        <Link
-          href="/modelos/novo"
-          className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
-        >
-          <Plus size={16} /> Novo modelo texto
-        </Link>
-      }
-    >
+  const inner = (
+    <>
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
 
         <MeusModelosSection isLight={isLight} lawyerId={lawyerId} autorNome={autorNome} />
 
         <section className="mt-8 mb-10" id="fila-correcao-modelos">
-          <FilaCorrecaoPainel escopo="escritorio" isLight={isLight} />
+          <DetalhesTecnicos forcarAberto={verTecnicos} isLight={isLight}>
+            <FilaCorrecaoPainel
+              escopo="escritorio"
+              isLight={isLight}
+              titulo={
+                verTecnicos
+                  ? 'Fila de correção — modelos do escritório'
+                  : 'Sugestões de revisão de modelos'
+              }
+            />
+          </DetalhesTecnicos>
         </section>
 
         <h2 className="text-lg font-bold mb-3 mt-2" style={{ color: corTexto }}>
@@ -342,6 +379,25 @@ export default function ModelosPage() {
           {toast}
         </div>
       )}
+    </>
+  )
+
+  if (embedded) return inner
+
+  return (
+    <PageContainer
+      title={<PageTitle icon={BookTemplate} lead="Modelos" accent="de documento" iconSize={28} />}
+      subtitle="Modelos do escritório e padrões do sistema para petições e contratos."
+      actions={
+        <Link
+          href="/modelos/novo"
+          className="btn-gold inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
+        >
+          <Plus size={16} /> Novo modelo texto
+        </Link>
+      }
+    >
+      {inner}
     </PageContainer>
   )
 }

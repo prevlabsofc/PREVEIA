@@ -22,6 +22,7 @@ export const LAWYERS_COLUNAS_REAIS = [
   'trf_padrao',
   'vara_padrao',
   'role',
+  'papel_plataforma',
   'plan',
   'trial_start',
   'trial_expires_at',

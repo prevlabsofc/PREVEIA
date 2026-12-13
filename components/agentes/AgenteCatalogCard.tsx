@@ -79,7 +79,7 @@ export function AgenteCatalogCard({
         type="button"
         className="flex-shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
         style={{
-          background: 'var(--form-btn-primary-bg, #D9A21B)',
+          background: 'var(--form-btn-primary-bg, var(--action-primary, #D4AF37))',
           color: 'var(--form-btn-primary-text, #18213A)',
         }}
         onClick={(e) => {

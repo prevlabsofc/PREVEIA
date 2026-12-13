@@ -14,6 +14,7 @@ import { ExportarPdfSelecionados } from '@/components/jurisprudencia/ExportarPdf
 import { JurisprudenciaLista } from '@/components/jurisprudencia/JurisprudenciaLista'
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import type { Feedback } from '@/components/clientes/clientes-shared'
 import type { Database } from '@/lib/supabase/database.types'
 
@@ -226,12 +227,15 @@ export default function JurisprudenciaPage() {
 
   return (
     <PageContainer
-      title="Administração de Jurisprudência"
+      title={
+        <PageTitle icon={BookOpen} lead="Administração de" accent="Jurisprudência" />
+      }
       subtitle="Cadastre e gerencie decisões judiciais para a base de conhecimento."
       actions={
-        <button onClick={() => setShowModal(true)}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
-          style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
+        <button
+          onClick={() => setShowModal(true)}
+          className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
+        >
           + Nova Jurisprudência
         </button>
       }
@@ -321,9 +325,10 @@ export default function JurisprudenciaPage() {
               )}
             </div>
 
-            <button type="button"
-              className="w-full h-9 rounded-xl text-sm font-bold transition-all hover:opacity-90"
-              style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
+            <button
+              type="button"
+              className="btn-gold w-full h-9 rounded-xl text-sm font-bold"
+            >
               Filtrar Base
             </button>
           </div>
@@ -367,9 +372,10 @@ export default function JurisprudenciaPage() {
                 {searchDebounced ? `Sem resultados para “${searchDebounced}”.` : 'Comece criando uma nova ou ajuste os filtros.'}
               </p>
               {sugestoes.length === 0 && !searchDebounced && (
-                <button onClick={() => setShowModal(true)}
-                  className="mt-4 px-5 py-2 rounded-xl text-sm font-bold"
-                  style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
+                <button
+                  onClick={() => setShowModal(true)}
+                  className="btn-gold mt-4 px-5 py-2 rounded-xl text-sm font-bold"
+                >
                   + Nova Jurisprudência
                 </button>
               )}
@@ -578,9 +584,11 @@ export default function JurisprudenciaPage() {
                     style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
                     Cancelar
                   </button>
-                  <button onClick={handleSave} disabled={saving}
-                    className="flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-90"
-                    style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
+                  <button
+                    onClick={handleSave}
+                    disabled={saving}
+                    className="btn-gold flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
+                  >
                     {saving ? <><Loader2 size={15} className="animate-spin" /> Salvando...</> : '✓ Salvar'}
                   </button>
                 </div>

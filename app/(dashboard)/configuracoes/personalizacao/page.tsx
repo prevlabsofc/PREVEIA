@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Loader2, Save } from 'lucide-react'
+import { ArrowLeft, LayoutGrid, Loader2, Save } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { showToast } from '@/lib/ui/toast'
 import {
   FUNCOES_CATALOGO,
@@ -151,8 +152,8 @@ export default function PersonalizacaoPage() {
 
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold" style={{ color: text }}>
-            Personalização
+          <h1 className="text-2xl font-bold">
+            <PageTitle icon={LayoutGrid} accent="Personalização" />
           </h1>
           <p className="text-sm mt-1" style={{ color: muted }}>
             Desligue funções e documentos que o escritório não usa. O que some do
@@ -163,11 +164,7 @@ export default function PersonalizacaoPage() {
           type="button"
           disabled={saving || loading}
           onClick={() => void salvar()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
-          style={{
-            background: 'linear-gradient(135deg,#D4AF37,#B8962E)',
-            color: '#1a1a1a',
-          }}
+          className="btn-gold inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
         >
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
           Salvar

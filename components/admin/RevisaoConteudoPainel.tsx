@@ -33,6 +33,7 @@ export function RevisaoConteudoPainel({
   const [pontos, setPontos] = useState<PontoRevisao[]>([])
   const [errosAbertos, setErrosAbertos] = useState(0)
   const [bloqueioLgpd, setBloqueioLgpd] = useState(false)
+  const [revisaoRodou, setRevisaoRodou] = useState(false)
   const [selecionado, setSelecionado] = useState<PontoRevisao | null>(null)
   const [ignorarId, setIgnorarId] = useState<string | null>(null)
   const [justificativa, setJustificativa] = useState('')
@@ -73,6 +74,7 @@ export function RevisaoConteudoPainel({
       setPontos(json.relatorio?.pontos || [])
       setErrosAbertos(json.relatorio?.errosAbertos || 0)
       setBloqueioLgpd(Boolean(json.relatorio?.bloqueioLgpd))
+      setRevisaoRodou(true)
       setIgnorados(new Set())
       setSelecionado(null)
       showToast('Revisão concluída', 'ok')
@@ -168,7 +170,7 @@ export function RevisaoConteudoPainel({
         </button>
         <button
           type="button"
-          disabled={publicando || bloqueioLgpd || pontos.length === 0}
+          disabled={publicando || bloqueioLgpd || !revisaoRodou}
           onClick={() => void publicar()}
           className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold disabled:opacity-40"
           style={{ background: 'rgba(34,197,94,0.2)', color: '#22C55E' }}

@@ -24,6 +24,7 @@ import {
 } from 'recharts'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { StatCard } from '@/components/dashboard/StatCard'
 import {
   calcularControladoria,
@@ -433,7 +434,7 @@ export function ControladoriaDashboard() {
 
   return (
     <PageContainer
-      title="Controladoria"
+      title={<PageTitle icon={BarChart3} accent="Controladoria" />}
       subtitle="Acompanhe o funil do escritório: retrabalho, tempo em cada etapa e produtividade da equipe."
     >
       {aviso ? (

@@ -10,6 +10,7 @@ import {
   Calendar,
   CircleDot,
   Clock,
+  CheckSquare,
   Columns3,
   FileText,
   Filter,
@@ -23,6 +24,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { GlassCard } from '@/components/GlassCard'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
@@ -812,8 +814,8 @@ function TarefasPageInner() {
       <FadeUp index={0} className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-black mb-1" style={{ color: text }}>
-              <span className="text-gradient-gold">Tarefas</span>
+            <h1 className="text-3xl font-black mb-1">
+              <PageTitle icon={CheckSquare} accent="Tarefas" iconSize={28} />
             </h1>
             <p className="text-sm" style={{ color: muted }}>
               {officeId

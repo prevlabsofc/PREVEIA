@@ -7,8 +7,9 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
-import { Check, Zap } from 'lucide-react'
+import { Check, CreditCard, Zap } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { showToast } from '@/lib/ui/toast'
 import { fetchJson } from '@/lib/http'
 import {
@@ -38,7 +39,7 @@ const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
 
-const GOLD = '#D9A21B'
+const GOLD = '#D4AF37' /* --action-primary */
 const TINTA = '#18213A'
 const CREME = '#FBF7EE'
 
@@ -353,11 +354,8 @@ export default function AssinaturaPage() {
       <div id="meu-plano" className="mb-8 scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
           <div>
-            <h1
-              className="text-2xl sm:text-3xl font-black mb-1"
-              style={{ color: textMain }}
-            >
-              Meu plano
+            <h1 className="text-2xl sm:text-3xl font-black mb-1">
+              <PageTitle icon={CreditCard} lead="Meu" accent="plano" iconSize={28} />
             </h1>
             <p style={{ color: textMuted, fontSize: 13 }}>
               {(planoEfetivoId || normalizarPlano(lawyer?.plan)) === 'trial'
@@ -375,8 +373,7 @@ export default function AssinaturaPage() {
           </div>
           <Link
             href="#upgrade"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold"
-            style={{ background: GOLD, color: TINTA }}
+            className="btn-gold inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold"
           >
             <Zap size={14} /> Fazer upgrade
           </Link>

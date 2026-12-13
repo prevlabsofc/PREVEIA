@@ -24,6 +24,7 @@ export const SESSION_LAWYER_SELECT = [
   'banner_url',
   'plan',
   'role',
+  'papel_plataforma',
   'status',
   'office_id',
   'office_role',
@@ -64,6 +65,8 @@ export type SessionLawyer = {
   banner_url?: string | null
   plan?: string | null
   role?: string | null
+  /** Ex.: admin_conteudo (Fernando) — validação de modelos. */
+  papel_plataforma?: string | null
   status?: string | null
   office_id?: string | null
   office_role?: string | null

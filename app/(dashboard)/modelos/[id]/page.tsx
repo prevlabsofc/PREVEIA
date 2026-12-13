@@ -5,9 +5,10 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Loader2, Save, Shield, Copy, Eye } from 'lucide-react'
+import { BookTemplate, Loader2, Save, Shield, Copy, Eye } from 'lucide-react'
 import { ModeloEditor } from '@/components/modelos/ModeloEditor'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import {
   obterModeloPorId,
   salvarCopiaModelo,
@@ -190,7 +191,7 @@ function EditarModeloContent() {
 
   return (
     <PageContainer
-      title={tituloPagina}
+      title={<PageTitle icon={BookTemplate} accent={tituloPagina} />}
       backFallback="/modelos"
       subtitle={
         soVisualizar

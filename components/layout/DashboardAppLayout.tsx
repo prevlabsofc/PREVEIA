@@ -34,6 +34,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wallet,
+  Sparkles,
 } from 'lucide-react'
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { podeAcessarFinanceiro } from '@/lib/permissions/financeiro'
@@ -70,8 +71,8 @@ import { OfficeProvider, useOfficeScopeOptional } from '@/components/providers/O
 import { CadastroIncompletoProvider, useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { QueryProvider } from '@/components/providers/QueryProvider'
 import { AnalyticsIdentity } from '@/components/providers/AnalyticsIdentity'
-import { TopNavLinks } from '@/components/layout/TopNavLinks'
 import { MobileBottomNav, useMobileNavBadges } from '@/components/layout/MobileBottomNav'
+import { SidebarCollapsibleSection } from '@/components/layout/SidebarCollapsibleSection'
 import { MembroPerfilProvider } from '@/components/equipe/MembroPerfilProvider'
 import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
@@ -80,6 +81,7 @@ import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
 import { AvisoPlano } from '@/components/planos/AvisoPlano'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { LoadingGate } from '@/components/layout/LoadingGate'
+import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { FeedbackProvider } from '@/components/feedback/FeedbackProvider'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
 import { SobreLogoModal } from '@/components/layout/SobreLogoModal'
@@ -162,7 +164,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const officeScope = useOfficeScopeOptional()
   const { progresso: progressoCadastro } = useCadastroIncompleto()
   const loading = profileLoading || !profileReady
-  const [bootDone, setBootDone] = useState(false)
+  /** Evita tela preta a cada remount: se já bootou nesta aba, não cobre o shell. */
+  const [bootDone, setBootDone] = useState(() => {
+    try {
+      return sessionStorage.getItem('marple:dash-boot') === '1'
+    } catch {
+      return false
+    }
+  })
   const [showSearch, setShowSearch] = useState(false)
   const [showNotif, setShowNotif] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
@@ -175,7 +184,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const [showSobre, setShowSobre] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const sidebarIaRestoreRef = useRef<boolean | null>(null)
   const sidebarNavRef = useRef<HTMLElement | null>(null)
+  const [sidebarSectionsOpen, setSidebarSectionsOpen] = useState<Record<string, boolean>>({
+    trabalho: true,
+    clientes: true,
+    escritorio: true,
+    conta: true,
+  })
   const [categoriaTop, setCategoriaTop] = useState<string | undefined>()
   const [modulosAtivos, setModulosAtivos] = useState<ModulosAtivos | null>(null)
   const [funcoesEfetivo, setFuncoesEfetivo] = useState<FuncoesAtivasMap | null>(null)
@@ -203,14 +219,46 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     try {
       const saved = localStorage.getItem('marple:sidebar-collapsed')
       if (saved === '1') setSidebarCollapsed(true)
+      const sectionsRaw = localStorage.getItem('marple:sidebar-sections')
+      if (sectionsRaw) {
+        const parsed = JSON.parse(sectionsRaw) as Record<string, boolean>
+        if (parsed && typeof parsed === 'object') setSidebarSectionsOpen((s) => ({ ...s, ...parsed }))
+      }
     } catch { /* localStorage indisponível */ }
   }, [])
+
+  useEffect(() => {
+    if (pathname === '/ia') {
+      setSidebarCollapsed((cur) => {
+        if (sidebarIaRestoreRef.current === null) sidebarIaRestoreRef.current = cur
+        return true
+      })
+      return
+    }
+    if (sidebarIaRestoreRef.current !== null) {
+      const restore = sidebarIaRestoreRef.current
+      sidebarIaRestoreRef.current = null
+      setSidebarCollapsed(restore)
+    }
+  }, [pathname])
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev
+      if (pathname !== '/ia') {
+        try {
+          localStorage.setItem('marple:sidebar-collapsed', next ? '1' : '0')
+        } catch { /* ignora */ }
+      }
+      return next
+    })
+  }, [pathname])
+
+  const toggleSidebarSection = useCallback((key: string) => {
+    setSidebarSectionsOpen((prev) => {
+      const next = { ...prev, [key]: !prev[key] }
       try {
-        localStorage.setItem('marple:sidebar-collapsed', next ? '1' : '0')
+        localStorage.setItem('marple:sidebar-sections', JSON.stringify(next))
       } catch { /* ignora */ }
       return next
     })
@@ -252,7 +300,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', onChange)
   }, [themePref])
 
-  // Boot leve: perfil vem do ProfileProvider (1×). Só onboarding + notices.
+  // Boot leve: perfil vem do ProfileProvider (1×). Onboarding — sem depender de pathname
+  // (pathname mudava a cada rota e reexecutava o boot).
   useEffect(() => {
     if (!profileReady) return
     if (!lawyer) {
@@ -287,30 +336,17 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           router.replace('/onboarding')
           return
         }
-
-        const notices: SystemNotice[] = []
-        if (legalNoticePendente()) notices.push(buildLegalNotice())
-        const prog = progressoCadastro
-        // No /dashboard o aviso fica no banner da página (um só). Nas outras rotas, no sininho.
-        const avisoNoBanner = pathname === '/dashboard'
-        if (
-          prog &&
-          !prog.completo &&
-          !cadastroNoticeDismissed(lawyer!.id) &&
-          !avisoNoBanner
-        ) {
-          notices.push(
-            buildCadastroNotice(
-              prog.pendentes.map((p) => p.label),
-              prog.pendentes[0]?.href || '/configuracoes?tab=pessoal',
-            ),
-          )
-        }
-        setSystemNotices(notices)
       } catch {
-        /* avisos best-effort */
+        /* best-effort */
       } finally {
-        if (!cancelled) setBootDone(true)
+        if (!cancelled) {
+          setBootDone(true)
+          try {
+            sessionStorage.setItem('marple:dash-boot', '1')
+          } catch {
+            /* ignore */
+          }
+        }
       }
     }
 
@@ -318,7 +354,33 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [profileReady, lawyer?.id, lawyer?.office_id, lawyer?.office_role, progressoCadastro, pathname, router, supabase])
+  }, [profileReady, lawyer?.id, lawyer?.office_id, lawyer?.office_role, router])
+
+  // Notices do sininho — podem mudar com a rota (no /dashboard o aviso vai no banner).
+  useEffect(() => {
+    if (!lawyer?.id) {
+      setSystemNotices([])
+      return
+    }
+    const notices: SystemNotice[] = []
+    if (legalNoticePendente()) notices.push(buildLegalNotice())
+    const prog = progressoCadastro
+    const avisoNoBanner = pathname === '/dashboard'
+    if (
+      prog &&
+      !prog.completo &&
+      !cadastroNoticeDismissed(lawyer.id) &&
+      !avisoNoBanner
+    ) {
+      notices.push(
+        buildCadastroNotice(
+          prog.pendentes.map((p) => p.label),
+          prog.pendentes[0]?.href || '/configuracoes?tab=pessoal',
+        ),
+      )
+    }
+    setSystemNotices(notices)
+  }, [lawyer?.id, progressoCadastro, pathname])
 
   useEffect(() => {
     async function loadPerms() {
@@ -602,19 +664,40 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   }
 
   if (loading || !bootDone) {
+    // Cores do tema — nunca fundo preto fixo cobrindo o app inteiro.
+    const bootLight =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('light')
+    const bootBg = 'var(--bg-primary)'
+    const headerBg = 'var(--bg-secondary)'
     return (
-      <div style={{ background: '#0A0A0A' }}>
-        <LoadingGate
-          loading={loading || !bootDone}
-          error={profileError?.message ?? null}
-          fullScreen
-          onRetry={() => {
-            setBootDone(false)
-            void refreshLawyer(true)
-          }}
-        >
-          {null}
-        </LoadingGate>
+      <div className="flex min-h-[100dvh] flex-col" style={{ background: bootBg }}>
+        <div
+          className="h-16 flex-shrink-0 border-b"
+          style={{ background: headerBg, borderColor: 'var(--border-color)' }}
+          aria-hidden
+        />
+        {profileError ? (
+          <LoadingGate
+            loading={false}
+            error={profileError.message}
+            fullScreen={false}
+            isLight={bootLight}
+            onRetry={() => {
+              setBootDone(false)
+              try {
+                sessionStorage.removeItem('marple:dash-boot')
+              } catch {
+                /* ignore */
+              }
+              void refreshLawyer(true)
+            }}
+          >
+            {null}
+          </LoadingGate>
+        ) : (
+          <ContentAreaLoading label="Carregando área de trabalho" />
+        )}
       </div>
     )
   }
@@ -649,19 +732,23 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       : null
   )
 
+  const temEscritorioOperacional = Boolean(officeScope?.currentOffice?.id)
+
   const sidebarSections = [
     {
-      title: 'PRINCIPAL',
+      key: 'trabalho',
+      title: 'Trabalho',
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
             { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
-            { href: '/institucional', icon: Building2, label: 'Institucional' },
-            { href: '/escritorio', icon: Building2, label: 'Escritório' },
-            { href: '/documentos', icon: FileText, label: 'Documentos' },
-            { href: '/clientes', icon: Users, label: 'Clientes' },
-            { href: '/modelos', icon: BookTemplate, label: 'Modelos' },
-            { href: '/modelos-prontos', icon: BookOpen, label: 'Modelos Prontos' },
+            { href: '/ia', icon: Sparkles, label: 'Marple IA' },
+            { href: '/gerar-peca', icon: FileText, label: 'Gerar peça' },
+            { href: '/documentos', icon: FileText, label: 'Meus documentos' },
+            { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
+            { href: '/processos', icon: Scale, label: 'Processos' },
+            { href: '/prazos', icon: Clock, label: 'Prazos' },
+            { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
           ],
           modulosAtivos,
         ),
@@ -669,12 +756,33 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       ),
     },
     {
-      title: 'GESTÃO',
+      key: 'clientes',
+      title: 'Clientes e documentos',
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
+            { href: '/clientes', icon: Users, label: 'Clientes' },
+            { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
+            { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
+            { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
+            { href: '/newsletter', icon: Mail, label: 'Newsletter' },
+          ],
+          modulosAtivos,
+        ),
+        funcoesEfetivo,
+      ),
+    },
+    {
+      key: 'escritorio',
+      title: 'Escritório',
+      items: filtrarPorFuncoes(
+        filtrarPorModulos(
+          [
+            { href: '/institucional', icon: Building2, label: 'Institucional' },
+            ...(temEscritorioOperacional
+              ? [{ href: '/escritorio', icon: Building2, label: 'Escritório' }]
+              : []),
             { href: '/equipe', icon: Briefcase, label: 'Minha Equipe' },
-            { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
             { href: '/chat', icon: MessageSquare, label: 'Chat Interno' },
             ...(verControladoria
               ? [{ href: '/controladoria', icon: BarChart3, label: 'Controladoria' }]
@@ -682,6 +790,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             ...(verFinanceiro
               ? [{ href: '/financeiro', icon: Wallet, label: 'Financeiro' }]
               : []),
+            { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
           ],
           modulosAtivos,
         ),
@@ -689,22 +798,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       ),
     },
     {
-      title: 'SISTEMA',
+      key: 'conta',
+      title: 'Conta',
       items: [
         ...filtrarPorFuncoes(
           filtrarPorModulos(
             [
-              { href: '/agentes', icon: FileText, label: 'Petição' },
-              { href: '/ferramentas', icon: Calculator, label: 'Ferramentas' },
-              { href: '/processos', icon: Scale, label: 'Processos' },
-              { href: '/contratos', icon: FileText, label: 'Contrato de Honorários' },
-              { href: '/prazos', icon: Clock, label: 'Prazos' },
-              { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
-              { href: '/jurisprudencia', icon: BookOpen, label: 'Jurisprudência' },
-              { href: '/blog', icon: BookOpen, label: 'Blog Jurídico' },
-              { href: '/newsletter', icon: Mail, label: 'Newsletter' },
-              { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
               { href: '/configuracoes', icon: Settings, label: 'Configurações' },
+              { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
               { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
             ],
             modulosAtivos,
@@ -718,49 +819,27 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     },
   ].filter((section) => section.items.length > 0)
 
-  const topNavPrimary = filtrarPorFuncoes(
-    filtrarPorModulos(
-      [
-        { href: '/dashboard', label: 'Dashboard', tour: 'dashboard' },
-        { href: '/institucional', label: 'Institucional', tour: 'institucional' },
-        { href: '/ia', label: 'Marple IA', tour: 'ia-geral' },
-        { href: '/agentes', label: 'Petição', tour: 'peticao' },
-        { href: '/escritorio', label: 'Escritório', tour: 'escritorio' },
-        { href: '/clientes', label: 'Clientes', tour: 'clientes' },
-        { href: '/configuracoes', label: 'Ajustes', tour: 'ajustes' },
-      ],
-      modulosAtivos,
-    ),
-    funcoesEfetivo,
-  )
-
-  const topNavMais = filtrarPorModulos(
-    [
-      { href: '/equipe', label: 'Minha Equipe' },
-      { href: '/tarefas', label: 'Tarefas', tour: 'tarefas' },
-      { href: '/chat', label: 'Chat Interno', tour: 'chat' },
-      ...(verControladoria
-        ? [{ href: '/controladoria', label: 'Controladoria' }]
-        : []),
-      ...(verFinanceiro
-        ? [{ href: '/financeiro', label: 'Financeiro' }]
-        : []),
-      { href: '/documentos', label: 'Documentos' },
-      { href: '/modelos', label: 'Modelos', tour: 'modelos' },
-      { href: '/modelos-prontos', label: 'Modelos Prontos' },
-      { href: '/processos', label: 'Processos' },
-      { href: '/prazos', label: 'Prazos' },
-      { href: '/contratos', label: 'Contrato de Honorários' },
-      { href: '/jurisprudencia', label: 'Jurisprudência' },
-      { href: '/assinatura', label: 'Planos' },
-    ],
-    modulosAtivos
-  )
+  function isSidebarItemActive(href: string) {
+    if (href === '/gerar-peca') {
+      return (
+        pathname === '/gerar-peca' ||
+        pathname === '/agentes' ||
+        pathname === '/modelos' ||
+        pathname === '/modelos-prontos'
+      )
+    }
+    if (href === '/escritorio') {
+      return pathname === '/escritorio' || pathname.startsWith('/escritorio/')
+    }
+    if (href === '/dashboard') return pathname === '/dashboard'
+    return pathname === href || pathname.startsWith(`${href}/`)
+  }
 
   const tourAttrPorHref: Record<string, string> = {
     '/dashboard': 'dashboard',
     '/institucional': 'institucional',
     '/ia': 'ia-geral',
+    '/gerar-peca': 'peticao',
     '/agentes': 'peticao',
     '/escritorio': 'escritorio',
     '/clientes': 'clientes',
@@ -768,6 +847,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     '/tarefas': 'tarefas',
     '/chat': 'chat',
     '/modelos': 'modelos',
+    '/documentos': 'documentos',
   }
 
   const sidebarWidth = sidebarCollapsed ? 72 : 240
@@ -844,28 +924,19 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           }`}
         >
           {sidebarSections.map((section, sectionIdx) => (
-            <div key={section.title} className={sectionIdx === 0 ? 'mb-3' : 'mb-3'}>
-              {sectionIdx > 0 && (
-                <div
-                  className="mx-2 mb-3"
-                  style={{
-                    height: 1,
-                    background: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
-                  }}
-                  aria-hidden
-                />
-              )}
-              {!sidebarCollapsed && (
-                <div
-                  className="px-3 mb-2 text-[9px] font-bold tracking-[0.2em]"
-                  style={{ color: '#555' }}
-                >
-                  {section.title}
-                </div>
-              )}
+            <SidebarCollapsibleSection
+              key={section.key}
+              sectionKey={section.key}
+              title={section.title}
+              sidebarCollapsed={sidebarCollapsed}
+              open={sidebarSectionsOpen[section.key] !== false}
+              onToggle={() => toggleSidebarSection(section.key)}
+              isLight={isLight}
+              showDivider={sectionIdx > 0}
+            >
               <div className="flex flex-col gap-0.5">
                 {section.items.map((item) => {
-                  const active = pathname === item.href
+                  const active = isSidebarItemActive(item.href)
                   const Icon = item.icon
                   return (
                     <Link
@@ -873,7 +944,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       onClick={() => setMenuOpen(false)}
                       title={sidebarCollapsed ? item.label : undefined}
-                      aria-label={sidebarCollapsed ? item.label : undefined}
+                      aria-label={item.label}
                       data-tour={tourAttrPorHref[item.href]}
                       className={`marple-sidebar-item group relative flex items-center rounded-[var(--radius-md,12px)] text-sm font-medium transition-all duration-200 ${
                         active ? 'marple-sidebar-item--active' : ''
@@ -887,8 +958,12 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                         color: active ? (isLight ? '#B8860B' : '#D4AF37') : (isLight ? '#4F4F4F' : '#666'),
                       }}
                     >
-                      <Icon size={17} className="flex-shrink-0" />
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      <Icon size={17} className="flex-shrink-0" aria-hidden />
+                      {!sidebarCollapsed && (
+                        <span className="truncate" aria-hidden={false}>
+                          {item.label}
+                        </span>
+                      )}
                       {!sidebarCollapsed && item.href === '/chat' && <ChatUnreadBadge />}
                       {sidebarCollapsed && item.href === '/chat' && (
                         <span className="absolute right-1 top-1">
@@ -904,7 +979,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                   )
                 })}
               </div>
-            </div>
+            </SidebarCollapsibleSection>
           ))}
         </nav>
 
@@ -966,20 +1041,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             >
               <Menu size={18}/>
             </button>
-            <SidebarBrand
-              variant="header"
-              collapsed={false}
-              isLight={isLight}
-              lawyerLogoUrl={lawyer?.logo_url}
-              onClickLogo={() => setShowSobre(true)}
-            />
-            <div className="w-px h-6 hidden md:block flex-shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
-            <TopNavLinks
-              primary={topNavPrimary}
-              mais={topNavMais}
-              pathname={pathname}
-              isLight={isLight}
-            />
+            {/* Logo só na lateral (#18) — topo: busca / tema / perfil */}
+            <div className="flex-1 min-w-0" aria-hidden />
             <div className="flex items-center gap-2 ml-auto relative flex-shrink-0">
               {showSearch && (
                 <div className="absolute right-0 top-12 w-80 z-50">
@@ -1142,6 +1205,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         chatNaoLidas={chatNaoLidas}
         themePreference={themePref}
         onThemeChange={(pref) => void persistThemePreference(pref)}
+        onOpenSidebar={() => setMenuOpen(true)}
         onOpenSupport={() => setSupportOpen(true)}
         onSignOut={async () => {
           await supabase.auth.signOut()

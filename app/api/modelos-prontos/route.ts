@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAdminConteudo } from '@/lib/auth/admin-conteudo'
 import { requireSuperAdmin } from '@/lib/auth/super-admin'
 import { supabaseConteudoFromCookies } from '@/lib/conteudo/supabase-route'
 import {
@@ -17,7 +18,7 @@ import { asDbPatch } from '@/lib/supabase/as-db-patch'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-/** GET — lista modelos visíveis (ou todos se admin=1 e super admin). */
+/** GET — lista modelos visíveis (ou todos se admin=1 e admin_conteudo/super). */
 export async function GET(req: NextRequest) {
   const supabase = await supabaseConteudoFromCookies()
   const {
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   const adminFlag = req.nextUrl.searchParams.get('admin') === '1'
   let admin = false
   if (adminFlag) {
-    const gate = await requireSuperAdmin(supabase)
+    const gate = await requireAdminConteudo(supabase)
     if (!gate.ok) return gate.response
     admin = true
   }
@@ -72,10 +73,10 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** POST — cria modelo (super admin). */
+/** POST — cria modelo (admin_conteudo ou super admin). */
 export async function POST(req: NextRequest) {
   const supabase = await supabaseConteudoFromCookies()
-  const gate = await requireSuperAdmin(supabase)
+  const gate = await requireAdminConteudo(supabase)
   if (!gate.ok) return gate.response
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
     revisado_em: body.revisado_em ? String(body.revisado_em) : null,
     publicado: body.publicado === true,
     ordem: typeof body.ordem === 'number' ? body.ordem : 0,
-    created_by: gate.user.id,
+    created_by: gate.userId,
     ...vis,
   }
 
@@ -124,10 +125,10 @@ export async function POST(req: NextRequest) {
   })
 }
 
-/** PATCH — atualiza modelo (super admin). */
+/** PATCH — atualiza modelo (admin_conteudo ou super admin). */
 export async function PATCH(req: NextRequest) {
   const supabase = await supabaseConteudoFromCookies()
-  const gate = await requireSuperAdmin(supabase)
+  const gate = await requireAdminConteudo(supabase)
   if (!gate.ok) return gate.response
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>

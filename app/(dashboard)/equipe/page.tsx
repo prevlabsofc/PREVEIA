@@ -15,7 +15,9 @@ import { EntrarEmEquipePanel } from '@/components/equipe/EntrarEmEquipePanel'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
+import { Briefcase } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { type Office } from '@/lib/escritorio'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import { type CanContext, type OfficeRoleRow } from '@/lib/permissions/can'
@@ -317,7 +319,7 @@ export default function EquipePage() {
         ],
       }
     return (
-      <PageContainer title={<>Minha <span className="text-gradient-gold">Equipe</span></>}>
+      <PageContainer title={<PageTitle icon={Briefcase} lead="Minha" accent="Equipe" />}>
         <div className="flex flex-col items-center gap-8 px-4 py-10">
           <CadastroIncompletoCard
             progresso={progresso}
@@ -350,7 +352,7 @@ export default function EquipePage() {
 
   return (
     <PageContainer
-      title={<>Minha <span className="text-gradient-gold">Equipe</span></>}
+      title={<PageTitle icon={Briefcase} lead="Minha" accent="Equipe" />}
       subtitle="Membros, convites e permissões do escritório."
     >
       <div className="mb-4">

@@ -12,6 +12,7 @@ import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
@@ -423,7 +424,7 @@ export default function DocumentosPage() {
 
   return (
     <PageContainer
-      title={<>Meus <span className="text-gradient-gold">Documentos</span></>}
+      title={<PageTitle icon={FileText} lead="Meus" accent="Documentos" />}
       subtitle="Organizados por cliente (CPF) e protocolo de processo"
       actions={
         <button
@@ -519,14 +520,14 @@ export default function DocumentosPage() {
         </div>
       )}
 
-      <div className="relative mb-6 max-w-md flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      <div className="relative mb-6 max-w-xl w-full flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1 min-w-0">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2" style={{ color: '#666' }}/>
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar por cliente, CPF, protocolo ou tipo..."
-            className="input-glass w-full pl-11 pr-10 text-sm"
+            placeholder="Buscar cliente, CPF ou processo"
+            className="input-glass w-full pl-11 pr-10 text-sm min-w-0"
             style={{ height: 48 }} spellCheck={true} />
           {search && (
             <button

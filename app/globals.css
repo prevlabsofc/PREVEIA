@@ -10,13 +10,20 @@
   --bg-secondary: #0A0A0A;
   --bg-card: rgba(255,255,255,0.025);
   --text-primary: #ffffff;
-  --text-secondary: #999999;
+  /* AA ≥ 4.5:1 sobre --bg-primary (#050505) */
+  --text-secondary: #B0B0B0;
+  --text-muted: #A3A3A3;
   --border-color: rgba(255,255,255,0.08);
   --scrollbar-track: rgba(255,255,255,0.07);
   --scrollbar-thumb: rgba(212,175,55,0.55);
   --scrollbar-thumb-hover: rgba(212,175,55,0.9);
   --scroll-fade: #0B0B0B;
   --gold: #D4AF37;
+  /* Ação principal (CTAs) — único dourado da marca em claro/escuro */
+  --action-primary: #D4AF37;
+  --action-primary-hover: #C5A030;
+  --action-primary-pressed: #B8962E;
+  --action-primary-text: #1F1F1F;
   /* Form tokens globais — selects/options em qualquer tela */
   --form-input-bg: #121212;
   --form-text: #FFFFFF;
@@ -28,7 +35,9 @@
   --radius-composer: 28px;
   --btn-height: 40px;
   --card-padding: 28px;
+  /* Legendas / textos secundários: mínimo 13px (AA + legibilidade) */
   --font-size-sm: 13px;
+  --font-size-caption: 13px;
   --font-size-base: 14px;
   --font-size-lg: 16px;
 }
@@ -40,13 +49,19 @@ html.light {
   --bg-card: #FFFFFF;
   --text-primary: #1E1E1E;
   --text-secondary: #4F4F4F;
-  --text-muted: #9E9E9E;
+  /* AA ≥ 4.5:1 sobre #F8F8F8 / #FFFFFF (antes #9E9E9E falhava) */
+  --text-muted: #5E5E5E;
   --border-color: #EDEDED;
   --gold: #D4AF37;
   --gold-primary: #F4C430;
   --gold-light: #F7D34A;
   --gold-soft: #FFF4D6;
   --gold-ultra-soft: #FFF9EC;
+  /* Mesmo dourado da marca nos CTAs (sem amarelo vivo no tema claro) */
+  --action-primary: #D4AF37;
+  --action-primary-hover: #C5A030;
+  --action-primary-pressed: #B8962E;
+  --action-primary-text: #1F1F1F;
   --form-input-bg: #FFFFFF;
   --form-text: #18213A;
 }
@@ -171,8 +186,14 @@ html.light .text-gradient-gold {
 }
 
 html.light .btn-gold {
-  background: linear-gradient(90deg, #F4C430, #F7D34A) !important;
-  color: #1F1F1F !important;
+  background: var(--action-primary) !important;
+  color: var(--action-primary-text) !important;
+}
+html.light .btn-gold:hover:not(:disabled) {
+  background: var(--action-primary-hover) !important;
+}
+html.light .btn-gold:active:not(:disabled) {
+  background: var(--action-primary-pressed) !important;
 }
 
 html.light .input-glass {
@@ -218,6 +239,22 @@ html, body {
 body {
   background: var(--bg-primary, #050505);
   color: var(--text-primary, #ffffff);
+}
+
+/*
+ * Textos secundários / legendas: mínimo 13px e cor via token
+ * (contraste AA — não alterar a paleta principal).
+ */
+.text-xs,
+.text-\[11px\],
+.text-\[10px\] {
+  font-size: var(--font-size-caption, 13px) !important;
+  line-height: 1.35;
+}
+.text-gray-400,
+.text-gray-500,
+.text-muted {
+  color: var(--text-muted) !important;
 }
 
 /* Mobile: sem rolagem horizontal; containers respeitam a viewport */
@@ -507,14 +544,13 @@ body::before {
   -webkit-text-fill-color: transparent;
 }
 
-/* BOTÃO DOURADO LIQUID GLASS */
+/* BOTÃO DOURADO — token único --action-primary (#D4AF37) */
 .btn-gold {
   position: relative;
-  background: linear-gradient(135deg, #D4AF37 0%, #F0D060 50%, #D4AF37 100%);
-  background-size: 200% auto;
-  color: #000;
+  background: var(--action-primary);
+  color: var(--action-primary-text);
   font-weight: 700;
-  transition: all 0.4s cubic-bezier(0.4,0,0.2,1);
+  transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   box-shadow: 0 4px 24px rgba(212,175,55,0.35), inset 0 1px 0 rgba(255,255,255,0.4), inset 0 -1px 2px rgba(0,0,0,0.2);
   overflow: hidden;
 }
@@ -528,9 +564,13 @@ body::before {
 }
 .btn-gold:hover::after { left: 100%; }
 .btn-gold:hover:not(:disabled) {
-  background-position: right center;
+  background: var(--action-primary-hover);
   box-shadow: 0 6px 36px rgba(212,175,55,0.55), inset 0 1px 0 rgba(255,255,255,0.5);
   transform: translateY(-2px);
+}
+.btn-gold:active:not(:disabled) {
+  background: var(--action-primary-pressed);
+  transform: translateY(0);
 }
 /* Sem isto o botão desabilitado fica idêntico ao habilitado e o clique parece
    não ter efeito nenhum. */
@@ -822,19 +862,19 @@ html.light .admin-panel table tr:hover {
   --form-title: #D9A21B;
   --form-accent: #D9A21B;
   --form-text: #FFFFFF;
-  --form-muted: #8E8E8E;
-  --form-placeholder: #8E8E8E;
+  --form-muted: #A3A3A3;
+  --form-placeholder: #A3A3A3;
   --form-input-bg: #121212;
   --form-input-border: #2D2616;
-  --form-btn-primary-bg: #D9A21B;
-  --form-btn-primary-text: #000000;
+  --form-btn-primary-bg: var(--action-primary, #D4AF37);
+  --form-btn-primary-text: var(--action-primary-text, #1F1F1F);
   --form-btn-secondary-bg: transparent;
   --form-btn-secondary-border: #FFFFFF;
   --form-btn-secondary-text: #FFFFFF;
-  --form-btn-outline-gold: #D9A21B;
+  --form-btn-outline-gold: var(--action-primary, #D4AF37);
   --form-agent-name: #FFFFFF;
   --form-agent-sub: #8E8E8E;
-  --form-help: #8E8E8E;
+  --form-help: #A3A3A3;
   --form-selected: rgba(217, 162, 27, 0.12);
   --form-hover: rgba(255, 255, 255, 0.03);
   --form-upload-bg: rgba(255, 255, 255, 0.03);
@@ -863,12 +903,12 @@ html.light .form-sm-rural {
   --form-placeholder: #6B6457;
   --form-input-bg: #FFFFFF;
   --form-input-border: #EADFC4;
-  --form-btn-primary-bg: #D9A21B;
-  --form-btn-primary-text: #18213A;
+  --form-btn-primary-bg: var(--action-primary, #D4AF37);
+  --form-btn-primary-text: var(--action-primary-text, #1F1F1F);
   --form-btn-secondary-bg: #FFFFFF;
   --form-btn-secondary-border: #18213A;
   --form-btn-secondary-text: #18213A;
-  --form-btn-outline-gold: #D9A21B;
+  --form-btn-outline-gold: var(--action-primary, #D4AF37);
   --form-agent-name: #18213A;
   --form-agent-sub: #18213A;
   --form-help: #6B6457;
@@ -1671,19 +1711,19 @@ html.light .modal-sm-rural {
   --form-title: #D9A21B;
   --form-accent: #D9A21B;
   --form-text: #FFFFFF;
-  --form-muted: #8E8E8E;
-  --form-placeholder: #8E8E8E;
+  --form-muted: #A3A3A3;
+  --form-placeholder: #A3A3A3;
   --form-input-bg: #121212;
   --form-input-border: #2D2616;
-  --form-btn-primary-bg: #D9A21B;
-  --form-btn-primary-text: #000000;
+  --form-btn-primary-bg: var(--action-primary, #D4AF37);
+  --form-btn-primary-text: var(--action-primary-text, #1F1F1F);
   --form-btn-secondary-bg: transparent;
   --form-btn-secondary-border: #FFFFFF;
   --form-btn-secondary-text: #FFFFFF;
-  --form-btn-outline-gold: #D9A21B;
+  --form-btn-outline-gold: var(--action-primary, #D4AF37);
   --form-agent-name: #FFFFFF;
   --form-agent-sub: #8E8E8E;
-  --form-help: #8E8E8E;
+  --form-help: #A3A3A3;
   --form-selected: rgba(217, 162, 27, 0.12);
   --form-hover: rgba(255, 255, 255, 0.03);
   --form-upload-bg: rgba(255, 255, 255, 0.03);
@@ -1701,12 +1741,12 @@ html.light .modal-sm-rural.peticao-form {
   --form-placeholder: #6B6457;
   --form-input-bg: #FFFFFF;
   --form-input-border: #EADFC4;
-  --form-btn-primary-bg: #D9A21B;
-  --form-btn-primary-text: #18213A;
+  --form-btn-primary-bg: var(--action-primary, #D4AF37);
+  --form-btn-primary-text: var(--action-primary-text, #1F1F1F);
   --form-btn-secondary-bg: #FFFFFF;
   --form-btn-secondary-border: #18213A;
   --form-btn-secondary-text: #18213A;
-  --form-btn-outline-gold: #D9A21B;
+  --form-btn-outline-gold: var(--action-primary, #D4AF37);
   --form-agent-name: #18213A;
   --form-agent-sub: #18213A;
   --form-help: #6B6457;

@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { GlassCard } from '@/components/GlassCard'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
@@ -104,11 +105,18 @@ export default function EscritorioPage() {
     void load()
   }, [load])
 
+  const matriz = data?.matriz
+
+  useEffect(() => {
+    if (!loading && (!data || !matriz)) {
+      router.replace('/institucional')
+    }
+  }, [loading, data, matriz, router])
+
   const muted = isLight ? '#6B7280' : '#999'
   const title = isLight ? '#1E1E1E' : '#fff'
   const border = isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.08)'
 
-  const matriz = data?.matriz
   const unidades = useMemo(() => {
     const list = data?.unidades || []
     return [...list].sort((a, b) => {
@@ -140,13 +148,16 @@ export default function EscritorioPage() {
     }
   }
 
-  const logo = logoEscritorioUsuario(matriz?.logo_url)
+  const logo = logoEscritorioUsuario(data?.matriz?.logo_url)
   const cidadeUf = [matriz?.cidade, matriz?.uf].filter(Boolean).join('/')
   const ativoId = officeScope?.selectedOfficeId
 
   if (loading && !data) {
     return (
-      <PageContainer title="Escritório" subtitle="Matriz, filiais e unidades do grupo.">
+      <PageContainer
+        title={<PageTitle icon={Building2} accent="Escritório" />}
+        subtitle="Matriz, filiais e unidades do grupo."
+      >
         <div className="flex justify-center py-20">
           <Loader2 className="animate-spin" style={{ color: '#D4AF37' }} />
         </div>
@@ -156,15 +167,12 @@ export default function EscritorioPage() {
 
   if (!data || !matriz) {
     return (
-      <PageContainer title="Escritório" subtitle="Matriz, filiais e unidades do grupo.">
+      <PageContainer
+        title={<PageTitle icon={Building2} accent="Escritório" />}
+        subtitle="Matriz, filiais e unidades do grupo."
+      >
         <GlassCard className="p-6">
-          <p style={{ color: muted }}>
-            Nenhum escritório encontrado. Configure em{' '}
-            <Link href="/institucional" style={{ color: '#D4AF37' }}>
-              Institucional
-            </Link>
-            .
-          </p>
+          <p style={{ color: muted }}>Redirecionando para Institucional…</p>
         </GlassCard>
       </PageContainer>
     )
@@ -180,7 +188,7 @@ export default function EscritorioPage() {
 
   return (
     <PageContainer
-      title="Escritório"
+      title={<PageTitle icon={Building2} accent="Escritório" />}
       subtitle="Matriz, filiais e unidades do grupo."
       primaryAction={
         data.podeCriarFilial ? (
@@ -190,8 +198,7 @@ export default function EscritorioPage() {
               setEditing(null)
               setModalOpen(true)
             }}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
-            style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
+            className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
           >
             <Plus size={16} /> Nova filial
           </button>

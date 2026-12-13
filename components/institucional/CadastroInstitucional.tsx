@@ -787,20 +787,9 @@ export function CadastroInstitucional({ isLight: isLightProp }: CadastroProps) {
 
   async function onPrimary() {
     if (tab === 'advogado') {
-      setSaving(true)
-      const ok = (await advSalvarRef.current?.()) ?? true
-      setSaving(false)
-      if (!ok) return
-      setMeLawyer((prev) => ({ ...(prev || {}), ...advForm }))
-      if (ehAutonomo && canEditOffice) {
-        await salvar()
-      }
       const next = tabProxima()
       if (next) goTab(next)
-      else {
-        mostrarToast('Perfil atualizado!')
-        router.push('/dashboard')
-      }
+      else router.push('/dashboard')
       return
     }
     if (tab === 'escritorio') {
@@ -888,21 +877,7 @@ export function CadastroInstitucional({ isLight: isLightProp }: CadastroProps) {
 
       <TabTransition tabKey={tab} className="grid grid-cols-1 gap-6 flex-1 pb-2">
         {tab === 'advogado' && meLawyer && (
-          <AdvogadoTab
-            me={meLawyer}
-            form={advForm}
-            set={setAdv}
-            setForm={setAdvForm}
-            supabase={supabase}
-            isLight={isLight}
-            hideSalvar
-            highlightCampo={highlightCampo}
-            showLogo={ehAutonomo}
-            mirrorOfficeId={ehAutonomo ? officeId : null}
-            onBindSalvar={(fn) => {
-              advSalvarRef.current = fn
-            }}
-          />
+          <AdvogadoTab me={meLawyer} form={advForm} isLight={isLight} />
         )}
 
         {tab === 'escritorio' && (canEditOffice || lockedEquipe) && !ehAutonomo && (

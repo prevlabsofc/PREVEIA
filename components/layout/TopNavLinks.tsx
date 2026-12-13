@@ -12,7 +12,7 @@ export type TopNavItem = {
 }
 
 type Props = {
-  /** Itens sempre tentados na barra (Dashboard…Ajustes). */
+  /** Itens sempre tentados na barra (Início…Configurações). */
   primary: TopNavItem[]
   /** Itens que ficam em "Mais ▾" (Minha Equipe, Tarefas, etc.). */
   mais: TopNavItem[]
@@ -133,6 +133,7 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
           <Link
             key={item.href}
             href={item.href}
+            aria-label={item.label}
             data-tour={item.tour}
             className={`marple-nav-item px-2.5 xl:px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 whitespace-nowrap flex-shrink-0 ${
               active ? 'marple-nav-item--active' : ''
@@ -158,8 +159,9 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
             onClick={() => setMaisOpen((v) => !v)}
             aria-expanded={maisOpen}
             aria-haspopup="menu"
+            aria-label="Mais opções do menu"
           >
-            Mais <ChevronDown size={14} />
+            Mais <ChevronDown size={14} aria-hidden />
           </button>
           {maisOpen && (
             <div
@@ -177,6 +179,7 @@ export function TopNavLinks({ primary, mais, pathname, isLight }: Props) {
                     key={item.href}
                     href={item.href}
                     role="menuitem"
+                    aria-label={item.label}
                     data-tour={item.tour}
                     onClick={() => setMaisOpen(false)}
                     className={`marple-nav-item block px-4 py-2.5 text-sm font-medium whitespace-nowrap ${

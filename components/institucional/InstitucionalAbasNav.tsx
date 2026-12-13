@@ -25,7 +25,8 @@ const ABAS_FIXAS: AbaNavItem[] = [
   { id: 'docs', label: 'Docs rápidos', shortLabel: 'Docs', icon: FileText },
   { id: 'orientacoes', label: 'Orientações', shortLabel: 'Orientações', icon: BookOpen },
   { id: 'cartilhas', label: 'Cartilhas', shortLabel: 'Cartilhas', icon: ScrollText },
-  { id: 'mais', label: '+', shortLabel: '+', icon: Plus },
+  /** Seções personalizadas do escritório (não é “+ +”). */
+  { id: 'mais', label: 'Seções', shortLabel: 'Seções', icon: Plus },
 ]
 
 type Props = {
@@ -77,6 +78,7 @@ export function InstitucionalAbasNav({
             type="button"
             role="tab"
             aria-selected={active}
+            aria-label={item.label}
             onClick={() => onSelect(item.id)}
             className="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors snap-start"
             style={{

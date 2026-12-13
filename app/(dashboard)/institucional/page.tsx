@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/lib/supabase/database.types'
+import { Building2 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
 import { CadastroInstitucional } from '@/components/institucional/CadastroInstitucional'
@@ -110,11 +112,7 @@ export default function InstitucionalPage() {
 
   return (
     <PageContainer
-      title={
-        <>
-          Dados <span className="text-gradient-gold">Institucionais</span>
-        </>
-      }
+      title={<PageTitle icon={Building2} lead="Dados" accent="Institucionais" />}
       subtitle={subtitle}
       className="flex flex-col min-h-[calc(100dvh-7.5rem)]"
     >

@@ -7,6 +7,7 @@ import {
 import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { FadeUp } from '@/components/motion/Stagger'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { ScrollFade } from '@/components/ScrollFade'
@@ -382,13 +383,7 @@ Forneça:
 
   return (
     <PageContainer
-      title={
-        <span className="flex items-center gap-2">
-          <Scale size={28} color="#D4AF37" />
-          <span>Consulta de </span>
-          <span className="text-gradient-gold">Processos</span>
-        </span>
-      }
+      title={<PageTitle icon={Scale} lead="Consulta de" accent="Processos" iconSize={28} />}
       subtitle="Acesse processos nos tribunais e monitore seus casos"
     >
 

@@ -13,7 +13,8 @@ import {
 } from '@/lib/documento-logo-prefs'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { ScrollPills } from '@/components/layout/ScrollPills'
+import { PageTitle } from '@/components/ui/PageTitle'
+import { ConfiguracoesNavGrupos } from '@/components/configuracoes/ConfiguracoesNavGrupos'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
 import { useRouter } from 'next/navigation'
@@ -128,6 +129,17 @@ export default function ConfiguracoesPage() {
     setLogoAlign(readLogoAlign())
   }, [])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('tab') === tab) return
+    params.set('tab', tab)
+    router.replace(
+      `${window.location.pathname}?${params.toString()}${window.location.hash || ''}`,
+      { scroll: false },
+    )
+  }, [tab, router])
+
   function salvarLogoAlign(next: LogoAlign) {
     setLogoAlign(next)
     writeLogoAlign(next)
@@ -144,6 +156,8 @@ export default function ConfiguracoesPage() {
         const params = new URLSearchParams(window.location.search)
         const tabParam = params.get('tab')
         if (tabParam) setTab(tabParam)
+        const hash = window.location.hash.replace(/^#/, '')
+        if (!tabParam && hash) setTab(hash)
         const campoParam = params.get('campo')
         if (campoParam) setHighlightCampo(campoParam)
 
@@ -504,12 +518,7 @@ export default function ConfiguracoesPage() {
 
   return (
     <PageContainer
-      title={
-        <span className="flex items-center gap-2 min-w-0">
-          <Settings size={22} color="#D4AF37" className="flex-shrink-0" />
-          <span className="text-gradient-gold truncate">Configurações</span>
-        </span>
-      }
+      title={<PageTitle icon={Settings} accent="Configurações" className="min-w-0" />}
       subtitle="Gerencie seus dados e preferências"
       secondaryActions={[
         {
@@ -538,19 +547,11 @@ export default function ConfiguracoesPage() {
 
       <FadeUp index={0}>
         <div className="mb-6">
-          <ScrollPills
-            aria-label="Seções de configurações"
+          <ConfiguracoesNavGrupos
+            tabs={tabs}
+            tab={tab}
+            onTabChange={setTab}
             isLight={isLight}
-            value={tab}
-            onChange={setTab}
-            items={tabs.map((t) => {
-              const Icon = t.icon
-              return {
-                id: t.id,
-                label: t.label,
-                icon: <Icon size={14} />,
-              }
-            })}
           />
         </div>
       </FadeUp>
@@ -933,11 +934,7 @@ export default function ConfiguracoesPage() {
               </p>
               <Link
                 href="/configuracoes/personalizacao"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
-                style={{
-                  background: 'linear-gradient(135deg,#D4AF37,#B8962E)',
-                  color: '#1a1a1a',
-                }}
+                className="btn-gold inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
               >
                 Abrir personalização
               </Link>

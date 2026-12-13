@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Scale, Loader2, FileText, Search, User, Clock, Shield, AlertTriangle, AlertCircle, X } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { ParecerAccordion } from '@/components/ParecerAccordion'
 import { ScrollFade } from '@/components/ScrollFade'
 import { ConsultaProcessoDatajud } from '@/components/ConsultaProcessoDatajud'
@@ -401,10 +402,8 @@ Nota: Esta análise é baseada em legislação pública. Para verificação de a
   return (
     <div className="p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-          <Scale size={28} color="#D4AF37"/>
-          <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Análise </span>
-          <span className="text-gradient-gold">Previdenciária</span>
+        <h1 className="text-3xl font-black mb-1">
+          <PageTitle icon={Scale} lead="Análise" accent="Previdenciária" iconSize={28} />
         </h1>
         <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Parecer técnico completo + histórico jurídico do cliente</p>
       </motion.div>

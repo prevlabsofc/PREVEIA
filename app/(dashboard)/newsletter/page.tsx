@@ -5,6 +5,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Mail, Plus, Trash2, Send, Users, Loader2, CheckCircle, AlertCircle, Scale, RefreshCw } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { GerarSugestaoConteudo } from '@/components/newsletter/GerarSugestaoConteudo'
 import { HubJurisprudencias } from '@/components/newsletter/HubJurisprudencias'
 import { EditorTagsInscrito } from '@/components/newsletter/EditorTagsInscrito'
@@ -321,10 +322,8 @@ export default function NewsletterPage() {
   return (
     <div className="p-8 max-w-4xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1 flex items-center gap-2">
-          <Mail size={28} color="#D4AF37"/>
-          <span style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Newsletter </span>
-          <span className="text-gradient-gold">Jurídica</span>
+        <h1 className="text-3xl font-black mb-1">
+          <PageTitle icon={Mail} lead="Newsletter" accent="Jurídica" iconSize={28} />
         </h1>
         <p style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>Hub de atualizações, segmentação por tags e envio para clientes ou leads</p>
       </motion.div>

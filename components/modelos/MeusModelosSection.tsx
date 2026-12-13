@@ -22,6 +22,9 @@ import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
 import { RevisarModeloModal } from '@/components/modelos/RevisarModeloModal'
 import { AvisoClonagemInfo } from '@/components/modelos/AvisoClonagemInfo'
+import { DetalhesTecnicos } from '@/components/ui/DetalhesTecnicos'
+import { useProfile } from '@/components/providers/ProfileProvider'
+import { isAdminConteudoLawyer } from '@/lib/auth/admin-conteudo'
 import { ModeloEditor } from '@/components/modelos/ModeloEditor'
 import {
   FLAG_REVISAO_VISUAL_PDF,
@@ -46,6 +49,8 @@ type Props = {
 }
 
 export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome = null }: Props) {
+  const { profile } = useProfile()
+  const verTecnicos = isAdminConteudoLawyer(profile)
   const [modelos, setModelos] = useState<ModeloPessoal[]>([])
   const [loading, setLoading] = useState(true)
   const [wizardOpen, setWizardOpen] = useState(false)
@@ -348,13 +353,17 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
             <Wand2 size={20} color="#D4AF37" /> Modelos do escritório
           </h2>
           <p className="text-xs mt-1" style={{ color: corSec }}>
-            Clone pelo chat/upload, crie à mão com campos {'{{variáveis}}'} e regras da IA — sem guardar dados pessoais.
-            Correções futuras passam pela fila de aprovação.
+            Crie modelos do escritório pelo chat, por envio de arquivo ou à mão — sem guardar dados pessoais do cliente.
           </p>
         </div>
       </div>
 
-      <AvisoClonagemInfo isLight={isLight} className="mb-3 max-w-2xl" />
+      <DetalhesTecnicos forcarAberto={verTecnicos} isLight={isLight} className="mb-3 max-w-2xl">
+        <p className="text-xs mb-2" style={{ color: corSec }}>
+          Clonagem DOCX, campos {'{{variáveis}}'} e fila de correção para aprovar revisões.
+        </p>
+        <AvisoClonagemInfo isLight={isLight} />
+      </DetalhesTecnicos>
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="relative flex-1 min-w-[180px] max-w-sm">

@@ -19,6 +19,7 @@ import {
   ClientesDuplicadosBanner,
 } from '@/components/clientes/ClientesDuplicadosBanner'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { ScrollPills } from '@/components/layout/ScrollPills'
 import ClientesTabela from '@/components/clientes/ClientesTabela'
@@ -677,15 +678,14 @@ export default function ClientesPage() {
 
   return (
     <PageContainer
-      title="Carteira de Clientes"
+      title={<PageTitle icon={Users} lead="Carteira de" accent="Clientes" />}
       subtitle="Gerencie seus segurados e acesse os históricos."
       primaryAction={
         <button
           type="button"
           data-tour="clientes-novo"
           onClick={() => setShowModal(true)}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
-          style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
+          className="btn-gold flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
         >
           <Plus size={16} /> Novo Cliente
         </button>
@@ -929,8 +929,7 @@ export default function ClientesPage() {
                         router.push(href)
                       })
                     }}
-                    className="w-full py-2 rounded-xl text-xs font-bold transition-all hover:opacity-90 text-center flex items-center justify-center gap-1.5"
-                    style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
+                    className="btn-gold w-full py-2 rounded-xl text-xs font-bold text-center flex items-center justify-center gap-1.5"
                   >
                     <FileText size={13} aria-hidden />
                     Gerar petição
@@ -1252,9 +1251,11 @@ export default function ClientesPage() {
                     style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
                     Cancelar
                   </button>
-                  <button onClick={handleSave} disabled={saving}
-                    className="flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-90"
-                    style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}>
+                  <button
+                    onClick={handleSave}
+                    disabled={saving}
+                    className="btn-gold flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
+                  >
                     {saving
                       ? <><Loader2 size={15} className="animate-spin" /> Salvando...</>
                       : '✓ Salvar Cliente'}

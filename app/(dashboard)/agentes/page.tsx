@@ -3,7 +3,7 @@ import { showToast } from '@/lib/ui/toast'
 import type { Database } from '@/lib/supabase/database.types'
 
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -93,6 +93,7 @@ import {
 } from '@/lib/agentes/catalogo'
 import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -102,15 +103,44 @@ const GRUPOS = GRUPOS_AGENTES.map(g => ({
   icon: ICONE_GRUPO_MAP[g.icon],
 }))
 
+function AgentesRouteRedirect() {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  useEffect(() => {
+    if (pathname !== '/agentes') return
+    const q = new URLSearchParams(searchParams.toString())
+    q.set('tab', 'fluxos')
+    router.replace(`/gerar-peca?${q.toString()}`)
+  }, [pathname, router, searchParams])
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center">
+      <div
+        className="w-8 h-8 rounded-full border-2 animate-spin"
+        style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
+      />
+    </div>
+  )
+}
+
 export default function AgentesPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 rounded-full border-2 animate-spin" style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}/></div>}>
-      <AgentesPageContent/>
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center">
+          <div
+            className="w-8 h-8 rounded-full border-2 animate-spin"
+            style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
+          />
+        </div>
+      }
+    >
+      <AgentesRouteRedirect />
     </Suspense>
   )
 }
 
-function AgentesPageContent() {
+export function AgentesPageContent({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
   const [openGroups, setOpenGroups] = useState<number[]>([1])
@@ -1280,23 +1310,21 @@ function AgentesPageContent() {
       ? ALERTA_SEM_PROVA_ATIVIDADE_RURAL
       : null
 
-  return (
-    <PageContainer
-      title={<span className="text-gradient-gold">Petição</span>}
-      subtitle="Escolha o tipo de petição, preencha os dados e gere — cada modelo tem a ação principal à vista."
-      primaryAction={
-        <button
-          type="button"
-          data-tour="peticao-gerar"
-          onClick={() => setShowCustomForm(true)}
-          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all hover:opacity-90"
-          style={{ background: 'linear-gradient(135deg,#D4AF37,#F0D060)', color: '#000' }}
-        >
-          <Plus size={16} /> Novo fluxo
-        </button>
-      }
-    >
-      <MiniTourOnMount id="peticao" />
+  const corpo = (
+    <>
+      {embedded && (
+        <div className="flex justify-end mb-4">
+          <button
+            type="button"
+            data-tour="peticao-gerar"
+            onClick={() => setShowCustomForm(true)}
+            className="btn-gold flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap"
+          >
+            <Plus size={16} /> Novo fluxo
+          </button>
+        </div>
+      )}
+      {!embedded && <MiniTourOnMount id="peticao" />}
 
       {clienteLinkErro && (
         <div className="mb-6">
@@ -1787,7 +1815,7 @@ function AgentesPageContent() {
                         onClick={() => setModalPreviewDrawer(true)}
                         className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl"
                         style={{
-                          background: 'var(--form-btn-primary-bg, #D9A21B)',
+                          background: 'var(--form-btn-primary-bg, var(--action-primary, #D4AF37))',
                           color: 'var(--form-btn-primary-text, #18213A)',
                         }}
                       >
@@ -2195,6 +2223,27 @@ function AgentesPageContent() {
           onConfirm={(data) => void handleGenerate(data)}
         />
       )}
+    </>
+  )
+
+  if (embedded) return corpo
+
+  return (
+    <PageContainer
+      title={<PageTitle icon={FileText} accent="Petição" />}
+      subtitle="Escolha o tipo de petição, preencha os dados e gere — cada modelo tem a ação principal à vista."
+      primaryAction={
+        <button
+          type="button"
+          data-tour="peticao-gerar"
+          onClick={() => setShowCustomForm(true)}
+          className="btn-gold flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap"
+        >
+          <Plus size={16} /> Novo fluxo
+        </button>
+      }
+    >
+      {corpo}
     </PageContainer>
   )
 }

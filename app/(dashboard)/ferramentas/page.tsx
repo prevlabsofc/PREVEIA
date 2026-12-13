@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Calculator, CheckSquare, Clock, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { CARENCIAS_INSS as CARENCIAS, CHECKLIST_INSS as CHECKLIST } from '@/lib/checklist-inss'
 import { getSalarioMinimo } from '@/lib/salario-minimo'
 
@@ -170,13 +171,7 @@ export default function FerramentasPage() {
 
   return (
     <PageContainer
-      title={
-        <span className="flex items-center gap-2">
-          <Calculator size={28} color="#D4AF37" />
-          <span>Ferramentas </span>
-          <span className="text-gradient-gold">Previdenciárias</span>
-        </span>
-      }
+      title={<PageTitle icon={Calculator} lead="Ferramentas" accent="Previdenciárias" iconSize={28} />}
       subtitle="Simulador de benefícios, checklist INSS e calculadora de tempo"
     >
 
@@ -232,13 +227,22 @@ export default function FerramentasPage() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                <button onClick={() => {
+                <button
+                  type="button"
+                  onClick={() => {
                   const hoje = new Date()
                   const formatado = `${String(hoje.getDate()).padStart(2, '0')}/${String(hoje.getMonth() + 1).padStart(2, '0')}/${hoje.getFullYear()}`
                   setDataInicio(formatado)
                   setErroDataInicio(null)
-                }} className="text-xs px-3 py-1.5 rounded-lg transition-all hover:bg-white/5 mt-2" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-                  Hoje
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl transition-all hover:opacity-90 mt-2"
+                  style={{
+                    background: 'rgba(212,175,55,0.12)',
+                    border: '1px solid rgba(212,175,55,0.35)',
+                    color: '#D4AF37',
+                  }}
+                >
+                  Usar data de hoje
                 </button>
               </div>
               <div>
@@ -267,12 +271,21 @@ export default function FerramentasPage() {
                   )}
                 </AnimatePresence>
               </div>
-              <button onClick={() => {
+              <button
+                type="button"
+                onClick={() => {
                 const hoje = new Date()
                 const formatado = `${String(hoje.getDate()).padStart(2, '0')}/${String(hoje.getMonth() + 1).padStart(2, '0')}/${hoje.getFullYear()}`
                 setDataFim(formatado)
                 setErroDataFim(null)
-              }} className="text-xs px-3 py-1.5 rounded-lg transition-all hover:bg-white/5" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl transition-all hover:opacity-90"
+                style={{
+                  background: 'rgba(212,175,55,0.12)',
+                  border: '1px solid rgba(212,175,55,0.35)',
+                  color: '#D4AF37',
+                }}
+              >
                 Usar data de hoje
               </button>
                   <button onClick={calcularTempo} className="btn-gold w-full py-3 rounded-xl text-sm font-bold">

@@ -2,7 +2,9 @@
 
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { FileText } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { DocumentoEditor } from '@/components/editor/DocumentoEditor'
 import { useAuth } from '@/components/providers/AuthProvider'
 import { createClientComponentClient } from '@/lib/supabase/client'
@@ -22,7 +24,11 @@ export default function EditorPage() {
   return (
     <Suspense
       fallback={
-        <PageContainer title="Editor" backFallback="/documentos" variant="app">
+        <PageContainer
+          title={<PageTitle icon={FileText} accent="Editor" />}
+          backFallback="/documentos"
+          variant="app"
+        >
           <p className="text-sm text-black/50 dark:text-white/45">Carregando…</p>
         </PageContainer>
       }
@@ -83,7 +89,7 @@ function EditorPageInner() {
 
   return (
     <PageContainer
-      title="Editor"
+      title={<PageTitle icon={FileText} accent="Editor" />}
       subtitle="Abra um .docx ou edite o documento. Edição manual não consome cota."
       backFallback="/documentos"
       variant="app"

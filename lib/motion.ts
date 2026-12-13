@@ -18,9 +18,12 @@ export const tabTransition: Transition = {
   ease: [0.22, 1, 0.36, 1],
 }
 
-/** Entrada de página (só opacity + transform). */
+/**
+ * Entrada de página — sem opacity 0 (evita “tela preta” na troca de rota
+ * sobre o fundo escuro do shell). Só um leve translate.
+ */
 export const pageIn: Variants = {
-  hidden: { opacity: 0, y: 12 },
+  hidden: { opacity: 1, y: 8 },
   show: {
     opacity: 1,
     y: 0,

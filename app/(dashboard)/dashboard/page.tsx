@@ -43,12 +43,14 @@ import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { createClientComponentClient } from '@/lib/supabase/client'
 import {
   normalizarResumo,
+  resumoDeMetricasApi,
   resumoParaMetricas,
   resumoVazio,
   statusSlicesDoResumo,
   type DashboardPonto,
   type DashboardResumoPayload,
 } from '@/lib/dashboard-resumo'
+import type { DashboardMetricas } from '@/lib/dashboard-metricas'
 
 const supabase = createClientComponentClient()
 
@@ -98,11 +100,23 @@ export default function Dashboard() {
     staleTime: 60_000,
     retry: false,
     queryFn: async (): Promise<DashboardResumoPayload> => {
-      const { data, error } = officeRpc
-        ? await supabase.rpc('dashboard_resumo', { p_office_id: officeRpc })
-        : await supabase.rpc('dashboard_resumo')
-      if (error) throw error
-      return normalizarResumo(data)
+      // Sempre passar p_office_id (mesmo null) — evita ambiguidade PostgREST
+      // entre dashboard_resumo() e dashboard_resumo(uuid).
+      const { data, error } = await supabase.rpc('dashboard_resumo', {
+        p_office_id: officeRpc,
+      })
+      if (!error) return normalizarResumo(data)
+
+      // Fallback: API REST se a RPC não existir / overload / erro de permissão.
+      const qs = officeRpc ? `?office_id=${encodeURIComponent(officeRpc)}` : ''
+      const res = await fetch(`/api/dashboard/metricas${qs}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      if (!res.ok) throw error
+      const json = (await res.json()) as { metricas?: DashboardMetricas }
+      if (!json.metricas) throw error
+      return resumoDeMetricasApi(json.metricas)
     },
   })
 
@@ -116,7 +130,7 @@ export default function Dashboard() {
         p_periodo: periodo,
         p_office_id: officeRpc,
       })
-      if (error) throw error
+      if (error) return []
       const raw = data as { pontos?: DashboardPonto[] } | null
       return Array.isArray(raw?.pontos) ? raw.pontos : []
     },
@@ -145,7 +159,8 @@ export default function Dashboard() {
   const metricas = resumoParaMetricas(resumo)
   // Skeleton só no 1º load — refetch em cache não pisca os cards
   const loadingCards = resumoQuery.isLoading && !resumoQuery.data
-  const hasError = resumoQuery.isError && !resumoQuery.data
+  /** Erro só no bloco de indicadores — nunca faixa no topo da página. */
+  const cardsError = resumoQuery.isError && !resumoQuery.data
   const docs = resumo.ultimos_documentos
   const statusSlices = statusSlicesDoResumo(resumo)
 
@@ -165,6 +180,8 @@ export default function Dashboard() {
       : produtividadeQuery.data?.length
         ? produtividadeQuery.data
         : chartDataSemana
+
+  const chartVazio = chartData.every((p) => !(p.docs > 0))
 
   const diasMobile = periodoMobile === '7d' ? 7 : periodoMobile === '14d' ? 14 : 30
   const chartDataMobile = chartDataSemana.slice(-Math.min(7, diasMobile))
@@ -337,31 +354,6 @@ export default function Dashboard() {
           }}
         />
       ) : null}
-      {hasError ? (
-        <div
-          className="rounded-2xl p-6 mb-4 text-center"
-          style={{
-            background: cardBg,
-            border: `1px solid ${cardBorder}`,
-          }}
-        >
-          <p className="text-sm font-medium mb-3" style={{ color: heroText }}>
-            Não foi possível carregar
-          </p>
-          <button
-            type="button"
-            onClick={() => void resumoQuery.refetch()}
-            className="text-sm px-4 py-2 rounded-xl font-bold"
-            style={{
-              background: 'var(--form-btn-primary-bg, #D9A21B)',
-              color: 'var(--form-btn-primary-text, #18213A)',
-            }}
-          >
-            Tentar de novo
-          </button>
-        </div>
-      ) : null}
-
       <DashboardMobile
         isLight={isLight}
         saudacao={saudacao}
@@ -438,14 +430,10 @@ export default function Dashboard() {
               type="button"
               onClick={() => {
                 void runWithPeticaoGate(() => {
-                  router.push('/agentes')
+                  router.push('/gerar-peca?tab=fluxos')
                 })
               }}
-              className="mt-5 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3 rounded-xl font-bold transition-opacity hover:opacity-90"
-              style={{
-                background: 'var(--form-btn-primary-bg, #D9A21B)',
-                color: 'var(--form-btn-primary-text, #18213A)',
-              }}
+              className="btn-gold mt-5 inline-flex items-center justify-center gap-2 w-full text-sm px-5 py-3 rounded-xl font-bold"
             >
               Gerar petição <ArrowRight size={16} />
             </button>
@@ -624,33 +612,61 @@ export default function Dashboard() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
-          {indicatorCards.map((s, i) => {
-            const sozinhoNaLinha =
-              indicatorCards.length % 2 === 1 && i === indicatorCards.length - 1
-            return (
-              <div
-                key={s.label}
-                className={sozinhoNaLinha ? 'col-span-2 md:col-span-1 xl:col-span-1' : ''}
+          {cardsError ? (
+            <div
+              className="col-span-2 md:col-span-3 xl:col-span-5 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+              style={{
+                background: cardBg,
+                border: `1px solid ${cardBorder}`,
+                boxShadow: cardShadow,
+              }}
+              role="alert"
+            >
+              <p className="text-sm" style={{ color: mutedDetail }}>
+                Não foi possível carregar os indicadores.
+              </p>
+              <button
+                type="button"
+                onClick={() => void resumoQuery.refetch()}
+                className="text-xs px-3 py-1.5 rounded-lg font-medium flex-shrink-0"
+                style={{
+                  background: 'rgba(212,175,55,0.14)',
+                  border: '1px solid rgba(212,175,55,0.35)',
+                  color: '#D4AF37',
+                }}
               >
-                {loadingCards ? (
-                  <SkeletonBlock className="h-[110px] w-full" />
-                ) : (
-                  <StatCard
-                    icon={s.icon}
-                    label={s.label}
-                    value={s.value}
-                    suffix={'suffix' in s ? s.suffix : ''}
-                    detail={s.detail}
-                    detailColor={s.detailColor}
-                    href={s.href}
-                    tooltip={'tooltip' in s ? s.tooltip : undefined}
-                    index={i}
-                    isLight={isLight}
-                  />
-                )}
-              </div>
-            )
-          })}
+                Tentar de novo
+              </button>
+            </div>
+          ) : (
+            indicatorCards.map((s, i) => {
+              const sozinhoNaLinha =
+                indicatorCards.length % 2 === 1 && i === indicatorCards.length - 1
+              return (
+                <div
+                  key={s.label}
+                  className={sozinhoNaLinha ? 'col-span-2 md:col-span-1 xl:col-span-1' : ''}
+                >
+                  {loadingCards ? (
+                    <SkeletonBlock className="h-[110px] w-full" />
+                  ) : (
+                    <StatCard
+                      icon={s.icon}
+                      label={s.label}
+                      value={s.value}
+                      suffix={'suffix' in s ? s.suffix : ''}
+                      detail={s.detail}
+                      detailColor={s.detailColor}
+                      href={s.href}
+                      tooltip={'tooltip' in s ? s.tooltip : undefined}
+                      index={i}
+                      isLight={isLight}
+                    />
+                  )}
+                </div>
+              )
+            })
+          )}
         </div>
 
         <motion.div
@@ -686,6 +702,23 @@ export default function Dashboard() {
 
             {loadingCards || (periodo !== 'semana' && produtividadeQuery.isLoading) ? (
               <SkeletonBlock className="h-[200px] w-full" />
+            ) : chartVazio ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-8 px-4 text-center">
+                <p className="text-sm" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
+                  Você ainda não gerou petições
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void runWithPeticaoGate(() => {
+                      router.push('/gerar-peca?tab=fluxos')
+                    })
+                  }}
+                  className="btn-gold inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm"
+                >
+                  Gerar primeira petição
+                </button>
+              </div>
             ) : (
               <ResponsiveContainer width="100%" height={200}>
                 <LineChart data={chartData}>
@@ -715,9 +748,9 @@ export default function Dashboard() {
                   <Line
                     type="monotone"
                     dataKey="docs"
-                    stroke="#D4AF37"
+                    stroke="var(--action-primary, #D4AF37)"
                     strokeWidth={3}
-                    dot={{ fill: '#D4AF37', r: 4 }}
+                    dot={{ fill: 'var(--action-primary, #D4AF37)', r: 4 }}
                     activeDot={{ r: 6 }}
                   />
                 </LineChart>

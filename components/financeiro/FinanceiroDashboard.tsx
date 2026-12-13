@@ -35,6 +35,7 @@ import {
 import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
@@ -471,13 +472,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
         ],
       }
     return (
-      <PageContainer
-        title={
-          <>
-            <span className="text-gradient-gold">Financeiro</span>
-          </>
-        }
-      >
+      <PageContainer title={<PageTitle icon={Wallet} accent="Financeiro" />}>
         <div className="flex items-center justify-center px-4 py-16">
           <CadastroIncompletoCard
             progresso={progresso}
@@ -503,11 +498,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
 
   return (
     <PageContainer
-      title={
-        <>
-          <span className="text-gradient-gold">Financeiro</span>
-        </>
-      }
+      title={<PageTitle icon={Wallet} accent="Financeiro" />}
       subtitle="Honorários, lançamentos e previsão de recebimentos do escritório."
       actions={
         <div className="flex flex-wrap items-center gap-2">
@@ -577,8 +568,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
               setForm({ ...FORM_VAZIO, lawyer_id: meId || '' })
               setShowManual(true)
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
-            style={{ background: 'linear-gradient(135deg,#D4AF37,#B8941F)', color: '#000' }}
+            className="btn-gold inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
           >
             <Plus size={14} /> Novo lançamento
           </button>
@@ -713,11 +703,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
                 </p>
                 <a
                   href="/contratos"
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
-                  style={{
-                    background: 'linear-gradient(135deg,#D4AF37,#B8941F)',
-                    color: '#000',
-                  }}
+                  className="btn-gold inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
                 >
                   Gerar contrato
                 </a>
@@ -1275,8 +1261,7 @@ export function FinanceiroDashboard({ officeId }: Props) {
                 type="button"
                 disabled={saving}
                 onClick={() => void lancarExito()}
-                className="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2"
-                style={{ background: 'linear-gradient(135deg,#D4AF37,#B8941F)', color: '#000' }}
+                className="btn-gold px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2"
               >
                 {saving && <Loader2 size={14} className="animate-spin" />}
                 Lançar

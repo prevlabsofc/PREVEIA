@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { Building2, Loader2 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { LogoDropField } from '@/components/media/LogoDropField'
 import {
   EquipeTab,
@@ -541,7 +542,10 @@ export default function EscritorioUnidadePage() {
 
   if (loading) {
     return (
-      <PageContainer title="Unidade" backFallback="/escritorio">
+      <PageContainer
+        title={<PageTitle icon={Building2} accent="Unidade" />}
+        backFallback="/escritorio"
+      >
         <div className="flex justify-center py-20">
           <Loader2 className="animate-spin" style={{ color: '#D4AF37' }} />
         </div>
@@ -551,7 +555,10 @@ export default function EscritorioUnidadePage() {
 
   if (!office || !meId) {
     return (
-      <PageContainer title="Unidade" backFallback="/escritorio">
+      <PageContainer
+        title={<PageTitle icon={Building2} accent="Unidade" />}
+        backFallback="/escritorio"
+      >
         <p style={{ color: muted }}>Unidade não encontrada ou sem acesso.</p>
       </PageContainer>
     )
@@ -562,7 +569,7 @@ export default function EscritorioUnidadePage() {
 
   return (
     <PageContainer
-      title={office.nome || 'Unidade'}
+      title={<PageTitle icon={Building2} accent={office.nome || 'Unidade'} />}
       subtitle={isFilial ? 'Filial' : 'Matriz'}
       backFallback="/escritorio"
       primaryAction={

@@ -19,6 +19,9 @@ import {
 import { showToast } from '@/lib/ui/toast'
 import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/lib/supabase/database.types'
+import { DetalhesTecnicos } from '@/components/ui/DetalhesTecnicos'
+import { useProfile } from '@/components/providers/ProfileProvider'
+import { isAdminConteudoLawyer } from '@/lib/auth/admin-conteudo'
 
 type Props = { isLight?: boolean }
 
@@ -26,6 +29,8 @@ type ClienteOpt = { id: string; name: string; cpf: string | null }
 
 export function ModelosProntosLista({ isLight = false }: Props) {
   const router = useRouter()
+  const { profile } = useProfile()
+  const verTecnicos = isAdminConteudoLawyer(profile)
   const [modelos, setModelos] = useState<ModeloPronto[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
@@ -182,7 +187,7 @@ export function ModelosProntosLista({ isLight = false }: Props) {
       }
       showToast(
         data.aviso ||
-          'Modelo enviado. Para preencher automaticamente, marque os campos {{…}}.',
+          'Modelo enviado. Para preenchimento automático, use os campos marcados no documento.',
         'ok',
       )
       void carregar()
@@ -212,32 +217,36 @@ export function ModelosProntosLista({ isLight = false }: Props) {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <select
-          className="input-glass text-sm h-10 px-3"
-          value={categoria}
-          onChange={(e) => setCategoria(e.target.value)}
-          aria-label="Filtrar por categoria"
-        >
-          <option value="">Todas categorias</option>
-          {categorias.map((c) => (
-            <option key={c} value={c}>
-              {rotuloCategoriaModelo(c)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input-glass text-sm h-10 px-3"
-          value={beneficio}
-          onChange={(e) => setBeneficio(e.target.value)}
-          aria-label="Filtrar por benefício"
-        >
-          <option value="">Todos benefícios</option>
-          {beneficios.map((b) => (
-            <option key={b} value={b}>
-              {b}
-            </option>
-          ))}
-        </select>
+        {categorias.length > 0 ? (
+          <select
+            className="input-glass text-sm h-10 px-3 min-w-[10rem]"
+            value={categoria}
+            onChange={(e) => setCategoria(e.target.value)}
+            aria-label="Filtrar por categoria"
+          >
+            <option value="">Todas categorias</option>
+            {categorias.map((c) => (
+              <option key={c} value={c}>
+                {rotuloCategoriaModelo(c)}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        {beneficios.length > 0 ? (
+          <select
+            className="input-glass text-sm h-10 px-3 min-w-[10rem]"
+            value={beneficio}
+            onChange={(e) => setBeneficio(e.target.value)}
+            aria-label="Filtrar por benefício"
+          >
+            <option value="">Todos benefícios</option>
+            {beneficios.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <button
           type="button"
           className="btn-glass h-10 px-3 text-xs inline-flex items-center justify-center gap-1.5"
@@ -249,13 +258,15 @@ export function ModelosProntosLista({ isLight = false }: Props) {
           ) : (
             <Upload className="w-3.5 h-3.5" />
           )}
-          Enviar meu modelo (.docx/.dotx)
+          Enviar meu modelo
         </button>
         <input
           ref={fileRef}
           type="file"
           accept=".docx,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.wordprocessingml.template"
-          className="hidden"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
           onChange={(e) => {
             const f = e.target.files?.[0]
             if (f) void enviarModeloProprio(f)
@@ -263,13 +274,15 @@ export function ModelosProntosLista({ isLight = false }: Props) {
         />
       </div>
 
-      <p id="guia-campos" className="text-xs" style={{ color: muted }}>
-        Guia de campos:{' '}
-        <code className="text-[11px]">{'{{cliente.nome}}'}</code>,{' '}
-        <code className="text-[11px]">{'{{escritorio.razao_social}}'}</code>,{' '}
-        <code className="text-[11px]">{'{{honorarios.min_adm_aposentadorias}}'}</code>
-        … Preencher modelo não chama IA e não consome cota.
-      </p>
+      <DetalhesTecnicos forcarAberto={verTecnicos} isLight={isLight}>
+        <p id="guia-campos" className="text-xs" style={{ color: muted }}>
+          Guia de campos:{' '}
+          <code className="text-[11px]">{'{{cliente.nome}}'}</code>,{' '}
+          <code className="text-[11px]">{'{{escritorio.razao_social}}'}</code>,{' '}
+          <code className="text-[11px]">{'{{honorarios.min_adm_aposentadorias}}'}</code>
+          … Preencher modelo não chama IA e não consome cota. Aceita .docx/.dotx.
+        </p>
+      </DetalhesTecnicos>
 
       {loading ? (
         <div className="flex justify-center py-16">
@@ -316,11 +329,8 @@ export function ModelosProntosLista({ isLight = false }: Props) {
                 ) : null}
                 {m.modo_preenchimento === 'so_imprimir' ? (
                   <p className="text-[11px] mt-2" style={{ color: '#D4AF37' }}>
-                    Para preencher automaticamente, marque os campos{' '}
-                    <a href="#guia-campos" className="underline">
-                      {'{{…}}'}
-                    </a>
-                    .
+                    Modelo para impressão. Preenchimento automático disponível nos
+                    detalhes técnicos.
                   </p>
                 ) : null}
 

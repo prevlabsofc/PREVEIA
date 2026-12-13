@@ -6,6 +6,7 @@ import { Clock, Plus, Trash2, AlertTriangle, CheckCircle, Calendar, Search, User
 import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { ImportarPrazosDjen } from '@/components/prazos/ImportarPrazosDjen'
 import {
   carregarMembrosEscritorio,
@@ -267,13 +268,7 @@ export default function PrazosPage() {
 
   return (
     <PageContainer
-      title={
-        <span className="flex items-center gap-2">
-          <Calendar size={28} color="#D4AF37" />
-          <span>Controle de </span>
-          <span className="text-gradient-gold">Prazos</span>
-        </span>
-      }
+      title={<PageTitle icon={Clock} lead="Controle de" accent="Prazos" iconSize={28} />}
       subtitle="Prazos processuais, intimações DJEN a confirmar e alertas de vencimento"
       actions={
         <div className="flex items-center gap-2">

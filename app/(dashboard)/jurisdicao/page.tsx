@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { MapPin, Search, Building2, X, Scale, Phone, Clock } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { PageTitle } from '@/components/ui/PageTitle'
 
 interface Secao { uf: string; nome: string; varas: number; capital: string; tel: string }
 
@@ -53,7 +54,9 @@ export default function JurisdicaoPage() {
   return (
     <div className="p-8 max-w-6xl mx-auto" style={{ background: isLight ? '#F8F8F8' : 'transparent' }}>
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="text-3xl font-black mb-1">Administração de <span className="text-gradient-gold">Jurisdição</span></h1>
+        <h1 className="text-3xl font-black mb-1">
+          <PageTitle icon={MapPin} lead="Administração de" accent="Jurisdição" iconSize={28} />
+        </h1>
         <p className="" style={{ color: isLight ? '#5E5E5E' : undefined }}>Seções judiciárias federais por estado — clique para ver detalhes</p>
       </motion.div>
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAdminConteudo } from '@/lib/auth/admin-conteudo'
 import { requireSuperAdmin } from '@/lib/auth/super-admin'
 import { supabaseConteudoFromCookies } from '@/lib/conteudo/supabase-route'
 import {
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
   const adminFlag = req.nextUrl.searchParams.get('admin') === '1'
   let admin = false
   if (adminFlag) {
-    const gate = await requireSuperAdmin(supabase)
+    const gate = await requireAdminConteudo(supabase)
     if (!gate.ok) return gate.response
     admin = true
   }
@@ -119,7 +120,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const gate = await requireSuperAdmin(supabase)
+  const gate = await requireAdminConteudo(supabase)
   if (!gate.ok) return gate.response
 
   if (acao === 'reordenar') {
@@ -155,7 +156,7 @@ export async function POST(req: NextRequest) {
       descricao: String(body.descricao || '').trim(),
       ordem: typeof body.ordem === 'number' ? body.ordem : 0,
       publicado: body.publicado === true,
-      created_by: gate.user.id,
+      created_by: gate.userId,
       ...vis,
     }
     if (!payload.titulo) {
@@ -205,7 +206,7 @@ export async function POST(req: NextRequest) {
       publicado: body.publicado === true,
       video_url: body.video_url ? String(body.video_url) : null,
       herdar_visibilidade: body.herdar_visibilidade !== false,
-      created_by: gate.user.id,
+      created_by: gate.userId,
       ...vis,
     }
     if (!payload.titulo) {
@@ -239,7 +240,7 @@ export async function POST(req: NextRequest) {
 /** PATCH — atualiza módulo/aula. */
 export async function PATCH(req: NextRequest) {
   const supabase = await supabaseConteudoFromCookies()
-  const gate = await requireSuperAdmin(supabase)
+  const gate = await requireAdminConteudo(supabase)
   if (!gate.ok) return gate.response
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>

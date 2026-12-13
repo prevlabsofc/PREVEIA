@@ -6,9 +6,10 @@
 
 import { useEffect, useState } from 'react'
 import { Check, Copy, Gift, Loader2, Users } from 'lucide-react'
+import { PageTitle } from '@/components/ui/PageTitle'
 import { showToast } from '@/lib/ui/toast'
 
-const GOLD = '#D9A21B'
+const GOLD = '#D4AF37' /* --action-primary */
 const TINTA = '#18213A'
 const MUTED = '#5C6478'
 const BORDER = '#E2E0D8'
@@ -103,7 +104,7 @@ export default function IndiquePage() {
           Indique e ganhe
         </p>
         <h1 className="text-2xl font-black tracking-tight sm:text-3xl">
-          Compartilhe a Marple
+          <PageTitle icon={Gift} lead="Compartilhe a" accent="Marple" iconSize={28} />
         </h1>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: MUTED }}>
           Seu indicado precisa pagar a primeira mensalidade e passar do prazo de
