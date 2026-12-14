@@ -168,18 +168,16 @@ export function useMobileNavBadges() {
     }
 
     async function init() {
-      const { subscribeBrowserAuth } = await import('@/lib/auth/browser-auth')
-      const user = await new Promise<string | null>((resolve) => {
-        const unsub = subscribeBrowserAuth((u) => {
-          unsub()
-          resolve(u?.id ?? null)
-        })
-      })
-      if (!user || cancelled) return
+      // waitForBrowserAuth: subscribeBrowserAuth dispara o listener sync se já
+      // ready, antes do return do unsub — `const unsub = …(() => unsub())` = TDZ.
+      const { waitForBrowserAuth } = await import('@/lib/auth/browser-auth')
+      const snap = await waitForBrowserAuth()
+      const userId = snap.user?.id ?? null
+      if (!userId || cancelled) return
 
       await Promise.all([loadTarefas(), loadChatCount()])
 
-      unsubRealtime = subscribeChatUnreadBadge(user, () => {
+      unsubRealtime = subscribeChatUnreadBadge(userId, () => {
         void import('@/lib/chat-unread-counter').then(({ getChatUnreadTotal }) => {
           if (!cancelled) setChatNaoLidas(getChatUnreadTotal())
         })
