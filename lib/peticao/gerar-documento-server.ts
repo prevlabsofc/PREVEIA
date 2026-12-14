@@ -903,13 +903,14 @@ ${JSON.stringify(formComSexo ?? {})}`
                 if (!nome) continue
                 const uf = String(m.oab_uf || '').trim().toUpperCase()
                 const num = String(m.oab_number || '').trim()
+                // Sem OAB cadastrada: string vazia → montar injeta [PENDENTE: OAB]
                 advogadosAssinatura.push({
                   nome,
                   oab: uf
                     ? `OAB/${uf}${num ? ` nº ${num}` : ''}`
                     : num
                       ? `OAB nº ${num}`
-                      : 'OAB',
+                      : '',
                 })
               }
             }
@@ -923,7 +924,7 @@ ${JSON.stringify(formComSexo ?? {})}`
                   ? `OAB/${uf}${num ? ` nº ${num}` : ''}`
                   : num
                     ? `OAB nº ${num}`
-                    : 'OAB',
+                    : '',
               })
             }
             const pctLawyer =

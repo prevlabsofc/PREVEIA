@@ -14,7 +14,7 @@ console.log('Valor causa', vc.saldoFmt, vc.saldoExtenso)
 console.log('Fixtures ok?', r.ok)
 for (const c of r.casos) {
   console.log(
-    `- ${c.nome}: vazou=${c.vazouMarcador} capX=${c.temCapX} 6.3=${c.tem63} avisos=${c.avisos}`,
+    `- ${c.nome}: vazou=${c.vazouMarcador} capX=${c.temCapX} 6.3=${c.tem63} saltoVi=${c.saltoVi} refsOk=${c.refsOk} pend=${c.pendencias} avisos=${c.avisos}`,
   )
 }
 if (!r.ok) process.exit(1)

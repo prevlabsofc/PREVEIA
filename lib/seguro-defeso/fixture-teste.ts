@@ -103,17 +103,59 @@ export function fixtureSeguroDefeso(opts: {
   }
 }
 
-/** Gera todas as combinações pedidas no item 9 e valida ausência de marcadores. */
+function subtitulosVi(conteudo: ReturnType<typeof montarConteudoSeguroDefeso>): string[] {
+  const sec = conteudo.secoes.find((s) => s.id === 'VI')
+  if (!sec) return []
+  return sec.blocos
+    .filter((b) => b.tipo === 'subtitulo')
+    .map((b) => b.texto)
+}
+
+function temSaltoNumeracaoVi(subs: string[]): boolean {
+  const nums = subs
+    .map((t) => {
+      const m = /^6\.(\d+)\./.exec(t)
+      return m ? Number(m[1]) : null
+    })
+    .filter((n): n is number => n != null)
+  for (let i = 1; i < nums.length; i++) {
+    if (nums[i] !== nums[i - 1] + 1) return true
+  }
+  return false
+}
+
+function refsCruzadasOk(texto: string, temCapX: boolean): boolean {
+  // Capítulos VIII e IX são fixos na matriz
+  if (!/capítulo VIII/i.test(texto)) return false
+  if (!/capítulo IX/i.test(texto)) return false
+  // Não deve citar capítulo X de notificação quando ele foi omitido
+  if (!temCapX && /capítulo X\b/i.test(texto) && /notifica/i.test(texto)) {
+    return false
+  }
+  return true
+}
+
+/** Gera combinações A/B + 4 combos perfil×notificação; valida numeração e refs. */
 export function rodarFixturesSeguroDefeso(): {
   ok: boolean
-  casos: { nome: string; avisos: number; vazouMarcador: boolean; temCapX: boolean; tem63: boolean }[]
+  casos: {
+    nome: string
+    avisos: number
+    vazouMarcador: boolean
+    temCapX: boolean
+    tem63: boolean
+    saltoVi: boolean
+    refsOk: boolean
+    pendencias: number
+  }[]
 } {
-  const combos: {
+  const combosAb: {
     nome: string
     variante33: VarianteAB
     variante34: VarianteAB
     houveRecurso: boolean
     temNotificacaoOrcamentaria: boolean
+    perfilCompreensao?: boolean
   }[] = [
     { nome: 'A/A com recurso com X', variante33: 'A', variante34: 'A', houveRecurso: true, temNotificacaoOrcamentaria: true },
     { nome: 'B/B sem recurso sem X', variante33: 'B', variante34: 'B', houveRecurso: false, temNotificacaoOrcamentaria: false },
@@ -121,35 +163,101 @@ export function rodarFixturesSeguroDefeso(): {
     { nome: 'B/A sem recurso com X', variante33: 'B', variante34: 'A', houveRecurso: false, temNotificacaoOrcamentaria: true },
   ]
 
+  const combosPerfilNotif = [
+    { nome: 'perfil Sim + notif Sim', perfilCompreensao: true, temNotificacaoOrcamentaria: true },
+    { nome: 'perfil Sim + notif Não', perfilCompreensao: true, temNotificacaoOrcamentaria: false },
+    { nome: 'perfil Não + notif Sim', perfilCompreensao: false, temNotificacaoOrcamentaria: true },
+    { nome: 'perfil Não + notif Não', perfilCompreensao: false, temNotificacaoOrcamentaria: false },
+  ]
+
+  const combos = [
+    ...combosAb,
+    ...combosPerfilNotif.map((c) => ({
+      nome: c.nome,
+      variante33: 'A' as VarianteAB,
+      variante34: 'A' as VarianteAB,
+      houveRecurso: true,
+      temNotificacaoOrcamentaria: c.temNotificacaoOrcamentaria,
+      perfilCompreensao: c.perfilCompreensao,
+    })),
+  ]
+
   const casos = combos.map((c) => {
     const dados = fixtureSeguroDefeso(c)
     const conteudo = montarConteudoSeguroDefeso(dados)
     const serial = serializarConteudoSeguroDefeso(conteudo)
     const texto = JSON.stringify(conteudo)
-    const vazou =
-      /\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][^\]]{2,}\]/.test(texto) ||
-      /COMPLEMENTO COMUM|exemplo do caso-piloto|CUSTÓDIO ADVOGADOS/i.test(texto)
+    // Fixture completa: nenhum [PENDENTE] e nenhum marcador de matriz
+    const temPendenteIndevido =
+      (conteudo.pendencias || []).length > 0 || /\[PENDENTE:/i.test(texto)
+    const vazouMarcador =
+      /COMPLEMENTO COMUM|exemplo do caso-piloto|CUSTÓDIO ADVOGADOS/i.test(texto) ||
+      temPendenteIndevido
     const temCapX = conteudo.secoes.some((s) =>
       /NOTIFICAÇÃO SOBRE LIMITAÇÃO/i.test(s.titulo),
     )
-    const tem63 = conteudo.secoes.some((s) =>
-      s.blocos.some(
-        (b) => b.tipo === 'subtitulo' && /6\.3/.test(b.texto),
-      ),
-    )
+    const subs = subtitulosVi(conteudo)
+    const tem63 = subs.some((t) => /6\.3\./.test(t))
+    const saltoVi = temSaltoNumeracaoVi(subs)
+
+    // Perfil Não: 6.3 = confirmação; sem 6.5
+    let perfilOk = true
+    if (c.perfilCompreensao === false) {
+      const s63 = subs.find((t) => /^6\.3\./.test(t)) || ''
+      const tem65 = subs.some((t) => /^6\.5\./.test(t))
+      perfilOk = /Confirmação eletrônica/i.test(s63) && !tem65
+    } else if (c.perfilCompreensao === true) {
+      const s63 = subs.find((t) => /^6\.3\./.test(t)) || ''
+      const s64 = subs.find((t) => /^6\.4\./.test(t)) || ''
+      const s65 = subs.find((t) => /^6\.5\./.test(t)) || ''
+      perfilOk =
+        /compreensão/i.test(s63) &&
+        /Confirmação eletrônica/i.test(s64) &&
+        /Contexto administrativo/i.test(s65)
+    }
+
+    const refsOk = refsCruzadasOk(texto, temCapX) && perfilOk
     // Sanidade: serialização parseável e sem instruções de matriz
     void sanitizarTextoPeca(serial)
     return {
       nome: c.nome,
       avisos: conteudo.avisos.length,
-      vazouMarcador: vazou,
+      vazouMarcador,
       temCapX,
       tem63,
+      saltoVi,
+      refsOk,
+      pendencias: (conteudo.pendencias || []).length,
     }
   })
 
+  // Caso extra: campos vazios devem virar [PENDENTE] sem lacuna em branco
+  {
+    const vazio = fixtureSeguroDefeso({ perfilCompreensao: false })
+    vazio.protocolo = ''
+    vazio.der = ''
+    vazio.colonia = ''
+    const c = montarConteudoSeguroDefeso(vazio)
+    const texto = JSON.stringify(c)
+    const okPend =
+      /\[PENDENTE: protocolo\]/i.test(texto) &&
+      /\[PENDENTE: DER\]/i.test(texto) &&
+      /\[PENDENTE: colônia\]/i.test(texto) &&
+      (c.pendencias || []).length >= 3
+    casos.push({
+      nome: 'vazios → PENDENTE',
+      avisos: c.avisos.length,
+      vazouMarcador: !okPend,
+      temCapX: c.secoes.some((s) => /NOTIFICAÇÃO SOBRE LIMITAÇÃO/i.test(s.titulo)),
+      tem63: true,
+      saltoVi: false,
+      refsOk: okPend,
+      pendencias: (c.pendencias || []).length,
+    })
+  }
+
   return {
-    ok: casos.every((c) => !c.vazouMarcador),
+    ok: casos.every((c) => !c.vazouMarcador && !c.saltoVi && c.refsOk),
     casos,
   }
 }

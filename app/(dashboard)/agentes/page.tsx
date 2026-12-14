@@ -49,6 +49,7 @@ import {
 import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
+import { camposConsistenciaSeguroDefeso } from '@/lib/seguro-defeso/validar'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
 import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
 import { ConfigurarTimelineSm } from '@/components/peticao/ConfigurarTimelineSm'
@@ -842,10 +843,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     }
   }
 
-  const alertasConsistencia = useMemo(
-    () => alertasConsistenciaPeca(formData),
-    [formData],
-  )
+  const alertasConsistencia = useMemo(() => {
+    if (selectedAgent?.key === AGENT_SEGURO_DEFESO) {
+      return alertasConsistenciaPeca(formData, {
+        camposObrigatorios: camposConsistenciaSeguroDefeso(formData),
+      })
+    }
+    return alertasConsistenciaPeca(formData)
+  }, [formData, selectedAgent?.key])
 
   function checarRegrasElegibilidade(opts?: {
     ignorarAvisos?: boolean

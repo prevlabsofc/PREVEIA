@@ -134,3 +134,63 @@ export function validarFormularioSeguroDefeso(
 export function formSeguroDefesoTemErros(erros: ErrosFormSeguroDefeso): boolean {
   return Object.keys(erros).length > 0
 }
+
+/**
+ * Chaves do formulário usadas em "Confira estes pontos" (obrigatórios + condicionais
+ * aplicáveis). Opcionais (ciclo anterior, abatimento, complemento territorial, %) ficam de fora.
+ */
+export function camposConsistenciaSeguroDefeso(
+  form: Record<string, string>,
+): string[] {
+  const campos: string[] = [
+    'nome',
+    'nacionalidade',
+    'estado_civil',
+    'profissao',
+    'nascido_a',
+    'nascimento',
+    'rg',
+    'cpf',
+    'endereco_completo',
+    'subsecao_judiciaria',
+    'protocolo',
+    'der',
+    'data_indeferimento',
+    'data_extrato_portal',
+    'periodos_beneficios_anteriores',
+    'anos_domicilio_eleitoral',
+    'anos_colonia',
+    'anos_cei',
+    'anos_rgp',
+    'colonia',
+    'data_certificado_mpa',
+    'data_cadunico',
+    'data_cei',
+    'data_rgp',
+    'numero_rgp',
+    'municipio_comunidade',
+    'data_domicilio_eleitoral',
+    'entrevista_integral',
+    'teses_individualizadas',
+    'sintese_respostas_favoraveis',
+  ]
+
+  if (String(form.houve_recurso || '').toLowerCase() === 'sim') {
+    campos.push('numero_recurso', 'data_recurso', 'data_decisao_recursal')
+  }
+  if (String(form.variante_33 || '').toUpperCase() === 'B') {
+    campos.push(
+      'municipio_uf_eleitoral',
+      'nome_comunidade',
+      'justificativa_33',
+    )
+  }
+  if (String(form.variante_34 || '').toUpperCase() === 'B') {
+    campos.push('data_fim_vinculo', 'data_retorno')
+  }
+  if (String(form.tem_notificacao_orcamentaria || '').toLowerCase() === 'sim') {
+    campos.push('data_notificacao_orcamentaria')
+  }
+
+  return campos
+}

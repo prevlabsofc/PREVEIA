@@ -132,6 +132,8 @@ export type ConteudoSeguroDefeso = {
   }
   figuras: FiguraDefeso[]
   avisos: string[]
+  /** Campos azuis da matriz vazios → [PENDENTE: …] no texto. */
+  pendencias?: string[]
   valorCausaFmt: string
   valorCausaExtenso: string
 }
