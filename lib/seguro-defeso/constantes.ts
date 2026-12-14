@@ -19,5 +19,8 @@ export const PARCELAS_DEFESO = 4
  */
 export const SALARIO_MINIMO_DEFESO_2026 = 1621
 
+/** Percentual padrão do pedido p) na matriz V3 (quando o campo opcional está vazio). */
+export const PERCENTUAL_HONORARIOS_PADRAO_V3 = 30
+
 export const TITULO_ACAO_SEGURO_DEFESO =
   'AÇÃO DE CONCESSÃO DE SEGURO-DESEMPREGO DO PESCADOR ARTESANAL (SEGURO-DEFESO 2025/2026), CUMULADA COM COBRANÇA DAS PARCELAS DEVIDAS'

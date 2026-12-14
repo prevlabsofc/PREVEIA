@@ -17,11 +17,24 @@ import {
   ClienteCombobox,
   type ClienteComboboxHandle,
 } from '@/components/clientes/ClienteCombobox'
-import { mascaraCPF } from '@/lib/validar-form-peticao'
+import {
+  CAMPOS_ANO_SEGURO_DEFESO,
+  CAMPOS_DATA_SEGURO_DEFESO,
+} from '@/lib/seguro-defeso/validar'
+import {
+  mascaraAno,
+  mascaraCPF,
+  mascaraDataBR,
+  validarAno,
+  validarDataPeticao,
+} from '@/lib/validar-form-peticao'
 import { uploadAnexo } from '@/lib/anexos/upload'
 import { createClientComponentClient } from '@/lib/supabase/client'
 
 type ErrosFormulario = Record<string, string | undefined>
+
+const SET_CAMPOS_DATA = new Set<string>(CAMPOS_DATA_SEGURO_DEFESO)
+const SET_CAMPOS_ANO = new Set<string>(CAMPOS_ANO_SEGURO_DEFESO)
 
 export type FormularioSeguroDefesoProps = {
   isLight: boolean
@@ -94,7 +107,34 @@ export function FormularioSeguroDefeso({
     ) => {
       let v = e.target.value
       if (key === 'cpf') v = mascaraCPF(v)
+      else if (SET_CAMPOS_DATA.has(key)) v = mascaraDataBR(v)
+      else if (SET_CAMPOS_ANO.has(key)) v = mascaraAno(v)
       setField(setFormData, setFormErrors, key, v)
+    }
+
+  const onBlurData =
+    (key: string) =>
+    () => {
+      const v = String(formData[key] || '').trim()
+      if (!v) return
+      const msg =
+        key === 'nascimento'
+          ? validarDataPeticao(v, true, { permitirFuturo: false })
+          : validarDataPeticao(v, true)
+      if (msg) {
+        setFormErrors((prev) => ({ ...prev, [key]: msg }))
+      }
+    }
+
+  const onBlurAno =
+    (key: string) =>
+    () => {
+      const v = String(formData[key] || '').trim()
+      if (!v) return
+      const msg = validarAno(v, true)
+      if (msg) {
+        setFormErrors((prev) => ({ ...prev, [key]: msg }))
+      }
     }
 
   async function uploadFigura(which: '01' | '02', file: File | null) {
@@ -166,7 +206,7 @@ export function FormularioSeguroDefeso({
           </select>
         </FormField>
         <FormField label="Nascimento" error={err('nascimento')}>
-          <input className={inputCls} placeholder="DD/MM/AAAA" value={formData.nascimento || ''} onChange={onChange('nascimento')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.nascimento || ''} onChange={onChange('nascimento')} onBlur={onBlurData('nascimento')} />
         </FormField>
         <FormField label="RG" error={err('rg')}>
           <input className={inputCls} value={formData.rg || ''} onChange={onChange('rg')} />
@@ -180,6 +220,29 @@ export function FormularioSeguroDefeso({
         <FormField label="Subseção judiciária / UF" error={err('subsecao_judiciaria')}>
           <input className={inputCls} value={formData.subsecao_judiciaria || ''} onChange={onChange('subsecao_judiciaria')} />
         </FormField>
+        <p className={labelMuted}>Anexo §6 — Identificação e representação (opcionais):</p>
+        <FormField label="comunidade">
+          <input className={inputCls} value={formData.comunidade || ''} onChange={onChange('comunidade')} />
+        </FormField>
+        <FormField label="procuração">
+          <input
+            className={inputCls}
+            value={formData.procuracao || ''}
+            onChange={onChange('procuracao')}
+            placeholder="Existência/poderes (se vazio e sem «poderes conforme procuração»: [PENDENTE])"
+          />
+        </FormField>
+        <FormField label="contrato">
+          <input
+            className={inputCls}
+            value={formData.contrato || ''}
+            onChange={onChange('contrato')}
+            placeholder="Existência/validade do contrato de honorários"
+          />
+        </FormField>
+        <FormField label="situação econômica">
+          <input className={inputCls} value={formData.situacao_economica || ''} onChange={onChange('situacao_economica')} />
+        </FormField>
       </FormSection>
 
       <FormSection title="Administrativo">
@@ -187,7 +250,7 @@ export function FormularioSeguroDefeso({
           <input className={inputCls} value={formData.protocolo || ''} onChange={onChange('protocolo')} />
         </FormField>
         <FormField label="DER" error={err('der')}>
-          <input className={inputCls} placeholder="DD/MM/AAAA" value={formData.der || ''} onChange={onChange('der')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.der || ''} onChange={onChange('der')} onBlur={onBlurData('der')} />
         </FormField>
         <FormField label="Houve recurso?" error={err('houve_recurso')}>
           <select className={inputCls} style={optionStyle} value={formData.houve_recurso || ''} onChange={onChange('houve_recurso')}>
@@ -202,18 +265,18 @@ export function FormularioSeguroDefeso({
               <input className={inputCls} value={formData.numero_recurso || ''} onChange={onChange('numero_recurso')} />
             </FormField>
             <FormField label="Data do recurso" error={err('data_recurso')}>
-              <input className={inputCls} value={formData.data_recurso || ''} onChange={onChange('data_recurso')} />
+              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_recurso || ''} onChange={onChange('data_recurso')} onBlur={onBlurData('data_recurso')} />
             </FormField>
             <FormField label="Data da decisão recursal" error={err('data_decisao_recursal')}>
-              <input className={inputCls} value={formData.data_decisao_recursal || ''} onChange={onChange('data_decisao_recursal')} />
+              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_decisao_recursal || ''} onChange={onChange('data_decisao_recursal')} onBlur={onBlurData('data_decisao_recursal')} />
             </FormField>
           </>
         ) : null}
         <FormField label="Data do indeferimento" error={err('data_indeferimento')}>
-          <input className={inputCls} value={formData.data_indeferimento || ''} onChange={onChange('data_indeferimento')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_indeferimento || ''} onChange={onChange('data_indeferimento')} onBlur={onBlurData('data_indeferimento')} />
         </FormField>
         <FormField label="Data extrato Portal da Transparência" error={err('data_extrato_portal')}>
-          <input className={inputCls} value={formData.data_extrato_portal || ''} onChange={onChange('data_extrato_portal')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_extrato_portal || ''} onChange={onChange('data_extrato_portal')} onBlur={onBlurData('data_extrato_portal')} />
         </FormField>
         <FormField label="Períodos de benefícios anteriores" error={err('periodos_beneficios_anteriores')}>
           <input className={inputCls} value={formData.periodos_beneficios_anteriores || ''} onChange={onChange('periodos_beneficios_anteriores')} />
@@ -231,35 +294,42 @@ export function FormularioSeguroDefeso({
         <FormField label="Valor já recebido no ciclo atual (abatimento)">
           <input className={inputCls} value={formData.valor_ja_recebido || ''} onChange={onChange('valor_ja_recebido')} placeholder="0,00" />
         </FormField>
+        <p className={labelMuted}>Anexo §6 — Procedimento (opcionais):</p>
+        <FormField label="documentos apresentados">
+          <textarea className={inputCls} rows={2} value={formData.documentos_apresentados || ''} onChange={onChange('documentos_apresentados')} />
+        </FormField>
+        <FormField label="motivo efetivo da negativa">
+          <textarea className={inputCls} rows={2} value={formData.motivo_efetivo_negativa || ''} onChange={onChange('motivo_efetivo_negativa')} />
+        </FormField>
       </FormSection>
 
       <FormSection title="Registros profissionais / territoriais">
         <FormField label="Ano domicílio eleitoral" error={err('anos_domicilio_eleitoral')}>
-          <input className={inputCls} value={formData.anos_domicilio_eleitoral || ''} onChange={onChange('anos_domicilio_eleitoral')} />
+          <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_domicilio_eleitoral || ''} onChange={onChange('anos_domicilio_eleitoral')} onBlur={onBlurAno('anos_domicilio_eleitoral')} />
         </FormField>
         <FormField label="Ano colônia" error={err('anos_colonia')}>
-          <input className={inputCls} value={formData.anos_colonia || ''} onChange={onChange('anos_colonia')} />
+          <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_colonia || ''} onChange={onChange('anos_colonia')} onBlur={onBlurAno('anos_colonia')} />
         </FormField>
         <FormField label="Ano CEI" error={err('anos_cei')}>
-          <input className={inputCls} value={formData.anos_cei || ''} onChange={onChange('anos_cei')} />
+          <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_cei || ''} onChange={onChange('anos_cei')} onBlur={onBlurAno('anos_cei')} />
         </FormField>
         <FormField label="Ano RGP" error={err('anos_rgp')}>
-          <input className={inputCls} value={formData.anos_rgp || ''} onChange={onChange('anos_rgp')} />
+          <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_rgp || ''} onChange={onChange('anos_rgp')} onBlur={onBlurAno('anos_rgp')} />
         </FormField>
         <FormField label="Colônia" error={err('colonia')}>
           <input className={inputCls} value={formData.colonia || ''} onChange={onChange('colonia')} />
         </FormField>
         <FormField label="Data certificado MPA" error={err('data_certificado_mpa')}>
-          <input className={inputCls} value={formData.data_certificado_mpa || ''} onChange={onChange('data_certificado_mpa')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_certificado_mpa || ''} onChange={onChange('data_certificado_mpa')} onBlur={onBlurData('data_certificado_mpa')} />
         </FormField>
         <FormField label="Data CadÚnico" error={err('data_cadunico')}>
-          <input className={inputCls} value={formData.data_cadunico || ''} onChange={onChange('data_cadunico')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_cadunico || ''} onChange={onChange('data_cadunico')} onBlur={onBlurData('data_cadunico')} />
         </FormField>
         <FormField label="Data CEI" error={err('data_cei')}>
-          <input className={inputCls} value={formData.data_cei || ''} onChange={onChange('data_cei')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_cei || ''} onChange={onChange('data_cei')} onBlur={onBlurData('data_cei')} />
         </FormField>
         <FormField label="Data RGP" error={err('data_rgp')}>
-          <input className={inputCls} value={formData.data_rgp || ''} onChange={onChange('data_rgp')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_rgp || ''} onChange={onChange('data_rgp')} onBlur={onBlurData('data_rgp')} />
         </FormField>
         <FormField label="Nº RGP" error={err('numero_rgp')}>
           <input className={inputCls} value={formData.numero_rgp || ''} onChange={onChange('numero_rgp')} />
@@ -268,7 +338,72 @@ export function FormularioSeguroDefeso({
           <input className={inputCls} value={formData.municipio_comunidade || ''} onChange={onChange('municipio_comunidade')} />
         </FormField>
         <FormField label="Data domicílio eleitoral" error={err('data_domicilio_eleitoral')}>
-          <input className={inputCls} value={formData.data_domicilio_eleitoral || ''} onChange={onChange('data_domicilio_eleitoral')} />
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_domicilio_eleitoral || ''} onChange={onChange('data_domicilio_eleitoral')} onBlur={onBlurData('data_domicilio_eleitoral')} />
+        </FormField>
+        <p className={labelMuted}>Anexo §6 — Registros e provas (opcionais):</p>
+        <FormField label="REAP">
+          <select className={inputCls} style={optionStyle} value={formData.reap || ''} onChange={onChange('reap')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="REAP (data)">
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_reap || ''} onChange={onChange('data_reap')} onBlur={onBlurData('data_reap')} />
+        </FormField>
+        <FormField label="DAEs">
+          <select className={inputCls} style={optionStyle} value={formData.daes || ''} onChange={onChange('daes')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="DAEs (data)">
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_daes || ''} onChange={onChange('data_daes')} onBlur={onBlurData('data_daes')} />
+        </FormField>
+        <FormField label="questionário judicial">
+          <select className={inputCls} style={optionStyle} value={formData.questionario_judicial || ''} onChange={onChange('questionario_judicial')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="questionário judicial (data)">
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_questionario_judicial || ''} onChange={onChange('data_questionario_judicial')} onBlur={onBlurData('data_questionario_judicial')} />
+        </FormField>
+        <FormField label="CNIS/CTPS">
+          <select className={inputCls} style={optionStyle} value={formData.cnis_ctps || ''} onChange={onChange('cnis_ctps')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="biometria">
+          <select className={inputCls} style={optionStyle} value={formData.biometria || ''} onChange={onChange('biometria')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="biometria (data)">
+          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_biometria || ''} onChange={onChange('data_biometria')} onBlur={onBlurData('data_biometria')} />
+        </FormField>
+        <FormField label="documentação eleitoral">
+          <select className={inputCls} style={optionStyle} value={formData.documentacao_eleitoral || ''} onChange={onChange('documentacao_eleitoral')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="residência">
+          <select className={inputCls} style={optionStyle} value={formData.residencia || ''} onChange={onChange('residencia')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim (comprovante juntado)</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="provas adicionais com datas">
+          <textarea className={inputCls} rows={2} value={formData.provas_adicionais || ''} onChange={onChange('provas_adicionais')} />
         </FormField>
       </FormSection>
 
@@ -296,6 +431,9 @@ export function FormularioSeguroDefeso({
         <FormField label="Complemento territorial (advogado)">
           <textarea className={inputCls} rows={2} value={formData.complemento_territorial || ''} onChange={onChange('complemento_territorial')} />
         </FormField>
+        <FormField label="outras atividades ou rendas relevantes">
+          <textarea className={inputCls} rows={2} value={formData.outras_atividades_rendas || ''} onChange={onChange('outras_atividades_rendas')} />
+        </FormField>
         <FormField label="3.4 Histórico laboral" error={err('variante_34')}>
           <select className={inputCls} style={optionStyle} value={formData.variante_34 || ''} onChange={onChange('variante_34')}>
             <option value="">Selecione</option>
@@ -306,10 +444,10 @@ export function FormularioSeguroDefeso({
         {formData.variante_34 === 'B' ? (
           <>
             <FormField label="Data fim do vínculo" error={err('data_fim_vinculo')}>
-              <input className={inputCls} value={formData.data_fim_vinculo || ''} onChange={onChange('data_fim_vinculo')} />
+              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_fim_vinculo || ''} onChange={onChange('data_fim_vinculo')} onBlur={onBlurData('data_fim_vinculo')} />
             </FormField>
             <FormField label="Data de retorno à pesca" error={err('data_retorno')}>
-              <input className={inputCls} value={formData.data_retorno || ''} onChange={onChange('data_retorno')} />
+              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_retorno || ''} onChange={onChange('data_retorno')} onBlur={onBlurData('data_retorno')} />
             </FormField>
           </>
         ) : null}
@@ -325,7 +463,7 @@ export function FormularioSeguroDefeso({
         </FormField>
         {formData.tem_notificacao_orcamentaria === 'sim' ? (
           <FormField label="Data da notificação" error={err('data_notificacao_orcamentaria')}>
-            <input className={inputCls} value={formData.data_notificacao_orcamentaria || ''} onChange={onChange('data_notificacao_orcamentaria')} />
+            <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_notificacao_orcamentaria || ''} onChange={onChange('data_notificacao_orcamentaria')} onBlur={onBlurData('data_notificacao_orcamentaria')} />
           </FormField>
         ) : null}
         <FormField label="Perfil de compreensão (Se Sim: 6.3 compreensão; Se Não: renumera 6.3→confirmação)">
@@ -334,8 +472,8 @@ export function FormularioSeguroDefeso({
             <option value="nao">Não</option>
           </select>
         </FormField>
-        <FormField label="Percentual honorários contratuais (pedido p) — opcional" error={err('percentual_honorarios')}>
-          <input className={inputCls} value={formData.percentual_honorarios || ''} onChange={onChange('percentual_honorarios')} placeholder="Ex.: 30 — em branco omite o item p)" />
+        <FormField label="Percentual honorários (pedido p) — opcional; padrão V3: 30%" error={err('percentual_honorarios')}>
+          <input className={inputCls} value={formData.percentual_honorarios || ''} onChange={onChange('percentual_honorarios')} placeholder="Em branco = 30% (padrão V3)" />
         </FormField>
       </FormSection>
 
@@ -358,6 +496,33 @@ export function FormularioSeguroDefeso({
         </FormField>
         <FormField label="Síntese das respostas favoráveis" error={err('sintese_respostas_favoraveis')}>
           <textarea className={inputCls} rows={5} value={formData.sintese_respostas_favoraveis || ''} onChange={onChange('sintese_respostas_favoraveis')} />
+        </FormField>
+        <p className={labelMuted}>Anexo §6 — Entrevista (opcionais, quando conhecidos):</p>
+        <FormField label="comparecimento">
+          <select className={inputCls} style={optionStyle} value={formData.comparecimento_entrevista || ''} onChange={onChange('comparecimento_entrevista')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+            <option value="presencial">Presencial</option>
+            <option value="remota">Remota / eletrônica</option>
+          </select>
+        </FormField>
+        <FormField label="perfil de alfabetização">
+          <select className={inputCls} style={optionStyle} value={formData.perfil_alfabetizacao || ''} onChange={onChange('perfil_alfabetizacao')}>
+            <option value="">Selecione</option>
+            <option value="analfabetismo">analfabetismo</option>
+            <option value="analfabetismo_funcional">analfabetismo funcional</option>
+            <option value="outro">outro</option>
+          </select>
+        </FormField>
+        <FormField label="confirmação eletrônica">
+          <input className={inputCls} value={formData.confirmacao_eletronica || ''} onChange={onChange('confirmacao_eletronica')} />
+        </FormField>
+        <FormField label="auxílio de terceiros">
+          <input className={inputCls} value={formData.auxilio_terceiros_entrevista || ''} onChange={onChange('auxilio_terceiros_entrevista')} />
+        </FormField>
+        <FormField label="acesso digital">
+          <textarea className={inputCls} rows={2} value={formData.acesso_digital || ''} onChange={onChange('acesso_digital')} placeholder="Limitações de transporte e internet, quando conhecidos" />
         </FormField>
       </FormSection>
 

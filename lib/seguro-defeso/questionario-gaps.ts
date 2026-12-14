@@ -1,7 +1,34 @@
 /**
- * Confronta o formulário atual com os grupos mínimos do Anexo V2 §6.
+ * Confronta o formulário atual com os grupos mínimos do Anexo V2 §6
+ * ("6. Dados necessários ao futuro questionário").
  * Não inventa colunas de banco — só lista ausências no formulário (UI/formData).
+ *
+ * Rótulos = texto do anexo (sem inventar).
+ * Sem destino na petição/folha → só relatório + // TODO-INTEGRACAO.
  */
+
+export type DestinoCampoQuestionario =
+  | 'folha'
+  | 'peticao'
+  | 'relatorio'
+  /** Sem placeholder/texto ainda — só relatório. */
+  | 'pendente_integracao'
+
+export type CampoQuestionarioAnexo = {
+  /** Chave no formData. */
+  key: string
+  /** Texto do Anexo §6 (rótulo exibido). */
+  label: string
+  /** Grupo do §6. */
+  grupo:
+    | 'Identificação e representação'
+    | 'Registros e provas'
+    | 'Histórico'
+    | 'Procedimento'
+    | 'Perfil territorial e laboral'
+    | 'Entrevista'
+  destino: DestinoCampoQuestionario
+}
 
 /** Campos já cobertos pelo FormularioSeguroDefeso / DadosSeguroDefeso. */
 const COBERTOS: string[] = [
@@ -41,34 +68,195 @@ const COBERTOS: string[] = [
   'complemento_territorial',
   'percentual_honorarios',
   'figura_01 / figura_02 (prints administrativos)',
+  'perfil_escolaridade / poderes_procuracao / sintese_indeferimentos (folha)',
+  'prova_* (flags do quadro 05 da folha)',
+  // Anexo §6 — agora no formulário (opcionais):
+  'comunidade',
+  'procuracao / contrato / situacao_economica',
+  'reap / data_reap / daes / data_daes',
+  'questionario_judicial / data_questionario_judicial',
+  'cnis_ctps / biometria / data_biometria',
+  'documentacao_eleitoral / residencia / provas_adicionais',
+  'documentos_apresentados / motivo_efetivo_negativa',
+  'outras_atividades_rendas',
+  'comparecimento_entrevista / perfil_alfabetizacao',
+  'confirmacao_eletronica / auxilio_terceiros_entrevista / acesso_digital',
 ]
 
 /**
- * Itens do Anexo §6 que ainda NÃO têm campo dedicado no formulário.
- * (Representação/contrato/provas opcionais e detalhes da entrevista.)
+ * Campos do Anexo §6 expostos no formulário (opcionais).
+ * Destino `pendente_integracao` → só relatório até ligar na peça/folha.
  */
-export const CAMPOS_QUESTIONARIO_FALTANTES: string[] = [
-  'procuração (existência/poderes — folha usa texto livre se informado)',
-  'contrato de honorários (existência/validade além do % opcional)',
-  'situação econômica (gratuidade — hoje texto fixo da matriz)',
-  'comunidade como campo separado de município/UF',
-  'REAP 2025 (flag/data de juntada)',
-  'DAEs (flag/datas de juntada)',
-  'questionário judicial (flag/juntada)',
-  'CNIS/CTPS (flag explícita de juntada — hoje só variante 3.4)',
-  'biometria (flag/juntada)',
-  'documentação eleitoral (flag/juntada além das datas)',
-  'comprovante de residência (flag/juntada)',
-  'provas adicionais (lista livre com datas)',
-  'documentos apresentados no procedimento administrativo (lista)',
-  'motivo efetivo da negativa (além da síntese livre da folha)',
-  'outras atividades ou rendas relevantes',
-  'comparecimento à entrevista (sim/não/modalidade)',
-  'perfil de alfabetização (analfabetismo / funcional / outro — distinto de perfil_compreensao)',
-  'confirmação eletrônica (quando conhecida)',
-  'auxílio de terceiros na entrevista (quando conhecido)',
-  'acesso digital / limitações de transporte e internet (quando conhecidos)',
+export const CAMPOS_QUESTIONARIO_ANEXO_V2: CampoQuestionarioAnexo[] = [
+  // Identificação e representação
+  {
+    key: 'comunidade',
+    label: 'comunidade',
+    grupo: 'Identificação e representação',
+    // TODO-INTEGRACAO: usar comunidade separada de município/UF na qualificação da petição.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'procuracao',
+    label: 'procuração',
+    grupo: 'Identificação e representação',
+    destino: 'folha',
+  },
+  {
+    key: 'contrato',
+    label: 'contrato',
+    grupo: 'Identificação e representação',
+    destino: 'folha',
+  },
+  {
+    key: 'situacao_economica',
+    label: 'situação econômica',
+    grupo: 'Identificação e representação',
+    // TODO-INTEGRACAO: gratuidade hoje é texto fixo da matriz — ligar este campo.
+    destino: 'pendente_integracao',
+  },
+  // Registros e provas
+  {
+    key: 'reap',
+    label: 'REAP',
+    grupo: 'Registros e provas',
+    destino: 'folha',
+  },
+  {
+    key: 'data_reap',
+    label: 'REAP (data)',
+    grupo: 'Registros e provas',
+    destino: 'folha',
+  },
+  {
+    key: 'daes',
+    label: 'DAEs',
+    grupo: 'Registros e provas',
+    destino: 'folha',
+  },
+  {
+    key: 'data_daes',
+    label: 'DAEs (data)',
+    grupo: 'Registros e provas',
+    destino: 'folha',
+  },
+  {
+    key: 'questionario_judicial',
+    label: 'questionário judicial',
+    grupo: 'Registros e provas',
+    // TODO-INTEGRACAO: flag/juntada do questionário judicial na peça.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'data_questionario_judicial',
+    label: 'questionário judicial (data)',
+    grupo: 'Registros e provas',
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'cnis_ctps',
+    label: 'CNIS/CTPS',
+    grupo: 'Registros e provas',
+    destino: 'folha',
+  },
+  {
+    key: 'biometria',
+    label: 'biometria',
+    grupo: 'Registros e provas',
+    // TODO-INTEGRACAO: flag/juntada de biometria na peça/folha.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'data_biometria',
+    label: 'biometria (data)',
+    grupo: 'Registros e provas',
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'documentacao_eleitoral',
+    label: 'documentação eleitoral',
+    grupo: 'Registros e provas',
+    destino: 'folha',
+  },
+  {
+    key: 'residencia',
+    label: 'residência',
+    grupo: 'Registros e provas',
+    // TODO-INTEGRACAO: comprovante de residência (flag/juntada) além do endereço.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'provas_adicionais',
+    label: 'provas adicionais com datas',
+    grupo: 'Registros e provas',
+    // TODO-INTEGRACAO: lista livre de provas adicionais na folha/peça.
+    destino: 'pendente_integracao',
+  },
+  // Procedimento
+  {
+    key: 'documentos_apresentados',
+    label: 'documentos apresentados',
+    grupo: 'Procedimento',
+    // TODO-INTEGRACAO: lista de documentos do procedimento administrativo.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'motivo_efetivo_negativa',
+    label: 'motivo efetivo da negativa',
+    grupo: 'Procedimento',
+    destino: 'folha',
+  },
+  // Perfil territorial e laboral
+  {
+    key: 'outras_atividades_rendas',
+    label: 'outras atividades ou rendas relevantes',
+    grupo: 'Perfil territorial e laboral',
+    // TODO-INTEGRACAO: alimentar teses de renda/ocupação na petição.
+    destino: 'pendente_integracao',
+  },
+  // Entrevista
+  {
+    key: 'comparecimento_entrevista',
+    label: 'comparecimento',
+    grupo: 'Entrevista',
+    // TODO-INTEGRACAO: ajustar pedidos/capítulo VII conforme comparecimento.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'perfil_alfabetizacao',
+    label: 'perfil de alfabetização',
+    grupo: 'Entrevista',
+    // TODO-INTEGRACAO: distinto de perfil_compreensao — cap. 6.3/6.4.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'confirmacao_eletronica',
+    label: 'confirmação eletrônica',
+    grupo: 'Entrevista',
+    // TODO-INTEGRACAO: quando conhecida, na seção de entrevista.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'auxilio_terceiros_entrevista',
+    label: 'auxílio de terceiros',
+    grupo: 'Entrevista',
+    // TODO-INTEGRACAO: quando conhecido, na seção de entrevista.
+    destino: 'pendente_integracao',
+  },
+  {
+    key: 'acesso_digital',
+    label: 'acesso digital',
+    grupo: 'Entrevista',
+    // TODO-INTEGRACAO: limitações de transporte e internet quando conhecidos.
+    destino: 'pendente_integracao',
+  },
 ]
+
+/**
+ * Itens do Anexo §6 ainda sem campo dedicado no formulário.
+ * (Vazio após inclusão dos grupos do §6 — integração na peça pode restar.)
+ */
+export const CAMPOS_QUESTIONARIO_FALTANTES: string[] = []
 
 export function listarCamposQuestionarioCobertos(): string[] {
   return [...COBERTOS]
@@ -76,4 +264,84 @@ export function listarCamposQuestionarioCobertos(): string[] {
 
 export function listarCamposQuestionarioFaltantes(): string[] {
   return [...CAMPOS_QUESTIONARIO_FALTANTES]
+}
+
+export function listarCamposQuestionarioAnexo(): CampoQuestionarioAnexo[] {
+  return [...CAMPOS_QUESTIONARIO_ANEXO_V2]
+}
+
+/** Flags sim/não: vazio = opcional (inferência), não bloqueia. */
+const KEYS_FLAG = new Set([
+  'reap',
+  'daes',
+  'cnis_ctps',
+  'documentacao_eleitoral',
+  'questionario_judicial',
+  'biometria',
+  'residencia',
+  'comparecimento_entrevista',
+])
+
+/** Datas satélite de flags: não bloqueiam sozinhas. */
+const KEYS_DATA_OPCIONAL = new Set([
+  'data_reap',
+  'data_daes',
+  'data_questionario_judicial',
+  'data_biometria',
+])
+
+/** Campos do §6 vazios → rótulos para prévia [PENDENTE] (todos os grupos). */
+export function pendenciasQuestionarioDoForm(
+  form: Record<string, string>,
+): string[] {
+  const out: string[] = []
+  for (const c of CAMPOS_QUESTIONARIO_ANEXO_V2) {
+    const v = String(form[c.key] || '').trim()
+    if (!v) out.push(c.label)
+  }
+  return out
+}
+
+/**
+ * Só campos com destino folha/petição que bloqueiam confirmação se vazios.
+ * Flags/datas opcionais e `pendente_integracao` ficam de fora.
+ */
+export function pendenciasQuestionarioBloqueantesDoForm(
+  form: Record<string, string>,
+): string[] {
+  const out: string[] = []
+  for (const c of CAMPOS_QUESTIONARIO_ANEXO_V2) {
+    if (c.destino === 'pendente_integracao') continue
+    if (KEYS_FLAG.has(c.key) || KEYS_DATA_OPCIONAL.has(c.key)) continue
+    const v = String(form[c.key] || '').trim()
+    // Fallbacks já cobertos pela folha (poderes / síntese / contrato padrão)
+    if (c.key === 'procuracao' && String(form.poderes_procuracao || '').trim()) {
+      continue
+    }
+    if (
+      c.key === 'motivo_efetivo_negativa' &&
+      String(form.sintese_indeferimentos || '').trim()
+    ) {
+      continue
+    }
+    // Contrato: folha já aplica padrão de honorários se vazio — não bloqueia.
+    if (c.key === 'contrato') continue
+    if (!v) out.push(c.label)
+  }
+  return out
+}
+
+/** Campos sem destino na peça/folha ainda (só relatório, não bloqueia). */
+export function avisosCamposSemDestinoDoForm(
+  form: Record<string, string>,
+): string[] {
+  const out: string[] = []
+  for (const c of CAMPOS_QUESTIONARIO_ANEXO_V2) {
+    if (c.destino !== 'pendente_integracao') continue
+    const v = String(form[c.key] || '').trim()
+    if (!v) {
+      out.push(`[PENDENTE: ${c.label}] — sem destino na petição/folha ainda`)
+    }
+  }
+  return out
 }

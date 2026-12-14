@@ -7,7 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Send, Plus, Loader2, ArrowDown, FileText, Eye, Paperclip, Wand2,
   SquarePen, MoreHorizontal, Camera, Image as ImageIcon, Square, ArrowLeft,
-  PanelLeftOpen, PanelLeftClose,
+  PanelLeftClose, History, Check,
 } from 'lucide-react'
 import { ModeloPessoalWizard } from '@/components/modelos/ModeloPessoalWizard'
 import { GerarDocumentoModeloPessoal } from '@/components/modelos/GerarDocumentoModeloPessoal'
@@ -77,7 +77,16 @@ import { normalizarEstiloPeticao, type EstiloPeticao } from '@/lib/peticao-expor
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaAlt } from '@/lib/dashboard-keyboard'
 import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
+import {
+  AGENTE_SEGURO_DEFESO_KEY,
+  detectarIntencaoSeguro,
+  formSeguroDefesoComPendentes,
+} from '@/lib/ia/detectar-seguro'
 import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
+import {
+  salvarContextoPeticao,
+  salvarIaFormPrefill,
+} from '@/lib/extracao-documento-pdf'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
@@ -152,6 +161,28 @@ interface Cliente {
 }
 
 const HISTORICO_RECOLHIDO_KEY = 'marple:ia:historico-recolhido'
+
+function labelProgressoTool(name: string): string {
+  switch (name) {
+    case 'buscar_clientes':
+      return 'Buscando cliente…'
+    case 'criar_peticao':
+      return 'Montando a petição…'
+    case 'buscar_documentos':
+    case 'abrir_documento':
+      return 'Buscando documentos…'
+    case 'listar_modelos':
+    case 'listar_modelos_clonados':
+      return 'Listando modelos…'
+    case 'avaliar_peticao':
+      return 'Avaliando a peça…'
+    case 'usar_modelo_pessoal':
+    case 'clonar_modelo_pessoal':
+      return 'Preparando modelo…'
+    default:
+      return 'Executando ação…'
+  }
+}
 
 function primeiroNomeExibicao(nome: string | null | undefined): string | null {
   const limpo = String(nome || '').trim()
@@ -295,6 +326,12 @@ function IAPageInner() {
   const [focarBuscaTick, setFocarBuscaTick] = useState(0)
   const [slashIdx, setSlashIdx] = useState(0)
   const [verMaisAtalhos, setVerMaisAtalhos] = useState(false)
+  const [streamProgress, setStreamProgress] = useState<
+    Array<{ id: string; label: string; done: boolean }>
+  >([])
+  const [awaitingFirstToken, setAwaitingFirstToken] = useState(false)
+  const [retryPrompt, setRetryPrompt] = useState<string | null>(null)
+  const streamAccRef = useRef('')
   const mobileInputRef = useRef<HTMLTextAreaElement>(null)
   const desktopInputRef = useRef<HTMLTextAreaElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -353,6 +390,8 @@ function IAPageInner() {
     abortRef.current = null
     setLoading(false)
     setPetStreaming(false)
+    setAwaitingFirstToken(false)
+    setStreamProgress([])
   }, [])
 
   const sairDaIa = useCallback(() => {
@@ -2058,6 +2097,63 @@ function IAPageInner() {
       return
     }
 
+    // Seguro-Defeso / “seguro desemprego” ambíguo — card interativo (não lista markdown CLT)
+    if (msg && !temAnexos) {
+      const intencaoSeguro = detectarIntencaoSeguro(msg)
+      if (intencaoSeguro.tipo === 'ambiguo_seguro_desemprego') {
+        const convIdSeg = activeId || (await ensureConvId())
+        if (!convIdSeg) return
+        const userMsgSeg: IaMessage = { role: 'user', content: msg }
+        const cardSeg: IaMessage = {
+          role: 'assistant',
+          type: 'tool_card',
+          content: 'Qual seguro você precisa?',
+          toolCard: {
+            kind: 'desambiguar_seguro',
+            prompt:
+              'Você mencionou “seguro desemprego”. No Marple há o Seguro-Defeso do pescador; o seguro-desemprego CLT ainda não tem fluxo.',
+            status: 'active',
+          },
+        }
+        setInput('')
+        setRetryPrompt(null)
+        await appendMessages(convIdSeg, [...messages, userMsgSeg, cardSeg])
+        return
+      }
+      if (intencaoSeguro.tipo === 'seguro_defeso') {
+        const convIdSd = activeId || (await ensureConvId())
+        if (!convIdSd) return
+        const prefillSd = extrairDadosPeticaoDeTexto(msg)
+        const userMsgSd: IaMessage = { role: 'user', content: msg }
+        const cardSd: IaMessage = {
+          role: 'assistant',
+          type: 'tool_card',
+          content: 'Seguro-Defeso — dados essenciais',
+          toolCard: {
+            kind: 'coleta_seguro_defeso',
+            prompt:
+              'Preencha o essencial ou abra o formulário completo de Gerar peça já com o que informar.',
+            dados: prefillSd,
+            clienteId: null,
+            status: 'active',
+          },
+        }
+        setInput('')
+        setRetryPrompt(null)
+        await appendMessages(convIdSd, [...messages, userMsgSd, cardSd], {
+          conversation_type: 'peticao',
+        })
+        void gerarTitulo(convIdSd, msg, '', {
+          type: 'peticao',
+          agentKey: AGENTE_SEGURO_DEFESO_KEY,
+          agentNome: 'Seguro-Defeso — Pescador Ribeirinho Rural',
+          clienteNome: prefillSd.nome,
+          messages: [...messages, userMsgSd, cardSd],
+        })
+        return
+      }
+    }
+
     if (msg && (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) && !temAnexos) {
       setInput('')
       await iniciarFluxoPeticao(msg === CHIP_GERAR_PETICAO ? CHIP_GERAR_PETICAO : msg)
@@ -2105,6 +2201,10 @@ function IAPageInner() {
 
     setInput('')
     setLoading(true)
+    setAwaitingFirstToken(true)
+    setStreamProgress([])
+    setRetryPrompt(null)
+    streamAccRef.current = ''
 
     let uploadedMetas: AnexoMeta[] = []
     let partesAnexo: string[] = []
@@ -2118,6 +2218,7 @@ function IAPageInner() {
       }
     } catch (e: unknown) {
       setLoading(false)
+      setAwaitingFirstToken(false)
       const msgErr = e instanceof Error ? e.message : 'Erro ao processar anexos'
       if (msgErr !== 'CADASTRO_INCOMPLETO') showToast(msgErr)
       return
@@ -2311,15 +2412,26 @@ function IAPageInner() {
           for (const line of lines) {
             const trimmed = line.trim()
             if (!trimmed) continue
-            let evt: { type?: string; text?: string; name?: string; result?: unknown; message?: string }
+            let evt: {
+              type?: string
+              text?: string
+              name?: string
+              result?: unknown
+              message?: string
+              stop_reason?: string | null
+            }
             try {
               evt = JSON.parse(trimmed)
             } catch {
               acc += trimmed
+              streamAccRef.current = acc
+              if (trimmed) setAwaitingFirstToken(false)
               continue
             }
             if (evt.type === 'token' && typeof evt.text === 'string') {
               acc += evt.text
+              streamAccRef.current = acc
+              setAwaitingFirstToken(false)
               setConversas(prev => prev.map(c => {
                 if (c.id !== convId) return c
                 const msgs = [...c.messages]
@@ -2332,7 +2444,21 @@ function IAPageInner() {
                 }
                 return { ...c, messages: msgs }
               }))
+            } else if (evt.type === 'tool_start' && evt.name) {
+              const id = `${evt.name}-${Date.now()}`
+              setStreamProgress((prev) => [
+                ...prev,
+                { id, label: labelProgressoTool(String(evt.name)), done: false },
+              ])
             } else if (evt.type === 'tool_result' && evt.result) {
+              setStreamProgress((prev) => {
+                const lastIdx = [...prev]
+                  .map((p, i) => ({ p, i }))
+                  .reverse()
+                  .find((x) => !x.p.done)?.i
+                if (lastIdx == null) return prev
+                return prev.map((p, i) => (i === lastIdx ? { ...p, done: true } : p))
+              })
               const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
               if (card) {
                 const cardMsg: IaMessage = {
@@ -2349,8 +2475,7 @@ function IAPageInner() {
                 }))
               }
             } else if (evt.type === 'done') {
-              const stop = (evt as { stop_reason?: string | null }).stop_reason
-              if (stop === 'max_tokens') respostaInterrompida = true
+              if (evt.stop_reason === 'max_tokens') respostaInterrompida = true
             } else if (evt.type === 'error') {
               throw new Error(evt.message || 'Erro na IA')
             }
@@ -2362,7 +2487,10 @@ function IAPageInner() {
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
-          acc += decoder.decode(value)
+          const chunk = decoder.decode(value, { stream: true })
+          if (chunk) setAwaitingFirstToken(false)
+          acc += chunk
+          streamAccRef.current = acc
           setConversas(prev => prev.map(c => {
             if (c.id !== convId) return c
             const msgs = [...c.messages]
@@ -2419,8 +2547,12 @@ function IAPageInner() {
         })
       }
     } catch (e: unknown) {
+      const parcial = streamAccRef.current.trim()
       if ((e as { name?: string })?.name === 'AbortError') {
-        const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '_Geração cancelada (ESC)._' }]
+        const content = parcial
+          ? marcarConteudoInterrompido(parcial)
+          : '_Geração cancelada (ESC)._'
+        const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content }]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
         await salvarConversa(convId, errMsgs)
         if (primeiraTroca) void gerarTitulo(convId, msg, '', { messages: errMsgs })
@@ -2432,15 +2564,22 @@ function IAPageInner() {
         if (/perfil do advogado não encontrado/i.test(msgErro)) {
           msgErro = mensagemErroPerfilAmigavel()
         }
+        // Mantém o texto já recebido e oferece “Tentar de novo”.
+        const content = parcial
+          ? `${parcial}\n\n_Erro: ${msgErro}_`
+          : msgErro
         const errMsgs: IaMessage[] = [
           ...currentMsgs,
-          { role: 'assistant', content: msgErro },
+          { role: 'assistant', content },
         ]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
         await salvarConversa(convId, errMsgs)
+        setRetryPrompt(msg || null)
       }
     } finally {
       setLoading(false)
+      setAwaitingFirstToken(false)
+      setStreamProgress([])
       abortRef.current = null
     }
   }
@@ -2940,6 +3079,127 @@ function IAPageInner() {
         }
       })()
     },
+    onDesambiguarSeguro: (opcao) => {
+      patchToolCard(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'desambiguar_seguro' &&
+          m.toolCard.status === 'active',
+        (card) =>
+          ({
+            ...card,
+            status: 'done',
+            escolhido: opcao,
+          }) as typeof card,
+      )
+      const convId = activeIdRef.current || activeId
+      if (!convId) return
+      if (opcao === 'seguro_desemprego_clt') {
+        // TODO-INTEGRACAO: fluxo Seguro-desemprego CLT
+        const aviso: IaMessage = {
+          role: 'assistant',
+          content:
+            'O fluxo de Seguro-desemprego CLT ainda não está disponível no Marple. Se for o Seguro-Defeso do pescador, posso abrir o card de coleta.',
+        }
+        setConversas((prev) => {
+          const nextMsgs = [
+            ...(prev.find((c) => c.id === convId)?.messages || []),
+            aviso,
+          ]
+          void salvarConversa(convId, nextMsgs)
+          return prev.map((c) =>
+            c.id === convId ? { ...c, messages: nextMsgs } : c,
+          )
+        })
+        return
+      }
+      const cardSd: IaMessage = {
+        role: 'assistant',
+        type: 'tool_card',
+        content: 'Seguro-Defeso — dados essenciais',
+        toolCard: {
+          kind: 'coleta_seguro_defeso',
+          prompt:
+            'Preencha o essencial ou abra o formulário completo de Gerar peça já com o que informar.',
+          dados: {},
+          clienteId: null,
+          status: 'active',
+        },
+      }
+      setConversas((prev) => {
+        const nextMsgs = [
+          ...(prev.find((c) => c.id === convId)?.messages || []),
+          cardSd,
+        ]
+        void salvarConversa(convId, nextMsgs)
+        return prev.map((c) =>
+          c.id === convId ? { ...c, messages: nextMsgs } : c,
+        )
+      })
+    },
+    onAbrirFormularioSeguroDefeso: ({ dados, clienteId }) => {
+      patchToolCard(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'coleta_seguro_defeso' &&
+          m.toolCard.status === 'active',
+        (card) =>
+          ({
+            ...card,
+            status: 'done',
+            dados,
+            clienteId,
+          }) as typeof card,
+      )
+      const formPrefill = formSeguroDefesoComPendentes(dados)
+      salvarIaFormPrefill(formPrefill)
+      salvarContextoPeticao({
+        extracao: {
+          partes: formPrefill.nome && formPrefill.nome !== '[PENDENTE]'
+            ? [{ nome: formPrefill.nome, papel: 'autor' }]
+            : [],
+          numero_processo:
+            formPrefill.protocolo && formPrefill.protocolo !== '[PENDENTE]'
+              ? formPrefill.protocolo
+              : null,
+          teses: [],
+          decisao: null,
+          datas: {},
+          resumo: null,
+        },
+        texto: '',
+        formPrefill,
+        clientId: clienteId,
+        clientName:
+          formPrefill.nome && formPrefill.nome !== '[PENDENTE]'
+            ? formPrefill.nome
+            : null,
+      })
+      const q = new URLSearchParams()
+      q.set('agent', AGENTE_SEGURO_DEFESO_KEY)
+      if (formPrefill.nome && formPrefill.nome !== '[PENDENTE]') {
+        q.set('clienteNome', formPrefill.nome)
+      }
+      if (formPrefill.cpf && formPrefill.cpf !== '[PENDENTE]') {
+        q.set('clienteCPF', formPrefill.cpf)
+      }
+      if (clienteId) q.set('clienteId', clienteId)
+      router.push(`/gerar-peca?${q.toString()}`)
+    },
+    onPatchColetaSeguroDefeso: (dados, clienteId) => {
+      patchToolCard(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'coleta_seguro_defeso' &&
+          m.toolCard.status === 'active',
+        (card) =>
+          ({
+            ...card,
+            dados,
+            clienteId,
+          }) as typeof card,
+      )
+    },
   }
 
   async function carregarValoresClienteModelo(
@@ -3270,8 +3530,8 @@ function IAPageInner() {
             </button>
             <button
               type="button"
-              aria-label="Recolher histórico"
-              title="Recolher"
+              aria-label="Recolher histórico de conversas"
+              title="Recolher histórico de conversas"
               onClick={() => setHistoricoRecolhido(true)}
               className="w-10 h-10 rounded-[var(--radius-md,12px)] flex items-center justify-center flex-shrink-0 transition-colors hover:bg-[rgba(212,175,55,0.1)]"
               style={{ color: isLight ? '#666' : '#999' }}
@@ -3303,18 +3563,18 @@ function IAPageInner() {
           disabled={loading || petStreaming}
           onFiles={(files) => void anexos.addFiles(files)}
         >
-          {/* Desktop: reabrir histórico quando recolhido */}
+          {/* Desktop: reabrir histórico de conversas da IA (ícone distinto do menu lateral) */}
           {historicoRecolhido && (
             <div className="hidden md:flex items-center gap-2 px-3 pt-2 flex-shrink-0">
               <button
                 type="button"
-                aria-label="Expandir histórico"
-                title="Histórico"
+                aria-label="Abrir histórico de conversas"
+                title="Histórico de conversas"
                 onClick={() => expandirHistorico()}
-                className="w-10 h-10 rounded-[var(--radius-md,12px)] flex items-center justify-center transition-colors hover:bg-[rgba(212,175,55,0.1)]"
+                className="w-10 h-10 rounded-[var(--radius-md,12px)] flex items-center justify-center gap-1.5 transition-colors hover:bg-[rgba(212,175,55,0.1)]"
                 style={{ color: '#D4AF37' }}
               >
-                <PanelLeftOpen size={16} />
+                <History size={16} />
               </button>
             </div>
           )}
@@ -3441,14 +3701,19 @@ function IAPageInner() {
                     <div className="flex items-end flex-1 min-w-0 gap-1.5">
                     <button
                       type="button"
-                      title="Atalhos (/)"
+                      title="Comandos"
+                      aria-label="Comandos"
                       disabled={loading || petStreaming}
                       onClick={() => {
                         setInput((v) => (v.endsWith('/') || v.endsWith('/ ') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                         requestAnimationFrame(() => desktopInputRef.current?.focus())
                       }}
-                      className="flex items-center justify-center flex-shrink-0 py-2.5 leading-6 text-sm font-semibold"
-                      style={{ color: '#D4AF37' }}
+                      className="flex items-center justify-center flex-shrink-0 mb-1 h-7 min-w-7 px-2 rounded-full text-xs font-bold leading-none"
+                      style={{
+                        color: '#D4AF37',
+                        background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
+                        border: '1px solid rgba(212,175,55,0.35)',
+                      }}
                     >
                       /
                     </button>
@@ -3520,25 +3785,33 @@ function IAPageInner() {
                         setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
                       }
                     />
-                    <button
-                      type="button"
-                      data-tour="ia-enviar"
-                      aria-label="Enviar"
-                      disabled={
-                        loading ||
-                        petStreaming ||
-                        ((!input.trim() || mensagemSemConteudoUtil(input)) && !anexos.pending.length)
-                      }
-                      onClick={() => void enviar()}
-                      className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 disabled:opacity-40"
-                      style={{ background: '#D4AF37', color: '#18213A' }}
-                    >
-                      {loading || petStreaming ? (
-                        <Loader2 size={16} className="animate-spin" />
-                      ) : (
+                    {(loading || petStreaming) ? (
+                      <button
+                        type="button"
+                        data-tour="ia-parar"
+                        aria-label="Parar"
+                        title="Parar"
+                        onClick={cancelarGeracao}
+                        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                        style={{ background: '#D4AF37', color: '#18213A' }}
+                      >
+                        <Square size={14} fill="currentColor" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-tour="ia-enviar"
+                        aria-label="Enviar"
+                        disabled={
+                          (!input.trim() || mensagemSemConteudoUtil(input)) && !anexos.pending.length
+                        }
+                        onClick={() => void enviar()}
+                        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 disabled:opacity-40"
+                        style={{ background: '#D4AF37', color: '#18213A' }}
+                      >
                         <Send size={16} />
-                      )}
-                    </button>
+                      </button>
+                    )}
                   </div>
                   <AvisoMarpleIa isLight={isLight} />
                 </div>
@@ -3687,6 +3960,52 @@ function IAPageInner() {
                     )}
                   </motion.div>
                 ))}
+                {loading && (
+                  <div className="w-full max-w-[760px] space-y-2 px-0.5">
+                    {awaitingFirstToken && (
+                      <p
+                        className="text-xs italic flex items-center gap-2"
+                        style={{ color: isLight ? '#888' : '#999' }}
+                      >
+                        <Loader2 size={12} className="animate-spin" />
+                        Marple está escrevendo…
+                      </p>
+                    )}
+                    {streamProgress.length > 0 && (
+                      <ul className="space-y-1">
+                        {streamProgress.map((p) => (
+                          <li
+                            key={p.id}
+                            className="text-[11px] flex items-center gap-1.5"
+                            style={{ color: p.done ? '#22C55E' : isLight ? '#666' : '#aaa' }}
+                          >
+                            {p.done ? (
+                              <Check size={12} strokeWidth={3} />
+                            ) : (
+                              <Loader2 size={12} className="animate-spin" />
+                            )}
+                            {p.label}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                {!loading && retryPrompt && (
+                  <div className="flex justify-start">
+                    <button
+                      type="button"
+                      className="btn-gold px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                      onClick={() => {
+                        const prompt = retryPrompt
+                        setRetryPrompt(null)
+                        void enviar(prompt)
+                      }}
+                    >
+                      Tentar de novo
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -3820,14 +4139,19 @@ function IAPageInner() {
                 <div className="flex items-end flex-1 min-w-0 gap-1.5">
                 <button
                   type="button"
-                  title="Atalhos (/)"
+                  title="Comandos"
+                  aria-label="Comandos"
                   disabled={loading || petStreaming}
                   onClick={() => {
                     setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                     requestAnimationFrame(() => desktopInputRef.current?.focus())
                   }}
-                  className="flex items-center justify-center flex-shrink-0 py-2.5 leading-6 text-sm font-semibold"
-                  style={{ color: '#D4AF37' }}
+                  className="flex items-center justify-center flex-shrink-0 mb-1 h-7 min-w-7 px-2 rounded-full text-xs font-bold leading-none"
+                  style={{
+                    color: '#D4AF37',
+                    background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
+                    border: '1px solid rgba(212,175,55,0.35)',
+                  }}
                 >
                   /
                 </button>
@@ -3903,29 +4227,37 @@ function IAPageInner() {
                     setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
                   }
                 />
-                <button
-                  type="button"
-                  data-tour="ia-enviar"
-                  aria-label="Enviar"
-                  disabled={
-                    loading ||
-                    petStreaming ||
-                    ((!input.trim() || mensagemSemConteudoUtil(input)) && !anexos.pending.length)
-                  }
-                  onClick={() => void enviar()}
-                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 disabled:opacity-40"
-                  style={{ background: '#D4AF37', color: '#18213A' }}
-                >
-                  {loading || petStreaming ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
+                {(loading || petStreaming) ? (
+                  <button
+                    type="button"
+                    data-tour="ia-parar"
+                    aria-label="Parar"
+                    title="Parar"
+                    onClick={cancelarGeracao}
+                    className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                    style={{ background: '#D4AF37', color: '#18213A' }}
+                  >
+                    <Square size={14} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-tour="ia-enviar"
+                    aria-label="Enviar"
+                    disabled={
+                      (!input.trim() || mensagemSemConteudoUtil(input)) && !anexos.pending.length
+                    }
+                    onClick={() => void enviar()}
+                    className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 disabled:opacity-40"
+                    style={{ background: '#D4AF37', color: '#18213A' }}
+                  >
                     <Send size={16} />
-                  )}
-                </button>
+                  </button>
+                )}
               </div>
               {(loading || petStreaming) && (
                 <p className="text-center text-[10px] mt-2" style={{ color: '#888' }}>
-                  Pressione Esc para cancelar
+                  Pressione Esc para cancelar · botão Parar
                 </p>
               )}
               <AvisoMarpleIa isLight={isLight} />
@@ -4094,14 +4426,19 @@ function IAPageInner() {
               <div className="flex items-end flex-1 min-w-0 gap-1.5">
               <button
                 type="button"
-                aria-label="Atalhos"
+                aria-label="Comandos"
+                title="Comandos"
                 disabled={loading || petStreaming}
                 onClick={() => {
                   setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                   requestAnimationFrame(() => mobileInputRef.current?.focus())
                 }}
-                className="flex items-center justify-center flex-shrink-0 py-2.5 leading-6 text-sm font-semibold"
-                style={{ color: '#D4AF37' }}
+                className="flex items-center justify-center flex-shrink-0 mb-1 h-7 min-w-7 px-2 rounded-full text-xs font-bold leading-none"
+                style={{
+                  color: '#D4AF37',
+                  background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
+                  border: '1px solid rgba(212,175,55,0.35)',
+                }}
               >
                 /
               </button>

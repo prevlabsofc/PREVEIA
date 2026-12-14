@@ -484,7 +484,10 @@ html.light .marple-sidebar-tooltip {
   border: 1px solid #e0e0e0;
 }
 .marple-sidebar-item:hover .marple-sidebar-tooltip,
-.marple-sidebar-item:focus-visible .marple-sidebar-tooltip {
+.marple-sidebar-item:focus-visible .marple-sidebar-tooltip,
+.marple-sidebar button:hover > .marple-sidebar-tooltip,
+.marple-sidebar button:focus-visible > .marple-sidebar-tooltip,
+.marple-sidebar .group:hover > .marple-sidebar-tooltip {
   opacity: 1;
 }
 

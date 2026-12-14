@@ -6,6 +6,7 @@
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { mesclarAdvogadoComEscritorio } from '@/lib/escritorio'
+import { montarLogoCabecalho } from '@/lib/documento-logo-server'
 import { dadosSeguroDefesoDoForm } from '@/lib/seguro-defeso'
 import {
   gerarFolhaRostoDocx,
@@ -14,6 +15,10 @@ import {
   nomeArquivoFolhaRosto,
 } from '@/lib/seguro-defeso/folha-rosto'
 import { montarEntradaFolhaRosto } from '@/lib/seguro-defeso/folha-rosto-entrada'
+import {
+  pendenciasQuestionarioBloqueantesDoForm,
+  pendenciasQuestionarioDoForm,
+} from '@/lib/seguro-defeso/questionario-gaps'
 
 export const runtime = 'nodejs'
 
@@ -153,7 +158,17 @@ export async function POST(req: Request) {
     emailExtra: merged.email as string | null,
   })
 
-  const gerado = gerarFolhaRostoDocx(entrada)
+  const logoCab = await montarLogoCabecalho({
+    supabase: admin,
+    userId,
+    officeId,
+    body,
+  })
+
+  const pendenciasQBloq = pendenciasQuestionarioBloqueantesDoForm(form)
+  const gerado = gerarFolhaRostoDocx(entrada, {
+    logoDataUrl: logoCab.logo_data_url,
+  })
   if (!gerado.modeloDisponivel || !gerado.buffer.length) {
     return Response.json(
       {
@@ -168,12 +183,13 @@ export async function POST(req: Request) {
   const htmlPreview = montarHtmlPreviewFolhaRosto(
     gerado.valores,
     entrada.escritorio,
+    { pendenciasQuestionario: pendenciasQuestionarioDoForm(form) },
   )
 
   if (previewOnly) {
     return Response.json({
       htmlPreview,
-      pendencias: gerado.valores.pendencias,
+      pendencias: [...gerado.valores.pendencias, ...pendenciasQBloq],
       divergencias: gerado.divergencias,
       provas: gerado.valores.provas,
       mapa: gerado.valores.mapa,
@@ -182,12 +198,14 @@ export async function POST(req: Request) {
     })
   }
 
-  if (gerado.valores.pendencias.length > 0 || gerado.divergencias.length > 0) {
+  const pendenciasAll = [...gerado.valores.pendencias, ...pendenciasQBloq]
+  if (pendenciasAll.length > 0 || gerado.divergencias.length > 0) {
     return Response.json(
       {
         error: 'Há pendências ou divergências — confirmação bloqueada',
-        pendencias: gerado.valores.pendencias,
+        pendencias: pendenciasAll,
         divergencias: gerado.divergencias,
+        avisos: gerado.avisos,
         htmlPreview,
       },
       { status: 409 },

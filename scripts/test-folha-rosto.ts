@@ -67,13 +67,44 @@ const entrada = {
   },
 }
 
-const gerado = gerarFolhaRostoDocx(entrada, { modeloBuffer: modeloBuf })
+const LOGO_1X1_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
+// Sem logo → aviso, não bloqueia
+const semLogo = gerarFolhaRostoDocx(entrada, { modeloBuffer: modeloBuf })
+assert(semLogo.modeloDisponivel, 'modeloDisponivel=false (sem logo)')
+assert(
+  semLogo.avisos.some((a) => /logo/i.test(a)),
+  'aviso de logo ausente esperado',
+)
+
+const gerado = gerarFolhaRostoDocx(entrada, {
+  modeloBuffer: modeloBuf,
+  logoDataUrl: LOGO_1X1_PNG,
+})
 assert(gerado.modeloDisponivel, 'modeloDisponivel=false')
 assert(gerado.buffer.length > 1000, 'buffer muito pequeno')
+assert(
+  !gerado.avisos.some((a) => /não cadastrada/i.test(a)),
+  'não deveria avisar logo ausente quando data-URL ok',
+)
 
-// Zip válido
+// Zip válido + header/logo
 const zip = new PizZip(gerado.buffer)
 assert(Boolean(zip.file('word/document.xml')), 'document.xml ausente no zip')
+const hdr = zip.file('word/header1.xml')?.asText() || ''
+assert(hdr.includes('<w:hdr') && hdr.includes('</w:hdr>'), 'header1.xml malformado')
+assert(/<w:drawing\b/.test(hdr), 'logo (drawing) ausente no header1.xml')
+assert(
+  Boolean(zip.file('word/_rels/header1.xml.rels')),
+  'header1.xml.rels ausente',
+)
+const midiasLogo = Object.keys(zip.files).filter((n) =>
+  /^word\/media\/image\d+\.(png|jpeg|jpg)$/i.test(n),
+)
+assert(midiasLogo.length >= 2, 'esperado image1 (checkbox) + imageN (logo)')
+// image1 dos checkboxes preservado
+assert(Boolean(zip.file('word/media/image1.png')), 'image1.png dos checkboxes sumiu')
 
 const texto = textoPlanoFolhaDocx(gerado.buffer)
 assert(!texto.includes('[NOME]'), 'placeholder [NOME] sobrou')
@@ -86,6 +117,8 @@ assert(
 assert(texto.includes('João Teste'), 'nome da fixture ausente')
 assert(texto.includes('[x]'), 'checkbox marcado ausente')
 assert(texto.includes('[ ]'), 'checkbox desmarcado (REAP) ausente')
+assert(texto.includes('Advogado Teste'), 'bloco 07 deve usar escritório da entrada')
+assert(!texto.includes('Fernando Custódio'), 'não deve manter texto fixo de outro escritório')
 
 for (const ph of PLACEHOLDERS_FOLHA_ROSTO) {
   assert(!texto.includes(`[${ph}]`), `placeholder cru sobrou: [${ph}]`)
@@ -99,6 +132,7 @@ console.log('- bytes', gerado.buffer.length)
 console.log('- pendencias', gerado.valores.pendencias.length)
 console.log('- divergencias', gerado.divergencias.length)
 console.log('- avisos', gerado.avisos)
+console.log('- midias', midiasLogo.join(', '))
 console.log(
   '- campos questionário faltantes (Anexo §6):',
   listarCamposQuestionarioFaltantes().length,

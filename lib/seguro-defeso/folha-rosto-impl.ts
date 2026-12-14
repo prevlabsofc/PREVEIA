@@ -54,6 +54,122 @@ function escapeXml(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
+/** Parse data-URL de imagem → bytes + extensão (sem sobrescrever image1 dos checkboxes). */
+function dataUrlParaImagem(
+  dataUrl: string,
+): { bytes: Buffer; ext: 'png' | 'jpeg' } | null {
+  const m = dataUrl
+    .trim()
+    .match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
+  if (!m) return null
+  try {
+    const bytes = Buffer.from(m[2] || '', 'base64')
+    if (bytes.length < 32) return null
+    const ext: 'png' | 'jpeg' = /png/i.test(m[1] || '') ? 'png' : 'jpeg'
+    return { bytes, ext }
+  } catch {
+    return null
+  }
+}
+
+function dimensoesPng(bytes: Buffer): { w: number; h: number } | null {
+  if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+    const w =
+      (bytes[16]! << 24) | (bytes[17]! << 16) | (bytes[18]! << 8) | bytes[19]!
+    const h =
+      (bytes[20]! << 24) | (bytes[21]! << 16) | (bytes[22]! << 8) | bytes[23]!
+    if (w > 0 && h > 0) return { w, h }
+  }
+  return null
+}
+
+function proximoNomeMidia(zip: PizZip, ext: string): string {
+  let n = 1
+  while (zip.file(`word/media/image${n}.${ext}`) || zip.file(`word/media/image${n}.png`) || zip.file(`word/media/image${n}.jpeg`) || zip.file(`word/media/image${n}.jpg`)) {
+    n += 1
+  }
+  return `image${n}.${ext}`
+}
+
+/**
+ * Injeta logo no header1.xml existente (modelo tem header vazio).
+ * Usa imageN livre — NÃO sobrescreve image1.png (checkboxes do quadro 05).
+ */
+function injetarLogoNoHeader1(
+  zip: PizZip,
+  logoDataUrl: string,
+): { ok: boolean; motivo?: string } {
+  const img = dataUrlParaImagem(logoDataUrl)
+  if (!img) return { ok: false, motivo: 'logo inválida (esperado data-URL de imagem)' }
+
+  const headerFile = zip.file('word/header1.xml')
+  if (!headerFile) return { ok: false, motivo: 'header1.xml ausente' }
+
+  const nomeArq = proximoNomeMidia(zip, img.ext)
+  zip.file(`word/media/${nomeArq}`, img.bytes)
+
+  // Content_Types: png já existe no modelo; jpeg se necessário
+  const ctFile = zip.file('[Content_Types].xml')
+  if (ctFile) {
+    let ct = ctFile.asText()
+    if (img.ext === 'jpeg' && !/Extension="jpeg"|Extension="jpg"/i.test(ct)) {
+      ct = ct.replace(
+        '</Types>',
+        '<Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="jpg" ContentType="image/jpeg"/></Types>',
+      )
+      zip.file('[Content_Types].xml', ct)
+    }
+  }
+
+  // Relação do header → mídia
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${nomeArq}"/>
+</Relationships>`
+  zip.file('word/_rels/header1.xml.rels', relsXml)
+
+  const dim = dimensoesPng(img.bytes)
+  const ratio = dim && dim.h > 0 ? dim.w / dim.h : 2
+  let hPx = 76
+  let wPx = Math.round(hPx * ratio)
+  if (wPx > 180) {
+    wPx = 180
+    hPx = Math.max(1, Math.round(wPx / ratio))
+  }
+  // EMU: 914400 por polegada; assume 96 dpi
+  const cx = Math.round((wPx / 96) * 914400)
+  const cy = Math.round((hPx / 96) * 914400)
+
+  const drawing = `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="LogoEscritorio"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${escapeXml(nomeArq)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
+
+  let hdr = headerFile.asText()
+  // Insere a drawing no 1º parágrafo do cabeçalho (modelo tem <w:p> vazios centralizados)
+  if (/<w:p\b[^>]*>[\s\S]*?<w:pPr>[\s\S]*?<\/w:pPr>\s*<\/w:p>/.test(hdr)) {
+    hdr = hdr.replace(
+      /(<w:p\b[^>]*>[\s\S]*?<w:pPr>[\s\S]*?<\/w:pPr>)(\s*)(<\/w:p>)/,
+      `$1${drawing}$3`,
+    )
+  } else if (/<\/w:hdr>/.test(hdr)) {
+    hdr = hdr.replace(
+      /<\/w:hdr>/,
+      `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${drawing}</w:p></w:hdr>`,
+    )
+  } else {
+    return { ok: false, motivo: 'estrutura de header1.xml não reconhecida' }
+  }
+
+  // Sanidade XML mínima
+  if (!hdr.includes('<w:hdr') || !hdr.includes('</w:hdr>')) {
+    return { ok: false, motivo: 'header1.xml malformado após injeção' }
+  }
+  if ((hdr.match(/<w:drawing\b/g) || []).length < 1) {
+    return { ok: false, motivo: 'drawing da logo não inserido' }
+  }
+
+  zip.file('word/header1.xml', hdr)
+  return { ok: true }
+}
+
 function unescapeXml(s: string): string {
   return s
     .replace(/&lt;/g, '<')
@@ -235,10 +351,16 @@ export function carregarModeloFolhaRosto(
 
 /**
  * Gera a folha individualizada partindo do DOCX modelo (zip/XML).
+ * Logo: `opts.logoDataUrl` (data-URL) ou ausente → aviso, sem bloquear.
  */
 export function gerarFolhaRostoDocx(
   entrada: EntradaFolhaRosto,
-  opts?: { caminhoModelo?: string; modeloBuffer?: Buffer },
+  opts?: {
+    caminhoModelo?: string
+    modeloBuffer?: Buffer
+    /** Data-URL da logo do escritório (offices.logo_url resolvida). */
+    logoDataUrl?: string | null
+  },
 ): ResultadoGeracaoFolha {
   const avisos: string[] = []
   const valores = montarValoresFolhaRosto(entrada)
@@ -288,13 +410,25 @@ export function gerarFolhaRostoDocx(
     zip.file('word/header1.xml', hdr)
   }
 
-  // TODO-INTEGRACAO: injetar logo do escritório no header1.xml (hoje o header do modelo está vazio).
+  const logoDataUrl = String(opts?.logoDataUrl || '').trim()
+  if (logoDataUrl.startsWith('data:image/')) {
+    const inj = injetarLogoNoHeader1(zip, logoDataUrl)
+    if (!inj.ok) {
+      avisos.push(
+        `Logo do escritório não injetada no cabeçalho: ${inj.motivo || 'falha'}`,
+      )
+    }
+  } else {
+    avisos.push(
+      'Logo do escritório não cadastrada — cabeçalho gerado sem imagem',
+    )
+  }
 
   const buffer = Buffer.from(
     zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }),
   )
 
-  // Sanidade: placeholders crus restantes
+  // Sanidade: placeholders crus restantes + header bem formado
   const zip2 = new PizZip(buffer)
   const checkXml = zip2.file('word/document.xml')?.asText() || ''
   const plain = textoPlanoDeXml(checkXml)
@@ -302,6 +436,10 @@ export function gerarFolhaRostoDocx(
     if (plain.includes(`[${k}]`)) {
       avisos.push(`Placeholder não substituído: [${k}]`)
     }
+  }
+  const hdrCheck = zip2.file('word/header1.xml')?.asText() || ''
+  if (hdrCheck && (!hdrCheck.includes('<w:hdr') || !hdrCheck.includes('</w:hdr>'))) {
+    avisos.push('header1.xml inválido após geração')
   }
 
   return {
@@ -349,6 +487,7 @@ export function conferirTextosFixosFolha(
 export function montarHtmlPreviewFolhaRosto(
   valores: ResultadoValoresFolha,
   escritorio: EntradaFolhaRosto['escritorio'],
+  opts?: { pendenciasQuestionario?: string[] },
 ): string {
   const m = valores.mapa
   const mark = (v: string) => {
@@ -394,6 +533,18 @@ export function montarHtmlPreviewFolhaRosto(
   <p>Honorários: ${mark(m['DESTAQUE CONFORME CONTRATO E PEDIDO'])}</p>
   <p>${escapeHtml(escritorio.endereco)}</p>
   <p>${escapeHtml([escritorio.telefones, escritorio.email].filter(Boolean).join(' | '))}</p>
+  ${
+    (opts?.pendenciasQuestionario || []).length
+      ? `<h3>Anexo §6 — campos opcionais vazios</h3><ul>${(
+          opts?.pendenciasQuestionario || []
+        )
+          .map(
+            (p) =>
+              `<li><mark style="background:#fef08a;padding:0 2px;">[PENDENTE: ${escapeHtml(p)}]</mark></li>`,
+          )
+          .join('')}</ul>`
+      : ''
+  }
 </div>`
 }
 

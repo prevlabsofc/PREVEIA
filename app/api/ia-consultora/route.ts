@@ -77,6 +77,8 @@ Regras de ferramentas:
 - Se buscar_clientes retornar várias pessoas, NÃO escolha sozinha — diga para o usuário escolher no card.
 - Se retornar 1 pessoa e o usuário não confirmou, use tom de confirmação ("É a Maria José já cadastrada?").
 - Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos.
+- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use criar_peticao com agente=seguro-defeso-pescador-ribeirinho. NÃO trate como seguro-desemprego CLT nem peça lista genérica de vínculo/parcelas CLT em markdown.
+- Se o usuário disser só “seguro desemprego” sem pescador/defeso, NÃO adivinhe — peça para escolher entre Seguro-Defeso do pescador e Seguro-desemprego CLT (este último ainda sem fluxo no app).
 - Use buscar_documentos / abrir_documento para pedidos do tipo "busque as 3 petições da Ana", "abre a segunda", "manda em DOCX".
 - MODELOS PESSOAIS (obrigatório usar ferramenta — NÃO responda só em texto):
   - “quais modelos eu já clonei?”, “meus modelos clonados”, “o que eu tenho em Meus modelos” → listar_modelos_clonados.
@@ -464,7 +466,14 @@ export async function POST(req: Request) {
 
           while (rounds < maxRounds) {
             rounds++
-            const response = await anthropic.messages.create(
+            if (req.signal.aborted) {
+              controller.enqueue(encodeEvt({ type: 'error', message: 'Cancelado' }))
+              controller.close()
+              return
+            }
+
+            // Stream real token a token (não espera a mensagem completa para “simular” chunks).
+            const stream = anthropic.messages.stream(
               {
                 model: MODELO_CHAT,
                 max_tokens: maxTokens,
@@ -472,8 +481,19 @@ export async function POST(req: Request) {
                 messages: working,
                 tools: mesclarToolsIa(IA_TOOLS),
               },
-              { headers: headersCacheEstendido() },
+              { headers: headersCacheEstendido(), signal: req.signal },
             )
+
+            stream.on('text', (textDelta: string) => {
+              if (!textDelta) return
+              try {
+                controller.enqueue(encodeEvt({ type: 'token', text: textDelta }))
+              } catch {
+                /* controller fechado */
+              }
+            })
+
+            const response = await stream.finalMessage()
 
             lastStopReason = response.stop_reason ?? null
             const u = usageDeRespostaAnthropic(response.usage)
@@ -485,19 +505,6 @@ export async function POST(req: Request) {
             const toolUses = response.content.filter(
               (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
             )
-            const textParts = response.content
-              .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-              .map((b) => b.text)
-              .join('')
-
-            if (textParts) {
-              const chunkSize = 48
-              for (let i = 0; i < textParts.length; i += chunkSize) {
-                controller.enqueue(
-                  encodeEvt({ type: 'token', text: textParts.slice(i, i + chunkSize) }),
-                )
-              }
-            }
 
             if (!toolUses.length || response.stop_reason === 'end_turn') {
               break

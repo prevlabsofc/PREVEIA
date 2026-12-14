@@ -97,13 +97,24 @@ export function SeguroDefesoPreviewConferencia({
       const data = (await res.json()) as {
         relatorio?: RelatorioConferenciaSeguroDefeso
         error?: string
+        avisos?: string[]
+        semIa?: boolean
+        cotaEsgotada?: boolean
       }
       if (!res.ok || !data.relatorio) {
         setRelatorio(null)
         setRelErro(data.error || 'Falha ao gerar relatório de conferência')
         return
       }
-      setRelatorio(data.relatorio)
+      const avisosExtra = [
+        ...(data.relatorio.avisos || []),
+        ...(data.avisos || []),
+      ]
+      setRelatorio({
+        ...data.relatorio,
+        avisos: [...new Set(avisosExtra)],
+        sem_ia: data.semIa || data.relatorio.sem_ia,
+      })
     } catch {
       setRelErro('Falha de rede ao gerar o relatório')
     } finally {
@@ -279,6 +290,18 @@ export function SeguroDefesoPreviewConferencia({
               >
                 Classificação: {relatorio.classificacao}
               </p>
+              {relatorio.sem_ia ? (
+                <p className="text-amber-700">
+                  Relatório determinístico (sem IA).
+                </p>
+              ) : null}
+              {(relatorio.avisos || []).length > 0 ? (
+                <ul className="list-disc pl-4 text-amber-700">
+                  {relatorio.avisos!.map((a) => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           ) : null}
         </section>

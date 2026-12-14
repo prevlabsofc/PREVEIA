@@ -84,6 +84,16 @@ export function detectarAgenteDeTexto(texto: string): AgenteDetectado | null {
       key: 'auxilio-incapacidade',
       confianca: 'media',
     },
+    {
+      test: /seguro[\s-]*defeso|seguro\s+do\s+pescador|(pescador|ribeirinho).*(defeso|seguro)|defeso.*(pescador|ribeirinho)/,
+      key: 'seguro-defeso-pescador-ribeirinho',
+      confianca: 'alta',
+    },
+    {
+      test: /\bdefeso\b|\bpescador\b/,
+      key: 'seguro-defeso-pescador-ribeirinho',
+      confianca: 'media',
+    },
   ]
 
   for (const r of regras) {

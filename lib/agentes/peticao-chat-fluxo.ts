@@ -195,7 +195,8 @@ export function detectaIntencaoPeticao(texto: string): boolean {
     /\bsm\s+rural\b/.test(t) ||
     /aposentadoria\s+rural/.test(t) ||
     /\bbpc\b|\bloas\b/.test(t) ||
-    /auxilio[\s-]*doenca/.test(t)
+    /auxilio[\s-]*doenca/.test(t) ||
+    /seguro[\s-]*defeso|\bdefeso\b|seguro\s+do\s+pescador/.test(t)
   const beneficioWord =
     'auxilio|aposentadoria|salario|beneficio|bpc|loas|sm|doenca|inss|carencia|requisito'
   const temDados =

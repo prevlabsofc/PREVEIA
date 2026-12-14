@@ -9,8 +9,10 @@ export {
   CLASSIFICACAO_PENDENTE,
   SCHEMA_RELATORIO_CONFERENCIA_HINT,
   extrairJsonRelatorio,
+  montarRelatorioDeterministico,
   relatorioPermiteConfirmacao,
   validarRelatorioConferencia,
   type ClassificacaoConferencia,
+  type EntradaRelatorioDeterministico,
   type RelatorioConferenciaSeguroDefeso,
 } from '@/lib/seguro-defeso/conferencia'

@@ -1077,7 +1077,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           </button>
           <button
             type="button"
-            className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ml-auto"
+            className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0 ml-auto relative group"
             onClick={toggleSidebarCollapsed}
             title={
               sidebarCollapsed
@@ -1092,6 +1092,11 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             }}
           >
             {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            {sidebarCollapsed && (
+              <span className="marple-sidebar-tooltip" role="tooltip">
+                Expandir menu
+              </span>
+            )}
           </button>
         </div>
 

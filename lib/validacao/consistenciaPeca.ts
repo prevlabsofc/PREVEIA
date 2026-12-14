@@ -25,9 +25,25 @@ const LABELS_CAMPO: Record<string, string> = {
   cpf: 'CPF',
   data_nascimento: 'data de nascimento',
   birth_date: 'data de nascimento',
+  nascimento: 'nascimento',
   data_requerimento: 'DER / requerimento',
   der: 'DER',
   data_indeferimento: 'data de indeferimento',
+  data_extrato_portal: 'data do extrato do Portal da Transparência',
+  data_certificado_mpa: 'data do certificado MPA',
+  data_cadunico: 'data do Cadastro Único',
+  data_cei: 'data do CEI',
+  data_rgp: 'data do RGP',
+  data_domicilio_eleitoral: 'data do domicílio eleitoral',
+  data_recurso: 'data do recurso',
+  data_decisao_recursal: 'data da decisão recursal',
+  data_fim_vinculo: 'data de fim do vínculo',
+  data_retorno: 'data de retorno à pesca',
+  data_notificacao_orcamentaria: 'data da notificação orçamentária',
+  anos_domicilio_eleitoral: 'ano do domicílio eleitoral',
+  anos_colonia: 'ano da colônia',
+  anos_cei: 'ano do CEI',
+  anos_rgp: 'ano do RGP',
   periodo_inicio: 'início do período',
   periodo_fim: 'fim do período',
   data_inicio: 'data início',
@@ -35,6 +51,35 @@ const LABELS_CAMPO: Record<string, string> = {
   nome_crianca: 'nome da criança',
   data_nascimento_crianca: 'nascimento da criança',
 }
+
+/** Campos de data DD/MM/AAAA — se preenchidos e inválidos, entram em "Confira estes pontos". */
+const CAMPOS_DATA_FORMATO = [
+  'nascimento',
+  'data_nascimento',
+  'birth_date',
+  'der',
+  'data_requerimento',
+  'data_indeferimento',
+  'data_extrato_portal',
+  'data_certificado_mpa',
+  'data_cadunico',
+  'data_cei',
+  'data_rgp',
+  'data_domicilio_eleitoral',
+  'data_recurso',
+  'data_decisao_recursal',
+  'data_fim_vinculo',
+  'data_retorno',
+  'data_notificacao_orcamentaria',
+  'data_nascimento_crianca',
+] as const
+
+const CAMPOS_ANO_FORMATO = [
+  'anos_domicilio_eleitoral',
+  'anos_colonia',
+  'anos_cei',
+  'anos_rgp',
+] as const
 
 function str(v: unknown): string {
   return String(v ?? '').trim()
@@ -106,14 +151,37 @@ export function alertasConsistenciaPeca(
     alertas.push({ id, campo, mensagem })
   }
 
+  // --- Datas preenchidas com formato inválido ---
+  for (const campo of CAMPOS_DATA_FORMATO) {
+    const v = formStr(form, campo)
+    if (!v) continue
+    if (!parseDataLocal(v)) {
+      push(
+        `data-invalida-${campo}`,
+        campo,
+        `Data inválida em ${labelCampo(campo)} — use DD/MM/AAAA.`,
+      )
+    }
+  }
+  for (const campo of CAMPOS_ANO_FORMATO) {
+    const v = formStr(form, campo)
+    if (!v) continue
+    if (!/^\d{4}$/.test(v)) {
+      push(
+        `ano-invalido-${campo}`,
+        campo,
+        `Ano inválido em ${labelCampo(campo)} — use 4 dígitos.`,
+      )
+    }
+  }
+
   // --- Nascimento no futuro ---
-  const nasc = lerData(form, 'data_nascimento', 'birth_date')
+  const nasc = lerData(form, 'data_nascimento', 'birth_date', 'nascimento')
   if (nasc && inicioDoDia(nasc) > hoje()) {
-    push(
-      'nascimento-futuro',
-      'data_nascimento',
-      'Data de nascimento está no futuro.',
-    )
+    const campoNasc = formStr(form, 'nascimento')
+      ? 'nascimento'
+      : 'data_nascimento'
+    push('nascimento-futuro', campoNasc, 'Data de nascimento está no futuro.')
   }
 
   // --- DER anterior ao nascimento ---

@@ -97,12 +97,15 @@ export function SidebarBrand({
   }
 
   return (
-    <div className={`flex flex-col ${collapsed ? 'items-center' : ''} min-w-0 flex-1`}>
+    <div
+      className={`flex flex-col ${collapsed ? 'items-center flex-shrink-0' : 'min-w-0 flex-1'}`}
+    >
       <button
         type="button"
         onClick={onClickLogo}
-        className={`flex min-w-0 w-full ${collapsed ? 'items-center justify-center' : 'items-start gap-2.5'}`}
+        className={`flex min-w-0 ${collapsed ? 'items-center justify-center w-auto' : 'items-start gap-2.5 w-full'}`}
         aria-label={nome}
+        title={collapsed ? nome : undefined}
       >
         <LogoBox
           url={logoUrl}
@@ -228,6 +231,8 @@ function LogoBox({
   }
 
   if (collapsed) {
+    // Mesmo asset e object-fit do estado expandido — evita “retângulo branco”
+    // quando o header fica em flex-col e o brand esticava com flex-1.
     return (
       <div
         style={{
@@ -239,9 +244,7 @@ function LogoBox({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#1a1810',
-          border: '1px solid rgba(212,175,55,0.25)',
-          padding: 4,
+          background: 'transparent',
         }}
       >
         {showImg ? (
@@ -254,8 +257,9 @@ function LogoBox({
             loading="lazy"
             decoding="async"
             style={{
-              width: '100%',
               height: '100%',
+              width: 'auto',
+              maxWidth: '100%',
               objectFit: 'contain',
               display: 'block',
             }}

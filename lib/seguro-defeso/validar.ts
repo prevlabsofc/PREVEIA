@@ -1,6 +1,41 @@
-import { validarCpf, validarDataPeticao } from '@/lib/validar-form-peticao'
+import {
+  parseDataLocal,
+  validarAno,
+  validarCpf,
+  validarDataPeticao,
+} from '@/lib/validar-form-peticao'
 
 export type ErrosFormSeguroDefeso = Record<string, string>
+
+/** Chaves de formulário com máscara/validação DD/MM/AAAA. */
+export const CAMPOS_DATA_SEGURO_DEFESO = [
+  'nascimento',
+  'der',
+  'data_recurso',
+  'data_decisao_recursal',
+  'data_indeferimento',
+  'data_extrato_portal',
+  'data_certificado_mpa',
+  'data_cadunico',
+  'data_cei',
+  'data_rgp',
+  'data_domicilio_eleitoral',
+  'data_fim_vinculo',
+  'data_retorno',
+  'data_notificacao_orcamentaria',
+  'data_reap',
+  'data_daes',
+  'data_questionario_judicial',
+  'data_biometria',
+] as const
+
+/** Chaves de formulário com máscara de ano (4 dígitos). */
+export const CAMPOS_ANO_SEGURO_DEFESO = [
+  'anos_domicilio_eleitoral',
+  'anos_colonia',
+  'anos_cei',
+  'anos_rgp',
+] as const
 
 function req(v: string | undefined, msg: string): string | null {
   return String(v || '').trim() ? null : msg
@@ -44,10 +79,13 @@ export function validarFormularioSeguroDefeso(
     'periodos_beneficios_anteriores',
     req(form.periodos_beneficios_anteriores, 'Informe os períodos de benefícios anteriores'),
   )
-  put('anos_domicilio_eleitoral', req(form.anos_domicilio_eleitoral, 'Informe o ano do domicílio eleitoral'))
-  put('anos_colonia', req(form.anos_colonia, 'Informe o ano da colônia'))
-  put('anos_cei', req(form.anos_cei, 'Informe o ano do CEI'))
-  put('anos_rgp', req(form.anos_rgp, 'Informe o ano do RGP'))
+  put(
+    'anos_domicilio_eleitoral',
+    validarAno(form.anos_domicilio_eleitoral || '', true),
+  )
+  put('anos_colonia', validarAno(form.anos_colonia || '', true))
+  put('anos_cei', validarAno(form.anos_cei || '', true))
+  put('anos_rgp', validarAno(form.anos_rgp || '', true))
   put('colonia', req(form.colonia, 'Informe a colônia'))
   put('data_certificado_mpa', validarDataPeticao(form.data_certificado_mpa || '', true))
   put('data_cadunico', validarDataPeticao(form.data_cadunico || '', true))
@@ -125,6 +163,19 @@ export function validarFormularioSeguroDefeso(
     const n = Number(pct.replace(',', '.'))
     if (!Number.isFinite(n) || n <= 0 || n > 100) {
       e.percentual_honorarios = 'Informe um percentual válido (1–100) ou deixe em branco'
+    }
+  }
+
+  // Cruzamento: DER <= data do indeferimento
+  if (!e.der && !e.data_indeferimento) {
+    const der = parseDataLocal(form.der || '')
+    const ind = parseDataLocal(form.data_indeferimento || '')
+    if (der && ind) {
+      const d0 = new Date(der.getFullYear(), der.getMonth(), der.getDate())
+      const i0 = new Date(ind.getFullYear(), ind.getMonth(), ind.getDate())
+      if (i0 < d0) {
+        e.data_indeferimento = 'Indeferimento não pode ser anterior à DER'
+      }
     }
   }
 

@@ -41,14 +41,14 @@ const BASE: DadosSeguroDefeso = {
   anosRgp: '2012',
   colonia: 'Z-20',
   dataCertificadoMpa: '15/10/2025',
-  dataCadUnico: '2015',
+  dataCadUnico: '01/03/2015',
   dataCei: '10/03/2010',
   dataRgp: '20/05/2012',
   numeroRgp: 'PA-123456',
   municipioComunidade: 'Santarém/PA, Comunidade Teste',
   municipioUfEleitoral: 'Santarém/PA',
   nomeComunidade: 'Comunidade Teste',
-  dataDomicilioEleitoral: '2005',
+  dataDomicilioEleitoral: '01/01/2005',
   variante33: 'A',
   justificativaQuestionario33: 'ausência de local de votação na comunidade',
   variante34: 'A',
@@ -299,4 +299,58 @@ export function vazouRecursoApelacao(texto: string): boolean {
     .replace(/recursos para aquisição/gi, '')
     .replace(/disciplina orçamentária/gi, '')
   return /recorr|recurso|recursal/i.test(limpo)
+}
+
+/** Pedido p) sempre presente (padrão 30% V3); n) ponto final; o) ponto e vírgula. */
+export function assertPedidosHonorariosV3(
+  dados: DadosSeguroDefeso,
+): { ok: boolean; detalhe?: string } {
+  const c = montarConteudoSeguroDefeso(dados)
+  const n = c.pedidos.find((p) => p.startsWith('n)'))
+  const o = c.pedidos.find((p) => p.startsWith('o)'))
+  const p = c.pedidos.find((p) => p.startsWith('p)'))
+  if (!n?.endsWith('.')) {
+    return { ok: false, detalhe: 'n) deve terminar com ponto final' }
+  }
+  if (!o?.endsWith(';')) {
+    return { ok: false, detalhe: 'o) deve terminar com ponto e vírgula' }
+  }
+  if (!p) {
+    return { ok: false, detalhe: 'faltou pedido p)' }
+  }
+  const pct =
+    dados.percentualHonorariosContratuais != null &&
+    Number.isFinite(dados.percentualHonorariosContratuais) &&
+    dados.percentualHonorariosContratuais > 0
+      ? dados.percentualHonorariosContratuais
+      : 30
+  const esperado = `p) destaque dos honorários contratuais de ${pct}%, nos termos do art. 22, § 4º, da Lei nº 8.906/1994, conforme contrato válido a ser juntado.`
+  if (p !== esperado) {
+    return { ok: false, detalhe: `p) divergente: ${p}` }
+  }
+  return { ok: true }
+}
+
+/** Assinatura usa subseção judiciária (não cidade do escritório). */
+export function assertCidadeAssinaturaSubsecao(
+  dados: DadosSeguroDefeso,
+): { ok: boolean; detalhe?: string } {
+  const c = montarConteudoSeguroDefeso(dados)
+  const sub = String(dados.subsecaoJudiciariaUf || '').trim()
+  if (!sub) {
+    if (!c.localDataLinha.startsWith('[PENDENTE: cidade]')) {
+      return { ok: false, detalhe: `esperado [PENDENTE: cidade], got ${c.localDataLinha}` }
+    }
+    return { ok: true }
+  }
+  if (!c.localDataLinha.startsWith(`${sub}, data do protocolo.`)) {
+    return {
+      ok: false,
+      detalhe: `localDataLinha="${c.localDataLinha}" (subseção="${sub}")`,
+    }
+  }
+  if (!c.enderecamento.includes(sub)) {
+    return { ok: false, detalhe: 'cabeçalho AO JUÍZO não usa a subseção' }
+  }
+  return { ok: true }
 }

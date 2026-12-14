@@ -65,7 +65,10 @@ import {
   PROVAS_OPCOES_SM_RURAL,
 } from '@/lib/peticoes/provas-rurais-sm'
 import { marcarPeticaoAtiva, consumirFilaPeticao, PETICAO_INSERIR_EVENT, PETICAO_CHANNEL } from '@/lib/peticao-sessao'
-import { consumirContextoPeticao } from '@/lib/extracao-documento-pdf'
+import {
+  consumirContextoPeticao,
+  consumirIaFormPrefill,
+} from '@/lib/extracao-documento-pdf'
 import {
   extrairContextoDoCaso,
   validarClienteParaPeticao,
@@ -508,7 +511,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setResult('')
     setContexto('')
     const isSm = String(agent?.key || '').includes('salario-maternidade')
-    setFormData(isSm ? { sexo_parte_autora: 'feminino' } : {})
+    const prefillIa = consumirIaFormPrefill()
+    setFormData(
+      isSm
+        ? { sexo_parte_autora: 'feminino', ...prefillIa }
+        : { ...prefillIa },
+    )
     setFormErrors({})
     setProvas([])
     setDocFileName(slugArquivoPeticaoSm('cliente'))

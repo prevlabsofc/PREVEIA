@@ -22,6 +22,10 @@ export type RelatorioConferenciaSeguroDefeso = {
   divergencias_folha_peticao?: string[]
   /** Campos com [PENDENTE] na folha/petição. */
   pendencias?: string[]
+  /** Avisos não bloqueantes (ex.: sem logo, IA omitida por cota). */
+  avisos?: string[]
+  /** true quando os 6 pontos vieram só do motor determinístico (sem IA). */
+  sem_ia?: boolean
 }
 
 const KEYS_PONTOS = [
@@ -79,6 +83,14 @@ export function validarRelatorioConferencia(
       .map((s) => s.trim())
       .filter(Boolean)
   }
+  const avisos = o.avisos
+  if (Array.isArray(avisos)) {
+    out.avisos = avisos
+      .filter((x): x is string => typeof x === 'string')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+  if (o.sem_ia === true) out.sem_ia = true
   return out as RelatorioConferenciaSeguroDefeso
 }
 
@@ -118,6 +130,102 @@ export function relatorioPermiteConfirmacao(
   if ((rel.divergencias_folha_peticao || []).length > 0) return false
   if ((rel.pendencias || []).length > 0) return false
   return true
+}
+
+export type EntradaRelatorioDeterministico = {
+  pendenciasFolha: string[]
+  divergencias: string[]
+  avisosPeca: string[]
+  avisosFolha: string[]
+  avisosExtras?: string[]
+  pendenciasQuestionario?: string[]
+  modeloFolhaDisponivel: boolean
+  resumo: {
+    temNome: boolean
+    temCpf: boolean
+    protocolo: string
+    der: string
+    houveRecurso: boolean
+    temEntrevista: boolean
+    temTeses: boolean
+  }
+}
+
+/**
+ * Relatório estruturado sem IA (cota esgotada ou falha).
+ * Não inventa análise jurídica — só consolida pendências/divergências conhecidas.
+ */
+export function montarRelatorioDeterministico(
+  entrada: EntradaRelatorioDeterministico,
+): RelatorioConferenciaSeguroDefeso {
+  const pend = [
+    ...entrada.pendenciasFolha,
+    ...(entrada.pendenciasQuestionario || []).map((p) => `[PENDENTE: ${p}]`),
+  ]
+  const div = [...entrada.divergencias]
+  const avisos = [
+    ...entrada.avisosFolha,
+    ...entrada.avisosPeca,
+    ...(entrada.avisosExtras || []),
+    'Parte de IA omitida — relatório determinístico (sem análise discursiva).',
+  ]
+
+  const cadParts = [
+    entrada.resumo.temNome ? 'Nome informado.' : 'Nome ausente.',
+    entrada.resumo.temCpf ? 'CPF informado.' : 'CPF ausente.',
+    entrada.resumo.protocolo
+      ? `Protocolo: ${entrada.resumo.protocolo}.`
+      : 'Protocolo ausente.',
+    entrada.resumo.der ? `DER: ${entrada.resumo.der}.` : 'DER ausente.',
+    pend.length
+      ? `Pendências cadastrais/folha: ${pend.join('; ')}.`
+      : 'Sem pendências cadastrais listadas automaticamente.',
+  ]
+
+  const docParts = [
+    entrada.modeloFolhaDisponivel
+      ? 'Modelo oficial de folha de rosto disponível.'
+      : 'Modelo oficial de folha de rosto indisponível.',
+    div.length
+      ? `Divergências folha↔petição: ${div.join('; ')}.`
+      : 'Sem divergências folha↔petição detectadas automaticamente.',
+  ]
+
+  const entParts = [
+    entrada.resumo.temEntrevista
+      ? 'Entrevista integral preenchida no formulário.'
+      : 'Entrevista integral vazia.',
+    entrada.resumo.temTeses
+      ? 'Teses individualizadas preenchidas.'
+      : 'Teses individualizadas vazias.',
+  ]
+
+  const classificacao: ClassificacaoConferencia =
+    pend.length > 0 || div.length > 0 || !entrada.modeloFolhaDisponivel
+      ? CLASSIFICACAO_PENDENTE
+      : CLASSIFICACAO_APTA
+
+  return {
+    ponto01_conferencia_cadastral: cadParts.join(' '),
+    ponto02_conferencia_documental: docParts.join(' '),
+    ponto03_entrevista_administrativa: entParts.join(' '),
+    ponto04_estrategia_juridica:
+      'Análise de estratégia jurídica pela IA não disponível neste relatório.',
+    ponto05_alteracoes_na_matriz:
+      'Sem avaliação de alterações na matriz pela IA neste relatório.',
+    ponto06_conclusao: [
+      `Classificação automática: ${classificacao}.`,
+      entrada.resumo.houveRecurso
+        ? 'Caso com recurso administrativo informado.'
+        : 'Caso sem recurso administrativo informado.',
+      avisos[avisos.length - 1],
+    ].join(' '),
+    classificacao,
+    divergencias_folha_peticao: div,
+    pendencias: pend,
+    avisos,
+    sem_ia: true,
+  }
 }
 
 export const SCHEMA_RELATORIO_CONFERENCIA_HINT = `{

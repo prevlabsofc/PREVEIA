@@ -89,7 +89,7 @@ export type DadosSeguroDefeso = {
   sinteseRespostasFavoraveis: string
   /** Preenche [COMPLEMENTO TERRITORIAL CONFORME PROVAS] — texto do advogado. */
   complementoTerritorial?: string
-  /** Se null/undefined/vazio, omite item p). */
+  /** Se null/undefined/vazio, a peça usa o padrão V3 (30%) no pedido p). */
   percentualHonorariosContratuais?: number | null
   figura01Src?: string | null
   figura02Src?: string | null

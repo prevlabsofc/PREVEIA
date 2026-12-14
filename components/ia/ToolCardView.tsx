@@ -3,6 +3,10 @@
 import { Download, Eye, FileText, User } from 'lucide-react'
 import Link from 'next/link'
 import { DocumentoGeradoCard } from '@/components/ia/DocumentoGeradoCard'
+import {
+  DesambiguarSeguroCard,
+  SeguroDefesoColetaCard,
+} from '@/components/ia/SeguroDefesoColetaCard'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
 import { PreencherModeloPessoalCard } from '@/components/ia/PreencherModeloPessoalCard'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
@@ -46,6 +50,15 @@ export type ToolCardHandlers = {
   onConfirmarAcaoChat?: (token: string) => void
   onCancelarAcaoChat?: (token: string) => void
   onDesfazerAcaoChat?: (undoToken: string) => void
+  onDesambiguarSeguro?: (opcao: 'seguro_defeso' | 'seguro_desemprego_clt') => void
+  onAbrirFormularioSeguroDefeso?: (opts: {
+    dados: Record<string, string>
+    clienteId: string | null
+  }) => void
+  onPatchColetaSeguroDefeso?: (
+    dados: Record<string, string>,
+    clienteId: string | null,
+  ) => void
 }
 
 export function ToolCardView({
@@ -779,6 +792,36 @@ export function ToolCardView({
           {card.prompt}
         </p>
       </PeticaoChatCard>
+    )
+  }
+
+  if (card.kind === 'desambiguar_seguro') {
+    return (
+      <DesambiguarSeguroCard
+        isLight={isLight}
+        prompt={card.prompt}
+        done={done}
+        escolhido={card.escolhido}
+        onEscolher={(opcao) => handlers.onDesambiguarSeguro?.(opcao)}
+      />
+    )
+  }
+
+  if (card.kind === 'coleta_seguro_defeso') {
+    return (
+      <SeguroDefesoColetaCard
+        isLight={isLight}
+        prompt={card.prompt}
+        dadosIniciais={card.dados}
+        clienteIdInicial={card.clienteId}
+        done={done}
+        onAbrirFormularioCompleto={(opts) =>
+          handlers.onAbrirFormularioSeguroDefeso?.(opts)
+        }
+        onPatch={(dados, clienteId) =>
+          handlers.onPatchColetaSeguroDefeso?.(dados, clienteId)
+        }
+      />
     )
   }
 

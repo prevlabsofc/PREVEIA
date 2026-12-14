@@ -190,6 +190,21 @@ export type IaToolCard =
       prompt: string
       status?: 'active' | 'done'
     }
+  | {
+      /** Desambiguação Seguro-Defeso (pescador) vs. seguro-desemprego CLT. */
+      kind: 'desambiguar_seguro'
+      prompt: string
+      status?: 'active' | 'done'
+      escolhido?: 'seguro_defeso' | 'seguro_desemprego_clt'
+    }
+  | {
+      /** Card compacto de coleta Seguro-Defeso antes do formulário completo. */
+      kind: 'coleta_seguro_defeso'
+      prompt: string
+      dados: Record<string, string>
+      clienteId?: string | null
+      status?: 'active' | 'done'
+    }
 
 export type IaMessage = {
   role: 'user' | 'assistant'

@@ -204,6 +204,36 @@ export function mascaraCPF(v: string): string {
     .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
 }
 
+/** Máscara DD/MM/AAAA — só dígitos, barras automáticas, máx. 10 caracteres. */
+export function mascaraDataBR(v: string): string {
+  const digitos = v.replace(/\D/g, '').slice(0, 8)
+  if (digitos.length > 4) {
+    return `${digitos.slice(0, 2)}/${digitos.slice(2, 4)}/${digitos.slice(4)}`
+  }
+  if (digitos.length > 2) {
+    return `${digitos.slice(0, 2)}/${digitos.slice(2)}`
+  }
+  return digitos
+}
+
+/** Máscara de ano — só dígitos, máx. 4. */
+export function mascaraAno(v: string): string {
+  return v.replace(/\D/g, '').slice(0, 4)
+}
+
+/** Valida ano com exatamente 4 dígitos (1900–2100). */
+export function validarAno(
+  valor: string,
+  obrigatorio = true,
+): string | null {
+  const v = valor.trim()
+  if (!v) return obrigatorio ? 'Informe o ano' : null
+  if (!/^\d{4}$/.test(v)) return 'Informe o ano com 4 dígitos'
+  const y = Number(v)
+  if (y < 1900 || y > 2100) return 'Ano deve estar entre 1900 e 2100'
+  return null
+}
+
 /** Valida dígitos verificadores do CPF. Vazio → null se opcional. */
 export function validarCpf(
   valor: string,

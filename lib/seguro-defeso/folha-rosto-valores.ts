@@ -3,8 +3,10 @@
  * Um único objeto de entrada; não cria segundo formulário.
  */
 
+import { PERCENTUAL_HONORARIOS_PADRAO_V3 } from '@/lib/seguro-defeso/constantes'
 import type { DadosSeguroDefeso } from '@/lib/seguro-defeso/tipos'
 import { calcularValorCausaDefeso } from '@/lib/seguro-defeso/valor-causa'
+import { parseDataLocal } from '@/lib/validar-form-peticao'
 
 export const TEXTO_SEM_RECURSO = 'Não houve recurso administrativo' as const
 
@@ -51,7 +53,9 @@ export type EscritorioFolhaRosto = {
   endereco: string
   telefones: string
   email: string
-  /** Campos do escritório vazios (não inventar). */
+  /** URL da logo do escritório (offices.logo_url); só informativo. */
+  logoUrl?: string
+  /** Campos do escritório vazios (não inventar). Logo ausente NÃO entra aqui. */
   faltantes: string[]
 }
 
@@ -119,6 +123,17 @@ function valorOuPendente(
   return pendente(nomeCampo)
 }
 
+/** Data válida DD/MM/AAAA; inválida → [PENDENTE], nunca texto cru. */
+function valorDataOuPendente(
+  valor: string,
+  nomeCampo: string,
+  pendencias: string[],
+): string {
+  const v = t(valor)
+  if (v && parseDataLocal(v)) return v
+  return valorOuPendente('', nomeCampo, pendencias)
+}
+
 /** Inferência conservadora: só marca o que há dado concreto. */
 export function inferirProvasFolha(
   d: DadosSeguroDefeso,
@@ -168,24 +183,22 @@ export function montarValoresFolhaRosto(
     : valorOuPendente(d.numeroRecurso || '', 'RECURSO', pendencias)
   const dataRecurso = semRecurso
     ? TEXTO_SEM_RECURSO
-    : valorOuPendente(d.dataRecurso || '', 'DATA RECURSO', pendencias)
+    : valorDataOuPendente(d.dataRecurso || '', 'DATA RECURSO', pendencias)
   const dataDecisao = semRecurso
     ? TEXTO_SEM_RECURSO
-    : valorOuPendente(
+    : valorDataOuPendente(
         d.dataDecisaoRecursal || '',
         'DATA DECISÃO RECURSAL',
         pendencias,
       )
 
-  const pct = d.percentualHonorariosContratuais
-  const destaqueDefault =
-    pct != null && Number.isFinite(pct) && pct > 0
-      ? `Sim – ${pct}% (art. 22, § 4º, EOAB)`
-      : ''
-  const destaquePedidoDefault =
-    pct != null && Number.isFinite(pct) && pct > 0
-      ? `Destaque de ${pct}% conforme contrato e pedido`
-      : ''
+  const pctRaw = d.percentualHonorariosContratuais
+  const pct =
+    pctRaw != null && Number.isFinite(pctRaw) && pctRaw > 0
+      ? pctRaw
+      : PERCENTUAL_HONORARIOS_PADRAO_V3
+  const destaqueDefault = `Sim – ${pct}% (art. 22, § 4º, EOAB)`
+  const destaquePedidoDefault = `Destaque de ${pct}% conforme contrato e pedido`
 
   const mapa: MapaPlaceholdersFolha = {
     'SUBSEÇÃO – UF': valorOuPendente(
@@ -194,7 +207,7 @@ export function montarValoresFolhaRosto(
       pendencias,
     ),
     NOME: valorOuPendente(d.nome, 'NOME', pendencias),
-    NASCIMENTO: valorOuPendente(d.nascimento, 'NASCIMENTO', pendencias),
+    NASCIMENTO: valorDataOuPendente(d.nascimento, 'NASCIMENTO', pendencias),
     IDADE:
       idade != null
         ? String(idade)
@@ -219,10 +232,10 @@ export function montarValoresFolhaRosto(
       pendencias,
     ),
     PROTOCOLO: valorOuPendente(d.protocolo, 'PROTOCOLO', pendencias),
-    DER: valorOuPendente(d.der, 'DER', pendencias),
+    DER: valorDataOuPendente(d.der, 'DER', pendencias),
     RECURSO: recurso,
     'DATA RECURSO': dataRecurso,
-    'DATA INDEFERIMENTO': valorOuPendente(
+    'DATA INDEFERIMENTO': valorDataOuPendente(
       d.dataIndeferimento,
       'DATA INDEFERIMENTO',
       pendencias,

@@ -14,6 +14,9 @@ export const EXTRACAO_PDF_MAX_PAGINAS = 100
 /** sessionStorage: contexto formatado para pré-preencher /agentes */
 export const EXTRACAO_PETICAO_KEY = 'marple_extracao_peticao'
 
+/** Prefill vindo do card da Marple IA (sobrevive ao reset de openAgent). */
+export const IA_FORM_PREFILL_KEY = 'marple:ia-form-prefill'
+
 /** sessionStorage: contexto para /newsletter */
 export const EXTRACAO_NEWSLETTER_KEY = 'marple_extracao_newsletter'
 
@@ -165,6 +168,31 @@ export function salvarContextoPeticao(payload: {
   try {
     sessionStorage.setItem(EXTRACAO_PETICAO_KEY, JSON.stringify(payload))
   } catch { /* private mode */ }
+}
+
+export function salvarIaFormPrefill(formPrefill: Record<string, string>) {
+  try {
+    sessionStorage.setItem(IA_FORM_PREFILL_KEY, JSON.stringify(formPrefill))
+  } catch { /* private mode */ }
+}
+
+/** Consome prefill da IA (uma vez) — usado em openAgent para não perder campos. */
+export function consumirIaFormPrefill(): Record<string, string> {
+  try {
+    const raw = sessionStorage.getItem(IA_FORM_PREFILL_KEY)
+    sessionStorage.removeItem(IA_FORM_PREFILL_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [
+        k,
+        v == null ? '' : String(v),
+      ]),
+    )
+  } catch {
+    return {}
+  }
 }
 
 export function consumirContextoPeticao(): {

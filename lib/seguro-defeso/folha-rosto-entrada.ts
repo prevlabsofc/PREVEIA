@@ -27,27 +27,44 @@ export function extrasFolhaDoForm(form: Record<string, string>): ExtrasFolhaRost
   const provas: Partial<ProvasFolhaRosto> = {}
   const rgp = flagSim(form, 'prova_rgp')
   const cei = flagSim(form, 'prova_cei')
-  const reap = flagSim(form, 'prova_reap_daes')
+  const reapFlag = flagSim(form, 'prova_reap_daes')
   const hist = flagSim(form, 'prova_historico_sd')
-  const cnis = flagSim(form, 'prova_cnis_ctps')
+  const cnisFlag = flagSim(form, 'prova_cnis_ctps')
   const cad = flagSim(form, 'prova_cadunico')
-  const elei = flagSim(form, 'prova_eleitoral_territorial')
+  const eleiFlag = flagSim(form, 'prova_eleitoral_territorial')
   const adm = flagSim(form, 'prova_administrativa')
   if (rgp !== undefined) provas.rgp = rgp
   if (cei !== undefined) provas.cei = cei
-  if (reap !== undefined) provas.reapDaes = reap
   if (hist !== undefined) provas.historicoSd = hist
-  if (cnis !== undefined) provas.cnisCtps = cnis
   if (cad !== undefined) provas.cadUnico = cad
-  if (elei !== undefined) provas.eleitoralTerritorial = elei
   if (adm !== undefined) provas.administrativa = adm
+
+  // Anexo §6 → quadro 05 (flags explícitas do questionário, se preenchidas)
+  const reapAnexo = flagSim(form, 'reap')
+  const daesAnexo = flagSim(form, 'daes')
+  if (reapFlag !== undefined) provas.reapDaes = reapFlag
+  else if (reapAnexo === true || daesAnexo === true) provas.reapDaes = true
+  else if (reapAnexo === false && daesAnexo === false) provas.reapDaes = false
+
+  const cnisAnexo = flagSim(form, 'cnis_ctps')
+  if (cnisFlag !== undefined) provas.cnisCtps = cnisFlag
+  else if (cnisAnexo !== undefined) provas.cnisCtps = cnisAnexo
+
+  const eleiAnexo = flagSim(form, 'documentacao_eleitoral')
+  if (eleiFlag !== undefined) provas.eleitoralTerritorial = eleiFlag
+  else if (eleiAnexo !== undefined) provas.eleitoralTerritorial = eleiAnexo
 
   return {
     perfilEscolaridade: t(form.perfil_escolaridade) || undefined,
-    sinteseIndeferimentos: t(form.sintese_indeferimentos) || undefined,
-    poderesProcuracao: t(form.poderes_procuracao) || undefined,
+    sinteseIndeferimentos:
+      t(form.sintese_indeferimentos) ||
+      t(form.motivo_efetivo_negativa) ||
+      undefined,
+    poderesProcuracao:
+      t(form.poderes_procuracao) || t(form.procuracao) || undefined,
     renunciaExcedente: t(form.renuncia_excedente) || undefined,
-    destaqueContrato: t(form.destaque_contrato) || undefined,
+    destaqueContrato:
+      t(form.destaque_contrato) || t(form.contrato) || undefined,
     destaqueContratoPedido: t(form.destaque_contrato_pedido) || undefined,
     provas: Object.keys(provas).length ? provas : undefined,
   }
@@ -82,7 +99,8 @@ export function escritorioFolhaDeOffice(opts: {
     t(opts.emailExtra)
   if (!email) faltantes.push('e-mail do escritório')
 
-  if (!t(office?.logo_url)) faltantes.push('logo do cabeçalho')
+  // Logo ausente: NÃO entra em faltantes/pendências (não bloqueia).
+  // Aviso vai para o Relatório de Conferência via gerarFolhaRostoDocx.avisos.
 
   const advogados = opts.advogados.filter((a) => t(a.nome))
   if (!advogados.length) faltantes.push('advogados / OAB')
@@ -92,6 +110,7 @@ export function escritorioFolhaDeOffice(opts: {
     endereco,
     telefones,
     email,
+    logoUrl: t(office?.logo_url) || undefined,
     faltantes,
   }
 }

@@ -2,12 +2,20 @@
  * Relatório de Conferência Jurídica e Documental (interno).
  * Usa Anexo V2 como system prompt. NÃO inclui dados de cliente em logs.
  * Saída: JSON estruturado (6 pontos + classificação). Retry 1x se JSON inválido.
+ *
+ * Cota: mesma via `checarEConsumirCota` (tipo mensagem) das demais gerações.
+ * Se a cota estourar, devolve relatório determinístico (sem IA) + aviso — não bloqueia.
  */
 
 import Anthropic from '@anthropic-ai/sdk'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { MODELO_AUX } from '@/lib/ia/modelos'
 import { registrarIaUsage, usageDeRespostaAnthropic } from '@/lib/ia/usage'
+import {
+  checarEConsumirCota,
+  type CotaErro,
+} from '@/lib/planos/cota'
+import { montarLogoCabecalho } from '@/lib/documento-logo-server'
 import {
   dadosSeguroDefesoDoForm,
   montarConteudoSeguroDefeso,
@@ -16,6 +24,7 @@ import { INSTRUCOES_IA_SEGURO_DEFESO_V2 } from '@/lib/seguro-defeso/instrucoes-i
 import {
   SCHEMA_RELATORIO_CONFERENCIA_HINT,
   extrairJsonRelatorio,
+  montarRelatorioDeterministico,
   type RelatorioConferenciaSeguroDefeso,
 } from '@/lib/seguro-defeso/relatorio-conferencia'
 import {
@@ -23,6 +32,11 @@ import {
   modeloFolhaRostoDisponivel,
 } from '@/lib/seguro-defeso/folha-rosto'
 import { montarEntradaFolhaRosto } from '@/lib/seguro-defeso/folha-rosto-entrada'
+import {
+  avisosCamposSemDestinoDoForm,
+  pendenciasQuestionarioBloqueantesDoForm,
+  pendenciasQuestionarioDoForm,
+} from '@/lib/seguro-defeso/questionario-gaps'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { mesclarAdvogadoComEscritorio } from '@/lib/escritorio'
 
@@ -66,13 +80,6 @@ export async function POST(req: Request) {
     return Response.json({ error: 'Não autenticado' }, { status: 401 })
   }
   const userId = sessao.user.id
-
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return Response.json(
-      { error: 'ANTHROPIC_API_KEY não configurada' },
-      { status: 500 },
-    )
-  }
 
   let body: Record<string, unknown>
   try {
@@ -180,12 +187,100 @@ export async function POST(req: Request) {
     advogados: advogadosAssinatura,
   })
 
+  const logoCab = await montarLogoCabecalho({
+    supabase: admin,
+    userId,
+    officeId,
+    body,
+  })
+
   const modeloOk = modeloFolhaRostoDisponivel()
-  const folha = modeloOk ? gerarFolhaRostoDocx(entrada) : null
-  const pendenciasFolha = folha?.valores.pendencias || [
-    'Modelo oficial de folha de rosto não disponível',
+  const folha = modeloOk
+    ? gerarFolhaRostoDocx(entrada, { logoDataUrl: logoCab.logo_data_url })
+    : null
+  const pendenciasFolha = [
+    ...(folha?.valores.pendencias || [
+      'Modelo oficial de folha de rosto não disponível',
+    ]),
+    ...pendenciasQuestionarioBloqueantesDoForm(form),
   ]
   const divergencias = folha?.divergencias || []
+  const avisosFolha = folha?.avisos || []
+  const avisosQ = [
+    ...avisosCamposSemDestinoDoForm(form),
+    ...pendenciasQuestionarioDoForm(form)
+      .filter((p) => !pendenciasQuestionarioBloqueantesDoForm(form).includes(p))
+      .map((p) => `[PENDENTE: ${p}]`),
+  ]
+  const pendenciasQBloq = pendenciasQuestionarioBloqueantesDoForm(form).map(
+    (p) => `[PENDENTE: ${p}]`,
+  )
+
+  const baseDeterministico = {
+    pendenciasFolha,
+    divergencias,
+    avisosPeca: conteudo.avisos,
+    avisosFolha,
+    avisosExtras: avisosQ,
+    pendenciasQuestionario: pendenciasQuestionarioBloqueantesDoForm(form),
+    modeloFolhaDisponivel: modeloOk,
+    resumo: {
+      temNome: Boolean(dados.nome),
+      temCpf: Boolean(dados.cpf),
+      protocolo: dados.protocolo,
+      der: dados.der,
+      houveRecurso: dados.houveRecurso,
+      temEntrevista: Boolean(dados.entrevistaIntegral),
+      temTeses: Boolean(dados.tesesIndividualizadas),
+    },
+  }
+
+  // Cota unificada (mesmo helper das outras gerações auxiliares).
+  const cota = await checarEConsumirCota({
+    userId,
+    officeId,
+    tipo: 'mensagem',
+    origem: 'app',
+    referencia: 'seguro_defeso_relatorio',
+  })
+
+  if (!cota.ok) {
+    const err = cota as CotaErro
+    const det = montarRelatorioDeterministico({
+      ...baseDeterministico,
+      avisosExtras: [
+        ...avisosQ,
+        `Cota de IA indisponível (${err.codigo}): relatório sem análise por IA.`,
+      ],
+    })
+    return Response.json({
+      relatorio: det,
+      pendenciasFolha,
+      divergencias,
+      modeloFolhaDisponivel: modeloOk,
+      avisos: det.avisos,
+      cotaEsgotada: true,
+      semIa: true,
+    })
+  }
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    const det = montarRelatorioDeterministico({
+      ...baseDeterministico,
+      avisosExtras: [
+        ...avisosQ,
+        'ANTHROPIC_API_KEY não configurada — relatório determinístico.',
+      ],
+    })
+    return Response.json({
+      relatorio: det,
+      pendenciasFolha,
+      divergencias,
+      modeloFolhaDisponivel: modeloOk,
+      avisos: det.avisos,
+      semIa: true,
+    })
+  }
 
   const userPayload = [
     'Conferência interna Seguro-Defeso (sem protocolo automático).',
@@ -193,6 +288,10 @@ export async function POST(req: Request) {
     `Pendências da folha: ${JSON.stringify(pendenciasFolha)}.`,
     `Divergências folha↔petição: ${JSON.stringify(divergencias)}.`,
     `Avisos da peça: ${JSON.stringify(conteudo.avisos)}.`,
+    `Avisos da folha: ${JSON.stringify(avisosFolha)}.`,
+    `Campos Anexo §6 vazios (prévia): ${JSON.stringify(pendenciasQuestionarioDoForm(form))}.`,
+    `Campos §6 bloqueantes: ${JSON.stringify(pendenciasQBloq)}.`,
+    `Avisos §6 / sem destino: ${JSON.stringify(avisosQ)}.`,
     `Resumo estruturado (campos): ${JSON.stringify({
       subsecao: dados.subsecaoJudiciariaUf,
       temNome: Boolean(dados.nome),
@@ -209,6 +308,7 @@ export async function POST(req: Request) {
       temNotificacao: dados.temNotificacaoOrcamentaria,
       provasFolha: folha?.valores.provas || null,
       escritorioFaltantes: entrada.escritorio.faltantes,
+      logoInjetada: Boolean(logoCab.logo_data_url),
     })}.`,
     'Responda somente com o JSON do relatório.',
   ].join('\n')
@@ -227,19 +327,31 @@ export async function POST(req: Request) {
   }
 
   if (!relatorio) {
-    return Response.json(
-      {
-        error:
-          'Não foi possível obter o Relatório de Conferência em JSON válido. Tente novamente.',
-      },
-      { status: 502 },
-    )
+    const det = montarRelatorioDeterministico({
+      ...baseDeterministico,
+      avisosExtras: [
+        ...avisosQ,
+        'IA não devolveu JSON válido — relatório determinístico.',
+      ],
+    })
+    return Response.json({
+      relatorio: det,
+      pendenciasFolha,
+      divergencias,
+      modeloFolhaDisponivel: modeloOk,
+      avisos: det.avisos,
+      semIa: true,
+    })
   }
 
   const mergedRel: RelatorioConferenciaSeguroDefeso = {
     ...relatorio,
     pendencias: [
-      ...new Set([...(relatorio.pendencias || []), ...pendenciasFolha]),
+      ...new Set([
+        ...(relatorio.pendencias || []),
+        ...pendenciasFolha,
+        ...pendenciasQBloq,
+      ]),
     ],
     divergencias_folha_peticao: [
       ...new Set([
@@ -247,6 +359,14 @@ export async function POST(req: Request) {
         ...divergencias,
       ]),
     ],
+    avisos: [
+      ...new Set([
+        ...(relatorio.avisos || []),
+        ...avisosFolha,
+        ...avisosQ,
+      ]),
+    ],
+    sem_ia: false,
   }
 
   return Response.json({
@@ -254,5 +374,7 @@ export async function POST(req: Request) {
     pendenciasFolha,
     divergencias,
     modeloFolhaDisponivel: modeloOk,
+    avisos: mergedRel.avisos,
+    semIa: false,
   })
 }
