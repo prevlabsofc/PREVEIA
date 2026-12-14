@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   let lawyersQuery = admin
     .from('lawyers')
     .select(
-      'id, name, email, plan, office_id, docs_trial_used, docs_used_total, docs_limit, trial_expires_at, status',
+      'id, name, email, plan, office_id, docs_trial_used, docs_used_total, docs_limit, trial_expires_at, status, is_super_admin',
     )
     .order('created_at', { ascending: false })
     .limit(500)
@@ -134,7 +134,11 @@ export async function GET(req: Request) {
     const mensagens = Number(uso?.mensagens) || 0
     const anexos = Number(uso?.anexos) || 0
     const contratosIa = Number(uso?.contratos_ia) || 0
-    const ilimitado = plan === 'enterprise'
+    const isSuper = Boolean(l.is_super_admin)
+    const ilimitado =
+      isSuper ||
+      plan === 'enterprise' ||
+      (limites.peticoes <= 0 && limites.mensagens <= 0)
 
     const pctPet =
       ilimitado || limites.peticoes <= 0
@@ -144,7 +148,8 @@ export async function GET(req: Request) {
       ilimitado || limites.mensagens <= 0
         ? 0
         : Math.round((mensagens / limites.mensagens) * 100)
-    const perto = !ilimitado && (pctPet >= 80 || pctMsg >= 80)
+    // Alertas ≥80%: exclui cota ilimitada (Enterprise) e super admin
+    const perto = !ilimitado && !isSuper && (pctPet >= 80 || pctMsg >= 80)
 
     return {
       userId: l.id,
@@ -156,6 +161,7 @@ export async function GET(req: Request) {
       officeId: l.office_id,
       status: l.status,
       trialExpiresAt: l.trial_expires_at,
+      isSuperAdmin: isSuper,
       ilimitado,
       peticoes: { usado: peticoesUsado, limite: limites.peticoes, pct: pctPet },
       mensagens: { usado: mensagens, limite: limites.mensagens, pct: pctMsg },
@@ -166,7 +172,9 @@ export async function GET(req: Request) {
     }
   })
 
-  const pertoDoLimite = rows.filter((r) => r.pertoDoLimite)
+  const pertoDoLimite = rows.filter(
+    (r) => r.pertoDoLimite && !r.ilimitado && !r.isSuperAdmin,
+  )
   const offices = new Map<
     string,
     {

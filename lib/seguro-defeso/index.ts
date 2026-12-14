@@ -1,3 +1,9 @@
+/**
+ * Barrel browser-safe do Seguro-Defeso.
+ * NÃO reexportar módulos Node-only (fs/path/pizzip): folha-rosto.ts etc.
+ * APIs/scripts devem importar folha-rosto / relatorio-conferencia diretamente.
+ */
+
 export {
   AGENT_SEGURO_DEFESO,
   MARKER_SEGURO_DEFESO,
@@ -31,3 +37,9 @@ export {
   sanitizarTextoPeca,
   serializarConteudoSeguroDefeso,
 } from '@/lib/seguro-defeso/montar-conteudo'
+export {
+  CLASSIFICACAO_APTA,
+  CLASSIFICACAO_PENDENTE,
+  relatorioPermiteConfirmacao,
+  type RelatorioConferenciaSeguroDefeso,
+} from '@/lib/seguro-defeso/conferencia'

@@ -18,6 +18,11 @@ import {
   tempoRelativo,
   type NotificationRow,
 } from '@/lib/notifications'
+import {
+  adjustNotificationsUnreadCount,
+  setNotificationsUnreadCount,
+  subscribeNotificationsUnread,
+} from '@/lib/notifications-unread-counter'
 import { dispatchAbrirNotificacoes } from '@/lib/dashboard-keyboard'
 
 interface Props {
@@ -66,21 +71,18 @@ export function CardNotificacoes({ isLight }: Props) {
   const fetchItems = useCallback(async () => {
     setLoading(true)
     try {
-      const [listRes, unreadRes] = await Promise.all([
-        fetch('/api/notifications?limit=6'),
-        fetch('/api/notifications/unread-count'),
-      ])
+      const listRes = await fetch('/api/notifications?limit=6')
       if (listRes.ok) {
         const json = (await listRes.json()) as { items?: NotificationRow[] }
         setItems(json.items ?? [])
       }
-      if (unreadRes.ok) {
-        const json = (await unreadRes.json()) as { count?: number }
-        setUnread(Number(json.count) || 0)
-      }
     } finally {
       setLoading(false)
     }
+  }, [])
+
+  useEffect(() => {
+    return subscribeNotificationsUnread(setUnread)
   }, [])
 
   useEffect(() => {
@@ -95,7 +97,7 @@ export function CardNotificacoes({ isLight }: Props) {
           : x
       )
     )
-    setUnread((u) => Math.max(0, u - 1))
+    adjustNotificationsUnreadCount(-1)
     await fetch(`/api/notifications/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -107,7 +109,7 @@ export function CardNotificacoes({ isLight }: Props) {
     setItems((prev) =>
       prev.map((x) => ({ ...x, read: true, lida_em: new Date().toISOString(), unread_count: 0 }))
     )
-    setUnread(0)
+    setNotificationsUnreadCount(0)
     await fetch('/api/notifications/mark-all-read', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

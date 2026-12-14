@@ -83,6 +83,25 @@ const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
+/** Fonte única de nomes/preços de plano (Financeiro + Assinaturas). */
+const PLANOS_ADMIN_UI = [
+  { plano: 'starter', label: 'Autônomo', preco: 97, cor: '#888' },
+  { plano: 'plus', label: 'Pequeno', preco: 210, cor: '#B8860B' },
+  { plano: 'premium', label: 'Médio', preco: 379, cor: '#D4AF37' },
+  { plano: 'enterprise', label: 'Enterprise', preco: 997, cor: '#9E9E9E' },
+] as const
+
+type IaUsageRow = {
+  acao?: string
+  nome?: string | null
+  plan?: string | null
+  plano?: string | null
+  custo_brl?: number | null
+  custo?: number | null
+  requisicoes?: number | null
+  chamadas?: number | null
+}
+
 interface Lawyer {
   id: string
   name: string
@@ -178,14 +197,23 @@ export default function AdminPanel() {
   const [isLight, setIsLight] = useState(false)
   const [iaUsage, setIaUsage] = useState<{
     mes?: string
+    mes_inicio?: string
     total_custo_brl?: number
     total_requisicoes?: number
+    total_chamadas?: number
     total_input_tokens?: number
     total_output_tokens?: number
-    por_acao?: { acao: string; custo_brl: number; requisicoes: number }[]
-    por_usuario?: { user_id: string; nome: string; email: string; plan: string; custo_brl: number; requisicoes: number }[]
-    por_plano?: { plan: string; custo_brl: number; requisicoes: number }[]
-    alertas_custo?: { user_id: string; nome: string; plan: string; custo_brl: number; preco_plano_brl: number; percentual: number }[]
+    por_acao?: IaUsageRow[]
+    por_usuario?: (IaUsageRow & { user_id?: string; email?: string })[]
+    por_plano?: IaUsageRow[]
+    alertas_custo?: {
+      user_id: string
+      nome: string
+      plan: string
+      custo_brl: number
+      preco_plano_brl: number
+      percentual: number
+    }[]
     aviso?: string
   } | null>(null)
 
@@ -1371,12 +1399,7 @@ export default function AdminPanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[
-                    { plano: 'starter', label: 'Autônomo', preco: 97, cor: '#888' },
-                    { plano: 'plus', label: 'Pequeno', preco: 210, cor: '#B8860B' },
-                    { plano: 'premium', label: 'Médio', preco: 379, cor: '#D4AF37' },
-                    { plano: 'enterprise', label: 'Enterprise', preco: 997, cor: '#9E9E9E' },
-                  ].map(({ plano, label, preco, cor }) => {
+                  {PLANOS_ADMIN_UI.map(({ plano, label, preco, cor }) => {
                     const usuarios = allLawyers.filter(l => l.plan === plano).length
                     const receita = usuarios * preco
                     const custoApi = usuarios * 0.08 * 5.5
@@ -1644,16 +1667,23 @@ export default function AdminPanel() {
 
             <div className="grid grid-cols-3 gap-4 mb-6">
               {[
-                { label: 'Requisições (mês)', value: String(iaUsage?.total_requisicoes ?? '—') },
+                {
+                  label: 'Requisições (mês)',
+                  value: String(
+                    iaUsage?.total_requisicoes ??
+                      iaUsage?.total_chamadas ??
+                      0,
+                  ),
+                },
                 {
                   label: 'Tokens in / out',
                   value: iaUsage
                     ? `${((iaUsage.total_input_tokens ?? 0) / 1000).toFixed(1)}k / ${((iaUsage.total_output_tokens ?? 0) / 1000).toFixed(1)}k`
-                    : '—',
+                    : '0.0k / 0.0k',
                 },
                 {
                   label: 'Custo estimado (R$)',
-                  value: iaUsage ? `R$ ${(iaUsage.total_custo_brl ?? 0).toFixed(2)}` : '—',
+                  value: `R$ ${(iaUsage?.total_custo_brl ?? 0).toFixed(2)}`,
                 },
               ].map((s, i) => (
                 <GlassCard key={i} intensity={0.8} style={{ padding: 24 }}>
@@ -1683,13 +1713,31 @@ export default function AdminPanel() {
                         </tr>
                       </thead>
                       <tbody>
-                        {tbl.rows.map((row, idx) => (
-                          <tr key={idx} className="border-b border-white/[0.03]">
-                            <td className="py-1.5 text-gray-300 truncate max-w-[130px]">{String((row as Record<string, unknown>)[tbl.key])}</td>
-                            <td className="py-1.5 text-right text-amber-400">{Number(row.custo_brl).toFixed(2)}</td>
-                            <td className="py-1.5 text-right text-gray-400">{row.requisicoes}</td>
-                          </tr>
-                        ))}
+                        {tbl.rows.map((row, idx) => {
+                          const labelRaw =
+                            tbl.key === 'plan'
+                              ? row.plan || row.plano || 'Sem plano'
+                              : tbl.key === 'nome'
+                                ? row.nome || '—'
+                                : row.acao || '—'
+                          const label =
+                            labelRaw === 'undefined' || labelRaw === 'null' || !labelRaw
+                              ? tbl.key === 'plan'
+                                ? 'Sem plano'
+                                : '—'
+                              : String(labelRaw)
+                          const custoNum = Number(row.custo_brl ?? row.custo ?? 0)
+                          const custoSafe = Number.isFinite(custoNum) ? custoNum : 0
+                          const reqNum = Number(row.requisicoes ?? row.chamadas ?? 0)
+                          const reqSafe = Number.isFinite(reqNum) ? reqNum : 0
+                          return (
+                            <tr key={idx} className="border-b border-white/[0.03]">
+                              <td className="py-1.5 text-gray-300 truncate max-w-[130px]">{label}</td>
+                              <td className="py-1.5 text-right text-amber-400">{custoSafe.toFixed(2)}</td>
+                              <td className="py-1.5 text-right text-gray-400">{reqSafe}</td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   )}
@@ -2118,21 +2166,15 @@ export default function AdminPanel() {
         {tab === 'assinaturas' && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
             <div className="grid grid-cols-4 gap-4">
-              {[
-                { plano: 'Trial', cor: '#EAB308', preco: 0 },
-                { plano: 'Starter', cor: '#888', preco: 97 },
-                { plano: 'Plus', cor: '#3B82F6', preco: 197 },
-                { plano: 'Premium', cor: '#D4AF37', preco: 397 },
-                { plano: 'Enterprise', cor: '#A855F7', preco: 797 },
-              ].map(({ plano, cor, preco }) => {
-                const users = allLawyers.filter(l => l.plan === plano.toLowerCase()).length
+              {PLANOS_ADMIN_UI.map(({ plano, label, cor, preco }) => {
+                const users = allLawyers.filter((l) => l.plan === plano).length
                 const receita = users * preco
                 const custo = users * preco * 0.03
                 const lucro = receita - custo
                 return (
                   <GlassCard key={plano} intensity={0.8} style={{ padding: 20 }}>
                     <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-bold px-2 py-1 rounded-full" style={{ background: `${cor}18`, color: cor }}>{plano}</span>
+                      <span className="text-xs font-bold px-2 py-1 rounded-full" style={{ background: `${cor}18`, color: cor }}>{label}</span>
                       <span className="text-2xl font-black text-white">{users}</span>
                     </div>
                     <div className="space-y-1 text-xs">

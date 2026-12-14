@@ -23,6 +23,7 @@ import {
   lerRascunhoPeticao,
 } from '@/lib/peticao-rascunho'
 import type { Database } from '@/lib/supabase/database.types'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 
 const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -467,25 +468,34 @@ export function PeticaoEditorComPreview({
           >
             Copiar
           </button>
-          <DownloadButtons
-            text={draft}
-            fileName={titleDraft}
-            estiloOverride={estilo}
-            advOverride={adv}
-            pedirConfirmacaoDados
-            agentType={agentType}
-            previewFirst
-            documentId={documentId}
-            revisaoStatus={documentId ? revisaoStatus : null}
-            onTentarDeNovo={() => {
-              if (!documentId) return
-              void fetch('/api/revisao-documento', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ documentId }),
-              }).then(() => setRevisaoStatus('em_revisao'))
-            }}
-          />
+          {agentType === AGENT_SEGURO_DEFESO ? (
+            <span
+              className="text-[11px] px-2 opacity-70"
+              title="Use Confirmar geração definitiva no painel acima"
+            >
+              Downloads via conferência SD
+            </span>
+          ) : (
+            <DownloadButtons
+              text={draft}
+              fileName={titleDraft}
+              estiloOverride={estilo}
+              advOverride={adv}
+              pedirConfirmacaoDados
+              agentType={agentType}
+              previewFirst
+              documentId={documentId}
+              revisaoStatus={documentId ? revisaoStatus : null}
+              onTentarDeNovo={() => {
+                if (!documentId) return
+                void fetch('/api/revisao-documento', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ documentId }),
+                }).then(() => setRevisaoStatus('em_revisao'))
+              }}
+            />
+          )}
           {onGerarDeNovo && (
             <button
               type="button"

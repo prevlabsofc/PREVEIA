@@ -360,6 +360,73 @@ export function FormularioSeguroDefeso({
         </FormField>
       </FormSection>
 
+      <FormSection title="Folha de rosto (mesmo questionário)">
+        <p className={labelMuted}>
+          Campos usados na folha individualizada. Se vazios, a prévia mostra [PENDENTE] e bloqueia a geração definitiva.
+        </p>
+        <FormField label="Perfil de escolaridade">
+          <input
+            className={inputCls}
+            value={formData.perfil_escolaridade || ''}
+            onChange={onChange('perfil_escolaridade')}
+            placeholder="Ex.: ensino fundamental incompleto"
+          />
+        </FormField>
+        <FormField label="Síntese dos indeferimentos">
+          <textarea
+            className={inputCls}
+            rows={2}
+            value={formData.sintese_indeferimentos || ''}
+            onChange={onChange('sintese_indeferimentos')}
+            placeholder="Ex.: o benefício foi indeferido"
+          />
+        </FormField>
+        <FormField label="Poderes conforme procuração">
+          <input
+            className={inputCls}
+            value={formData.poderes_procuracao || ''}
+            onChange={onChange('poderes_procuracao')}
+            placeholder="Ex.: com cláusula ad judicia et extra"
+          />
+        </FormField>
+        <FormField label="Renúncia ao excedente (opcional)">
+          <input
+            className={inputCls}
+            value={formData.renuncia_excedente || ''}
+            onChange={onChange('renuncia_excedente')}
+            placeholder="Padrão: Sim – limite do JEF"
+          />
+        </FormField>
+        <p className={`${labelMuted} pt-1`}>
+          Elementos probatórios na folha (marcar só o que existe no caso):
+        </p>
+        {(
+          [
+            ['prova_rgp', 'Registro Geral da Pesca'],
+            ['prova_cei', 'Cadastro CEI'],
+            ['prova_reap_daes', 'REAP 2025 e DAEs'],
+            ['prova_historico_sd', 'Histórico de seguro-defeso'],
+            ['prova_cnis_ctps', 'CNIS e CTPS Digital'],
+            ['prova_cadunico', 'Cadastro Único'],
+            ['prova_eleitoral_territorial', 'Documentação eleitoral e territorial'],
+            ['prova_administrativa', 'Documentação administrativa'],
+          ] as const
+        ).map(([key, label]) => (
+          <FormField key={key} label={label}>
+            <select
+              className={inputCls}
+              style={optionStyle}
+              value={formData[key] || ''}
+              onChange={onChange(key)}
+            >
+              <option value="">Inferir dos dados (conservador)</option>
+              <option value="sim">Presente [x]</option>
+              <option value="nao">Ausente [ ]</option>
+            </select>
+          </FormField>
+        ))}
+      </FormSection>
+
       <FormSection title="Figuras (prints do cliente)">
         <p className={labelMuted}>
           Anexe os prints da decisão de indeferimento e da decisão recursal do próprio cliente.

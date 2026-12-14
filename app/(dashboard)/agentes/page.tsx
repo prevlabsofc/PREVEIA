@@ -39,6 +39,7 @@ import { AgenteCatalogCard } from '@/components/agentes/AgenteCatalogCard'
 import { AgentesEstado } from '@/components/agentes/AgentesEstado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
 import { FormularioSeguroDefeso } from '@/components/agentes/FormularioSeguroDefeso'
+import { SeguroDefesoPreviewConferencia } from '@/components/agentes/SeguroDefesoPreviewConferencia'
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import {
@@ -2139,6 +2140,16 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
                     {resultConcluido && (
                       <div className="mt-6">
+                        {selectedAgent?.key === AGENT_SEGURO_DEFESO ? (
+                          <SeguroDefesoPreviewConferencia
+                            text={result}
+                            formData={formData}
+                            estilo={estiloPeticao}
+                            adv={advPeticao}
+                            isLight={isLight}
+                            clientName={(formData.nome || '').trim() || null}
+                          />
+                        ) : null}
                         <PeticaoEditorComPreview
                           text={result}
                           onChange={setResult}

@@ -26,6 +26,8 @@ import {
   formSeguroDefesoTemErros,
   validarFormularioSeguroDefeso,
 } from '@/lib/seguro-defeso/validar'
+// Anexo V2: system prompt do fluxo (relatório / conferência). Nunca entra na peça/folha/downloads.
+import { INSTRUCOES_IA_SEGURO_DEFESO_V2 } from '@/lib/seguro-defeso/instrucoes-ia'
 import { isAgenteSalarioMaternidade } from '@/lib/agentes/catalogo'
 import {
   sexoBeneficiariaSmDeForm,
@@ -874,8 +876,11 @@ ${JSON.stringify(formComSexo ?? {})}`
           }
 
           if (agentType === AGENT_SEGURO_DEFESO) {
-            // Modelo fixo: texto da matriz + dados do formulário (sem IA jurídica).
+            // Modelo fixo: texto da matriz V3 + dados do formulário (IA não reescreve a matriz).
+            // Instruções V2 disponíveis para conferência: INSTRUCOES_IA_SEGURO_DEFESO_V2 (API relatório).
+            void INSTRUCOES_IA_SEGURO_DEFESO_V2.length
             // TODO-INTEGRACAO: se a regra de consumo de cota for diferente das demais petições.
+            // TODO-INTEGRACAO: folha de rosto + relatório lado a lado na confirmação definitiva (UI).
             const formStr: Record<string, string> = {}
             for (const [k, v] of Object.entries(formComSexo)) {
               formStr[k] = v == null ? '' : String(v)

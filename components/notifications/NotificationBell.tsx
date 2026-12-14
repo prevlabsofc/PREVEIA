@@ -33,6 +33,12 @@ import {
 } from '@/lib/notifications'
 import { CHAT_ACTIVE_EVENT, obterConversaAtivaAtual } from '@/lib/chat-presence'
 import { CHAT_UNREAD_REFRESH_EVENT } from '@/lib/chat-unread-events'
+import {
+  adjustNotificationsUnreadCount,
+  setNotificationsUnreadCount,
+  subscribeNotificationsUnread,
+  syncNotificationsUnread,
+} from '@/lib/notifications-unread-counter'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { iniciaisNome } from '@/lib/nome-exibicao'
@@ -164,17 +170,6 @@ export function NotificationBell({
     [supabase]
   )
 
-  const fetchUnread = useCallback(async () => {
-    try {
-      const res = await fetch('/api/notifications/unread-count')
-      if (!res.ok) return
-      const json = await res.json()
-      setUnread(Number(json.count) || 0)
-    } catch {
-      /* ignore */
-    }
-  }, [])
-
   const loadList = useCallback(
     async (opts?: { reset?: boolean; cursor?: string | null; abaOverride?: NotifAba }) => {
       const reset = opts?.reset !== false && !opts?.cursor
@@ -200,14 +195,18 @@ export function NotificationBell({
   )
 
   useEffect(() => {
-    void fetchUnread()
+    return subscribeNotificationsUnread(setUnread)
+  }, [])
+
+  useEffect(() => {
+    // Contagem: lib/notifications-unread-counter já escuta CHAT_UNREAD_REFRESH_EVENT.
+    // Aqui só refresca a lista se o painel estiver aberto.
     function onChatRead() {
-      void fetchUnread()
       if (open) void loadList({ reset: true })
     }
     window.addEventListener(CHAT_UNREAD_REFRESH_EVENT, onChatRead)
     return () => window.removeEventListener(CHAT_UNREAD_REFRESH_EVENT, onChatRead)
-  }, [fetchUnread, open, loadList])
+  }, [open, loadList])
 
   useEffect(() => {
     if (open) void loadList({ reset: true })
@@ -231,7 +230,7 @@ export function NotificationBell({
             const event = payload.eventType
             const row = (payload.new || payload.old) as NotificationRow
             if (!row?.id) {
-              void fetchUnread()
+              void syncNotificationsUnread(true)
               return
             }
 
@@ -243,7 +242,7 @@ export function NotificationBell({
                   obterConversaAtivaAtual() === row.ref_id)
 
               if (!conversaAberta && row.read !== true) {
-                setUnread((u) => u + 1)
+                adjustNotificationsUnreadCount(1)
                 if (open) {
                   setItems((prev) => {
                     const without = prev.filter(
@@ -266,7 +265,8 @@ export function NotificationBell({
               } else if (open) {
                 void loadList({ reset: true })
               }
-              void fetchUnread()
+              // Coalesce: evita N GETs em rajada de inserts
+              void syncNotificationsUnread(true)
               return
             }
 
@@ -301,14 +301,15 @@ export function NotificationBell({
                   mostrarToast(updated)
                 }
               }
-              void fetchUnread()
+              // UPDATE em massa (ex.: marcar chat lido) → 1 GET coalescido
+              void syncNotificationsUnread(true)
               return
             }
 
             if (event === 'DELETE') {
               const old = payload.old as NotificationRow
               setItems((prev) => prev.filter((p) => p.id !== old.id))
-              void fetchUnread()
+              void syncNotificationsUnread(true)
             }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -376,7 +377,7 @@ export function NotificationBell({
         x.id === id ? { ...x, read: true, lida_em: new Date().toISOString(), unread_count: 0 } : x
       )
     )
-    setUnread((u) => Math.max(0, u - 1))
+    adjustNotificationsUnreadCount(-1)
     await fetch(`/api/notifications/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -387,14 +388,14 @@ export function NotificationBell({
   async function apagar(id: string) {
     setItems((prev) => prev.filter((x) => x.id !== id))
     await fetch(`/api/notifications/${id}`, { method: 'DELETE' })
-    void fetchUnread()
+    void syncNotificationsUnread(true)
   }
 
   async function marcarTodasLidas() {
     setItems((prev) =>
       prev.map((x) => ({ ...x, read: true, lida_em: new Date().toISOString(), unread_count: 0 }))
     )
-    setUnread(0)
+    setNotificationsUnreadCount(0)
     // Inclui avisos de sistema (ex.: Termos e Privacidade).
     for (const sn of systemNotices) {
       onDismissSystemNotice?.(sn.id)
@@ -409,7 +410,7 @@ export function NotificationBell({
   async function limparTodas() {
     if (!confirm('Remover todas as notificações da lista?')) return
     setItems([])
-    setUnread(0)
+    setNotificationsUnreadCount(0)
     await fetch('/api/notifications', { method: 'DELETE' })
   }
 

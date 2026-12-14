@@ -76,6 +76,16 @@ const BASE: DadosSeguroDefeso = {
   valorJaRecebido: 0,
 }
 
+/** Extras da folha para testes (mesmo questionário; dados fictícios). */
+export const FIXTURE_FOLHA_EXTRAS = {
+  perfilEscolaridade: 'ensino fundamental incompleto',
+  sinteseIndeferimentos: 'o benefício foi indeferido',
+  poderesProcuracao: 'com cláusula ad judicia et extra',
+  renunciaExcedente: 'Sim – limite do JEF',
+  destaqueContrato: 'Sim – 30% (art. 22, § 4º, EOAB)',
+  destaqueContratoPedido: 'Destaque de 30% conforme contrato e pedido',
+} as const
+
 export function fixtureSeguroDefeso(opts: {
   variante33?: VarianteAB
   variante34?: VarianteAB

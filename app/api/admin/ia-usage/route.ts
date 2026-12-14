@@ -84,10 +84,14 @@ export async function GET(req: Request) {
           por_plano: [],
           custo_medio: {},
           alertas_70: [],
+          alertas_custo: [],
           alertas_custo_max: [],
           total_custo_brl: 0,
           total_custo_usd: 0,
           total_chamadas: 0,
+          total_requisicoes: 0,
+          total_input_tokens: 0,
+          total_output_tokens: 0,
         },
         { status: 200 },
       )
@@ -108,16 +112,22 @@ export async function GET(req: Request) {
 
   let totalCusto = 0
   let totalUsd = 0
+  let totalInputTokens = 0
+  let totalOutputTokens = 0
   for (const r of lista) {
     const custo = Number(r.custo_brl) || 0
     const custoUsd = temUsd ? Number(r.custo_usd) || 0 : 0
+    const inputTok = Number(r.input_tokens) || 0
+    const outputTok = Number(r.output_tokens) || 0
     const tokens =
-      (Number(r.input_tokens) || 0) +
-      (Number(r.output_tokens) || 0) +
+      inputTok +
+      outputTok +
       (Number(r.cache_creation_tokens) || 0) +
       (Number(r.cache_read_tokens) || 0)
     totalCusto += custo
     totalUsd += custoUsd
+    totalInputTokens += inputTok
+    totalOutputTokens += outputTok
 
     const a = String(r.acao || 'outro')
     const curA = porAcao.get(a) || {
@@ -176,7 +186,10 @@ export async function GET(req: Request) {
     : { data: [] as Array<{ id: string; name: string; email: string; plan: string }> }
 
   const lawyerMap = new Map((lawyers || []).map((l) => [l.id, l]))
-  const porPlano = new Map<string, { plano: string; usuarios: number; custo: number }>()
+  const porPlano = new Map<
+    string,
+    { plan: string; plano: string; usuarios: number; custo: number; requisicoes: number }
+  >()
   const alertas70: Array<{
     user_id: string
     nome: string
@@ -184,7 +197,9 @@ export async function GET(req: Request) {
     plan: string
     custo_brl: number
     preco_plano: number
+    preco_plano_brl: number
     pct: number
+    percentual: number
   }> = []
   const alertasCustoMax: Array<{
     user_id: string
@@ -199,76 +214,116 @@ export async function GET(req: Request) {
   const porUsuario = [...porUser.values()]
     .map((u) => {
       const l = lawyerMap.get(u.user_id)
-      const plan = String(l?.plan || 'trial')
-      const preco = precoPlanoBrl(plan)
-      const maxPrevisto = custoMaxPrevistoPlano(plan)
-      const pctPlano = preco > 0 ? (u.custo / preco) * 100 : 0
-      const pctMax = maxPrevisto > 0 ? (u.custo / maxPrevisto) * 100 : 0
+      const planRaw = l?.plan != null ? String(l.plan).trim() : ''
+      const plan = planRaw || 'Sem plano'
+      const preco = plan === 'Sem plano' ? 0 : precoPlanoBrl(plan)
+      const maxPrevisto = plan === 'Sem plano' ? 0 : custoMaxPrevistoPlano(plan)
+      const custoBrl = Math.round((Number(u.custo) || 0) * 10000) / 10000
+      const requisicoes = Number(u.chamadas) || 0
+      const pctPlano = preco > 0 ? (custoBrl / preco) * 100 : 0
+      const pctMax = maxPrevisto > 0 ? (custoBrl / maxPrevisto) * 100 : 0
 
       if (preco > 0 && pctPlano >= 70) {
+        const pct = Math.round(pctPlano * 10) / 10
         alertas70.push({
           user_id: u.user_id,
           nome: l?.name || '',
           email: l?.email || '',
           plan,
-          custo_brl: Math.round(u.custo * 10000) / 10000,
+          custo_brl: custoBrl,
           preco_plano: preco,
-          pct: Math.round(pctPlano * 10) / 10,
+          preco_plano_brl: preco,
+          pct,
+          percentual: pct,
         })
       }
-      if (maxPrevisto > 0 && u.custo >= maxPrevisto) {
+      if (maxPrevisto > 0 && custoBrl >= maxPrevisto) {
         alertasCustoMax.push({
           user_id: u.user_id,
           nome: l?.name || '',
           email: l?.email || '',
           plan,
-          custo_brl: Math.round(u.custo * 10000) / 10000,
+          custo_brl: custoBrl,
           custo_max_previsto: maxPrevisto,
           pct: Math.round(pctMax * 10) / 10,
         })
       }
 
-      const curP = porPlano.get(plan) || { plano: plan, usuarios: 0, custo: 0 }
+      const curP = porPlano.get(plan) || {
+        plan,
+        plano: plan,
+        usuarios: 0,
+        custo: 0,
+        requisicoes: 0,
+      }
       curP.usuarios += 1
-      curP.custo += u.custo
+      curP.custo += custoBrl
+      curP.requisicoes += requisicoes
       porPlano.set(plan, curP)
 
       return {
-        ...u,
-        nome: l?.name || null,
-        email: l?.email || null,
+        user_id: u.user_id,
+        nome: l?.name || '—',
+        email: l?.email || '',
         plan,
-        custo: Math.round(u.custo * 10000) / 10000,
-        custo_usd: Math.round(u.custoUsd * 1_000_000) / 1_000_000,
+        chamadas: requisicoes,
+        requisicoes,
+        tokens: Number(u.tokens) || 0,
+        custo: custoBrl,
+        custo_brl: custoBrl,
+        custo_usd: Math.round((Number(u.custoUsd) || 0) * 1_000_000) / 1_000_000,
         custo_max_previsto: maxPrevisto,
       }
     })
-    .sort((a, b) => b.custo - a.custo)
+    .sort((a, b) => b.custo_brl - a.custo_brl)
+
+  const mesLabel = `${mesInicio.getFullYear()}-${String(mesInicio.getMonth() + 1).padStart(2, '0')}`
 
   return Response.json({
     ok: true,
+    mes: mesLabel,
     mes_inicio: mesInicio.toISOString(),
     total_custo_brl: Math.round(totalCusto * 10000) / 10000,
     total_custo_usd: Math.round(totalUsd * 1_000_000) / 1_000_000,
     total_chamadas: lista.length,
+    total_requisicoes: lista.length,
+    total_input_tokens: totalInputTokens,
+    total_output_tokens: totalOutputTokens,
     custo_medio: custoMedio,
     por_acao: [...porAcao.values()]
-      .map((x) => ({
-        acao: x.acao,
-        chamadas: x.chamadas,
-        tokens: x.tokens,
-        custo: Math.round(x.custo * 10000) / 10000,
-        custo_usd: Math.round(x.custoUsd * 1_000_000) / 1_000_000,
-        custo_medio_brl: x.chamadas
-          ? Math.round((x.custo / x.chamadas) * 10000) / 10000
-          : 0,
-      }))
-      .sort((a, b) => b.custo - a.custo),
+      .map((x) => {
+        const custoBrl = Math.round((Number(x.custo) || 0) * 10000) / 10000
+        const chamadas = Number(x.chamadas) || 0
+        return {
+          acao: x.acao || 'outro',
+          chamadas,
+          requisicoes: chamadas,
+          tokens: Number(x.tokens) || 0,
+          custo: custoBrl,
+          custo_brl: custoBrl,
+          custo_usd: Math.round((Number(x.custoUsd) || 0) * 1_000_000) / 1_000_000,
+          custo_medio_brl: chamadas
+            ? Math.round((custoBrl / chamadas) * 10000) / 10000
+            : 0,
+        }
+      })
+      .sort((a, b) => b.custo_brl - a.custo_brl),
     por_usuario: porUsuario,
     por_plano: [...porPlano.values()]
-      .map((x) => ({ ...x, custo: Math.round(x.custo * 10000) / 10000 }))
-      .sort((a, b) => b.custo - a.custo),
-    alertas_70: alertas70.sort((a, b) => b.pct - a.pct),
-    alertas_custo_max: alertasCustoMax.sort((a, b) => b.pct - a.pct),
+      .map((x) => {
+        const custoBrl = Math.round((Number(x.custo) || 0) * 10000) / 10000
+        return {
+          plan: x.plan || 'Sem plano',
+          plano: x.plano || x.plan || 'Sem plano',
+          usuarios: Number(x.usuarios) || 0,
+          requisicoes: Number(x.requisicoes) || 0,
+          custo: custoBrl,
+          custo_brl: custoBrl,
+        }
+      })
+      .sort((a, b) => b.custo_brl - a.custo_brl),
+    alertas_70: [...alertas70].sort((a, b) => b.pct - a.pct),
+    alertas_custo: [...alertas70].sort((a, b) => b.pct - a.pct),
+    alertas_custo_max: [...alertasCustoMax].sort((a, b) => b.pct - a.pct),
   })
 }

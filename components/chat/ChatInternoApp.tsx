@@ -351,6 +351,10 @@ export function ChatInternoApp() {
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const typingStopRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastTypingSentRef = useRef(0)
+  /** Evita upserts repetidos de chat_reads (só grava se conversa muda ou msg nova). */
+  const lastReadWriteRef = useRef<{ conversationId: string; lastReadAt: string } | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [loadTimedOut, setLoadTimedOut] = useState(false)
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -610,6 +614,19 @@ export function ChatInternoApp() {
       // Cobre a última mensagem mesmo com leve skew de relógio servidor/cliente
       const last_read_at =
         lastMessageAt && lastMessageAt > agora ? lastMessageAt : agora
+
+      const prev = lastReadWriteRef.current
+      // Só grava quando a conversa muda OU chega mensagem nova (timestamp maior)
+      if (
+        prev &&
+        prev.conversationId === conversationId &&
+        (!lastMessageAt || prev.lastReadAt >= lastMessageAt)
+      ) {
+        return
+      }
+      // Reserva o slot antes do await para deduplicar chamadas concorrentes
+      lastReadWriteRef.current = { conversationId, lastReadAt: last_read_at }
+
       // Status ✓/✓✓ via chat_reads do próprio usuário — nunca UPDATE em chat_messages
       const result = chatResult(
         await supabase.from('chat_reads').upsert(
@@ -625,10 +642,17 @@ export function ChatInternoApp() {
       )
       if (result.error) {
         console.error('[chat] falha ao gravar chat_reads', result.error)
+        // Permite retry na próxima tentativa
+        if (
+          lastReadWriteRef.current?.conversationId === conversationId &&
+          lastReadWriteRef.current.lastReadAt === last_read_at
+        ) {
+          lastReadWriteRef.current = prev
+        }
         return
       }
-      setConversas((prev) =>
-        prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+      setConversas((prevConvs) =>
+        prevConvs.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
       )
       const oid = officeIdRef.current
       if (oid) {
@@ -872,6 +896,18 @@ export function ChatInternoApp() {
     [meId, officeId, supabase, recarregarConversas, team]
   )
 
+  // Timeout do spinner inicial: libera UI com erro + "Tentar de novo"
+  useEffect(() => {
+    if (!loading) return
+    setLoadTimedOut(false)
+    const t = window.setTimeout(() => {
+      setLoadTimedOut(true)
+      setLoading(false)
+      setErro('Não foi possível carregar as conversas a tempo. Tente de novo.')
+    }, 10_000)
+    return () => window.clearTimeout(t)
+  }, [loading, loadAttempt])
+
   // Bootstrap — usa useAuth/useLawyerProfile (sem auth.getUser)
   useEffect(() => {
     let cancelado = false
@@ -880,6 +916,7 @@ export function ChatInternoApp() {
       // Espera o provider de perfil; se ausente (ready=false, loading=false), segue sem ele.
       if (profileLoading) return
       setLoading(true)
+      setLoadTimedOut(false)
       setErro(null)
       if (!user) {
         if (cancelado) return
@@ -1060,6 +1097,7 @@ export function ChatInternoApp() {
       setScopeOfficeIds(scopeIds)
       setTeam(teamList)
 
+      // Lista de conversas: libera o spinner assim que chegar (não espera badge/realtime)
       const lista = await recarregarConversas(user.id, oid, teamList)
       if (cancelado) return
 
@@ -1071,6 +1109,7 @@ export function ChatInternoApp() {
           setActiveId(geral?.id || lista[0]?.id || null)
         }
       }
+      setLoadTimedOut(false)
       setLoading(false)
     }
 
@@ -1088,6 +1127,7 @@ export function ChatInternoApp() {
     profileLawyer?.office_id,
     currentOffice?.id,
     officeIds.join(','),
+    loadAttempt,
   ])
 
   useEffect(() => {
@@ -1110,7 +1150,8 @@ export function ChatInternoApp() {
 
   useEffect(() => {
     if (!activeId || !meId) return
-    const conv = conversas.find((c) => c.id === activeId)
+    // Usa refs de conversas/funções para não re-disparar ao recriar callbacks/objetos
+    const conv = conversasRef.current.find((c) => c.id === activeId)
     void carregarMensagens(activeId, ocultaEmDe(conv))
     void carregarLeituras(activeId)
     void marcarLida(activeId, meId, conv?.last_message_at)
@@ -1133,9 +1174,12 @@ export function ChatInternoApp() {
       if (!activeIdRef.current || !meIdRef.current) return
       const c = conversasRef.current.find((x) => x.id === activeIdRef.current)
       void marcarLida(activeIdRef.current, meIdRef.current, c?.last_message_at)
-      void supabase.rpc('notifications_mark_chat_read', {
-        p_conversation_id: activeIdRef.current,
-      })
+      // notifications_mark_chat_read só se ainda houver unread local a zerar
+      if ((c?.unreadCount ?? 0) > 0) {
+        void supabase.rpc('notifications_mark_chat_read', {
+          p_conversation_id: activeIdRef.current,
+        })
+      }
     }
     document.addEventListener('visibilitychange', onVisibility)
 
@@ -1144,9 +1188,9 @@ export function ChatInternoApp() {
       setConversaAtivaAtual(null)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-    // conversas omitido de deps de propósito: só recarrega msgs ao trocar activeId
+    // Só recarrega ao trocar conversa/usuário — marcarLida/carregadores estáveis via closure + refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, meId, carregarMensagens, carregarLeituras, marcarLida, supabase])
+  }, [activeId, meId])
 
   useEffect(() => {
     let cancelado = false
@@ -1381,13 +1425,16 @@ export function ChatInternoApp() {
       setAtBottom(nearBottom)
       if (nearBottom) {
         setNovasAbaixo(0)
+        // marcarLida só avança se houver msg nova (guard na ref) — sem loop no scroll
         if (activeIdRef.current && meIdRef.current) {
           const c = conversasRef.current.find((x) => x.id === activeIdRef.current)
           void marcarLida(activeIdRef.current, meIdRef.current, c?.last_message_at)
         }
       }
     }
-    onScroll()
+    // Não chama marcarLida no mount: o efeito de activeId já marca como lida
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    setAtBottom(nearBottom)
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
   }, [activeId, loading, marcarLida])
@@ -1657,7 +1704,20 @@ export function ChatInternoApp() {
     const membro = team.find((t) => t.id === senderId)
     const officeNome = currentOffice?.nome || null
     if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
-    if (isMe && meName && !pareceNomeEscritorioLocal(meName, officeNome)) return meName
+    if (isMe) {
+      // Próprio usuário: nunca "Membro" — meName / lawyers.name / perfil
+      if (meName && !pareceNomeEscritorioLocal(meName, officeNome)) return meName
+      const nomeLawyer = profileLawyer?.name
+      if (nomeLawyer && !pareceNomeEscritorioLocal(nomeLawyer, officeNome)) return nomeLawyer
+      if (
+        senderName &&
+        !senderName.includes('@') &&
+        !pareceNomeEscritorioLocal(senderName, officeNome)
+      ) {
+        return senderName
+      }
+      return meName || nomeLawyer || 'Você'
+    }
     // sender_name pode ter sido gravado como e-mail — nunca mostrar e-mail completo.
     if (
       senderName &&
@@ -1858,7 +1918,34 @@ export function ChatInternoApp() {
           <div
             className="w-8 h-8 rounded-full border-2 animate-spin"
             style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
+            aria-label="Carregando conversas"
           />
+        </div>
+      </PageContainer>
+    )
+  }
+
+  if (loadTimedOut) {
+    return (
+      <PageContainer variant="app" hideBack>
+        <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center">
+          <AlertCircle size={28} color="#F87171" />
+          <p className="text-sm" style={{ color: muted }}>
+            {erro || 'Não foi possível carregar as conversas a tempo.'}
+          </p>
+          <button
+            type="button"
+            className="px-4 py-2 rounded-xl text-sm font-semibold"
+            style={{ background: '#D4AF37', color: '#1A1A1A' }}
+            onClick={() => {
+              setErro(null)
+              setLoadTimedOut(false)
+              setLoading(true)
+              setLoadAttempt((n) => n + 1)
+            }}
+          >
+            Tentar de novo
+          </button>
         </div>
       </PageContainer>
     )
@@ -2760,7 +2847,10 @@ export function ChatInternoApp() {
                 const membro = team.find((t) => t.id === g.senderId)
                 const nome = nomeRemetente(g.senderId, g.senderName, isMe)
                 const authorColor = corAutor(g.senderId)
-                const showAuthor = !isMe && (active.type === 'group' || active.type === 'general')
+                // Outros à esquerda com nome em grupo/geral; próprio usuário à direita com o nome dele
+                const showAuthor =
+                  (active.type === 'group' || active.type === 'general') &&
+                  Boolean(nome)
                 const sistema = isMensagemSistema(g.items[0])
 
                 return (
@@ -2792,7 +2882,7 @@ export function ChatInternoApp() {
                       </div>
                     ) : (
                     <div className={`flex ${isMe ? 'justify-end' : 'justify-start'} gap-2 mb-0.5`}>
-                      {showAuthor && (
+                      {showAuthor && !isMe && (
                         <button
                           type="button"
                           className="self-end mb-1 flex-shrink-0 rounded-full p-0 border-0 bg-transparent"
@@ -2815,14 +2905,20 @@ export function ChatInternoApp() {
                         {showAuthor && (
                           <button
                             type="button"
-                            className="text-[12px] font-semibold mb-0.5 ml-1 hover:underline"
+                            className={`text-[12px] font-semibold mb-0.5 hover:underline ${
+                              isMe ? 'mr-1 text-right w-full' : 'ml-1'
+                            }`}
                             style={{
-                              color: authorColor,
+                              color: isMe ? muted : authorColor,
                               background: 'transparent',
                               border: 'none',
                               padding: 0,
+                              display: 'block',
                             }}
-                            onClick={(e) => abrirCartaoContato(g.senderId, e.currentTarget)}
+                            onClick={(e) => {
+                              if (isMe) return
+                              abrirCartaoContato(g.senderId, e.currentTarget)
+                            }}
                           >
                             {nome}
                           </button>
@@ -3098,11 +3194,11 @@ export function ChatInternoApp() {
     <PageContainer
       variant="app"
       hideBack
-      className="marple-chat-page !px-0 md:!px-2 flex-1 min-h-0 h-full"
-      contentClassName="flex flex-row min-h-0 overflow-hidden flex-1 h-full"
+      className="marple-chat-page !px-0 md:!px-2 !pb-0 flex-1 min-h-0 h-full max-h-full"
+      contentClassName="flex flex-row min-h-0 overflow-hidden flex-1 h-full max-h-full"
     >
       <div
-        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden md:rounded-xl"
+        className="relative flex flex-row w-full flex-1 min-h-0 h-full max-h-full overflow-hidden md:rounded-xl"
         style={{ background: surfaceAlt }}
       >
         {listaColuna}

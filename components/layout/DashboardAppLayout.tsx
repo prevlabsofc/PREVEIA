@@ -1404,10 +1404,10 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
         <main
           className={[
-            'marple-dashboard-main flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden pb-2',
+            'marple-dashboard-main flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden',
             pathname === '/chat' || pathname === '/ia'
-              ? 'overflow-y-hidden'
-              : 'overflow-y-auto',
+              ? 'overflow-y-hidden pb-0'
+              : 'overflow-y-auto pb-2',
           ].join(' ')}
           style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
         >
