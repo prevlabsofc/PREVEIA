@@ -1,6 +1,6 @@
 'use client'
 import { showToast } from '@/lib/ui/toast'
-import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
+import { Fragment, useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -37,8 +37,8 @@ import { IaMobileDrawer } from '@/components/ia/IaMobileDrawer'
 import { IaAssistantActions } from '@/components/ia/IaAssistantActions'
 import {
   StatusAnimado,
-  ETAPAS_CHAT_MARPLE,
-  ETAPAS_SEGURO_DEFESO_CHAT,
+  etapasDaFaseChat,
+  type StatusChatFase,
 } from '@/components/ui/StatusAnimado'
 import { ConversaContextMenu } from '@/components/ia/ConversaContextMenu'
 import { useChatLayoutMobile } from '@/lib/chat'
@@ -449,7 +449,7 @@ function IAPageInner({
   const [streamProgress, setStreamProgress] = useState<
     Array<{ id: string; label: string; done: boolean; failed?: boolean }>
   >([])
-  const [awaitingFirstToken, setAwaitingFirstToken] = useState(false)
+  const [, setAwaitingFirstToken] = useState(false)
   const [streamDemorando, setStreamDemorando] = useState(false)
   const [retryPrompt, setRetryPrompt] = useState<string | null>(null)
   const streamAccRef = useRef('')
@@ -457,11 +457,19 @@ function IAPageInner({
   /** Rascunho Seguro-Defeso na conversa (PII só no cliente; reenviado no body). */
   const seguroDefesoRascunhoRef = useRef<Record<string, string> | null>(null)
   const [gerandoSeguroDefeso, setGerandoSeguroDefeso] = useState(false)
+  const [statusFase, setStatusFase] = useState<StatusChatFase>('aguardando')
+  const [statusEventoAt, setStatusEventoAt] = useState(0)
+  const statusEtapas = useMemo(
+    () =>
+      etapasDaFaseChat(gerandoSeguroDefeso ? 'gerando' : statusFase),
+    [gerandoSeguroDefeso, statusFase],
+  )
   const mobileInputRef = useRef<HTMLTextAreaElement>(null)
   const desktopInputRef = useRef<HTMLTextAreaElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const reduceMotion = useReducedMotion()
-  const { isMobile, composerSafePad } = useChatLayoutMobile()
+  const { isMobile, bottomInset, composerSafePad } = useChatLayoutMobile()
+  const tecladoMobileAberto = isMobile && bottomInset > 80
 
   const slashPrefix = prefixoSlashAtalho(input)
   const slashAtalhos = useMemo(
@@ -491,6 +499,13 @@ function IAPageInner({
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
+  const statusChatAtivo = loading || petStreaming
+  const lastUserMsgIdx = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'user') return i
+    }
+    return -1
+  }, [messages])
   // Refs sincronizados no render — evita janela em que a URL já mudou e o efeito ainda não.
   activeIdRef.current = activeId
   initialConversationIdRef.current = initialConversationId ?? null
@@ -530,6 +545,8 @@ function IAPageInner({
     setPetStreaming(false)
     setAwaitingFirstToken(false)
     setStreamProgress([])
+    setGerandoSeguroDefeso(false)
+    setStatusFase('aguardando')
   }, [limparTimerDemoraStream])
 
   const sairDaIa = useCallback(() => {
@@ -587,6 +604,32 @@ function IAPageInner({
   useEffect(() => {
     setSlashIdx(0)
   }, [slashPrefix])
+
+  // Teclado mobile na home: fecha "Ver mais" e libera espaço para a saudação.
+  useEffect(() => {
+    if (tecladoMobileAberto) setVerMaisAtalhos(false)
+  }, [tecladoMobileAberto])
+
+  // Sem eventos de tool: avança o conjunto de frases a cada ~6s (nunca volta).
+  useEffect(() => {
+    if (!loading && !petStreaming) return
+    const t1 = setTimeout(() => {
+      setStatusFase((f) => (f === 'aguardando' ? 'validando' : f))
+    }, 6000)
+    const t2 = setTimeout(() => {
+      setStatusFase((f) =>
+        f === 'aguardando' || f === 'validando' ? 'gerando' : f,
+      )
+    }, 12_000)
+    const t3 = setTimeout(() => {
+      setStatusFase((f) => (f === 'finalizando' ? f : 'finalizando'))
+    }, 18_000)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+      clearTimeout(t3)
+    }
+  }, [loading, petStreaming])
 
   const saudacaoChat = useMemo(() => {
     const nome = primeiroNomeExibicao(autorNomeIa)
@@ -2213,6 +2256,8 @@ function IAPageInner({
 
     setPetStreaming(true)
     setLoading(true)
+    setStatusFase('gerando')
+    setStatusEventoAt(Date.now())
     const controller = new AbortController()
     abortRef.current = controller
     let resultadoIniciado = false
@@ -2501,6 +2546,7 @@ function IAPageInner({
     } finally {
       setPetStreaming(false)
       setLoading(false)
+      setStatusFase('aguardando')
       abortRef.current = null
       gerarLockRef.current = false
     }
@@ -2876,6 +2922,8 @@ function IAPageInner({
     setStreamDemorando(false)
     setStreamProgress([])
     setGerandoSeguroDefeso(false)
+    setStatusFase('aguardando')
+    setStatusEventoAt(Date.now())
     setRetryPrompt(null)
     streamAccRef.current = ''
     limparTimerDemoraStream()
@@ -2897,6 +2945,7 @@ function IAPageInner({
       limparTimerDemoraStream()
       setLoading(false)
       setAwaitingFirstToken(false)
+      setStatusFase('aguardando')
       const msgErr = e instanceof Error ? e.message : 'Erro ao processar anexos'
       if (msgErr !== 'CADASTRO_INCOMPLETO') {
         showToast(msgErr)
@@ -2986,6 +3035,8 @@ function IAPageInner({
     if (cardsAnexo.length && cardsAnexo.every((c) => c.toolCard?.kind === 'importar_clientes') && !msg) {
       await appendMessages(convId, [...currentMsgs, ...cardsAnexo])
       setLoading(false)
+      setAwaitingFirstToken(false)
+      setStatusFase('aguardando')
       return
     }
 
@@ -2995,6 +3046,8 @@ function IAPageInner({
       const textoAnexo = partesAnexo.join('\n\n')
       await appendMessages(convId, currentMsgs)
       setLoading(false)
+      setAwaitingFirstToken(false)
+      setStatusFase('aguardando')
       toolHandlers.onAvaliarPeca?.({
         modo: modoPosAnexo,
         documentId: memoria.documentoIds?.[0] || null,
@@ -3149,6 +3202,7 @@ function IAPageInner({
           }
           if (evt.type === 'start') {
             marcarPrimeiroByte()
+            setStatusEventoAt(Date.now())
             return
           }
           if (evt.type === 'token' && typeof evt.text === 'string') {
@@ -3157,6 +3211,7 @@ function IAPageInner({
             streamAccRef.current = acc
             marcarPrimeiroByte()
             setAwaitingFirstToken(false)
+            setStatusEventoAt(Date.now())
             pintarBolha(acc)
             // Proxy pode juntar vários tokens no mesmo chunk — cede ao browser
             // para a bolha crescer em vez de um dump final.
@@ -3169,12 +3224,24 @@ function IAPageInner({
             }
           } else if (evt.type === 'tool_start' && evt.name) {
             const id = `${evt.name}-${Date.now()}`
-            if (String(evt.name) === 'gerar_peticao_seguro_defeso') {
+            const nomeTool = String(evt.name)
+            if (nomeTool === 'gerar_peticao_seguro_defeso') {
               setGerandoSeguroDefeso(true)
             }
+            if (
+              nomeTool === 'gerar_peticao_seguro_defeso' ||
+              nomeTool === 'criar_peticao' ||
+              nomeTool.includes('gerar') ||
+              nomeTool.includes('peticao')
+            ) {
+              setStatusFase('gerando')
+            } else {
+              setStatusFase((f) => (f === 'aguardando' ? 'validando' : f))
+            }
+            setStatusEventoAt(Date.now())
             setStreamProgress((prev) => [
               ...prev,
-              { id, label: labelProgressoTool(String(evt.name)), done: false },
+              { id, label: labelProgressoTool(nomeTool), done: false },
             ])
           } else if (evt.type === 'tool_result' && evt.result) {
             const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
@@ -3182,6 +3249,8 @@ function IAPageInner({
               String(evt.name || '') === 'gerar_peticao_seguro_defeso' &&
               card?.kind === 'seguro_defeso_gerado' &&
               card.status === 'error'
+            setStatusFase('finalizando')
+            setStatusEventoAt(Date.now())
             setStreamProgress((prev) => {
               const lastIdx = [...prev]
                 .map((p, i) => ({ p, i }))
@@ -3461,6 +3530,7 @@ function IAPageInner({
       setLoading(false)
       setAwaitingFirstToken(false)
       setGerandoSeguroDefeso(false)
+      setStatusFase('aguardando')
       // Mantém passos com ✗ visíveis após falha; limpa no próximo envio.
       setStreamProgress((prev) =>
         prev.some((p) => p.failed) ? prev.filter((p) => p.failed || p.done) : [],
@@ -4560,30 +4630,17 @@ function IAPageInner({
               </button>
             )}
           </div>
-          {/* Topo mobile: ← sair · menu · título · nova conversa */}
-          <div
-            className="md:hidden grid grid-cols-[auto_1fr_auto] items-center gap-1 px-2 flex-shrink-0"
-            style={{
-              paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))',
-              paddingBottom: '0.5rem',
-              background: isLight ? 'rgba(248,248,248,0.92)' : 'rgba(5,5,5,0.92)',
-              borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}`,
-              backdropFilter: 'blur(12px)',
-              WebkitBackdropFilter: 'blur(12px)',
-            }}
-          >
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                aria-label="Sair da Marple IA"
-                onClick={pedirSairDaIa}
-                className="w-10 h-10 rounded-full flex items-center justify-center"
-                style={{
-                  color: isLight ? '#18213A' : '#F5F0E6',
-                }}
-              >
-                <ArrowLeft size={20} />
-              </button>
+          {/* Topo mobile — home vazia: menu · pílula Marple IA · nova conversa */}
+          {isEmptyState ? (
+            <div
+              className="md:hidden grid grid-cols-[auto_1fr_auto] items-center gap-1 px-2 flex-shrink-0 z-10"
+              style={{
+                paddingTop: 'calc(0.35rem + env(safe-area-inset-top, 0px))',
+                paddingBottom: '0.35rem',
+                background: 'transparent',
+                borderBottom: 'none',
+              }}
+            >
               <button
                 type="button"
                 aria-label="Abrir histórico"
@@ -4598,26 +4655,17 @@ function IAPageInner({
                   <path d="M4 6.5h10M4 11.5h10" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
                 </svg>
               </button>
-            </div>
-            <h1
-              className="text-center font-semibold truncate px-1"
-              style={{ color: isLight ? '#18213A' : '#F5F0E6', fontSize: 15 }}
-              title={tituloConversa}
-            >
-              {tituloConversa}
-            </h1>
-            <div className="flex items-center gap-0.5 justify-end">
-              {activeId && !ehIdLocalConversa(activeId) && acessoEstado === 'ok' && (
-                <button
-                  type="button"
-                  aria-label="Compartilhar conversa"
-                  onClick={() => setShareOpen(true)}
-                  className="w-10 h-10 rounded-full flex items-center justify-center"
-                  style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+              <div className="flex justify-center min-w-0 px-1">
+                <span
+                  className="inline-flex items-center max-w-full truncate rounded-full px-3.5 h-8 text-[13px] font-medium"
+                  style={{
+                    background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.08)',
+                    color: isLight ? '#18213A' : '#F5F0E6',
+                  }}
                 >
-                  <Share2 size={16} />
-                </button>
-              )}
+                  Marple IA
+                </span>
+              </div>
               <button
                 type="button"
                 aria-label="Nova conversa"
@@ -4627,21 +4675,91 @@ function IAPageInner({
               >
                 <SquarePen size={16} />
               </button>
-              <button
-                type="button"
-                aria-label="Opções da conversa"
-                disabled={!activeId}
-                onClick={(e) => {
-                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-                  setMobileHeaderMenu({ x: r.right - 244, y: r.bottom + 6 })
-                }}
-                className="w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-40"
-                style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
-              >
-                <MoreHorizontal size={16} />
-              </button>
             </div>
-          </div>
+          ) : (
+            /* Topo mobile com conversa: ← sair · menu · título · nova conversa · … */
+            <div
+              className="md:hidden grid grid-cols-[auto_1fr_auto] items-center gap-1 px-2 flex-shrink-0"
+              style={{
+                paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))',
+                paddingBottom: '0.5rem',
+                background: isLight ? 'rgba(248,248,248,0.92)' : 'rgba(5,5,5,0.92)',
+                borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}`,
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+              }}
+            >
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  aria-label="Sair da Marple IA"
+                  onClick={pedirSairDaIa}
+                  className="w-10 h-10 rounded-full flex items-center justify-center"
+                  style={{
+                    color: isLight ? '#18213A' : '#F5F0E6',
+                  }}
+                >
+                  <ArrowLeft size={20} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Abrir histórico"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  className="w-10 h-10 rounded-full flex items-center justify-center"
+                  style={{
+                    background: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
+                    color: isLight ? '#18213A' : '#F5F0E6',
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
+                    <path d="M4 6.5h10M4 11.5h10" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+              <h1
+                className="text-center font-semibold truncate px-1"
+                style={{ color: isLight ? '#18213A' : '#F5F0E6', fontSize: 15 }}
+                title={tituloConversa}
+              >
+                {tituloConversa}
+              </h1>
+              <div className="flex items-center gap-0.5 justify-end">
+                {activeId && !ehIdLocalConversa(activeId) && acessoEstado === 'ok' && (
+                  <button
+                    type="button"
+                    aria-label="Compartilhar conversa"
+                    onClick={() => setShareOpen(true)}
+                    className="w-10 h-10 rounded-full flex items-center justify-center"
+                    style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+                  >
+                    <Share2 size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Nova conversa"
+                  onClick={() => void novaConversa()}
+                  className="w-10 h-10 rounded-full flex items-center justify-center"
+                  style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+                >
+                  <SquarePen size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Opções da conversa"
+                  disabled={!activeId}
+                  onClick={(e) => {
+                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                    setMobileHeaderMenu({ x: r.right - 244, y: r.bottom + 6 })
+                  }}
+                  className="w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-40"
+                  style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* flex:1 1 0 + min-h-0; lista overflow-y; composer irmão com flex-shrink-0 */}
           <div className="relative flex flex-[1_1_0%] min-h-0 min-w-0 flex-col">
@@ -4654,7 +4772,7 @@ function IAPageInner({
             className={[
               'min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none',
               isEmptyState
-                ? 'flex flex-col items-center justify-center px-4 py-6'
+                ? 'flex flex-col px-4 py-6 max-md:min-h-0 max-md:h-full max-md:pt-2 max-md:pb-2 md:items-center md:justify-center'
                 : 'px-4 md:px-6 pt-4 pb-6 md:pb-8',
             ].join(' ')}
           >
@@ -4701,12 +4819,15 @@ function IAPageInner({
               </div>
             )}
             {!aguardandoMensagensConversa && isEmptyState ? (
-              <div className="w-full max-w-[760px] mx-auto flex flex-col items-center text-center">
+              <>
+              {/* Spacer mobile: ancora saudação+sugestões embaixo (estilo ChatGPT) */}
+              <div className="md:hidden flex-1 min-h-[0.5rem]" aria-hidden />
+              <div className="w-full max-w-[760px] mx-auto flex flex-col items-center text-center max-md:items-stretch max-md:text-left max-md:flex-shrink-0">
                 <motion.h2
                   initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35 }}
-                  className="text-[26px] md:text-[32px] font-semibold leading-snug mb-6 md:mb-8"
+                  className="text-[26px] md:text-[32px] font-semibold max-md:font-medium max-md:text-[30px] leading-snug mb-6 md:mb-8 max-md:mb-5 break-words"
                   style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
                 >
                   {saudacaoChat}
@@ -4871,20 +4992,34 @@ function IAPageInner({
                   </div>
                   <AvisoMarpleIa isLight={isLight} />
                 </div>
-                <ChatAtalhosPainel
-                  isLight={isLight}
-                  disabled={loading || petStreaming || soLeitura}
-                  verMaisAberto={verMaisAtalhos}
-                  onVerMais={setVerMaisAtalhos}
-                  onEscolher={aplicarAtalho}
-                  slashAberto={slashAtalhos.length > 0}
-                />
+                <AnimatePresence initial={false}>
+                  {!tecladoMobileAberto && (
+                    <motion.div
+                      key="atalhos-home"
+                      className="w-full"
+                      initial={reduceMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={reduceMotion ? undefined : { opacity: 0 }}
+                      transition={{ duration: 0.2 }}
+                    >
+                      <ChatAtalhosPainel
+                        isLight={isLight}
+                        disabled={loading || petStreaming || soLeitura}
+                        verMaisAberto={verMaisAtalhos}
+                        onVerMais={setVerMaisAtalhos}
+                        onEscolher={aplicarAtalho}
+                        slashAberto={slashAtalhos.length > 0}
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
+              </>
             ) : !aguardandoMensagensConversa ? (
               <div className="w-full max-w-[760px] mx-auto min-w-0 space-y-4 max-md:space-y-5">
                 {messages.map((msg, i) => (
+                  <Fragment key={i}>
                   <motion.div
-                    key={i}
                     id={`msg-${i}`}
                     initial={reduceMotion || !isMobile ? false : { opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -4982,15 +5117,7 @@ function IAPageInner({
                                 )
                               }
                               if (textoBruto) return textoBruto
-                              if (loading && i === messages.length - 1) {
-                                return (
-                                  <StatusAnimado
-                                    ativo
-                                    etapas={ETAPAS_CHAT_MARPLE}
-                                    variante="inline"
-                                  />
-                                )
-                              }
+                              // Status com texto fica logo abaixo da msg do usuário (não spinner solto).
                               return null
                             })()}
                             {!!msg.attachments?.length && (
@@ -5072,27 +5199,43 @@ function IAPageInner({
                       </div>
                     )}
                   </motion.div>
+                  {statusChatAtivo && i === lastUserMsgIdx && (
+                    <div className="flex justify-start w-full max-w-[760px] px-0.5 py-1">
+                      <StatusAnimado
+                        ativo
+                        etapas={statusEtapas}
+                        variante="inline"
+                        aparencia="neutro"
+                        intervaloMs={2500}
+                        demoraLeveMs={20_000}
+                        timeoutMs={60_000}
+                        mensagemDemoraLeve="Isso pode levar alguns segundos…"
+                        mensagemDemora="Está demorando mais que o normal…"
+                        ultimoEventoAt={statusEventoAt}
+                      />
+                    </div>
+                  )}
+                  </Fragment>
                 ))}
-                {(loading || streamProgress.some((p) => p.failed)) && (
+                {statusChatAtivo && lastUserMsgIdx < 0 && (
+                  <div className="flex justify-start w-full max-w-[760px] px-0.5 py-1">
+                    <StatusAnimado
+                      ativo
+                      etapas={statusEtapas}
+                      variante="inline"
+                      aparencia="neutro"
+                      intervaloMs={2500}
+                      demoraLeveMs={20_000}
+                      timeoutMs={60_000}
+                      mensagemDemoraLeve="Isso pode levar alguns segundos…"
+                      mensagemDemora="Está demorando mais que o normal…"
+                      ultimoEventoAt={statusEventoAt}
+                    />
+                  </div>
+                )}
+                {(statusChatAtivo || streamProgress.some((p) => p.failed || p.done)) && (
                   <div className="w-full max-w-[760px] space-y-2 px-0.5">
-                    {loading &&
-                      awaitingFirstToken &&
-                      !(
-                        messages[messages.length - 1]?.role === 'assistant' &&
-                        !messages[messages.length - 1]?.content
-                      ) && (
-                        <StatusAnimado
-                          ativo
-                          etapas={
-                            gerandoSeguroDefeso
-                              ? ETAPAS_SEGURO_DEFESO_CHAT
-                              : ETAPAS_CHAT_MARPLE
-                          }
-                          variante="inline"
-                          timeoutMs={90_000}
-                        />
-                      )}
-                    {loading && streamDemorando && (
+                    {statusChatAtivo && streamDemorando && (
                       <div
                         className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs"
                         style={{
@@ -5116,28 +5259,24 @@ function IAPageInner({
                         </button>
                       </div>
                     )}
-                    {streamProgress.length > 0 && (
+                    {streamProgress.filter((p) => p.done || p.failed).length > 0 && (
                       <ul className="space-y-1">
-                        {streamProgress.map((p) => (
+                        {streamProgress
+                          .filter((p) => p.done || p.failed)
+                          .map((p) => (
                           <li
                             key={p.id}
                             className="text-[11px] flex items-center gap-1.5"
                             style={{
                               color: p.failed
                                 ? '#EF4444'
-                                : p.done
-                                  ? '#22C55E'
-                                  : isLight
-                                    ? '#666'
-                                    : '#aaa',
+                                : '#22C55E',
                             }}
                           >
                             {p.failed ? (
                               <X size={12} strokeWidth={3} />
-                            ) : p.done ? (
-                              <Check size={12} strokeWidth={3} />
                             ) : (
-                              <Loader2 size={12} className="animate-spin" />
+                              <Check size={12} strokeWidth={3} />
                             )}
                             {p.label}
                           </li>
@@ -5539,6 +5678,15 @@ function IAPageInner({
                         icon: FileText,
                         onClick: () => void enviar(CHIP_GERAR_PETICAO),
                       },
+                      ...(isEmptyState
+                        ? [
+                            {
+                              label: 'Comandos /',
+                              icon: Wand2,
+                              onClick: () => abrirSlashAtalhos(),
+                            },
+                          ]
+                        : []),
                     ].map((item) => {
                       const Icon = item.icon
                       return (
@@ -5597,21 +5745,23 @@ function IAPageInner({
                 <Plus size={20} />
               </button>
               <div className="flex items-center flex-1 min-w-0 gap-2">
-              <button
-                type="button"
-                aria-label="Atalhos"
-                title="Atalhos"
-                disabled={loading || petStreaming || soLeitura}
-                onClick={abrirSlashAtalhos}
-                className="marple-ia-composer-btn flex items-center justify-center flex-shrink-0 h-8 min-h-[32px] min-w-8 px-2 rounded-full text-xs font-bold leading-none"
-                style={{
-                  color: '#D4AF37',
-                  background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
-                  border: '1px solid rgba(212,175,55,0.35)',
-                }}
-              >
-                /
-              </button>
+              {!isEmptyState && (
+                <button
+                  type="button"
+                  aria-label="Atalhos"
+                  title="Atalhos"
+                  disabled={loading || petStreaming || soLeitura}
+                  onClick={abrirSlashAtalhos}
+                  className="marple-ia-composer-btn flex items-center justify-center flex-shrink-0 h-8 min-h-[32px] min-w-8 px-2 rounded-full text-xs font-bold leading-none"
+                  style={{
+                    color: '#D4AF37',
+                    background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
+                    border: '1px solid rgba(212,175,55,0.35)',
+                  }}
+                >
+                  /
+                </button>
+              )}
               <div className="relative flex-1 min-w-0">
               {slashAtalhos.length > 0 && (
                 <ChatSlashMenu

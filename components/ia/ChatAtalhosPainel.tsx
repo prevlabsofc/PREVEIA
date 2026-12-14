@@ -72,6 +72,54 @@ function Chip({
   )
 }
 
+function LinhaAtalho({
+  atalho,
+  isLight,
+  disabled,
+  onEscolher,
+  gate,
+}: {
+  atalho: ChatAtalho
+  isLight: boolean
+  disabled?: boolean
+  onEscolher: (a: ChatAtalho) => void
+  gate: ReturnType<typeof createPointerGate>
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      className="w-full flex items-center gap-3 text-left min-h-[44px] py-1 transition-opacity disabled:opacity-50"
+      style={{ color: isLight ? '#18213A' : '#F5F0E6' }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        gate.onPointerDown(e)
+      }}
+      onPointerUp={(e) => {
+        if (e.button !== 0) return
+        if (!gate.shouldActivate(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        onEscolher(atalho)
+      }}
+      onPointerCancel={() => gate.cancel()}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+    >
+      <ChatAtalhoIconeView
+        id={atalho.icone}
+        size={18}
+        className="flex-shrink-0 opacity-70"
+      />
+      <span className="text-[17px] leading-snug font-normal break-words min-w-0">
+        {atalho.rotulo}
+      </span>
+    </button>
+  )
+}
+
 export function ChatAtalhosPainel({
   isLight,
   disabled,
@@ -85,6 +133,8 @@ export function ChatAtalhosPainel({
     () => filtrarAtalhosPorFuncoes(atalhosDestaque(), funcoes),
     [funcoes],
   )
+  const destaqueMobile = useMemo(() => destaque.slice(0, 3), [destaque])
+  const restoMobile = useMemo(() => destaque.slice(3), [destaque])
   const grupos = useMemo(() => {
     return atalhosPorGrupo()
       .map((g) => ({
@@ -122,8 +172,14 @@ export function ChatAtalhosPainel({
     gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
   }, [gate])
 
+  // Modal desktop: trava scroll do body. Mobile usa lista inline (sem overlay).
   useEffect(() => {
     if (!verMaisAberto) {
+      gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
+      return
+    }
+    const mq = window.matchMedia('(min-width: 768px)')
+    if (!mq.matches) {
       gate.armGuard(SAFE_ACTIVATE_GUARD_MS)
       return
     }
@@ -137,8 +193,80 @@ export function ChatAtalhosPainel({
 
   return (
     <>
+      {/* Mobile home: linhas simples (ícone + texto), sem caixa */}
       <div
-        className="w-full max-w-[760px] mx-auto transition-opacity duration-200"
+        className="md:hidden w-full transition-opacity duration-200"
+        style={{
+          opacity: slashAberto ? 0.28 : 1,
+          pointerEvents: slashAberto ? 'none' : undefined,
+        }}
+        aria-hidden={slashAberto || undefined}
+      >
+        <div className="flex flex-col gap-5">
+          {destaqueMobile.map((a) => (
+            <LinhaAtalho
+              key={a.id}
+              atalho={a}
+              isLight={isLight}
+              disabled={disabled || slashAberto}
+              onEscolher={onEscolher}
+              gate={gate}
+            />
+          ))}
+        </div>
+        {restoMobile.length > 0 && (
+          <div className="mt-1">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                if (e.button !== 0) return
+                gate.onPointerDown(e)
+              }}
+              onPointerUp={(e) => {
+                if (e.button !== 0) return
+                if (!gate.shouldActivate(e)) return
+                onVerMais(!verMaisAberto)
+              }}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}
+              className="text-[14px] font-medium min-h-[40px] px-0 py-2 transition-colors"
+              style={{ color: isLight ? '#6B6457' : '#9CA3AF' }}
+            >
+              {verMaisAberto ? 'Ver menos' : 'Ver mais'}
+            </button>
+            <div
+              className="overflow-hidden transition-[max-height,opacity] duration-200 ease-out"
+              style={{
+                maxHeight: verMaisAberto ? 220 : 0,
+                opacity: verMaisAberto ? 1 : 0,
+              }}
+              aria-hidden={!verMaisAberto}
+            >
+              <div className="max-h-[220px] overflow-y-auto overscroll-contain flex flex-col gap-5 pr-1 pb-1">
+                {restoMobile.map((a) => (
+                  <LinhaAtalho
+                    key={a.id}
+                    atalho={a}
+                    isLight={isLight}
+                    disabled={disabled || slashAberto}
+                    onEscolher={(item) => {
+                      onVerMais(false)
+                      onEscolher(item)
+                    }}
+                    gate={gate}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop: chips em grade (inalterado) */}
+      <div
+        className="hidden md:block w-full max-w-[760px] mx-auto transition-opacity duration-200"
         style={{
           opacity: slashAberto ? 0.28 : 1,
           pointerEvents: slashAberto ? 'none' : undefined,
@@ -182,7 +310,7 @@ export function ChatAtalhosPainel({
       </div>
 
       {verMaisAberto && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="hidden md:flex fixed inset-0 z-[80] items-end sm:items-center justify-center p-0 sm:p-4">
           <button
             type="button"
             className="absolute inset-0"
