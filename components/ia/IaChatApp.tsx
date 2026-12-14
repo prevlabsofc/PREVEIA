@@ -12,6 +12,7 @@ import {
 import { CompartilharConversaModal } from '@/components/ia/CompartilharConversaModal'
 import { ConversaSemAcesso } from '@/components/ia/ConversaSemAcesso'
 import { ConversaPresenceAvatars } from '@/components/ia/ConversaPresenceAvatars'
+import { MensagemUsuarioTexto } from '@/components/ia/MensagemUsuarioTexto'
 import {
   broadcastMensagensIa,
   iniciarRealtimeConversaIa,
@@ -556,12 +557,26 @@ function IAPageInner({
     return () => {
       document.body.classList.remove('marple-ia-mobile')
       document.body.classList.remove('marple-drawer-open')
+      document.body.classList.remove('marple-menu-open')
       // Modal/atalhos podem ter travado overflow; limpa ao sair da IA.
-      if (document.body.style.overflow === 'hidden') {
-        document.body.style.overflow = ''
-      }
+      document.body.style.overflow = ''
+      document.documentElement.style.overflow = ''
     }
   }, [])
+
+  // Fecha modal / troca de conversa: não deixar overflow:hidden órfão no body.
+  useEffect(() => {
+    if (shareOpen) return
+    if (
+      document.body.classList.contains('marple-drawer-open') ||
+      document.body.classList.contains('marple-menu-open')
+    ) {
+      return
+    }
+    if (document.body.style.overflow === 'hidden') {
+      document.body.style.overflow = ''
+    }
+  }, [shareOpen, activeId])
 
   // Em /ia fica "nova conversa"; não forçar a primeira da lista no mobile.
 
@@ -610,11 +625,22 @@ function IAPageInner({
   }, [])
 
   useEffect(() => {
+    if (loadingConversaAtiva) return
     setAtBottom(true)
-    scrollToBottom('auto')
-  }, [activeId, scrollToBottom])
+    let raf2 = 0
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => scrollToBottom('auto'))
+    })
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+    }
+  }, [activeId, loadingConversaAtiva, scrollToBottom])
 
+  // Reanexa ao montar a lista (após skeleton / troca de conversa) — deps vazias
+  // perdiam o listener quando /ia/c/[id] carregava depois do 1º paint.
   useEffect(() => {
+    if (loadingConversaAtiva) return
     const el = messagesScrollRef.current
     if (!el) return
     const onScroll = () => {
@@ -623,7 +649,7 @@ function IAPageInner({
     onScroll()
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
-  }, [])
+  }, [activeId, loadingConversaAtiva, messages.length])
 
   useEffect(() => {
     const check = () => setIsLight(document.documentElement.classList.contains('light'))
@@ -634,7 +660,7 @@ function IAPageInner({
   }, [])
 
   useEffect(() => {
-    // Streaming: 'auto' evita pulo da rolagem; manual: smooth só no fim.
+    // Nova mensagem: só acompanha se o usuário já estava no fim.
     if (atBottom) scrollToBottom(loading || petStreaming ? 'auto' : 'smooth')
   }, [messages, loading, petStreaming, atBottom, scrollToBottom])
 
@@ -4277,8 +4303,8 @@ function IAPageInner({
     <PageContainer
       variant="app"
       hideBack
-      className="marple-ia-page !px-0 md:!px-2 !pb-0 flex-1 min-h-0 h-full max-h-full"
-      contentClassName="flex flex-row gap-0 min-h-0 overflow-hidden flex-1 h-full max-h-full max-md:gap-0"
+      className="marple-ia-page !px-0 md:!px-2 !pb-0 flex-1 min-h-0 overflow-hidden"
+      contentClassName="flex flex-row gap-0 min-h-0 overflow-hidden flex-1 max-md:gap-0"
     >
       {/* AvisoPlano: Agente 1-B — já no layout do dashboard (não duplicar). */}
       <ChatTutorialOnMount enabled={!loadingConversas} />
@@ -4336,8 +4362,8 @@ function IAPageInner({
         </div>
       </div>
 
-      {/* CENTRO — conversa (tela cheia, sem cartão) */}
-      <div className="flex-1 flex flex-col min-h-0 min-w-0">
+      {/* CENTRO — conversa (tela cheia, sem cartão); min-h-0 + overflow p/ scroll interno */}
+      <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
         {acessoEstado === 'sem_permissao' || acessoEstado === 'nao_encontrada' ? (
           <ConversaSemAcesso
             conversaId={initialConversationId || activeId || ''}
@@ -4345,7 +4371,7 @@ function IAPageInner({
             motivo={acessoEstado === 'nao_encontrada' ? 'nao_encontrada' : 'sem_permissao'}
           />
         ) : loadingConversaAtiva && initialConversationId ? (
-          <div className="flex-1 flex flex-col gap-3 px-6 py-8 max-w-[760px] w-full mx-auto" aria-busy aria-label="Carregando conversa">
+          <div className="flex-1 flex flex-col gap-3 px-6 py-8 max-w-[760px] w-full mx-auto min-h-0" aria-busy aria-label="Carregando conversa">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -4360,7 +4386,7 @@ function IAPageInner({
           </div>
         ) : (
         <FileDropZone
-          className="relative flex-1 flex flex-col min-h-0"
+          className="relative flex-1 flex flex-col min-h-0 overflow-hidden"
           disabled={loading || petStreaming || soLeitura}
           onFiles={(files) => void anexos.addFiles(files)}
         >
@@ -4477,6 +4503,8 @@ function IAPageInner({
             </div>
           </div>
 
+          {/* absolute inset-0: altura limitada mesmo se algum ancestral flex falhar */}
+          <div className="relative flex-1 min-h-0 min-w-0">
           <div
             ref={messagesScrollRef}
             tabIndex={0}
@@ -4484,7 +4512,7 @@ function IAPageInner({
             aria-label="Mensagens da conversa"
             aria-relevant="additions"
             className={[
-              'flex-1 min-h-0 overflow-y-auto overscroll-contain outline-none',
+              'absolute inset-0 overflow-y-auto overscroll-contain outline-none',
               isEmptyState
                 ? 'flex flex-col items-center justify-center px-4 py-6'
                 : 'px-4 md:px-6 pt-4 pb-6 md:pb-8',
@@ -4749,7 +4777,7 @@ function IAPageInner({
                         className={[
                           'text-sm leading-relaxed',
                           msg.role === 'user'
-                            ? 'whitespace-pre-wrap max-w-[85%] md:max-w-[75%] p-3.5 md:p-4 rounded-2xl'
+                            ? 'max-w-[85%] md:max-w-[75%] p-3.5 md:p-4 rounded-2xl'
                             : 'w-full px-0.5 md:px-1',
                         ].join(' ')}
                         style={
@@ -4773,23 +4801,37 @@ function IAPageInner({
                           />
                         ) : (
                           <>
-                            {msg.role === 'user' &&
-                            msg.attachments?.length &&
-                            msg.content.startsWith('[Conteúdo dos anexos]')
-                              ? null
-                              : msg.content?.includes('[Conteúdo dos anexos]')
+                            {(() => {
+                              if (
+                                msg.role === 'user' &&
+                                msg.attachments?.length &&
+                                msg.content.startsWith('[Conteúdo dos anexos]')
+                              ) {
+                                return null
+                              }
+                              const textoBruto = msg.content?.includes('[Conteúdo dos anexos]')
                                 ? msg.content.split('[Conteúdo dos anexos]')[0].trim() ||
                                   (msg.attachments?.length
                                     ? `Anexei: ${msg.attachments.map((a) => a.name).join(', ')}`
                                     : msg.content)
-                                : msg.content ||
-                                  (loading && i === messages.length - 1 && (
-                                    <StatusAnimado
-                                      ativo
-                                      etapas={ETAPAS_CHAT_MARPLE}
-                                      variante="inline"
-                                    />
-                                  ))}
+                                : msg.content
+                              if (msg.role === 'user' && textoBruto) {
+                                return (
+                                  <MensagemUsuarioTexto text={textoBruto} isLight={isLight} />
+                                )
+                              }
+                              if (textoBruto) return textoBruto
+                              if (loading && i === messages.length - 1) {
+                                return (
+                                  <StatusAnimado
+                                    ativo
+                                    etapas={ETAPAS_CHAT_MARPLE}
+                                    variante="inline"
+                                  />
+                                )
+                              }
+                              return null
+                            })()}
                             {!!msg.attachments?.length && (
                               <ChatAttachmentBubble
                                 attachments={msg.attachments.map((a) => ({
@@ -4956,7 +4998,7 @@ function IAPageInner({
               type="button"
               onClick={() => scrollToBottom()}
               aria-label="Ir para a mensagem mais recente"
-              className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-medium transition-all duration-200 hover:bg-[rgba(212,175,55,0.18)] max-md:bottom-28"
+              className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-medium transition-all duration-200 hover:bg-[rgba(212,175,55,0.18)]"
               style={{
                 background: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(20,18,12,0.92)',
                 border: '1px solid rgba(212,175,55,0.35)',
@@ -4964,9 +5006,10 @@ function IAPageInner({
                 boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
               }}
             >
-              <ArrowDown size={11} /> Mensagens recentes
+              <ArrowDown size={11} /> Mensagens recentes ↓
             </button>
           )}
+          </div>
 
           <input
             ref={fileInputRef}

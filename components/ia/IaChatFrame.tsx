@@ -5,7 +5,8 @@ import { useMemo } from 'react'
 import IaChatApp from '@/components/ia/IaChatApp'
 
 /**
- * Mantém o chat montado ao navegar /ia ↔ /ia/c/[id] (layout não remonta),
+ * Layout único de /ia e /ia/c/[id]: mesmo IaChatApp (composer + lista rolável).
+ * Mantém o chat montado ao navegar entre as rotas (layout não remonta),
  * para não perder a 1ª mensagem / stream após router.replace.
  */
 export function IaChatFrame({ children }: { children: React.ReactNode }) {
