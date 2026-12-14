@@ -5,6 +5,12 @@ import { Expand, Minimize2, PanelRightClose, PanelRightOpen, X } from 'lucide-re
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { LABELS_ESTADO_CIVIL } from '@/lib/validar-form-peticao'
+import {
+  AGENT_SEGURO_DEFESO,
+  dadosSeguroDefesoDoForm,
+  montarConteudoSeguroDefeso,
+  serializarConteudoSeguroDefeso,
+} from '@/lib/seguro-defeso'
 
 type Props = {
   formData: Record<string, string>
@@ -34,6 +40,40 @@ function fmtDataBr(iso: string): string {
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (m) return `${m[3]}/${m[2]}/${m[1]}`
   return s
+}
+
+/** Preenche vazios com [PENDENTE: campo] só na prévia (mesmo padrão da folha). */
+function formSdComPendentes(form: Record<string, string>): Record<string, string> {
+  const labels: Record<string, string> = {
+    nome: 'nome',
+    nacionalidade: 'nacionalidade',
+    estado_civil: 'estado civil',
+    profissao: 'profissão',
+    nascido_a: 'nascido/a',
+    nascimento: 'nascimento',
+    rg: 'RG',
+    cpf: 'CPF',
+    endereco_completo: 'endereço',
+    subsecao_judiciaria: 'subseção judiciária',
+  }
+  const out: Record<string, string> = { ...form }
+  for (const [k, label] of Object.entries(labels)) {
+    if (!String(out[k] || '').trim()) out[k] = `[PENDENTE: ${label}]`
+  }
+  return out
+}
+
+/** Concordância: só flexiona com gênero explícito; vazio → neutro/PENDENTE. */
+function flexaoGenero(
+  sexo: string | null | undefined,
+  masc: string,
+  fem: string,
+  neutro: string,
+): string {
+  const s = String(sexo || '').trim().toLowerCase()
+  if (s === 'masculino' || s === 'm' || s === 'nascido') return masc
+  if (s === 'feminino' || s === 'f' || s === 'nascida') return fem
+  return neutro
 }
 
 /**
@@ -77,10 +117,36 @@ export function PetitionLivePreview({
 
   const subsecao = dash(formData.subsecao_judiciaria)
   const escritorioNome = adv?.office_name || adv?.name || 'Escritório'
+  const oabUf = String(adv?.oab_uf || '').trim()
+  const oabNum = String(adv?.oab_number || adv?.oab_sociedade || '').trim()
+  const showOab = Boolean(oabUf || oabNum)
+  const isSeguroDefeso = agentType === AGENT_SEGURO_DEFESO
   const muted = isLight ? '#6B6457' : '#8E8E8E'
   const ink = isLight ? '#18213A' : '#F5F3EA'
   const paper = isLight ? '#FFFEFA' : '#14120E'
   const border = isLight ? '#EADFC4' : 'rgba(212,175,55,0.22)'
+
+  const previewSdText = useMemo(() => {
+    if (!isSeguroDefeso || hasStream) return ''
+    const form = formSdComPendentes(formData)
+    const dados = dadosSeguroDefesoDoForm(form, {
+      nomeEscritorio: String(adv?.office_name || adv?.name || '').trim() || '[PENDENTE: escritório]',
+      localEscritorio: String(adv?.cidade || adv?.estado || '').trim(),
+      advogadosAssinatura:
+        adv?.name && (adv.oab_number || adv.oab_sociedade)
+          ? [
+              {
+                nome: String(adv.name),
+                oab: `OAB/${String(adv.oab_uf || '').trim()} ${String(adv.oab_number || adv.oab_sociedade || '').trim()}`.trim(),
+              },
+            ]
+          : adv?.name
+            ? [{ nome: String(adv.name), oab: '' }]
+            : [],
+      percentualHonorarios: null,
+    })
+    return serializarConteudoSeguroDefeso(montarConteudoSeguroDefeso(dados))
+  }, [isSeguroDefeso, hasStream, formData, adv])
 
   // Mesma origem do PDF: data URL ou proxy /api/logo-data-url; se falhar, some a imagem.
   useEffect(() => {
@@ -190,10 +256,10 @@ export function PetitionLivePreview({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3">
-        {hasStream ? (
+        {hasStream || (isSeguroDefeso && previewSdText) ? (
           <div className={compact ? 'min-h-[200px]' : 'min-h-[280px]'}>
             <PeticaoPreview
-              text={streamingText || ' '}
+              text={hasStream ? streamingText || ' ' : previewSdText}
               adv={adv || null}
               estilo={estilo}
               corPeticao={corPeticao}
@@ -224,9 +290,12 @@ export function PetitionLivePreview({
               ) : null}
               <div className="min-w-0">
                 <div className="font-bold text-xs truncate">{dash(escritorioNome)}</div>
-                <div style={{ color: muted, fontSize: 10 }}>
-                  OAB {dash(adv?.oab_uf)} {dash(adv?.oab_number)}
-                </div>
+                {showOab ? (
+                  <div style={{ color: muted, fontSize: 10 }}>
+                    OAB{oabUf ? `/${oabUf}` : ''}
+                    {oabNum ? ` ${oabNum}` : ''}
+                  </div>
+                ) : null}
               </div>
             </header>
 
@@ -236,23 +305,38 @@ export function PetitionLivePreview({
               <span style={{ color: subsecao === '—' ? muted : ink }}>{subsecao}</span>
             </p>
 
-            {/* Qualificação */}
+            {/* Qualificação — gênero só com campo explícito (nunca assume feminino) */}
             <p className="text-justify mb-3" style={{ fontSize: 11 }}>
               <strong>{dash(formData.nome)}</strong>
               {', '}
               {dash(estadoCivil || formData.estado_civil)}
               {', '}
               {dash(formData.profissao || formData.profession || formData.atividade)}
-              {', nascid'}
-              {formData.sexo_parte_autora === 'masculino' ? 'o' : 'a'} em{' '}
-              {fmtDataBr(formData.data_nascimento)}
-              {', portador'}
-              {formData.sexo_parte_autora === 'masculino' ? '' : 'a'} do CPF nº{' '}
-              {dash(formData.cpf)}
+              {', '}
+              {flexaoGenero(
+                formData.sexo_parte_autora || formData.nascido_a,
+                'nascido',
+                'nascida',
+                '[PENDENTE: nascido/a]',
+              )}{' '}
+              em {fmtDataBr(formData.data_nascimento || formData.nascimento)}
+              {', '}
+              {flexaoGenero(
+                formData.sexo_parte_autora || formData.nascido_a,
+                'portador',
+                'portadora',
+                'portador(a)',
+              )}{' '}
+              do CPF nº {dash(formData.cpf)}
               {formData.rg ? `, RG nº ${formData.rg}` : ''}
-              {', residente e domiciliad'}
-              {formData.sexo_parte_autora === 'masculino' ? 'o' : 'a'} em{' '}
-              {dash(enderecoCompleto)}
+              {', '}
+              {flexaoGenero(
+                formData.sexo_parte_autora || formData.nascido_a,
+                'residente e domiciliado',
+                'residente e domiciliada',
+                'residente e domiciliado(a)',
+              )}{' '}
+              em {dash(enderecoCompleto)}
               {', vem, por seus procuradores, propor a presente ação.'}
             </p>
 
@@ -321,9 +405,9 @@ export function PetitionLivePreview({
               </button>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-4">
-              {hasStream ? (
+              {hasStream || (isSeguroDefeso && previewSdText) ? (
                 <PeticaoPreview
-                  text={streamingText || ' '}
+                  text={hasStream ? streamingText || ' ' : previewSdText}
                   adv={adv || null}
                   estilo={estilo}
                   corPeticao={corPeticao}

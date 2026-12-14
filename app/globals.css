@@ -365,7 +365,7 @@ body.marple-keyboard-open .marple-support-fab {
   }
 }
 
-/* Chat interno: preencher altura útil do main (viewport − header) */
+/* Chat interno: 100dvh com padding-top do header (border-box) → área útil cheia */
 .marple-chat-page {
   flex: 1 1 0%;
   min-height: 0;
@@ -379,10 +379,11 @@ body.marple-keyboard-open .marple-support-fab {
   flex-direction: column;
   flex: 1 1 0%;
   min-height: 0;
-  height: 100%;
-  max-height: 100%;
+  box-sizing: border-box;
+  height: 100dvh;
+  max-height: 100dvh;
   overflow: hidden;
-  /* Sem folga inferior: evita faixa preta abaixo do painel */
+  padding-top: var(--marple-header-offset, 5rem) !important;
   padding-bottom: 0 !important;
 }
 @media (min-width: 768px) {
@@ -393,9 +394,11 @@ body.marple-keyboard-open .marple-support-fab {
   }
 }
 @media (max-width: 767px) {
-  /* Mobile: altura útil = viewport − header − barra inferior */
+  /* Mobile: reserva barra inferior dentro do border-box */
   .marple-dashboard-main:has(.marple-chat-page) {
-    padding-bottom: calc(var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: calc(
+      var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px)
+    ) !important;
   }
   .marple-chat-page {
     padding-bottom: 0 !important;

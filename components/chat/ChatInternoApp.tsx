@@ -38,7 +38,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
-import { carregarMembrosEscritorio } from '@/lib/equipe'
+import { carregarMembrosEscritorio, officeIdsComFiliais } from '@/lib/equipe'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 import {
   agruparMensagens,
@@ -546,9 +546,9 @@ export function ChatInternoApp() {
             })
         : Promise.resolve({ data: [] as ChatUserPrefs[], error: null })
 
-      const [membersMap, unreadRows, prefsRes] = await Promise.all([
+      // Path crítico: membros + prefs. Unread RPC fica fora (não bloqueia a lista).
+      const [membersMap, prefsRes] = await Promise.all([
         carregarMembrosConv(ids, teamMap),
-        supabase.rpc('chat_unread_per_conv'),
         prefsPromise,
       ])
 
@@ -561,11 +561,6 @@ export function ChatInternoApp() {
       if (teamMap.size > teamList.length) {
         const merged = Array.from(teamMap.values())
         setTeam(merged)
-      }
-
-      const unreadMap = new Map<string, number>()
-      for (const row of (unreadRows.data || []) as { conversation_id: string; unread_count: number }[]) {
-        unreadMap.set(row.conversation_id, Number(row.unread_count) || 0)
       }
 
       const prefsMap = new Map<string, ChatUserPrefs>()
@@ -585,7 +580,7 @@ export function ChatInternoApp() {
           return {
             ...c,
             members,
-            unreadCount: unreadMap.get(c.id) || 0,
+            unreadCount: 0,
             muted,
             silenciada_ate: silenciadaAte,
             hidden_at: oculta,
@@ -603,6 +598,26 @@ export function ChatInternoApp() {
       })
 
       setConversas(detalhadas)
+
+      // Contadores de não lidas: patch assíncrono (realtime/badge já cobrem updates)
+      void supabase.rpc('chat_unread_per_conv').then((unreadRows) => {
+        if (unreadRows.error) return
+        const unreadMap = new Map<string, number>()
+        for (const row of (unreadRows.data || []) as {
+          conversation_id: string
+          unread_count: number
+        }[]) {
+          unreadMap.set(row.conversation_id, Number(row.unread_count) || 0)
+        }
+        if (unreadMap.size === 0) return
+        setConversas((prev) =>
+          prev.map((c) => ({
+            ...c,
+            unreadCount: unreadMap.get(c.id) ?? c.unreadCount,
+          }))
+        )
+      })
+
       return detalhadas
     },
     [supabase, carregarMembrosConv]
@@ -945,15 +960,8 @@ export function ChatInternoApp() {
         return
       }
 
-      // Inclui filiais (sub-escritórios) dos IDs do escopo + owner_id
-      const { data: childOffices } = await supabase
-        .from('offices')
-        .select('id')
-        .in('parent_office_id', scopeIds)
-      for (const c of childOffices || []) {
-        if (c?.id && !scopeIds.includes(c.id as string)) scopeIds.push(c.id as string)
-      }
-      scopeIds = Array.from(new Set(scopeIds))
+      // Filiais + offices + equipe em paralelo (evita cascata sequencial / queries duplicadas)
+      scopeIds = await officeIdsComFiliais(supabase, scopeIds)
 
       const oid: string =
         currentOffice?.id || scopeIds[0] || (lawyer?.office_id as string | undefined) || ''
@@ -964,73 +972,21 @@ export function ChatInternoApp() {
         return
       }
 
-      const { data: officesScope } = await supabase
-        .from('offices')
-        .select('id, nome, owner_id')
-        .in('id', scopeIds)
+      const [officesScope, membros] = await Promise.all([
+        supabase.from('offices').select('id, nome, owner_id').in('id', scopeIds),
+        carregarMembrosEscritorio(supabase, user.id, scopeIds),
+      ])
+      if (cancelado) return
+
       const byOffice = new Map<string, string>()
-      for (const o of officesScope || []) {
+      for (const o of officesScope.data || []) {
         if (o?.id && o?.owner_id) byOffice.set(o.id as string, o.owner_id as string)
       }
       // Fonte da verdade: apenas owner_id do escritório atual (não role/cargo legado)
       const currentOwner = byOffice.get(oid) || null
       const owners = new Set<string>()
       if (currentOwner) owners.add(currentOwner)
-      if (!cancelado) setOwnerIds(owners)
-
-      // Mesma fonte de membros que Minha Equipe (+ sub-escritórios)
-      const membros = await carregarMembrosEscritorio(supabase, user.id, scopeIds)
-      const ids = membros.map((m) => m.id)
-      let logos: {
-        id: string
-        logo_url: string | null
-        selfie_url: string | null
-        email: string | null
-        name: string | null
-      }[] = []
-      if (ids.length) {
-        const logosRes = await supabase
-          .from('lawyers')
-          .select('id, logo_url, selfie_url, email, name')
-          .in('id', ids)
-        logos = (logosRes.data || []) as typeof logos
-      }
-      const logoById = new Map(logos.map((l) => [l.id, l]))
-
-      // Reforço: cargos reais de office_members + office_roles do escopo
-      const { data: memRows } = await supabase
-        .from('office_members')
-        .select('lawyer_id, role, role_id, display_name, office_id')
-        .in('office_id', scopeIds)
-      const roleIds = Array.from(
-        new Set((memRows || []).map((m) => m.role_id as string | null).filter(Boolean))
-      ) as string[]
-      const rolesById = new Map<string, { nome: string; cor: string }>()
-      if (roleIds.length > 0) {
-        const { data: roleRows } = await supabase
-          .from('office_roles')
-          .select('id, nome, cor')
-          .in('id', roleIds)
-        for (const r of roleRows || []) {
-          rolesById.set(r.id as string, { nome: r.nome as string, cor: r.cor as string })
-        }
-      }
-      // Preferência: membership do escritório atual; senão qualquer do escopo
-      const memById = new Map<
-        string,
-        { lawyer_id: string; role: string | null; role_id: string | null; display_name: string | null; office_id: string }
-      >()
-      for (const m of memRows || []) {
-        const lid = m.lawyer_id as string
-        const row = {
-          lawyer_id: lid,
-          role: (m.role as string) || null,
-          role_id: (m.role_id as string) || null,
-          display_name: (m.display_name as string) || null,
-          office_id: m.office_id as string,
-        }
-        if (!memById.has(lid) || m.office_id === oid) memById.set(lid, row)
-      }
+      setOwnerIds(owners)
 
       const officeNomeExibicao = currentOffice?.nome || lawyer?.office_name || null
       const meta = user.user_metadata || {}
@@ -1039,23 +995,19 @@ export function ChatInternoApp() {
         (typeof meta.name === 'string' && meta.name.trim()) ||
         null
 
+      // carregarMembrosEscritorio já traz roles/membership/selfie — sem 2ª passagem
       const teamList: OfficeMemberUI[] = membros.map((m) => {
-        const extra = logoById.get(m.id)
-        const mem = memById.get(m.id)
-        const role = mem?.role_id ? rolesById.get(mem.role_id as string) : undefined
-        const membershipRole = (mem?.role as string) || m.office_role
-        // Só offices.owner_id do escritório atual — nunca role='dono' legado
         const isDono = currentOwner !== null && currentOwner === m.id
+        const membershipRole = m.office_role
         const roleNome = cargoExibicaoMembro({
-          roleNome: role?.nome || m.role_nome,
+          roleNome: m.role_nome,
           membershipRole,
           isDono,
         })
-        // Nome: lawyers.name → full_name → e-mail
         const nomeReal = nomeExibicao({
-          display_name: mem?.display_name || m.display_name,
-          name: extra?.name || m.name,
-          email: extra?.email,
+          display_name: m.display_name,
+          name: m.name,
+          email: m.email,
           office_name: officeNomeExibicao,
           full_name: m.id === user.id ? meuFullName : null,
         })
@@ -1064,18 +1016,18 @@ export function ChatInternoApp() {
           name: nomeReal,
           cargo: isDono
             ? 'dono'
-            : mem?.role === 'dono'
+            : membershipRole === 'dono'
               ? 'advogado'
-              : mem?.role || m.office_role || null,
+              : membershipRole || null,
           roleNome: roleNome || null,
           roleCor: resolverCorCargo({
             isOwner: isDono,
-            roleCor: role?.cor || m.role_cor || null,
+            roleCor: m.role_cor || null,
           }),
           isOwner: isDono,
-          logo_url: urlFotoPerfil(extra?.selfie_url, extra?.logo_url),
-          email: extra?.email || null,
-          display_name: mem?.display_name || m.display_name || null,
+          logo_url: urlFotoPerfil(m.selfie_url, null),
+          email: m.email || null,
+          display_name: m.display_name || null,
         }
       })
 
@@ -1089,7 +1041,6 @@ export function ChatInternoApp() {
           full_name: meuFullName,
         })
 
-      if (cancelado) return
       setMeId(user.id)
       meIdRef.current = user.id
       setMeName(meuNome)
@@ -1097,7 +1048,7 @@ export function ChatInternoApp() {
       setScopeOfficeIds(scopeIds)
       setTeam(teamList)
 
-      // Lista de conversas: libera o spinner assim que chegar (não espera badge/realtime)
+      // Lista de conversas: libera o spinner assim que chegar (não espera unread RPC)
       const lista = await recarregarConversas(user.id, oid, teamList)
       if (cancelado) return
 
@@ -1109,6 +1060,7 @@ export function ChatInternoApp() {
           setActiveId(geral?.id || lista[0]?.id || null)
         }
       }
+      setErro(null)
       setLoadTimedOut(false)
       setLoading(false)
     }
@@ -1703,21 +1655,31 @@ export function ChatInternoApp() {
   function nomeRemetente(senderId: string, senderName: string | null, isMe: boolean): string {
     const membro = team.find((t) => t.id === senderId)
     const officeNome = currentOffice?.nome || null
-    if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
     if (isMe) {
       // Próprio usuário: nunca "Membro" — meName / lawyers.name / perfil
-      if (meName && !pareceNomeEscritorioLocal(meName, officeNome)) return meName
+      if (meName && !pareceNomeEscritorioLocal(meName, officeNome) && meName !== 'Membro') {
+        return meName
+      }
       const nomeLawyer = profileLawyer?.name
       if (nomeLawyer && !pareceNomeEscritorioLocal(nomeLawyer, officeNome)) return nomeLawyer
       if (
+        membro?.name &&
+        membro.name !== 'Membro' &&
+        !pareceNomeEscritorioLocal(membro.name, officeNome)
+      ) {
+        return membro.name
+      }
+      if (
         senderName &&
         !senderName.includes('@') &&
+        senderName !== 'Membro' &&
         !pareceNomeEscritorioLocal(senderName, officeNome)
       ) {
         return senderName
       }
-      return meName || nomeLawyer || 'Você'
+      return meName && meName !== 'Membro' ? meName : nomeLawyer || 'Você'
     }
+    if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
     // sender_name pode ter sido gravado como e-mail — nunca mostrar e-mail completo.
     if (
       senderName &&
@@ -1731,7 +1693,8 @@ export function ChatInternoApp() {
       email: membro?.email,
       office_name: officeNome,
     })
-    return rotulo === 'Sem nome' ? 'Membro' : rotulo
+    // "Membro" só como fallback para terceiros sem nome cadastrado
+    return rotulo === 'Sem nome' || !rotulo ? 'Membro' : rotulo
   }
 
   function voltarListaMobile() {
@@ -2843,7 +2806,9 @@ export function ChatInternoApp() {
               )}
 
               {grupos.map((g) => {
-                const isMe = g.senderId === meId
+                const isMe =
+                  Boolean(g.senderId) &&
+                  (g.senderId === meId || g.senderId === user?.id)
                 const membro = team.find((t) => t.id === g.senderId)
                 const nome = nomeRemetente(g.senderId, g.senderName, isMe)
                 const authorColor = corAutor(g.senderId)

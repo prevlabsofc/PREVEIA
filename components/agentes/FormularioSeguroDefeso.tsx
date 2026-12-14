@@ -157,9 +157,10 @@ export function FormularioSeguroDefeso({
           <select
             className={inputCls}
             style={optionStyle}
-            value={formData.nascido_a || 'nascido'}
+            value={formData.nascido_a || ''}
             onChange={onChange('nascido_a')}
           >
+            <option value="">Selecionar…</option>
             <option value="nascido">nascido</option>
             <option value="nascida">nascida</option>
           </select>

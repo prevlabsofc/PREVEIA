@@ -66,10 +66,15 @@ function cabecalho(adv: DadosAdvogadoPeticao): string {
   const mailLine = email
     ? `<br/><span style="font-size:9px;color:#1d4ed8;line-height:1.4;">${escapar(email)}</span>`
     : ''
+  // Sem OAB cadastrada: não inventar placeholder — oculta a linha
+  const oabLinha = oabNum
+    ? `<br/><span style="font-size:9px;color:#444;line-height:1.4;">${
+        oabUf ? `OAB/${escapar(oabUf)}` : 'OAB'
+      } n° ${escapar(oabNum)}</span>`
+    : ''
   const nomeBlock = (align: 'right' | 'center') => `
     <p align="${align}" style="margin:0;padding:0;text-align:${align};font-family:'Times New Roman',Times,serif;">
-      <span style="font-weight:bold;font-size:11.5px;text-transform:uppercase;line-height:1.35;color:#0A2540;">${escapar(nome)}</span><br/>
-      <span style="font-size:9px;color:#444;line-height:1.4;">${oabUf ? `OAB/${escapar(oabUf)}` : 'OAB'}${oabNum ? ` n° ${escapar(oabNum)}` : ''}</span>${mailLine}
+      <span style="font-weight:bold;font-size:11.5px;text-transform:uppercase;line-height:1.35;color:#0A2540;">${escapar(nome)}</span>${oabLinha}${mailLine}
     </p>`
   let row: string
   if (!logo) {
