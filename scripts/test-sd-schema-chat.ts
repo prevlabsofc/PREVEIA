@@ -9,6 +9,11 @@ import {
   schemaGerarPeticaoSeguroDefeso,
 } from '../lib/seguro-defeso/schema-chat'
 import { prepararGeracaoSeguroDefesoChat } from '../lib/seguro-defeso/preparar-chat'
+import {
+  extrairCamposColadosSeguroDefeso,
+  mesclarCamposSeguroDefeso,
+  mesclarPrioridadeMensagemSeguroDefeso,
+} from '../lib/seguro-defeso/normalizar-campos-chat'
 
 let falhas = 0
 function assert(cond: unknown, msg: string): asserts cond {
@@ -112,6 +117,76 @@ const msg = mensagemClienteValidacaoSd(problemas)
 assert(!/Invalid input/i.test(msg), 'sem Invalid input')
 assert(/Entrevista/i.test(msg), 'rótulo Entrevista na mensagem')
 console.log('mensagem validação:', msg)
+
+/** Regressão: endereço NÃO engole perfil/poderes/juízo colados sem linha em branco. */
+const BLOCO_JOAO_ENDERECO_CONTAMINADO = `
+Nome: João Teste
+Profissão: pescador artesanal
+Endereço completo: Rua das Palmeiras, 100, Povoado Ribeira, Pinheiro/MA, CEP 65200-000
+Perfil de escolaridade (folha de rosto): ensino fundamental incompleto
+Poderes conforme procuração (folha de rosto): poderes gerais para o foro em geral
+2) JUÍZO E PROCESSO
+Subseção judiciária: Pinheiro/MA
+`.trim()
+
+const ENDERECO_ESPERADO =
+  'Rua das Palmeiras, 100, Povoado Ribeira, Pinheiro/MA, CEP 65200-000'
+
+{
+  const x = extrairCamposColadosSeguroDefeso(BLOCO_JOAO_ENDERECO_CONTAMINADO)
+  assert(
+    x.endereco_completo === ENDERECO_ESPERADO,
+    `endereço extraído exatamente (veio: ${JSON.stringify(x.endereco_completo)})`,
+  )
+  assert(
+    x.perfil_escolaridade === 'ensino fundamental incompleto',
+    `perfil_escolaridade só na folha (veio: ${JSON.stringify(x.perfil_escolaridade)})`,
+  )
+  assert(
+    /poderes gerais/i.test(x.poderes_procuracao || ''),
+    `poderes_procuracao só na folha (veio: ${JSON.stringify(x.poderes_procuracao)})`,
+  )
+  assert(
+    !/perfil de escolaridade|poderes conforme|ju[ií]zo e processo/i.test(
+      x.endereco_completo || '',
+    ),
+    'endereço sem rótulos vizinhos',
+  )
+}
+
+{
+  const sujo = mesclarCamposSeguroDefeso(
+    {},
+    {
+      endereco_completo:
+        'Rua das Palmeiras, 100, Povoado Ribeira, Pinheiro/MA, CEP 65200-000\nPerfil de escolaridade (folha de rosto): ensino fundamental incompleto Poderes conforme procuração (folha de rosto): poderes gerais 2) JUÍZO E PROCESSO',
+      perfil_escolaridade: 'ensino fundamental incompleto',
+      poderes_procuracao: 'poderes gerais',
+    },
+  )
+  assert(
+    sujo.endereco_completo === ENDERECO_ESPERADO,
+    `mesclar limpa endereço contaminado (veio: ${JSON.stringify(sujo.endereco_completo)})`,
+  )
+}
+
+{
+  const merged = mesclarPrioridadeMensagemSeguroDefeso({
+    mensagem: BLOCO_JOAO_ENDERECO_CONTAMINADO,
+    form_data: {
+      endereco_completo:
+        'Rua das Palmeiras, 100, Povoado Ribeira, Pinheiro/MA, CEP 65200-000 Perfil de escolaridade (folha de rosto): ensino fundamental incompleto',
+    },
+  })
+  assert(
+    merged.endereco_completo === ENDERECO_ESPERADO,
+    `prioridade mensagem endereço limpo (veio: ${JSON.stringify(merged.endereco_completo)})`,
+  )
+  assert(
+    merged.perfil_escolaridade === 'ensino fundamental incompleto',
+    'perfil não vai para qualificação/domicílio',
+  )
+}
 
 if (falhas) {
   console.error(`\n${falhas} falha(s)`)

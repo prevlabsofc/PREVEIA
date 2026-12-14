@@ -1262,7 +1262,7 @@ html.light .form-sm-rural {
 
 .peticao-form-section-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1284,7 +1284,7 @@ html.light .form-sm-rural {
 
 .peticao-form-label {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.35;
   color: var(--form-text);
@@ -1301,7 +1301,7 @@ html.light .form-sm-rural {
 }
 
 .peticao-form-help {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--form-help);
   margin: 6px 0 0;

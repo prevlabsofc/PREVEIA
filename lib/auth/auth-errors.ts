@@ -3,6 +3,8 @@
  * Distingue falha de rede (sem resposta HTTP) de credenciais inválidas.
  */
 
+import { MSG_RESET_LINK_EXPIRADO } from '@/lib/auth/reset-link'
+
 export type AuthErrorContext = 'login' | 'registro' | 'recuperar' | 'redefinir'
 
 export type AuthErrorLike = {
@@ -116,7 +118,8 @@ function traduzirMensagemAuth(message: string): string | null {
     return 'A nova senha deve ser diferente da atual.'
   }
   if (/session|expired|invalid.*(token|link)|otp/i.test(m)) {
-    return 'Link inválido ou expirado. Solicite um novo link de recuperação.'
+    // Validade real = Email OTP Expiration no Supabase (ver RESET_LINK_TTL_MINUTES).
+    return `${MSG_RESET_LINK_EXPIRADO}. Peça um novo em Recuperar senha.`
   }
   if (/rate limit|too many|over_email/i.test(m)) {
     return 'Muitas tentativas. Aguarde um momento e tente novamente.'

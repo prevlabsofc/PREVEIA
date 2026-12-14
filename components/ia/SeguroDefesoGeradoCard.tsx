@@ -2,17 +2,27 @@
 
 /**
  * Cartão de entrega Seguro-Defeso no chat: petição + folha de rosto.
+ * Dados vêm do tool card estruturado (documentoId) — não do texto da IA.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from 'react'
 import Link from 'next/link'
 import {
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FileText,
   Loader2,
   Paperclip,
 } from 'lucide-react'
+import PizZip from 'pizzip'
 import { createBrowserClient } from '@supabase/ssr'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
@@ -28,6 +38,7 @@ export type SeguroDefesoGeradoCardProps = {
   resumo?: { nome: string; der: string; valor: string } | null
   avisoTeste?: string | null
   avisoFiguras?: string | null
+  avisos?: string[]
   /** Ex.: "Assumi Não em: notificação orçamentária, …" */
   linhaAssumidos?: string | null
   hrefResultado?: string | null
@@ -51,12 +62,22 @@ function baixarBlob(blob: Blob, fileName: string) {
   URL.revokeObjectURL(url)
 }
 
+function btnSecundarioStyle(isLight: boolean): CSSProperties {
+  return {
+    border: '1px solid rgba(212,175,55,0.35)',
+    color: isLight ? '#333' : '#D4AF37',
+    background: 'rgba(212,175,55,0.08)',
+    minHeight: 48,
+  }
+}
+
 export function SeguroDefesoGeradoCard({
   documentId,
   title,
   resumo,
   avisoTeste,
   avisoFiguras,
+  avisos: avisosProp,
   linhaAssumidos = null,
   hrefResultado,
   formDataProp = null,
@@ -77,15 +98,25 @@ export function SeguroDefesoGeradoCard({
     'peticao' | 'folha' | 'tudo' | null
   >(null)
   const [erroLocal, setErroLocal] = useState<string | null>(null)
+  const [avisosAbertos, setAvisosAbertos] = useState(false)
   /** Falha da geração (sem documento) — não confundir com erro de download. */
   const geracaoFalhou = Boolean(erro) && !documentId
+
+  const avisos = useMemo(() => {
+    const fromProp = (avisosProp || []).map((a) => a.trim()).filter(Boolean)
+    if (fromProp.length) return fromProp
+    const legacy = [avisoTeste, avisoFiguras]
+      .map((a) => (a || '').trim())
+      .filter(Boolean)
+    return legacy
+  }, [avisosProp, avisoTeste, avisoFiguras])
 
   useEffect(() => {
     if (!documentId) {
       setLoading(false)
       return
     }
-    if (textoProp && formDataProp) {
+    if (textoProp && formDataProp && Object.keys(formDataProp).length) {
       setLoading(false)
       return
     }
@@ -108,7 +139,11 @@ export function SeguroDefesoGeradoCard({
           return
         }
         if (!textoProp) setTexto(String(data.content || ''))
-        if (!formDataProp && data.form_data && typeof data.form_data === 'object') {
+        if (
+          (!formDataProp || !Object.keys(formDataProp).length) &&
+          data.form_data &&
+          typeof data.form_data === 'object'
+        ) {
           const fd: Record<string, string> = {}
           for (const [k, v] of Object.entries(
             data.form_data as Record<string, unknown>,
@@ -131,72 +166,85 @@ export function SeguroDefesoGeradoCard({
   const nomeCliente = resumo?.nome || formData.nome || 'Cliente'
   const filePeticao = nomeArquivoPeticaoInicial(nomeCliente)
   const fileFolha = nomeArquivoFolhaRosto(nomeCliente)
+  const fileZip = `Seguro_Defeso_${nomeCliente.replace(/[^\w\-À-ÿ]+/gi, '_').slice(0, 40)}.zip`
+
+  const baixarPeticaoBlob = useCallback(async (): Promise<Blob> => {
+    if (!texto) throw new Error('Texto da petição indisponível.')
+    const res = await fetch('/api/gerar-documento-docx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: texto,
+        agentType: AGENT_SEGURO_DEFESO,
+        fileName: filePeticao,
+        documentId,
+      }),
+    })
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string }
+      throw new Error(err.error || 'Falha ao gerar .docx da petição')
+    }
+    return res.blob()
+  }, [texto, filePeticao, documentId])
+
+  const baixarFolhaBlob = useCallback(async (): Promise<Blob> => {
+    if (!Object.keys(formData).length) {
+      throw new Error('Dados da folha indisponíveis.')
+    }
+    const { fetchFolhaRostoDocx } = await import(
+      '@/lib/seguro-defeso/fetch-folha-rosto'
+    )
+    const { blob } = await fetchFolhaRostoDocx({
+      formData,
+      documentId,
+    })
+    return blob
+  }, [formData, documentId])
 
   const baixarPeticao = useCallback(async () => {
-    if (!texto) {
-      setErroLocal('Texto da petição indisponível.')
-      return
-    }
     setBaixando('peticao')
     setErroLocal(null)
     try {
-      const res = await fetch('/api/gerar-documento-docx', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: texto,
-          agentType: AGENT_SEGURO_DEFESO,
-          fileName: filePeticao,
-          documentId,
-        }),
-      })
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(err.error || 'Falha ao gerar .docx da petição')
-      }
-      baixarBlob(await res.blob(), filePeticao)
+      baixarBlob(await baixarPeticaoBlob(), filePeticao)
     } catch (e) {
       setErroLocal(e instanceof Error ? e.message : 'Erro no download')
     } finally {
       setBaixando(null)
     }
-  }, [texto, filePeticao, documentId])
+  }, [baixarPeticaoBlob, filePeticao])
 
   const baixarFolha = useCallback(async () => {
-    if (!Object.keys(formData).length) {
-      setErroLocal('Dados da folha indisponíveis.')
-      return
-    }
     setBaixando('folha')
     setErroLocal(null)
     try {
-      const res = await fetch('/api/seguro-defeso/folha-rosto', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ formData, previewOnly: false }),
-      })
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(err.error || 'Falha ao gerar folha de rosto')
-      }
-      baixarBlob(await res.blob(), fileFolha)
-    } catch (e) {
-      setErroLocal(e instanceof Error ? e.message : 'Erro no download')
+      baixarBlob(await baixarFolhaBlob(), fileFolha)
+    } catch {
+      setErroLocal(
+        'Não foi possível gerar a folha de rosto agora. Tentar de novo',
+      )
     } finally {
       setBaixando(null)
     }
-  }, [formData, fileFolha])
+  }, [baixarFolhaBlob, fileFolha])
 
   const baixarTudo = useCallback(async () => {
     setBaixando('tudo')
     setErroLocal(null)
     try {
-      await baixarPeticao()
-      await baixarFolha()
+      const [pet, folha] = await Promise.all([
+        baixarPeticaoBlob(),
+        baixarFolhaBlob(),
+      ])
+      const zip = new PizZip()
+      zip.file(filePeticao, await pet.arrayBuffer())
+      zip.file(fileFolha, await folha.arrayBuffer())
+      baixarBlob(zip.generate({ type: 'blob' }), fileZip)
+    } catch (e) {
+      setErroLocal(e instanceof Error ? e.message : 'Erro no download')
     } finally {
       setBaixando(null)
     }
-  }, [baixarPeticao, baixarFolha])
+  }, [baixarPeticaoBlob, baixarFolhaBlob, filePeticao, fileFolha, fileZip])
 
   const hrefDoc =
     documentId
@@ -258,9 +306,16 @@ export function SeguroDefesoGeradoCard({
     )
   }
 
+  const tituloCard =
+    title?.trim() && !/^petição seguro-defeso$/i.test(title.trim())
+      ? title
+      : 'Petição e folha de rosto prontas'
+
+  const podeBaixar = Boolean(texto) && Object.keys(formData).length > 0 && !loading
+
   return (
-    <PeticaoChatCard isLight={isLight} title={title || 'Seguro-Defeso'} done>
-      <div className="space-y-2">
+    <PeticaoChatCard isLight={isLight} title={tituloCard} done>
+      <div className="space-y-3">
         {resumo ? (
           <p
             className="text-xs leading-relaxed"
@@ -275,15 +330,36 @@ export function SeguroDefesoGeradoCard({
             {linhaAssumidos}
           </p>
         ) : null}
-        {avisoTeste ? (
-          <p className="text-[11px]" style={{ color: '#D4AF37' }}>
-            {avisoTeste}
-          </p>
-        ) : null}
-        {avisoFiguras ? (
-          <p className="text-[11px]" style={{ color: '#D4AF37' }}>
-            {avisoFiguras}
-          </p>
+
+        {avisos.length > 0 ? (
+          <div
+            className="rounded-lg overflow-hidden"
+            style={{
+              border: '1px solid rgba(212,175,55,0.35)',
+              background: 'rgba(212,175,55,0.06)',
+            }}
+          >
+            <button
+              type="button"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-bold"
+              style={{ color: '#D4AF37' }}
+              onClick={() => setAvisosAbertos((v) => !v)}
+              aria-expanded={avisosAbertos}
+            >
+              <span>Atenção ({avisos.length})</span>
+              {avisosAbertos ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {avisosAbertos ? (
+              <ul
+                className="px-3 pb-2 text-[11px] space-y-1.5"
+                style={{ color: isLight ? '#555' : '#ccc' }}
+              >
+                {avisos.map((a) => (
+                  <li key={a}>• {a}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : null}
 
         {loading ? (
@@ -302,74 +378,67 @@ export function SeguroDefesoGeradoCard({
           <Link
             href={hrefDoc}
             className="inline-flex w-full items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold"
-            style={{ background: '#D4AF37', color: '#18213A' }}
+            style={{
+              background: '#D4AF37',
+              color: '#18213A',
+              minHeight: 48,
+            }}
           >
             <ExternalLink size={16} /> Abrir documento
           </Link>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-col gap-2 pt-0.5">
           <button
             type="button"
-            disabled={!!baixando || !texto}
+            disabled={!!baixando || !podeBaixar}
             onClick={() => void baixarPeticao()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-40"
-            style={{
-              border: '1px solid rgba(212,175,55,0.35)',
-              color: '#D4AF37',
-              background: 'rgba(212,175,55,0.08)',
-            }}
+            className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+            style={btnSecundarioStyle(isLight)}
           >
             {baixando === 'peticao' ? (
-              <Loader2 size={12} className="animate-spin" />
+              <Loader2 size={14} className="animate-spin" />
             ) : (
-              <Download size={12} />
+              <Download size={14} />
             )}
-            Baixar petição .docx
+            Baixar petição (.docx)
           </button>
           <button
             type="button"
-            disabled={!!baixando || !Object.keys(formData).length}
+            disabled={!!baixando || !podeBaixar}
             onClick={() => void baixarFolha()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-40"
-            style={{
-              border: '1px solid rgba(212,175,55,0.35)',
-              color: '#D4AF37',
-              background: 'rgba(212,175,55,0.08)',
-            }}
+            className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+            style={btnSecundarioStyle(isLight)}
           >
             {baixando === 'folha' ? (
-              <Loader2 size={12} className="animate-spin" />
+              <Loader2 size={14} className="animate-spin" />
             ) : (
-              <FileText size={12} />
+              <FileText size={14} />
             )}
-            Baixar folha de rosto
+            Baixar folha de rosto (.docx)
           </button>
           <button
             type="button"
-            disabled={!!baixando || !texto}
+            disabled={!!baixando || !podeBaixar}
             onClick={() => void baixarTudo()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-40"
-            style={{
-              border: '1px solid rgba(212,175,55,0.35)',
-              color: isLight ? '#333' : '#ddd',
-            }}
+            className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+            style={btnSecundarioStyle(isLight)}
           >
             {baixando === 'tudo' ? (
-              <Loader2 size={12} className="animate-spin" />
+              <Loader2 size={14} className="animate-spin" />
             ) : (
-              <Download size={12} />
+              <Download size={14} />
             )}
-            Baixar tudo
+            Baixar tudo (.zip)
           </button>
-          {avisoFiguras && onAnexarFiguras ? (
+          {avisos.some((a) => /figura/i.test(a)) && onAnexarFiguras ? (
             <button
               type="button"
               onClick={onAnexarFiguras}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
-              style={{ color: '#D4AF37' }}
+              className="inline-flex w-full items-center justify-center gap-1 px-2.5 py-2.5 rounded-lg text-[12px] font-bold"
+              style={{ color: '#D4AF37', minHeight: 48 }}
             >
-              <Paperclip size={11} /> Anexar figuras
+              <Paperclip size={14} /> Anexar figuras
             </button>
           ) : null}
         </div>

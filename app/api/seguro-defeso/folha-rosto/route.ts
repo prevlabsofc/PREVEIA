@@ -22,12 +22,25 @@ import {
   pendenciasQuestionarioBloqueantesDoForm,
   pendenciasQuestionarioDoForm,
 } from '@/lib/seguro-defeso/questionario-gaps'
+import { chaveEditorSd } from '@/lib/seguro-defeso/edicao-manual'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 const ROTA = '/api/seguro-defeso/folha-rosto'
+
+function jsonErro(
+  status: number,
+  erro: string,
+  codigo: string,
+  extra?: Record<string, unknown>,
+): Response {
+  console.error(
+    `[api] rota=${ROTA} falha codigo=${codigo} status=${status}`,
+  )
+  return Response.json({ erro, codigo, error: erro, ...extra }, { status })
+}
 
 export async function POST(req: Request) {
   return comLogRota(ROTA, () => handleFolhaRosto(req), {
@@ -39,7 +52,7 @@ async function handleFolhaRosto(req: Request): Promise<Response> {
   try {
     const sessao = await sessaoDaRequisicao(req)
     if (!sessao?.user?.id) {
-      return Response.json({ error: 'Não autenticado' }, { status: 401 })
+      return jsonErro(401, 'Não autenticado', 'NAO_AUTENTICADO')
     }
     const userId = sessao.user.id
 
@@ -47,20 +60,82 @@ async function handleFolhaRosto(req: Request): Promise<Response> {
     try {
       body = (await req.json()) as Record<string, unknown>
     } catch {
-      return Response.json({ error: 'JSON inválido' }, { status: 400 })
+      return jsonErro(400, 'JSON inválido', 'JSON_INVALIDO')
     }
 
     const formRaw = body.formData
     if (!formRaw || typeof formRaw !== 'object') {
-      return Response.json({ error: 'formData obrigatório' }, { status: 400 })
+      return jsonErro(400, 'formData obrigatório', 'FORM_DATA_OBRIGATORIO')
     }
-    const form: Record<string, string> = {}
+    let form: Record<string, string> = {}
     for (const [k, v] of Object.entries(formRaw as Record<string, unknown>)) {
       form[k] = v == null ? '' : String(v)
     }
 
     const previewOnly = body.previewOnly === true
+    const documentId =
+      typeof body.documentId === 'string' ? body.documentId.trim() : ''
+
     const admin = createAdminClient()
+
+    // Preferir versão persistida/editada do documento (não recalcular tudo).
+    if (documentId && !previewOnly) {
+      const { data: docRow, error: docErr } = await admin
+        .from('documents')
+        .select('id, lawyer_id, form_data, content')
+        .eq('id', documentId)
+        .maybeSingle()
+      if (docErr) {
+        console.error(
+          `[api] rota=${ROTA} falha codigo=DOC_LOAD status=500`,
+        )
+      } else if (docRow && String(docRow.lawyer_id || '') === userId) {
+        const fd =
+          docRow.form_data &&
+          typeof docRow.form_data === 'object' &&
+          !Array.isArray(docRow.form_data)
+            ? (docRow.form_data as Record<string, unknown>)
+            : {}
+        const formDoc: Record<string, string> = { ...form }
+        for (const [k, v] of Object.entries(fd)) {
+          if (formDoc[k] == null || formDoc[k] === '') {
+            formDoc[k] = v == null ? '' : String(v)
+          } else if (k.startsWith('_sd_')) {
+            formDoc[k] = v == null ? '' : String(v)
+          }
+        }
+        form = formDoc
+
+        const b64 = String(
+          fd[chaveEditorSd('docx_folha_b64')] || '',
+        ).trim()
+        if (b64) {
+          try {
+            const buffer = Buffer.from(b64, 'base64')
+            if (buffer.length > 0) {
+              const fileName = nomeArquivoFolhaRosto(
+                String(form.nome || 'Cliente'),
+              )
+              return new Response(new Uint8Array(buffer), {
+                status: 200,
+                headers: {
+                  'Content-Type':
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                  'Content-Disposition': `attachment; filename="${fileName}"`,
+                  'X-Fonte': 'persistido',
+                },
+              })
+            }
+          } catch {
+            console.error(
+              `[api] rota=${ROTA} falha codigo=DOCX_B64_INVALIDO status=500`,
+            )
+          }
+        }
+
+      }
+    }
+
     const { data: lawyerRow } = await admin
       .from('lawyers')
       .select('*')
@@ -210,12 +285,12 @@ async function handleFolhaRosto(req: Request): Promise<Response> {
     })
 
     const pendenciasQBloq = pendenciasQuestionarioBloqueantesDoForm(form)
+    // Download: gera mesmo com pendências (UI já avisa). Preview também.
     const gerado = gerarFolhaRostoDocx(entrada, {
       logoDataUrl: logoCab.logo_data_url,
+      gerarMesmoComPendencias: true,
     })
 
-    // Prévia HTML das 7 seções com os mesmos valores/config do .docx
-    // (funciona mesmo se o modelo .docx estiver ausente no bundle).
     const htmlPreview = montarHtmlPreviewFolhaRosto(
       gerado.valores,
       entrada.escritorio,
@@ -242,8 +317,6 @@ async function handleFolhaRosto(req: Request): Promise<Response> {
       })
     }
 
-    // Download: se o .docx foi gerado, devolve 200 mesmo com pendências
-    // (a UI decide bloquear confirmação; "Baixar folha" deve funcionar).
     if (gerado.modeloDisponivel && gerado.buffer.length > 0) {
       return new Response(new Uint8Array(gerado.buffer), {
         status: 200,
@@ -253,25 +326,28 @@ async function handleFolhaRosto(req: Request): Promise<Response> {
           'Content-Disposition': `attachment; filename="${fileName}"`,
           'X-Pendencias': String(pendenciasAll.length),
           'X-Divergencias': String(gerado.divergencias.length),
+          'X-Fonte': 'gerado',
         },
       })
     }
 
-    return Response.json(
+    return jsonErro(
+      503,
+      gerado.avisos[0] ||
+        'Modelo oficial de folha de rosto não disponível no servidor.',
+      gerado.modeloDisponivel ? 'FOLHA_BUFFER_VAZIO' : 'MODELO_INDISPONIVEL',
       {
-        error:
-          gerado.avisos[0] ||
-          'Modelo oficial de folha de rosto não disponível no servidor.',
         pendencias: pendenciasAll,
         divergencias: gerado.divergencias,
         avisos: gerado.avisos,
         htmlPreview,
         modeloDisponivel: false,
       },
-      { status: 503 },
     )
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : 'Falha ao gerar folha de rosto'
-    return Response.json({ error: msg }, { status: 500 })
+    // Sem dados de cliente no log
+    console.error(`[api] rota=${ROTA} falha codigo=EXCECAO status=500`)
+    return jsonErro(500, msg, 'EXCECAO')
   }
 }

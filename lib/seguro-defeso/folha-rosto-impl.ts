@@ -60,6 +60,7 @@ export function gerarFolhaRostoDocx(
     caminhoModelo?: string
     modeloBuffer?: Buffer
     logoDataUrl?: string | null
+    gerarMesmoComPendencias?: boolean
   },
 ): ResultadoGeracaoFolha {
   const valores = montarValoresFolhaRosto(entrada)

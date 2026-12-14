@@ -31,6 +31,7 @@ import {
   type ChatMsg,
   type DadosCasoFixos,
 } from '@/lib/ia/chat-context'
+import { enxugarResultadoSdParaUi } from '@/lib/seguro-defeso/resultado-chat'
 import {
   blocoFaqParaPrompt,
   buscarFaqParaPergunta,
@@ -77,7 +78,7 @@ Regras de ferramentas:
 - Se buscar_clientes retornar várias pessoas, NÃO escolha sozinha — diga para o usuário escolher no card.
 - Se retornar 1 pessoa e o usuário não confirmou, use tom de confirmação ("É a Maria José já cadastrada?").
 - Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos (exceto Seguro-Defeso).
-- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia TODOS os campos do texto colado para form_data (schema do formulário; entrevista_integral = texto ou lista {pergunta,resposta}). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Sem cartão “Confirmar ação”. Se a ferramenta devolver faltantes: repasse a mensagem dela (“Faltam” / “Vou assumir como Não” / “Responda com esses dados e eu gero”) SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE (sem nova parada). Se devolver erro de validação com campos, corrija form_data e chame de novo (até 2 vezes). Nunca invente valor de campo obrigatório. Se gerou: responda só com a mensagem curta da ferramenta (ex. “Prontos: petição e folha de rosto”). NÃO escreva links/URLs (“Abrir documento: …”). NÃO repita avisos de teste/figuras — o cartão já mostra. NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
+- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia TODOS os campos do texto colado para form_data (schema do formulário; entrevista_integral = texto ou lista {pergunta,resposta}). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Sem cartão “Confirmar ação”. Se a ferramenta devolver faltantes: repasse a mensagem dela (“Faltam” / “Vou assumir como Não” / “Responda com esses dados e eu gero”) SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE (sem nova parada). Se devolver erro de validação com campos, corrija form_data e chame de novo (até 2 vezes). Nunca invente valor de campo obrigatório. sintese_respostas_favoraveis ≠ sintese_indeferimentos: a 1ª é obrigatória; a 2ª é opcional (folha) e o sistema preenche se vazia — NÃO diga que faltou síntese dos indeferimentos se o usuário mandou só a das respostas favoráveis. Se gerou: responda só com a mensagem curta da ferramenta (ex. “Prontos: petição e folha de rosto”). NÃO escreva links/URLs (“Abrir documento: …”). NÃO repita avisos de teste/figuras — o cartão já mostra. NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
 - Se o usuário disser só “seguro desemprego” sem pescador/defeso, NÃO adivinhe — peça para escolher entre Seguro-Defeso do pescador e Seguro-desemprego CLT (este último ainda sem fluxo no app).
 - Pedido cortado (“Gere uma petição de” sem tipo/dados): peça o complemento em UMA linha.
 - Use buscar_documentos / abrir_documento para pedidos do tipo "busque as 3 petições da Ana", "abre a segunda", "manda em DOCX".
@@ -643,9 +644,13 @@ export async function POST(req: Request) {
                 continue
               }
 
-              // UI recebe o resultado completo (downloads); o modelo só vê o resumo sem PII.
+              // UI: SD gerado vai enxuto (só documentoId + metadados) — sem texto da peça.
+              // Modelo: enxuto sem PII (abaixo).
+              const resultUi = isSd
+                ? enxugarResultadoSdParaUi(result)
+                : result
               controller.enqueue(
-                encodeEvt({ type: 'tool_result', name: tu.name, result }),
+                encodeEvt({ type: 'tool_result', name: tu.name, result: resultUi }),
               )
               toolResults.push({
                 type: 'tool_result',

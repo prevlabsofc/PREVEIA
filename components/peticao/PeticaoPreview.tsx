@@ -25,6 +25,10 @@ type Props = {
   agentType?: string | null
   /** Gera indicador sutil e estabiliza layout/scroll/template. */
   streaming?: boolean
+  /** Escala fixa (ex.: zoom externo). Se omitido, ajusta à largura do host. */
+  fixedScale?: number
+  /** Se false, o pai controla o scroll (host sem overflow). Default true. */
+  hostScroll?: boolean
 }
 
 const PLACEHOLDER_HTML =
@@ -87,6 +91,8 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
   className = '',
   agentType = null,
   streaming = false,
+  fixedScale,
+  hostScroll = true,
 }: InnerProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
@@ -98,7 +104,7 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
   const renderWindowStartRef = useRef(0)
 
   const [html, setHtml] = useState('')
-  const [scale, setScale] = useState(0.55)
+  const [scale, setScale] = useState(fixedScale ?? 0.55)
   const [innerH, setInnerH] = useState(A4_HEIGHT_PX)
 
   // Medição DEV: renders/s do preview interno (meta < 10 durante stream).
@@ -270,8 +276,12 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
     adv?.cor_peticao,
   ])
 
-  // Escala: RO uma vez no host.
+  // Escala: fixa (zoom externo) ou RO no host.
   useEffect(() => {
+    if (fixedScale != null && Number.isFinite(fixedScale) && fixedScale > 0) {
+      setScale(fixedScale)
+      return
+    }
     const el = hostRef.current
     if (!el) return
     const update = () => {
@@ -282,7 +292,7 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
     const ro = new ResizeObserver(update)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [fixedScale])
 
   // Altura do miolo; no stream só cresce.
   useEffect(() => {
@@ -347,12 +357,13 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
   return (
     <div
       ref={hostRef}
-      className={`folha-mesa w-full overflow-auto ${className}`}
+      className={`folha-mesa ${hostScroll ? 'w-full overflow-auto' : 'overflow-visible'} ${className}`}
       style={{
         contain: 'content',
         overflowAnchor: 'none',
         position: 'relative',
         background: 'var(--folha-mesa)',
+        width: hostScroll ? undefined : A4_WIDTH_PX * scale,
       }}
     >
       {streaming && (
@@ -375,7 +386,7 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
         style={{
           width: A4_WIDTH_PX * scale,
           height: paperH * scale,
-          margin: '0 auto',
+          margin: hostScroll ? '0 auto' : 0,
           position: 'relative',
           contain: 'layout',
           minHeight: paperH * scale,

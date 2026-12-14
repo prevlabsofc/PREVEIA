@@ -226,6 +226,13 @@ export type IaToolCard =
       resumo?: { nome: string; der: string; valor: string } | null
       avisoTeste?: string | null
       avisoFiguras?: string | null
+      /** Avisos unificados (teste/figuras etc.) — caixa recolhível na UI. */
+      avisos?: string[]
+      arquivos?: {
+        peticaoDocx?: boolean
+        folhaRostoDocx?: boolean
+        zip?: boolean
+      }
       linhaAssumidos?: string | null
       hrefResultado?: string | null
       status?: 'active' | 'done' | 'error'
@@ -411,6 +418,7 @@ function resumoCard(card: IaToolCard): unknown {
         documentId: card.documentId,
         title: card.title,
         resumo: card.resumo,
+        avisos: card.avisos,
         status: card.status,
       }
     default:

@@ -4,7 +4,11 @@
  */
 
 import { z } from 'zod'
-import { valorPatchParaString } from '@/lib/seguro-defeso/normalizar-campos-chat'
+import {
+  limparValorLinhaUnicaSd,
+  sanitizarCamposLinhaUnicaSd,
+  valorPatchParaString,
+} from '@/lib/seguro-defeso/normalizar-campos-chat'
 
 export type CampoFormularioSdMeta = {
   key: string
@@ -95,6 +99,7 @@ export const CAMPOS_FORMULARIO_SD: CampoFormularioSdMeta[] = [
   {
     key: 'sintese_respostas_favoraveis',
     label: 'Síntese das respostas favoráveis',
+    descricao: 'Obrigatório — respostas favoráveis da entrevista (não confundir com síntese dos indeferimentos).',
   },
   {
     key: 'perfil_escolaridade',
@@ -120,6 +125,8 @@ export const CAMPOS_FORMULARIO_SD: CampoFormularioSdMeta[] = [
   {
     key: 'sintese_indeferimentos',
     label: 'Síntese dos indeferimentos',
+    descricao:
+      'Opcional (folha de rosto). Se vazio, o sistema preenche a partir da data do indeferimento. NÃO confundir com «síntese das respostas favoráveis». NÃO alarmar se ausente.',
   },
   {
     key: 'perfil_compreensao',
@@ -154,12 +161,24 @@ export function normalizarRecordFormDataToolSd(
       out[k] = null
       continue
     }
-    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+    if (typeof v === 'string') {
+      out[k] = limparValorLinhaUnicaSd(k, v)
+      continue
+    }
+    if (typeof v === 'number' || typeof v === 'boolean') {
       out[k] = v
       continue
     }
     const s = valorPatchParaString(v)
-    out[k] = s
+    out[k] = typeof s === 'string' ? limparValorLinhaUnicaSd(k, s) : s
+  }
+  const asStrings: Record<string, string> = {}
+  for (const [k, v] of Object.entries(out)) {
+    if (typeof v === 'string') asStrings[k] = v
+  }
+  const { form: limpo } = sanitizarCamposLinhaUnicaSd(asStrings)
+  for (const [k, v] of Object.entries(limpo)) {
+    out[k] = v
   }
   return out
 }

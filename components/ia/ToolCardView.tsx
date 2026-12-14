@@ -865,6 +865,7 @@ export function ToolCardView({
         resumo={card.resumo}
         avisoTeste={card.avisoTeste}
         avisoFiguras={card.avisoFiguras}
+        avisos={card.avisos}
         linhaAssumidos={card.linhaAssumidos}
         hrefResultado={card.hrefResultado}
         formDataProp={card.formData}

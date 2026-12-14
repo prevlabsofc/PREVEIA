@@ -105,6 +105,7 @@ import {
   pedidoPeticaoIncompleto,
 } from '@/lib/ia/detectar-seguro'
 import { extrairCamposColadosSeguroDefeso } from '@/lib/seguro-defeso/normalizar-campos-chat'
+import { recuperarDocumentoIdDeTexto } from '@/lib/seguro-defeso/resultado-chat'
 import {
   marcarPendingOpenAgent,
   salvarRascunhoFormIa,
@@ -282,6 +283,58 @@ function rascunhoConversaLocal(id: string): Conversa {
     conversation_type: null,
     document_generated: false,
   }
+}
+
+/**
+ * Conversas antigas: se o texto tem documentoId (URL Abrir documento / gerar-peca)
+ * e não há tool_card de resultado, monta cartão a partir do id — sem inventar.
+ */
+function enriquecerMensagensSdLegadas(msgs: IaMessage[]): IaMessage[] {
+  const out: IaMessage[] = []
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i]
+    out.push(m)
+    if (m.role !== 'assistant' || m.type === 'tool_card' || m.type === 'form_step') {
+      continue
+    }
+    const jaTemCard = msgs
+      .slice(i + 1, i + 4)
+      .some(
+        (n) =>
+          isToolCardMessage(n) &&
+          n.toolCard.kind === 'seguro_defeso_gerado' &&
+          n.toolCard.status !== 'error',
+      )
+    if (jaTemCard) continue
+    const id = recuperarDocumentoIdDeTexto(m.content || '')
+    if (!id) continue
+    const pareceSd =
+      /prontos:\s*peti[cç][aã]o|abrir documento:|gerar-peca|folha de rosto/i.test(
+        m.content || '',
+      )
+    if (!pareceSd) continue
+    out.push({
+      role: 'assistant',
+      type: 'tool_card',
+      content: 'Petição e folha de rosto prontas',
+      toolCard: {
+        kind: 'seguro_defeso_gerado',
+        prompt: 'Petição e folha de rosto prontas',
+        documentId: id,
+        title: 'Petição e folha de rosto prontas',
+        formData: {},
+        status: 'done',
+        hrefResultado: `/documentos/${id}`,
+        avisos: [],
+        arquivos: {
+          peticaoDocx: true,
+          folhaRostoDocx: true,
+          zip: true,
+        },
+      },
+    })
+  }
+  return out
 }
 
 function ultimoFluxoAtivo(msgs: IaMessage[]): PeticaoFormStepData | null {
@@ -499,6 +552,10 @@ function IAPageInner({
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
+  const messagesDisplay = useMemo(
+    () => enriquecerMensagensSdLegadas(messages),
+    [messages],
+  )
   const statusChatAtivo = loading || petStreaming
   const lastUserMsgIdx = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -691,7 +748,7 @@ function IAPageInner({
     const el = messagesScrollRef.current
     if (!el) return
     const onScroll = () => {
-      setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+      setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120)
     }
     onScroll()
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -4761,8 +4818,9 @@ function IAPageInner({
             </div>
           )}
 
-          {/* flex:1 1 0 + min-h-0; lista overflow-y; composer irmão com flex-shrink-0 */}
-          <div className="relative flex flex-[1_1_0%] min-h-0 min-w-0 flex-col">
+          {/* Slot flex da lista (flex-1 min-h-0); scroller absolute = único que rola.
+              Composer fica fora, irmão com flex-shrink-0 no FileDropZone. */}
+          <div className="relative flex-1 min-h-0 min-w-0 overflow-hidden">
           <div
             ref={messagesScrollRef}
             tabIndex={0}
@@ -4770,7 +4828,7 @@ function IAPageInner({
             aria-label="Mensagens da conversa"
             aria-relevant="additions"
             className={[
-              'min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none',
+              'absolute inset-0 overflow-y-auto overscroll-contain scroll-smooth outline-none',
               isEmptyState
                 ? 'flex flex-col px-4 py-6 max-md:min-h-0 max-md:h-full max-md:pt-2 max-md:pb-2 md:items-center md:justify-center'
                 : 'px-4 md:px-6 pt-4 pb-6 md:pb-8',
@@ -5017,7 +5075,7 @@ function IAPageInner({
               </>
             ) : !aguardandoMensagensConversa ? (
               <div className="w-full max-w-[760px] mx-auto min-w-0 space-y-4 max-md:space-y-5">
-                {messages.map((msg, i) => (
+                {messagesDisplay.map((msg, i) => (
                   <Fragment key={i}>
                   <motion.div
                     id={`msg-${i}`}
@@ -5036,7 +5094,7 @@ function IAPageInner({
                         cepLoading={cepLoading}
                         cepErro={cepErro}
                         subsecaoManual={subsecaoManual}
-                        streaming={petStreaming && i === messages.length - 1}
+                        streaming={petStreaming && i === messagesDisplay.length - 1}
                         handlers={handlers}
                         liveForm={petForm}
                         liveProvas={petProvas}
@@ -5053,7 +5111,7 @@ function IAPageInner({
                           card={
                             msg.toolCard.kind === 'seguro_defeso_faltando' &&
                             msg.toolCard.status !== 'done' &&
-                            messages
+                            messagesDisplay
                               .slice(i + 1)
                               .some(
                                 (m) =>
@@ -5090,7 +5148,7 @@ function IAPageInner({
                           <AssistantMessageWithDocs
                             content={msg.content}
                             isLight={isLight}
-                            streaming={loading && i === messages.length - 1}
+                            streaming={loading && i === messagesDisplay.length - 1}
                             documentIdMemoria={memoriaChat.documentoIds[0] || null}
                             agentType={agentMeta?.key || null}
                             clientName={memoriaChat.clienteNome || null}
@@ -5308,7 +5366,7 @@ function IAPageInner({
             <button
               type="button"
               onClick={() => scrollToBottom()}
-              aria-label="Ir para a mensagem mais recente"
+              aria-label="Ir para o fim"
               className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-medium transition-all duration-200 hover:bg-[rgba(212,175,55,0.18)]"
               style={{
                 background: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(20,18,12,0.92)',
@@ -5317,7 +5375,7 @@ function IAPageInner({
                 boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
               }}
             >
-              <ArrowDown size={11} /> Mensagens recentes ↓
+              <ArrowDown size={11} /> Ir para o fim
             </button>
           )}
           </div>

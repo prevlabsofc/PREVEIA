@@ -28,9 +28,13 @@ export async function comLogRota(
   } catch (e: unknown) {
     const status = 500
     logRotaApi(rota, status, t0)
+    console.error(`[api] rota=${rota} falha codigo=EXCECAO_NAO_TRATADA status=500`)
     const msg =
       opts?.erroGenerico ||
       (e instanceof Error ? e.message : 'Erro interno')
-    return Response.json({ error: msg }, { status })
+    return Response.json(
+      { erro: msg, codigo: 'EXCECAO_NAO_TRATADA', error: msg },
+      { status },
+    )
   }
 }

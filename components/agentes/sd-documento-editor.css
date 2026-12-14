@@ -1,0 +1,52 @@
+/* Editor SD TipTap — folha sempre clara (independente do tema). */
+.sd-folha-editor .ProseMirror {
+  min-height: 240px;
+  color: #000 !important;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+  line-height: 1.5;
+}
+
+.sd-folha-editor .ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75em 0;
+}
+
+.sd-folha-editor .ProseMirror td,
+.sd-folha-editor .ProseMirror th {
+  border: 1px solid #333;
+  padding: 4px 8px;
+  vertical-align: top;
+}
+
+.sd-folha-editor .ProseMirror hr {
+  border: none;
+  border-top: 2px dashed #999;
+  margin: 2em 0;
+  page-break-after: always;
+}
+
+.sd-folha-editor .ProseMirror hr::after {
+  content: 'quebra de página';
+  display: block;
+  text-align: center;
+  font-size: 10px;
+  color: #888;
+  letter-spacing: 0.04em;
+}
+
+.sd-docx-preview-host {
+  background: #d1d5db;
+  overflow: auto;
+}
+
+.sd-docx-preview-host .docx-wrapper {
+  background: transparent !important;
+  padding: 16px 0 !important;
+}
+
+.sd-docx-preview-host .docx-wrapper > section.docx {
+  margin: 0 auto 16px !important;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18) !important;
+}

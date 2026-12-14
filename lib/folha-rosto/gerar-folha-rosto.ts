@@ -92,6 +92,11 @@ export function gerarFolhaRosto(
     caminhoModelo?: string
     modeloBuffer?: Buffer
     logoDataUrl?: string | null
+    /**
+     * Download: gera mesmo com pendências (placeholders), para o botão
+     * "Baixar" não ficar 503 só por campo faltante.
+     */
+    gerarMesmoComPendencias?: boolean
   },
 ): ResultadoGeracaoFolha {
   const avisos: string[] = []
@@ -100,7 +105,10 @@ export function gerarFolhaRosto(
   const temPendenteNoMapa = Object.values(valores.mapa).some((v) =>
     String(v).includes('[PENDENTE:'),
   )
-  if (pendencias.length > 0 || temPendenteNoMapa) {
+  const bloquearPorPendencia =
+    (pendencias.length > 0 || temPendenteNoMapa) &&
+    !opts?.gerarMesmoComPendencias
+  if (bloquearPorPendencia) {
     return {
       buffer: Buffer.alloc(0),
       valores,
@@ -112,6 +120,14 @@ export function gerarFolhaRosto(
       ],
       pendencias,
     }
+  }
+  if (
+    opts?.gerarMesmoComPendencias &&
+    (pendencias.length > 0 || temPendenteNoMapa)
+  ) {
+    avisos.push(
+      'Folha gerada com pendências — revise campos marcados antes do protocolo.',
+    )
   }
 
   let modelo: Buffer
@@ -165,9 +181,21 @@ export function gerarFolhaRosto(
     docXml = limparShadingAmareloMantidos(docXml)
     docXml = limparShadingsPlaceholderRestantes(docXml)
     docXml = limparColorPlaceholderRestante(docXml)
-    assertSemColchetesMaiusculos(docXml)
-    assertSemShadingPlaceholder(docXml)
-    assertSemColorPlaceholder(docXml)
+    if (!opts?.gerarMesmoComPendencias) {
+      assertSemColchetesMaiusculos(docXml)
+      assertSemShadingPlaceholder(docXml)
+      assertSemColorPlaceholder(docXml)
+    } else {
+      try {
+        assertSemColchetesMaiusculos(docXml)
+        assertSemShadingPlaceholder(docXml)
+        assertSemColorPlaceholder(docXml)
+      } catch (softErr) {
+        avisos.push(
+          softErr instanceof Error ? softErr.message : String(softErr),
+        )
+      }
+    }
   } catch (err) {
     return {
       buffer: Buffer.alloc(0),

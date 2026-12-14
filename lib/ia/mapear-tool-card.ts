@@ -259,11 +259,45 @@ export function mapearToolResultParaCard(
         dados?.resumo && typeof dados.resumo === 'object'
           ? (dados.resumo as Record<string, unknown>)
           : null
+      const resultadoDoc =
+        dados?.resultadoDocumento && typeof dados.resultadoDocumento === 'object'
+          ? (dados.resultadoDocumento as Record<string, unknown>)
+          : null
+      const documentId =
+        (dados?.documentId ? String(dados.documentId) : null) ||
+        (dados?.documentoId ? String(dados.documentoId) : null) ||
+        (resultadoDoc?.documentoId ? String(resultadoDoc.documentoId) : null)
+      const avisosRaw = Array.isArray(dados?.avisos)
+        ? dados!.avisos
+        : Array.isArray(resultadoDoc?.avisos)
+          ? resultadoDoc!.avisos
+          : []
+      const avisos = avisosRaw.map((x) => String(x)).filter(Boolean)
+      const avisoTeste =
+        dados?.avisoTeste
+          ? String(dados.avisoTeste)
+          : avisos.find((a) => /teste|protocolo|rgp/i.test(a)) || null
+      const avisoFiguras =
+        dados?.avisoFiguras
+          ? String(dados.avisoFiguras)
+          : avisos.find((a) => /figura/i.test(a)) || null
+      const arquivosRaw =
+        (dados?.arquivos && typeof dados.arquivos === 'object'
+          ? (dados.arquivos as Record<string, unknown>)
+          : null) ||
+        (resultadoDoc?.arquivos && typeof resultadoDoc.arquivos === 'object'
+          ? (resultadoDoc.arquivos as Record<string, unknown>)
+          : null)
       return {
         kind: 'seguro_defeso_gerado',
         prompt: String(r.prompt || r.mensagem || 'Petição pronta'),
-        documentId: dados?.documentId ? String(dados.documentId) : null,
-        title: String(dados?.title || 'Petição Seguro-Defeso'),
+        documentId,
+        title: String(
+          dados?.titulo ||
+            dados?.title ||
+            resultadoDoc?.titulo ||
+            'Petição e folha de rosto prontas',
+        ),
         formData,
         texto: dados?.texto ? String(dados.texto) : null,
         resumo: resumoRaw
@@ -273,10 +307,16 @@ export function mapearToolResultParaCard(
               valor: String(resumoRaw.valor || ''),
             }
           : null,
-        avisoTeste: dados?.avisoTeste ? String(dados.avisoTeste) : null,
-        avisoFiguras: dados?.avisoFiguras ? String(dados.avisoFiguras) : null,
+        avisoTeste,
+        avisoFiguras,
+        avisos,
+        arquivos: {
+          peticaoDocx: arquivosRaw?.peticaoDocx !== false,
+          folhaRostoDocx: arquivosRaw?.folhaRostoDocx !== false,
+          zip: arquivosRaw?.zip !== false,
+        },
         linhaAssumidos: (() => {
-          const raw = dados?.linhaAssumidos
+          const raw = dados?.linhaAssumidos ?? resultadoDoc?.linhaAssumidos
           if (typeof raw === 'string' && raw.trim()) return raw.trim()
           const arr = Array.isArray(dados?.assumidos)
             ? (dados!.assumidos as unknown[]).map((x) => String(x)).filter(Boolean)
@@ -285,9 +325,13 @@ export function mapearToolResultParaCard(
         })(),
         hrefResultado: dados?.hrefResultado
           ? String(dados.hrefResultado)
-          : r.href
-            ? String(r.href)
-            : null,
+          : resultadoDoc?.hrefResultado
+            ? String(resultadoDoc.hrefResultado)
+            : r.href
+              ? String(r.href)
+              : documentId
+                ? `/documentos/${documentId}`
+                : null,
         status: r.ok === false || statusSd === 'erro' ? 'error' : 'done',
         erro:
           r.ok === false || statusSd === 'erro'

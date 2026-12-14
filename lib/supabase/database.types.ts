@@ -261,6 +261,12 @@ export type Database = {
         updated_at: string | null
         /** PROMPT Y — documento fictício de exemplo */
         is_exemplo: boolean | null
+        /** Migration 20270352 — edição manual SD (opcional até aplicar). */
+        content_original: string | null
+        content_html: string | null
+        folha_html: string | null
+        folha_html_original: string | null
+        editado_manualmente: boolean | null
       }
       Insert: {
         id?: string
@@ -292,6 +298,11 @@ export type Database = {
         created_at?: string | null
         updated_at?: string | null
         is_exemplo?: boolean | null
+        content_original?: string | null
+        content_html?: string | null
+        folha_html?: string | null
+        folha_html_original?: string | null
+        editado_manualmente?: boolean | null
       }
       Update: {
         id?: string
@@ -323,6 +334,11 @@ export type Database = {
         created_at?: string | null
         updated_at?: string | null
         is_exemplo?: boolean | null
+        content_original?: string | null
+        content_html?: string | null
+        folha_html?: string | null
+        folha_html_original?: string | null
+        editado_manualmente?: boolean | null
       }
       Relationships: []
     }

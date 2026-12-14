@@ -167,6 +167,7 @@ const ALIASES_CAMPO: Record<string, string> = {
   'respostas desfavoráveis': 'respostas_desfavoraveis',
   respostas_desfavoraveis: 'respostas_desfavoraveis',
   'perfil escolaridade': 'perfil_escolaridade',
+  'perfil de escolaridade': 'perfil_escolaridade',
   escolaridade: 'perfil_escolaridade',
   'limitacao de leitura': 'limitacao_leitura',
   'limitação de leitura': 'limitacao_leitura',
@@ -177,6 +178,9 @@ const ALIASES_CAMPO: Record<string, string> = {
   'poderes procuracao': 'poderes_procuracao',
   'poderes da procuracao': 'poderes_procuracao',
   'poderes da procuração': 'poderes_procuracao',
+  'poderes conforme procuracao': 'poderes_procuracao',
+  'poderes conforme procuração': 'poderes_procuracao',
+  'poderes conforme': 'poderes_procuracao',
   'renuncia excedente': 'renuncia_excedente',
   territorio: 'territorio',
   território: 'territorio',
@@ -200,6 +204,8 @@ function normChave(s: string): string {
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
+    // Notas entre parênteses ("folha de rosto", etc.) não fazem parte do rótulo canônico.
+    .replace(/\([^)]*\)/g, ' ')
     .replace(/[_:]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -210,9 +216,159 @@ export function chaveFormSeguroDefesoDeRotulo(rotulo: string): string | null {
   const n = normChave(rotulo)
   if (!n) return null
   if (ALIASES_CAMPO[n]) return ALIASES_CAMPO[n]
+  // Prefixo conhecido: "perfil de escolaridade …" / "poderes conforme …"
+  if (n.startsWith('perfil de escolaridade') || n.startsWith('perfil escolaridade')) {
+    return 'perfil_escolaridade'
+  }
+  if (
+    n.startsWith('poderes conforme') ||
+    n.startsWith('poderes da procuracao') ||
+    n.startsWith('poderes procuracao')
+  ) {
+    return 'poderes_procuracao'
+  }
   const snake = n.replace(/\s+/g, '_')
   if (/^[a-z0-9_]+$/.test(snake) && snake.length > 1) return snake
   return null
+}
+
+/**
+ * Campos de linha única: não podem absorver quebras nem rótulos vizinhos
+ * (ex.: endereço engolindo "Perfil de escolaridade (folha de rosto): …").
+ */
+export const CAMPOS_LINHA_UNICA_SD = new Set([
+  'nome',
+  'nacionalidade',
+  'estado_civil',
+  'profissao',
+  'nascido_a',
+  'nascimento',
+  'rg',
+  'cpf',
+  'endereco_completo',
+  'subsecao_judiciaria',
+  'protocolo',
+  'der',
+  'houve_recurso',
+  'numero_recurso',
+  'data_recurso',
+  'data_decisao_recursal',
+  'data_indeferimento',
+  'data_extrato_portal',
+  'colonia',
+  'numero_rgp',
+  'municipio_comunidade',
+  'variante_33',
+  'variante_34',
+  'tem_notificacao_orcamentaria',
+  'percentual_honorarios',
+  'perfil_escolaridade',
+  'poderes_procuracao',
+  'perfil_compreensao',
+  'numero_parcelas_ciclo_anterior',
+  'valor_unitario_ciclo_anterior',
+  'valor_total_ciclo_anterior',
+  'valor_ja_recebido',
+  'anos_domicilio_eleitoral',
+  'anos_colonia',
+  'anos_cei',
+  'anos_rgp',
+  'data_certificado_mpa',
+  'data_cadunico',
+  'data_cei',
+  'data_rgp',
+  'data_domicilio_eleitoral',
+  'data_fim_vinculo',
+  'data_retorno',
+  'data_notificacao_orcamentaria',
+  'municipio_uf_eleitoral',
+  'nome_comunidade',
+  'celular_proprio',
+])
+
+/** Padrões que indicam contaminação por rótulos/seções vizinhas. */
+const RE_CONTAMINACAO_CAMPO =
+  /(?:\(folha de rosto\)|perfil de escolaridade|poderes conforme|ju[ií]zo e processo|^\s*\d+\s*\))/i
+
+const RE_PROXIMO_ROTULO_INLINE =
+  /\s+(?:Perfil de escolaridade|Poderes conforme|Escolaridade|Poderes da procura[cç][aã]o|S[ií]ntese dos indeferimentos|Subse[cç][aã]o|Protocolo|Nascimento|Nacionalidade|Estado civil|Profiss[aã]o|CPF|RG|Col[oô]nia|Munic[ií]pio)(?:\s*\([^)]*\))?\s*[:：]/i
+
+const RE_CABECALHO_NUMERADO = /(?:^|\n)\s*\d+\s*\)\s*[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/
+
+/**
+ * Corta valor de linha única no 1º "\n", no próximo rótulo conhecido ou
+ * cabeçalho numerado ("2) JUÍZO…"). Remove contaminação residual.
+ */
+export function limparValorLinhaUnicaSd(chave: string, valor: string): string {
+  if (!CAMPOS_LINHA_UNICA_SD.has(chave)) return String(valor ?? '')
+  let v = String(valor ?? '')
+  if (!v) return ''
+
+  // Primeira linha apenas
+  const nl = v.search(/\r?\n/)
+  if (nl >= 0) v = v.slice(0, nl)
+
+  // Rótulo vizinho colado na mesma linha (sem quebra)
+  const mRotulo = RE_PROXIMO_ROTULO_INLINE.exec(v)
+  if (mRotulo && mRotulo.index > 0) {
+    v = v.slice(0, mRotulo.index)
+  }
+
+  // Cabeçalho numerado colado
+  const mCab = RE_CABECALHO_NUMERADO.exec(v)
+  if (mCab && (mCab.index ?? 0) > 0) {
+    v = v.slice(0, mCab.index)
+  }
+
+  v = v.trim()
+
+  // Se ainda parece contaminado, fica só o trecho antes do padrão
+  if (RE_CONTAMINACAO_CAMPO.test(v)) {
+    const idx = v.search(RE_CONTAMINACAO_CAMPO)
+    if (idx > 0) v = v.slice(0, idx).trim()
+    else if (chave === 'endereco_completo' || chave === 'nome' || chave === 'profissao') {
+      // Valor inteiro é lixo de outro campo — zera para forçar reextração
+      return ''
+    }
+  }
+
+  return v.trim()
+}
+
+/** True se o valor de linha única ainda contém rótulos/seções estranhas. */
+export function valorCampoSdContaminado(chave: string, valor: string): boolean {
+  if (!CAMPOS_LINHA_UNICA_SD.has(chave)) return false
+  const v = String(valor ?? '')
+  if (!v) return false
+  if (/\r?\n/.test(v)) return true
+  if (RE_CONTAMINACAO_CAMPO.test(v)) return true
+  if (RE_PROXIMO_ROTULO_INLINE.test(v)) return true
+  if (RE_CABECALHO_NUMERADO.test(v)) return true
+  return false
+}
+
+/**
+ * Limpa todos os campos de linha única do form; retorna se algo mudou.
+ * Usado pós-merge e na tool de geração (até 2 retentativas de reextração).
+ */
+export function sanitizarCamposLinhaUnicaSd(
+  form: Record<string, string>,
+): { form: Record<string, string>; alterou: boolean; contaminados: string[] } {
+  const out: Record<string, string> = { ...form }
+  const contaminados: string[] = []
+  let alterou = false
+  for (const chave of Object.keys(out)) {
+    if (!CAMPOS_LINHA_UNICA_SD.has(chave)) continue
+    const antes = String(out[chave] ?? '')
+    if (!antes) continue
+    if (valorCampoSdContaminado(chave, antes)) contaminados.push(chave)
+    const limpo = limparValorLinhaUnicaSd(chave, antes)
+    if (limpo !== antes) {
+      out[chave] = limpo
+      alterou = true
+    }
+  }
+  return { form: out, alterou, contaminados }
 }
 
 export function normalizarSimNao(raw: string): string {
@@ -383,7 +539,10 @@ function resolverCampoRecurso(
 }
 
 export function normalizarValorCampoSd(chave: string, valor: string): string {
-  const v = String(valor ?? '').trim()
+  const bruto = CAMPOS_LINHA_UNICA_SD.has(chave)
+    ? limparValorLinhaUnicaSd(chave, String(valor ?? ''))
+    : String(valor ?? '')
+  const v = bruto.trim()
   if (!v) return ''
 
   if (chave === 'nascido_a') return normalizarGeneroParaNascidoA(v)
@@ -533,7 +692,7 @@ export function mesclarCamposSeguroDefeso(
     if (!norm && !force) continue
     if (norm || force) out[chave] = norm
   }
-  return out
+  return sanitizarCamposLinhaUnicaSd(out).form
 }
 
 /** Heurística de dados de teste — não bloqueia e não deve gerar pergunta. */
@@ -632,7 +791,13 @@ export function extrairCamposColadosSeguroDefeso(
   }
 
   for (const line of lines) {
-    const m = /^([A-Za-zÀ-ü0-9 .\/\-_%ºª()]+)\s*[:：]\s*(.*)$/.exec(line.trim())
+    const trimmed = line.trim()
+    // Cabeçalho numerado ("2) JUÍZO E PROCESSO") — fecha campo atual
+    if (/^\d+\s*\)\s*\S/.test(trimmed)) {
+      flush()
+      continue
+    }
+    const m = /^([A-Za-zÀ-ü0-9 .\/\-_%ºª()]+)\s*[:：]\s*(.*)$/.exec(trimmed)
     if (m) {
       const talvezChave = chaveFormSeguroDefesoDeRotulo(m[1])
       if (talvezChave) {
@@ -642,7 +807,14 @@ export function extrairCamposColadosSeguroDefeso(
         continue
       }
     }
-    if (bufKey) bufVal.push(line)
+    if (bufKey) {
+      const chaveAtual = chaveFormSeguroDefesoDeRotulo(bufKey)
+      // Linha única: não acumular continuação (evita engolir rótulos vizinhos)
+      if (chaveAtual && CAMPOS_LINHA_UNICA_SD.has(chaveAtual)) {
+        continue
+      }
+      bufVal.push(line)
+    }
   }
   flush()
 
@@ -652,7 +824,9 @@ export function extrairCamposColadosSeguroDefeso(
     if (entrevista) out.entrevista_integral = entrevista
   }
 
-  return enriquecerCamposExtraidosSeguroDefeso(out)
+  return enriquecerCamposExtraidosSeguroDefeso(
+    sanitizarCamposLinhaUnicaSd(out).form,
+  )
 }
 
 /** Detecta Q&A literais no texto (IA1). */
@@ -862,5 +1036,20 @@ export function mesclarPrioridadeMensagemSeguroDefeso(opts: {
     out.entrevista_integral = daMensagem.entrevista_integral
   }
 
-  return enriquecerCamposExtraidosSeguroDefeso(out)
+  let limpo = enriquecerCamposExtraidosSeguroDefeso(out)
+  // Até 2 passes: limpa contaminação e, se endereço/nome zerou, tenta reextrair da mensagem
+  for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+    const { form, contaminados } = sanitizarCamposLinhaUnicaSd(limpo)
+    limpo = form
+    if (!contaminados.length) break
+    if (!opts.mensagem) break
+    const re = extrairCamposColadosSeguroDefeso(opts.mensagem)
+    for (const chave of contaminados) {
+      const v = String(re[chave] || '').trim()
+      if (v && !valorCampoSdContaminado(chave, v)) {
+        limpo[chave] = normalizarValorCampoSd(chave, v)
+      }
+    }
+  }
+  return sanitizarCamposLinhaUnicaSd(limpo).form
 }

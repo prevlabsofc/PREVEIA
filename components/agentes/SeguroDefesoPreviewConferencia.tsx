@@ -182,22 +182,11 @@ export function SeguroDefesoPreviewConferencia({
       saveAs(petBlob, petName.endsWith('.docx') ? petName : `${petName}.docx`)
 
       // 2) Folha DOCX (definitiva)
-      const folhaRes = await fetch('/api/seguro-defeso/folha-rosto', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ formData, previewOnly: false }),
-      })
-      if (!folhaRes.ok) {
-        const err = (await folhaRes.json().catch(() => ({}))) as {
-          error?: string
-        }
-        throw new Error(err.error || 'Falha ao gerar Folha de Rosto (.docx)')
-      }
-      const folhaBlob = await folhaRes.blob()
-      const folhaName =
-        folhaRes.headers
-          .get('Content-Disposition')
-          ?.match(/filename="([^"]+)"/)?.[1] || 'Folha_de_Rosto.docx'
+      const { fetchFolhaRostoDocx } = await import(
+        '@/lib/seguro-defeso/fetch-folha-rosto'
+      )
+      const { blob: folhaBlob, fileName: folhaName } =
+        await fetchFolhaRostoDocx({ formData })
       saveAs(folhaBlob, folhaName)
 
       setConfirmado(true)

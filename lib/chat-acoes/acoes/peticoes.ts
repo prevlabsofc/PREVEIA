@@ -19,6 +19,7 @@ import {
   inputSchemaAnthropicSeguroDefeso,
   schemaGerarPeticaoSeguroDefeso,
 } from '@/lib/seguro-defeso/schema-chat'
+import { dadosUiSeguroDefesoGerado } from '@/lib/seguro-defeso/resultado-chat'
 
 const schemaGerarPeticao = z.object({
   cliente_id: z.string().optional().nullable(),
@@ -458,7 +459,7 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
 > = {
   nome: 'gerar_peticao_seguro_defeso',
   descricao:
-    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data (schema = formulário). entrevista_integral aceita texto ou lista {pergunta,resposta}. Se a ferramenta devolver faltantes: repasse a mensagem SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
+    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data (schema = formulário). entrevista_integral aceita texto ou lista {pergunta,resposta}. sintese_respostas_favoraveis é obrigatória; sintese_indeferimentos é opcional (folha — sistema preenche se vazia; NÃO confundir com a das respostas favoráveis). Se a ferramenta devolver faltantes: repasse a mensagem SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
   schema: schemaGerarPeticaoSeguroDefeso,
   inputSchemaAnthropic: inputSchemaAnthropicSeguroDefeso(),
   permissao: 'generate_petitions',
@@ -516,21 +517,18 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
       // Link só no cartão (botão Abrir documento) — não no texto cru da IA.
       href: null,
       hrefLabel: null,
-      dados: {
-        status: 'gerado',
-        ui: 'seguro_defeso_gerado',
+      // Sem texto/formData no stream — cartão carrega pelo documentoId.
+      dados: dadosUiSeguroDefesoGerado({
         documentId: r.documentId,
         title: r.title,
         agentType: r.agentType,
-        formData: r.formData,
-        texto: r.texto,
         resumo: r.resumo,
         avisoTeste: r.avisoTeste,
         avisoFiguras: r.avisoFiguras,
         assumidos: r.assumidos,
         linhaAssumidos: r.linhaAssumidos,
         hrefResultado: r.hrefResultado,
-      },
+      }),
     }
   },
 }

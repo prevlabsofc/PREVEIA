@@ -2,7 +2,7 @@
 
 /**
  * Aba Editar da tela de resultado Seguro-Defeso.
- * Formulário por seções (nunca JSON) + prévia da folha branca ao vivo.
+ * Sub-abas: Editar documento (TipTap) | Dados (formulário).
  */
 
 import {
@@ -12,8 +12,8 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react'
+import dynamic from 'next/dynamic'
 import { FormularioSeguroDefeso } from '@/components/agentes/FormularioSeguroDefeso'
-import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import {
   StatusAnimado,
   ETAPAS_GERAR_PETICAO,
@@ -26,14 +26,41 @@ import {
   serializarConteudoSeguroDefeso,
   validarFormularioSeguroDefeso,
 } from '@/lib/seguro-defeso'
+import {
+  chaveEditorSd,
+  documentoEditadoManualmente,
+  formSemChavesEditorSd,
+  gravarHtmlEditorNoForm,
+  htmlEditadoDoForm,
+  htmlOriginalDoForm,
+  restaurarHtmlGeradoNoForm,
+} from '@/lib/seguro-defeso/edicao-manual'
+import { montarHtmlPeticao } from '@/lib/montar-html-peticao'
 import { showToast } from '@/lib/ui/toast'
+
+const SdDocumentoRichEditor = dynamic(
+  () =>
+    import('@/components/agentes/SdDocumentoRichEditor').then((m) => ({
+      default: m.SdDocumentoRichEditor,
+    })),
+  {
+    ssr: false,
+    loading: () => (
+      <p className="p-4 text-sm text-black/50">Carregando editor…</p>
+    ),
+  },
+)
+
+type SubAba = 'documento' | 'dados'
 
 type Props = {
   formData: Record<string, string>
+  text: string
   onAplicar: (payload: {
     formData: Record<string, string>
     content: string
   }) => Promise<void>
+  onFormPatch: (form: Record<string, string>) => Promise<void>
   estilo: EstiloPeticao
   adv: DadosAdvogadoPeticao | null
   isLight?: boolean
@@ -115,13 +142,16 @@ function SimNaoSwitch({
 
 export function SeguroDefesoAbaEditar({
   formData,
+  text,
   onAplicar,
+  onFormPatch,
   estilo,
   adv,
   isLight = false,
   clientId = null,
   officeId = null,
 }: Props) {
+  const [subAba, setSubAba] = useState<SubAba>('documento')
   const [draft, setDraft] = useState(() => cloneForm(formData))
   const [baseline, setBaseline] = useState(() => cloneForm(formData))
   const [formErrors, setFormErrors] = useState<Record<string, string | undefined>>(
@@ -129,6 +159,7 @@ export function SeguroDefesoAbaEditar({
   )
   const [aplicando, setAplicando] = useState(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [mostrarEstrutura, setMostrarEstrutura] = useState(false)
 
   useEffect(() => {
     const next = cloneForm(formData)
@@ -139,11 +170,19 @@ export function SeguroDefesoAbaEditar({
   }, [formData])
 
   const dirty = !formsIguais(draft, baseline)
+  const editadoManual = documentoEditadoManualmente(draft)
 
-  const previewText = useMemo(
-    () => regenerarTextoSd(draft, adv),
-    [draft, adv],
-  )
+  const htmlPeticao = useMemo(() => {
+    const editado = htmlEditadoDoForm(draft, 'peticao')
+    if (editado) return editado
+    return montarHtmlPeticao({
+      text,
+      adv: adv || {},
+      estilo,
+      agentType: AGENT_SEGURO_DEFESO,
+      comMargens: false,
+    })
+  }, [draft, text, adv, estilo])
 
   const border = isLight ? '#E5E7EB' : 'rgba(255,255,255,0.1)'
   const ink = isLight ? '#111827' : '#F5F5F5'
@@ -165,23 +204,66 @@ export function SeguroDefesoAbaEditar({
     setStatusMsg(null)
   }
 
+  async function salvarHtmlPeticao(html: string) {
+    const next = gravarHtmlEditorNoForm(draft, 'peticao', html)
+    setDraft(next)
+    setBaseline(cloneForm(next))
+    await onFormPatch(next)
+  }
+
+  async function restaurarGerada() {
+    if (
+      !window.confirm(
+        'Restaurar a versão gerada original? As edições manuais da petição serão descartadas.',
+      )
+    ) {
+      return
+    }
+    const next = restaurarHtmlGeradoNoForm(draft, 'peticao')
+    setDraft(next)
+    setBaseline(cloneForm(next))
+    await onFormPatch(next)
+    showToast('Versão gerada restaurada.', 'ok')
+  }
+
   async function aplicar() {
+    if (editadoManual) {
+      const ok = window.confirm(
+        'Há edições manuais no documento. Aplicar alterações e regenerar vai sobrescrever essas edições. Continuar?',
+      )
+      if (!ok) return
+    }
     const erros = validarFormularioSeguroDefeso(draft)
     if (Object.keys(erros).length > 0) {
       setFormErrors(erros)
       showToast('Corrija os campos destacados antes de aplicar.', 'erro')
+      setSubAba('dados')
       return
     }
     setAplicando(true)
     setStatusMsg(null)
     try {
       const content = regenerarTextoSd(draft, adv)
-      await onAplicar({ formData: draft, content })
-      setBaseline(cloneForm(draft))
+      const limpo = formSemChavesEditorSd(draft)
+      const htmlNovo = montarHtmlPeticao({
+        text: content,
+        adv: adv || {},
+        estilo,
+        agentType: AGENT_SEGURO_DEFESO,
+        comMargens: false,
+      })
+      const comOriginal = gravarHtmlEditorNoForm(limpo, 'peticao', htmlNovo, {
+        comoOriginal: true,
+      })
+      delete comOriginal[chaveEditorSd('editado_manualmente')]
+
+      await onAplicar({ formData: comOriginal, content })
+      setDraft(comOriginal)
+      setBaseline(cloneForm(comOriginal))
       setFormErrors({})
       setStatusMsg('Petição regenerada e salva.')
+      setSubAba('documento')
     } catch (err) {
-      // Sem dados de cliente no log
       showToast(
         err instanceof Error ? err.message : 'Falha ao aplicar alterações',
         'erro',
@@ -198,164 +280,211 @@ export function SeguroDefesoAbaEditar({
     { key: 'perfil_compreensao', label: 'Perfil de compreensão' },
   ]
 
+  const tabBtn = (id: SubAba, label: string) => {
+    const active = subAba === id
+    return (
+      <button
+        type="button"
+        key={id}
+        onClick={() => setSubAba(id)}
+        className="px-3 py-1.5 rounded-lg text-xs font-semibold"
+        style={{
+          background: active ? 'rgba(212,175,55,0.2)' : 'transparent',
+          color: active ? '#D4AF37' : muted,
+          border: active ? '1px solid rgba(212,175,55,0.45)' : '1px solid transparent',
+        }}
+      >
+        {label}
+      </button>
+    )
+  }
+
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="sd-aba-editar">
-      <div className="flex-1 min-h-0 overflow-hidden">
-        <div className="h-full grid grid-cols-1 lg:grid-cols-2 gap-0 min-h-0">
-          {/* Formulário */}
-          <div className="min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 pb-28">
-            {dirty ? (
-              <p
-                className="text-xs rounded-lg px-3 py-2"
-                style={{
-                  background: 'rgba(212,175,55,0.12)',
-                  border: '1px solid rgba(212,175,55,0.35)',
-                  color: '#D4AF37',
-                }}
-                role="status"
-              >
-                Alterações não salvas — use Aplicar ou Descartar.
-              </p>
-            ) : null}
-
-            <div
-              className="rounded-2xl p-4"
-              style={{ background: cardBg, border: `1px solid ${border}` }}
-            >
-              <h3
-                className="text-sm font-bold mb-1"
-                style={{ color: '#D4AF37' }}
-              >
-                Opções
-              </h3>
-              <p className="text-[11px] mb-3" style={{ color: muted }}>
-                Interruptores sim/não — também editáveis nas seções abaixo.
-              </p>
-              <div className="space-y-3">
-                {opcoesToggle.map(({ key, label }) => {
-                  const on = String(draft[key] || '').toLowerCase() === 'sim'
-                  return (
-                    <div
-                      key={key}
-                      className="flex items-center justify-between gap-3"
-                    >
-                      <span className="text-sm" style={{ color: ink }}>
-                        {label}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px]" style={{ color: muted }}>
-                          {on ? 'Sim' : 'Não'}
-                        </span>
-                        <SimNaoSwitch
-                          label={label}
-                          checked={on}
-                          isLight={isLight}
-                          onChange={(next) => {
-                            setFormData((prev) => ({
-                              ...prev,
-                              [key]: next ? 'sim' : 'nao',
-                            }))
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div
-              className="rounded-2xl p-3 sm:p-4 sd-editar-form"
-              style={{ background: cardBg, border: `1px solid ${border}` }}
-            >
-              <p className="text-[11px] mb-3 px-1" style={{ color: muted }}>
-                Seções: dados do segurado, processo, datas/documentos, variantes e
-                textos do advogado. Nenhum JSON é exibido.
-              </p>
-              <FormularioSeguroDefeso
-                isLight={isLight}
-                formData={draft}
-                setFormData={setFormData}
-                formErrors={formErrors}
-                setFormErrors={setFormErrors}
-                selectedClientId={clientId || ''}
-                clientes={[]}
-                onSelecionarCliente={() => {}}
-                showFooter={false}
-                desabilitarRascunho
-                ocultarSecaoCliente
-                officeId={officeId}
-                clientIdParaAnexo={clientId}
-              />
-            </div>
-          </div>
-
-          {/* Prévia folha branca */}
-          <div
-            className="hidden lg:flex min-h-0 flex-col border-l"
+      <div
+        className="flex-shrink-0 flex flex-wrap items-center gap-2 px-3 pt-2 sm:px-4"
+        role="tablist"
+        aria-label="Modo de edição"
+      >
+        {tabBtn('documento', 'Editar documento')}
+        {tabBtn('dados', 'Dados')}
+        {editadoManual ? (
+          <span
+            className="ml-auto text-[10px] font-semibold uppercase tracking-wide rounded px-2 py-0.5"
             style={{
-              borderColor: border,
-              background: isLight ? '#D1D5DB' : '#1a1a16',
+              background: 'rgba(212,175,55,0.15)',
+              color: '#D4AF37',
             }}
           >
-            <div
-              className="flex-shrink-0 px-4 py-2 text-[11px] font-medium"
-              style={{ color: muted, borderBottom: `1px solid ${border}` }}
-            >
-              Prévia ao vivo
-            </div>
-            <div className="flex-1 min-h-0 overflow-auto flex justify-center p-4">
-              <div style={{ width: '210mm', maxWidth: '100%' }}>
-                <PeticaoPreview
-                  text={previewText}
-                  estilo={estilo}
-                  adv={adv || {}}
-                  agentType={AGENT_SEGURO_DEFESO}
-                  className="shadow-xl"
+            Editado manualmente
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {subAba === 'documento' ? (
+          <SdDocumentoRichEditor
+            htmlInicial={htmlPeticao}
+            onSave={salvarHtmlPeticao}
+            mostrarEstrutura={mostrarEstrutura}
+            onMostrarEstruturaChange={setMostrarEstrutura}
+            isLight={isLight}
+            label="Petição"
+            className="h-full"
+          />
+        ) : (
+          <div className="h-full flex flex-col min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 pb-28">
+              {dirty ? (
+                <p
+                  className="text-xs rounded-lg px-3 py-2"
+                  style={{
+                    background: 'rgba(212,175,55,0.12)',
+                    border: '1px solid rgba(212,175,55,0.35)',
+                    color: '#D4AF37',
+                  }}
+                  role="status"
+                >
+                  Alterações não salvas — use Aplicar ou Descartar.
+                </p>
+              ) : null}
+
+              {editadoManual ? (
+                <p
+                  className="text-xs rounded-lg px-3 py-2"
+                  style={{
+                    background: 'rgba(185,28,28,0.1)',
+                    border: '1px solid rgba(185,28,28,0.35)',
+                    color: isLight ? '#991B1B' : '#FCA5A5',
+                  }}
+                >
+                  Regenerar a partir dos dados sobrescreve as edições manuais do
+                  documento.
+                </p>
+              ) : null}
+
+              <div
+                className="rounded-2xl p-4"
+                style={{ background: cardBg, border: `1px solid ${border}` }}
+              >
+                <h3
+                  className="text-sm font-bold mb-1"
+                  style={{ color: '#D4AF37' }}
+                >
+                  Opções
+                </h3>
+                <div className="space-y-3">
+                  {opcoesToggle.map(({ key, label }) => {
+                    const on = String(draft[key] || '').toLowerCase() === 'sim'
+                    return (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between gap-3"
+                      >
+                        <span className="text-sm" style={{ color: ink }}>
+                          {label}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px]" style={{ color: muted }}>
+                            {on ? 'Sim' : 'Não'}
+                          </span>
+                          <SimNaoSwitch
+                            label={label}
+                            checked={on}
+                            isLight={isLight}
+                            onChange={(next) => {
+                              setFormData((prev) => ({
+                                ...prev,
+                                [key]: next ? 'sim' : 'nao',
+                              }))
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl p-3 sm:p-4 sd-editar-form"
+                style={{ background: cardBg, border: `1px solid ${border}` }}
+              >
+                <FormularioSeguroDefeso
+                  isLight={isLight}
+                  formData={draft}
+                  setFormData={setFormData}
+                  formErrors={formErrors}
+                  setFormErrors={setFormErrors}
+                  selectedClientId={clientId || ''}
+                  clientes={[]}
+                  onSelecionarCliente={() => {}}
+                  showFooter={false}
+                  desabilitarRascunho
+                  ocultarSecaoCliente
+                  officeId={officeId}
+                  clientIdParaAnexo={clientId}
                 />
               </div>
             </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Barra fixa */}
-      <footer
-        className="flex-shrink-0 flex flex-wrap items-center gap-2 px-4 py-3 border-t"
-        style={{
-          background: isLight ? '#FFFFFF' : '#111111',
-          borderColor: border,
-        }}
-      >
-        {aplicando ? (
-          <div className="w-full mb-1">
-            <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="inline" />
+            <footer
+              className="flex-shrink-0 flex flex-wrap items-center gap-2 px-4 py-3 border-t"
+              style={{
+                background: isLight ? '#FFFFFF' : '#111111',
+                borderColor: border,
+              }}
+            >
+              {aplicando ? (
+                <div className="w-full mb-1">
+                  <StatusAnimado
+                    ativo
+                    etapas={ETAPAS_GERAR_PETICAO}
+                    variante="inline"
+                  />
+                </div>
+              ) : null}
+              {statusMsg ? (
+                <p
+                  className="w-full text-xs mb-1"
+                  style={{ color: muted }}
+                  role="status"
+                >
+                  {statusMsg}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void aplicar()}
+                disabled={aplicando || !dirty}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold disabled:opacity-50"
+                style={{ background: '#D4AF37', color: '#18213A' }}
+              >
+                {aplicando ? 'Regenerando…' : 'Aplicar alterações e regenerar'}
+              </button>
+              <button
+                type="button"
+                onClick={descartar}
+                disabled={aplicando || !dirty}
+                className="inline-flex items-center px-4 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50"
+                style={{ border: `1px solid ${border}`, color: ink }}
+              >
+                Descartar
+              </button>
+              {htmlOriginalDoForm(draft, 'peticao') ? (
+                <button
+                  type="button"
+                  onClick={() => void restaurarGerada()}
+                  className="inline-flex items-center px-3 py-2.5 rounded-xl text-xs font-medium"
+                  style={{ border: `1px solid ${border}`, color: muted }}
+                >
+                  Restaurar versão gerada
+                </button>
+              ) : null}
+            </footer>
           </div>
-        ) : null}
-        {statusMsg ? (
-          <p className="w-full text-xs mb-1" style={{ color: muted }} role="status">
-            {statusMsg}
-          </p>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => void aplicar()}
-          disabled={aplicando || !dirty}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold disabled:opacity-50"
-          style={{ background: '#D4AF37', color: '#18213A' }}
-        >
-          {aplicando ? 'Regenerando…' : 'Aplicar alterações e regenerar'}
-        </button>
-        <button
-          type="button"
-          onClick={descartar}
-          disabled={aplicando || !dirty}
-          className="inline-flex items-center px-4 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50"
-          style={{ border: `1px solid ${border}`, color: ink }}
-        >
-          Descartar
-        </button>
-      </footer>
+        )}
+      </div>
     </div>
   )
 }

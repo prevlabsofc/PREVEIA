@@ -1,18 +1,25 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
 import { Mail, ArrowLeft, Loader2, CheckCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { mensagemErroAuth } from '@/lib/auth/auth-errors'
+import {
+  MSG_RESET_LINK_ENVIADO,
+  RESET_LINK_TTL_MINUTES,
+} from '@/lib/auth/reset-link'
 import type { Database } from '@/lib/supabase/database.types'
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
-export default function RecuperarPage() {
-  const [email, setEmail] = useState('')
+function RecuperarForm() {
+  const searchParams = useSearchParams()
+  const emailFromQuery = searchParams.get('email')?.trim() || ''
+  const [email, setEmail] = useState(emailFromQuery)
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
@@ -26,6 +33,10 @@ export default function RecuperarPage() {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     return () => observer.disconnect()
   }, [])
+
+  useEffect(() => {
+    if (emailFromQuery) setEmail(emailFromQuery)
+  }, [emailFromQuery])
 
   const title = isLight ? '#18213A' : '#F5F0E6'
   const muted = isLight ? '#6B6457' : '#9CA3AF'
@@ -52,6 +63,8 @@ export default function RecuperarPage() {
       setLoading(false)
       return
     }
+    // Token/OTP do Supabase Auth — validade real = Email OTP Expiration (900s).
+    // Ver RESET_LINK_TTL_MINUTES em lib/auth/reset-link.ts.
     const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: `${window.location.origin}/redefinir`,
     })
@@ -87,15 +100,20 @@ export default function RecuperarPage() {
             <div className="text-center">
               <CheckCircle size={48} color="#22C55E" className="mx-auto mb-4"/>
               <h1 className="text-xl font-bold mb-2" style={{ color: title }}>Email enviado!</h1>
+              <p className="text-sm mb-2" style={{ color: muted }}>
+                {MSG_RESET_LINK_ENVIADO}
+              </p>
               <p className="text-sm mb-6" style={{ color: muted }}>
-                Enviamos um link de recuperação para <strong style={{ color: title }}>{email}</strong>. Verifique sua caixa de entrada e spam.
+                Verifique a caixa de entrada e o spam. Se o link expirar, peça outro aqui.
               </p>
               <Link href="/login" className="text-sm" style={{ color: link }}>← Voltar ao login</Link>
             </div>
           ) : (
             <>
               <h1 className="text-xl font-bold mb-1 text-center" style={{ color: title }}>Recuperar senha</h1>
-              <p className="text-center text-sm mb-8" style={{ color: muted }}>Digite seu email para receber o link de recuperação</p>
+              <p className="text-center text-sm mb-8" style={{ color: muted }}>
+                Digite seu email para receber o link (válido por {RESET_LINK_TTL_MINUTES} minutos)
+              </p>
               <form onSubmit={handleReset} className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium mb-2" style={{ color: muted }}>Email</label>
@@ -121,5 +139,13 @@ export default function RecuperarPage() {
         </GlassCard>
       </motion.div>
     </div>
+  )
+}
+
+export default function RecuperarPage() {
+  return (
+    <Suspense fallback={null}>
+      <RecuperarForm />
+    </Suspense>
   )
 }
