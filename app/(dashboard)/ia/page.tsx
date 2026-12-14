@@ -3419,7 +3419,7 @@ function IAPageInner() {
                   )}
                   <AttachmentChips items={anexos.pending} onRemove={anexos.remove} isLight={isLight} />
                   <div
-                    className="relative flex items-end gap-1 w-full rounded-[28px] pl-2 pr-2 py-2"
+                    className="relative flex items-end gap-2 w-full rounded-[28px] pl-2 pr-2 py-2"
                     style={{
                       background: isLight ? '#FFFFFF' : '#16181D',
                       border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -3438,6 +3438,7 @@ function IAPageInner() {
                     >
                       <Paperclip size={18} strokeWidth={1.75} />
                     </button>
+                    <div className="flex items-end flex-1 min-w-0 gap-1.5">
                     <button
                       type="button"
                       title="Atalhos (/)"
@@ -3446,7 +3447,7 @@ function IAPageInner() {
                         setInput((v) => (v.endsWith('/') || v.endsWith('/ ') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                         requestAnimationFrame(() => desktopInputRef.current?.focus())
                       }}
-                      className="w-9 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
+                      className="h-10 flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
                       style={{ color: '#D4AF37' }}
                     >
                       /
@@ -3502,13 +3503,14 @@ function IAPageInner() {
                           }
                         }}
                         placeholder="Pergunte ao Marple…"
-                        className="w-full bg-transparent outline-none resize-none py-2.5 px-1 leading-6 text-sm"
+                        className="w-full bg-transparent outline-none resize-none py-2.5 pl-0 pr-1 leading-6 text-sm"
                         style={{
                           color: isLight ? '#18213A' : '#F5F0E6',
                           maxHeight: 144,
                         }}
                         spellCheck
                       />
+                    </div>
                     </div>
                     <VoiceDictationButton
                       isLight={isLight}
@@ -3783,7 +3785,7 @@ function IAPageInner() {
                 }}
               />
               <div
-                className="relative flex items-end gap-1 w-full rounded-[28px] pl-2 pr-2 py-2"
+                className="relative flex items-end gap-2 w-full rounded-[28px] pl-2 pr-2 py-2"
                 style={{
                   background: isLight ? '#FFFFFF' : '#16181D',
                   border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -3815,6 +3817,7 @@ function IAPageInner() {
                 >
                   <Wand2 size={16} strokeWidth={1.75} />
                 </button>
+                <div className="flex items-end flex-1 min-w-0 gap-1.5">
                 <button
                   type="button"
                   title="Atalhos (/)"
@@ -3823,7 +3826,7 @@ function IAPageInner() {
                     setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                     requestAnimationFrame(() => desktopInputRef.current?.focus())
                   }}
-                  className="w-8 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
+                  className="h-10 flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
                   style={{ color: '#D4AF37' }}
                 >
                   /
@@ -3883,13 +3886,14 @@ function IAPageInner() {
                         ? 'Continue em texto…'
                         : 'Pergunte ao Marple…'
                     }
-                    className="w-full bg-transparent outline-none resize-none py-2.5 px-1 leading-6 text-sm"
+                    className="w-full bg-transparent outline-none resize-none py-2.5 pl-0 pr-1 leading-6 text-sm"
                     style={{
                       color: isLight ? '#18213A' : '#F5F0E6',
                       maxHeight: 144,
                     }}
                     spellCheck
                   />
+                </div>
                 </div>
                 <VoiceDictationButton
                   isLight={isLight}
@@ -4065,7 +4069,7 @@ function IAPageInner() {
               onChange={(e) => void onAnexoSelecionado(e.target.files)}
             />
             <div
-              className="relative flex items-end gap-1.5 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
+              className="relative flex items-end gap-2 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
               style={{
                 background: isLight ? '#FFFFFF' : '#16181D',
                 border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -4087,6 +4091,7 @@ function IAPageInner() {
               >
                 <Plus size={20} />
               </button>
+              <div className="flex items-end flex-1 min-w-0 gap-1.5">
               <button
                 type="button"
                 aria-label="Atalhos"
@@ -4095,11 +4100,12 @@ function IAPageInner() {
                   setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                   requestAnimationFrame(() => mobileInputRef.current?.focus())
                 }}
-                className="w-8 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
+                className="h-10 flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
                 style={{ color: '#D4AF37' }}
               >
                 /
               </button>
+              <div className="relative flex-1 min-w-0">
               {slashAtalhos.length > 0 && (
                 <ChatSlashMenu
                   atalhos={slashAtalhos}
@@ -4130,7 +4136,7 @@ function IAPageInner() {
                   }
                 }}
                 placeholder="Pergunte ao Marple…"
-                className="flex-1 min-w-0 bg-transparent outline-none resize-none py-2.5 px-1 leading-6"
+                className="w-full min-w-0 bg-transparent outline-none resize-none py-2.5 pl-0 pr-1 leading-6"
                 style={{
                   color: isLight ? '#18213A' : '#F5F0E6',
                   fontSize: 16,
@@ -4138,6 +4144,8 @@ function IAPageInner() {
                 }}
                 spellCheck
               />
+              </div>
+              </div>
               <VoiceDictationButton
                 isLight={isLight}
                 size={18}
