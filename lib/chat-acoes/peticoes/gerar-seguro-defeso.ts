@@ -126,13 +126,11 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
     : null
 
   const documentId = gerado.documentId
-  const hrefResultado = documentId
-    ? `/gerar-peca?tab=fluxos&agent=${AGENT_SEGURO_DEFESO}&resultado=${encodeURIComponent(documentId)}`
-    : `/gerar-peca?tab=fluxos&agent=${AGENT_SEGURO_DEFESO}`
+  const hrefResultado = documentId ? `/documentos/${documentId}` : '/documentos'
 
   const linhaAssumidos = linhaAssumidosSimNao(prep.assumidos)
-  let mensagem = 'Prontos: petição e folha de rosto'
-  if (linhaAssumidos) mensagem = `${mensagem}\n${linhaAssumidos}`
+  // Mensagem curta para o texto do chat; avisos ficam só no cartão.
+  const mensagem = 'Prontos: petição e folha de rosto'
 
   return {
     ok: true,

@@ -209,7 +209,7 @@ export type IaToolCard =
       /** Faltam campos obrigatórios — aguardar complemento do advogado. */
       kind: 'seguro_defeso_faltando'
       prompt: string
-      faltantes: Array<{ campo: string; label: string }>
+      faltantes: Array<{ campo: string; label: string; opcoes?: string[] }>
       /** Labels dos sim/não que serão assumidos como Não. */
       assumirNao?: string[]
       rascunho: Record<string, string>

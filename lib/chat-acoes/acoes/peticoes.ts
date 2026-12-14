@@ -15,6 +15,10 @@ import { gerarPeticaoSeguroDefesoPeloChat } from '@/lib/chat-acoes/peticoes/gera
 import { clonarPeticaoEmModeloPeloChat } from '@/lib/chat-acoes/peticoes/clonar-modelo'
 import { criarModeloPeloChat } from '@/lib/chat-acoes/peticoes/criar-modelo'
 import type { PontoAnalisePeticao } from '@/lib/chat-acoes/peticoes/analisar'
+import {
+  inputSchemaAnthropicSeguroDefeso,
+  schemaGerarPeticaoSeguroDefeso,
+} from '@/lib/seguro-defeso/schema-chat'
 
 const schemaGerarPeticao = z.object({
   cliente_id: z.string().optional().nullable(),
@@ -449,32 +453,14 @@ export const criarModelo: ChatAcaoDefinicao<typeof schemaCriarModelo> = {
   },
 }
 
-const schemaGerarPeticaoSeguroDefeso = z.object({
-  form_data: z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
-    .optional()
-    .nullable()
-    .describe(
-      'Campos snake_case do formulário Seguro-Defeso. Mapear também: genero→nascido_a; escolaridade→perfil_escolaridade; beneficios_anteriores→periodos_beneficios_anteriores (nenhum/primeiro pedido = "nenhum"); entrevista→entrevista_integral (array {pergunta,resposta} ou texto literal); respostas_desfavoraveis; questionario; recurso→houve_recurso; notificacao_orcamentaria→tem_notificacao_orcamentaria; territorio→variante_33; vinculos→variante_34; provas_juntadas→prova_*; poderes_procuracao; destaque_honorarios→destaque_contrato. Datas DD/MM/AAAA; sim/não. Usar exatamente os textos do advogado — nunca inventar nem reaproveitar geração anterior.',
-    ),
-  rascunho: z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
-    .optional()
-    .nullable()
-    .describe(
-      'Rascunho já extraído nesta conversa (mesclar com form_data quando o usuário completar faltantes). O cliente também reenvia o rascunho no body.',
-    ),
-  cliente_id: z.string().optional().nullable(),
-  cliente_nome: z.string().optional().nullable(),
-})
-
 export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
   typeof schemaGerarPeticaoSeguroDefeso
 > = {
   nome: 'gerar_peticao_seguro_defeso',
   descricao:
-    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data. Se a ferramenta devolver faltantes: repasse a mensagem (Faltam / Vou assumir Não / responda Gerar) SEM reescrever. Se o usuário disser Gerar/gera/pode gerar/sim/pode mandar/não tenho mais nada, chame de novo. Se mandou os dados faltantes, chame de novo e GERE sem nova parada. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
+    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data (schema = formulário). entrevista_integral aceita texto ou lista {pergunta,resposta}. Se a ferramenta devolver faltantes: repasse a mensagem SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
   schema: schemaGerarPeticaoSeguroDefeso,
+  inputSchemaAnthropic: inputSchemaAnthropicSeguroDefeso(),
   permissao: 'generate_petitions',
   /** Sem cartão Confirmar — a resposta «Gerar» no chat é a confirmação. */
   precisaConfirmacao: false,
@@ -527,8 +513,9 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
     return {
       ok: true,
       mensagem: r.mensagem,
-      href: r.hrefResultado,
-      hrefLabel: 'Abrir tela de resultado',
+      // Link só no cartão (botão Abrir documento) — não no texto cru da IA.
+      href: null,
+      hrefLabel: null,
       dados: {
         status: 'gerado',
         ui: 'seguro_defeso_gerado',

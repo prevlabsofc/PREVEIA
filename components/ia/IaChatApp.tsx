@@ -7,7 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Send, Plus, Loader2, ArrowDown, FileText, Eye, Paperclip, Wand2,
   SquarePen, MoreHorizontal, Camera, Image as ImageIcon, Square, ArrowLeft,
-  PanelLeftClose, History, Check, Share2,
+  PanelLeftClose, History, Check, Share2, X,
 } from 'lucide-react'
 import { CompartilharConversaModal } from '@/components/ia/CompartilharConversaModal'
 import { ConversaSemAcesso } from '@/components/ia/ConversaSemAcesso'
@@ -447,7 +447,7 @@ function IAPageInner({
   const [slashIdx, setSlashIdx] = useState(0)
   const [verMaisAtalhos, setVerMaisAtalhos] = useState(false)
   const [streamProgress, setStreamProgress] = useState<
-    Array<{ id: string; label: string; done: boolean }>
+    Array<{ id: string; label: string; done: boolean; failed?: boolean }>
   >([])
   const [awaitingFirstToken, setAwaitingFirstToken] = useState(false)
   const [streamDemorando, setStreamDemorando] = useState(false)
@@ -3177,17 +3177,32 @@ function IAPageInner({
               { id, label: labelProgressoTool(String(evt.name)), done: false },
             ])
           } else if (evt.type === 'tool_result' && evt.result) {
+            const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
+            const sdFalhou =
+              String(evt.name || '') === 'gerar_peticao_seguro_defeso' &&
+              card?.kind === 'seguro_defeso_gerado' &&
+              card.status === 'error'
             setStreamProgress((prev) => {
               const lastIdx = [...prev]
                 .map((p, i) => ({ p, i }))
                 .reverse()
-                .find((x) => !x.p.done)?.i
+                .find((x) => !x.p.done && !x.p.failed)?.i
               if (lastIdx == null) return prev
-              return prev.map((p, i) => (i === lastIdx ? { ...p, done: true } : p))
+              return prev.map((p, i) =>
+                i === lastIdx
+                  ? sdFalhou
+                    ? { ...p, done: false, failed: true }
+                    : { ...p, done: true, failed: false }
+                  : p,
+              )
             })
-            const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
             if (String(evt.name) === 'gerar_peticao_seguro_defeso') {
               setGerandoSeguroDefeso(false)
+            }
+            if (sdFalhou) {
+              // Encerra processamento na UI (progresso ✗ + campo normal).
+              setLoading(false)
+              setAwaitingFirstToken(false)
             }
             if (card) {
               if (card.kind === 'seguro_defeso_faltando') {
@@ -3364,6 +3379,22 @@ function IAPageInner({
           }
           if (!patched) base = [...finalMsgs]
         }
+        // Garante cartões "faltam dados" antigos como resolvidos após geração OK.
+        if (geradoSdOk) {
+          base = base.map((m) => {
+            if (
+              !isToolCardMessage(m) ||
+              m.toolCard.kind !== 'seguro_defeso_faltando' ||
+              m.toolCard.status === 'done'
+            ) {
+              return m
+            }
+            return {
+              ...m,
+              toolCard: { ...m.toolCard, status: 'done' as const },
+            }
+          })
+        }
         // Anexa cards de importação/análise se ainda não estiverem
         const extras = cardsAnexo.filter(
           (extra) =>
@@ -3429,7 +3460,11 @@ function IAPageInner({
       limparTimerDemoraStream()
       setLoading(false)
       setAwaitingFirstToken(false)
-      setStreamProgress([])
+      setGerandoSeguroDefeso(false)
+      // Mantém passos com ✗ visíveis após falha; limpa no próximo envio.
+      setStreamProgress((prev) =>
+        prev.some((p) => p.failed) ? prev.filter((p) => p.failed || p.done) : [],
+      )
       abortRef.current = null
     }
   }
@@ -5038,9 +5073,10 @@ function IAPageInner({
                     )}
                   </motion.div>
                 ))}
-                {loading && (
+                {(loading || streamProgress.some((p) => p.failed)) && (
                   <div className="w-full max-w-[760px] space-y-2 px-0.5">
-                    {awaitingFirstToken &&
+                    {loading &&
+                      awaitingFirstToken &&
                       !(
                         messages[messages.length - 1]?.role === 'assistant' &&
                         !messages[messages.length - 1]?.content
@@ -5056,7 +5092,7 @@ function IAPageInner({
                           timeoutMs={90_000}
                         />
                       )}
-                    {streamDemorando && (
+                    {loading && streamDemorando && (
                       <div
                         className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs"
                         style={{
@@ -5086,9 +5122,19 @@ function IAPageInner({
                           <li
                             key={p.id}
                             className="text-[11px] flex items-center gap-1.5"
-                            style={{ color: p.done ? '#22C55E' : isLight ? '#666' : '#aaa' }}
+                            style={{
+                              color: p.failed
+                                ? '#EF4444'
+                                : p.done
+                                  ? '#22C55E'
+                                  : isLight
+                                    ? '#666'
+                                    : '#aaa',
+                            }}
                           >
-                            {p.done ? (
+                            {p.failed ? (
+                              <X size={12} strokeWidth={3} />
+                            ) : p.done ? (
                               <Check size={12} strokeWidth={3} />
                             ) : (
                               <Loader2 size={12} className="animate-spin" />

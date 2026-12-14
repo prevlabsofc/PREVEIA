@@ -7,10 +7,12 @@ import path from 'path'
 import PizZip from 'pizzip'
 import {
   PARTES_IMUTAVEIS_DOCX,
+  PARTES_IMUTAVEIS_FOLHA_DOCX,
   extrairSectPr,
   listarColchetesMaiusculosRestantes,
   textoPlanoDeXml,
 } from '../lib/seguro-defeso/docx-xml'
+import { formatarLinhaAdvogadoAssinatura } from '../lib/seguro-defeso/folha-rosto-entrada'
 import { fixtureSeguroDefeso } from '../lib/seguro-defeso/fixture-teste'
 import {
   CAMINHO_MODELO_FOLHA_ROSTO,
@@ -36,11 +38,12 @@ function assert(cond: boolean, msg: string) {
 function compararPartesImutaveis(
   modelo: Buffer,
   gerado: Buffer,
+  partes: readonly string[] = PARTES_IMUTAVEIS_DOCX,
 ): { ok: boolean; diffs: string[] } {
   const mat = new PizZip(modelo)
   const ger = new PizZip(gerado)
   const diffs: string[] = []
-  for (const parte of PARTES_IMUTAVEIS_DOCX) {
+  for (const parte of partes) {
     const a = mat.file(parte)?.asText()
     const b = ger.file(parte)?.asText()
     if (a == null && b == null) continue
@@ -58,12 +61,15 @@ function checarDocXmlLimpo(docXml: string) {
   assert(rest.length === 0, `colchetes restantes: ${rest.join(', ')}`)
   assert(!/w:fill="DCE8F2"/i.test(docXml), 'shd azul residual')
   assert(!/w:fill="FFF2CC"/i.test(docXml), 'shd amarelo residual')
+  assert(!/w:val="1F3B8C"/i.test(docXml), 'cor 1F3B8C residual')
+  assert(!/\(a\)/.test(textoPlanoDeXml(docXml)), 'sem (a)')
 }
 
 const escritorioFolha = {
+  nome: 'Escritório Teste Advogados',
   advogados: [
-    { nome: 'Advogado Teste', oab: 'OAB/PA nº 00.000' },
-    { nome: 'Advogada Teste', oab: 'OAB/PA nº 00.001' },
+    { nome: 'Kauã Vieira Alves', oab: 'OAB/MA nº 12345' },
+    { nome: 'Pedro Primeiro', oab: 'OAB/SP nº 22305-X' },
   ],
   endereco: 'Rua Teste, 100, Centro, Santarém/PA – CEP 68000-000',
   telefones: '(93) 90000-0000',
@@ -90,19 +96,33 @@ const extrasBase = {
   },
 }
 
-// —— Caso principal João Teste ——
-const dados = fixtureSeguroDefeso({
-  houveRecurso: true,
-  variante33: 'A',
-  variante34: 'A',
-  temNotificacaoOrcamentaria: true,
-  perfilCompreensao: true,
-})
+// —— Caso principal João Teste 5 ——
+const dados = {
+  ...fixtureSeguroDefeso({
+    houveRecurso: true,
+    variante33: 'A',
+    variante34: 'A',
+    temNotificacaoOrcamentaria: true,
+    perfilCompreensao: true,
+  }),
+  nome: 'João Teste 5',
+  nomeEscritorio: escritorioFolha.nome,
+  advogadosAssinatura: escritorioFolha.advogados,
+  periodosBeneficiosAnteriores: '2024/2025',
+  numeroParcelasCicloAnterior: '4',
+  tesesIndividualizadas:
+    'A habitualidade da pesca artesanal resulta do REAP 2025 conjugado ao histórico de concessões.\nA inexistência de vínculo urbano contemporâneo é corroborada pelo CNIS e pela CTPS Digital.',
+}
 const conteudo = montarConteudoSeguroDefeso(dados)
 
 const pet = gerarPeticaoMatrizDocx(dados, {
   conteudo,
   provas: extrasBase.provas,
+  escritorio: {
+    enderecoRodape: escritorioFolha.endereco,
+    telefones: escritorioFolha.telefones,
+    email: escritorioFolha.email,
+  },
   textoAuxilioTerceiros:
     'Eventual auxílio de familiares na leitura das perguntas é compatível com o perfil de escolaridade.',
 })
@@ -126,9 +146,42 @@ const zipPet = new PizZip(pet.buffer)
 const docPet = zipPet.file('word/document.xml')!.asText()
 checarDocXmlLimpo(docPet)
 const plainPet = textoPlanoDeXml(docPet)
-assert(plainPet.includes('João Teste'), 'nome João Teste')
+assert(plainPet.includes('João Teste 5'), 'nome João Teste 5')
 assert(!/MATRIZ DE APRENDIZAGEM/.test(plainPet), 'banner matriz')
 assert(!/PREV LABS/i.test(plainPet), 'PREV LABS')
+assert(plainPet.includes('nascido'), 'nascido')
+assert(!/\(a\)/.test(plainPet), 'sem (a)')
+assert(plainPet.includes('20/11/25'), 'DER dd/mm/aa na timeline')
+assert(plainPet.includes('2024/2025'), 'período anterior só o ciclo')
+assert(
+  !/2024\/2025[^.]*quatro parcelas/i.test(plainPet),
+  'campo períodos sem juntar quantidade de parcelas',
+)
+assert(/recebeu 4 parcelas/i.test(plainPet), 'parcelas no slot NÚMERO DE PARCELAS')
+assert(
+  plainPet.includes(
+    formatarLinhaAdvogadoAssinatura(
+      escritorioFolha.advogados[0]!.nome,
+      escritorioFolha.advogados[0]!.oab,
+    ),
+  ),
+  'advogado 1 formatado',
+)
+assert(
+  plainPet.includes(
+    formatarLinhaAdvogadoAssinatura(
+      escritorioFolha.advogados[1]!.nome,
+      escritorioFolha.advogados[1]!.oab,
+    ),
+  ),
+  'advogado 2 formatado',
+)
+assert(!/Fernando Custódio/.test(plainPet), 'sem Custódio na assinatura')
+assert(
+  plainPet.includes('habitualidade da pesca artesanal'),
+  'tese 1 sem rótulo',
+)
+assert(!/Tese\s*1\s*:/i.test(plainPet), 'sem prefixo Tese 1:')
 
 const folha = gerarFolhaRostoDocx({
   dados,
@@ -146,12 +199,38 @@ try {
 }
 
 const modeloFolha = fs.readFileSync(CAMINHO_MODELO_FOLHA_ROSTO)
-const cmpFolha = compararPartesImutaveis(modeloFolha, folha.buffer)
+const cmpFolha = compararPartesImutaveis(
+  modeloFolha,
+  folha.buffer,
+  PARTES_IMUTAVEIS_FOLHA_DOCX,
+)
 assert(
   cmpFolha.ok,
   `partes imutáveis folha divergiram: ${cmpFolha.diffs.join(', ')}`,
 )
-checarDocXmlLimpo(new PizZip(folha.buffer).file('word/document.xml')!.asText())
+const docFolha = new PizZip(folha.buffer).file('word/document.xml')!.asText()
+checarDocXmlLimpo(docFolha)
+const plainFolha = textoPlanoDeXml(docFolha)
+
+// —— Conferência petição × folha ——
+assert(plainFolha.includes('João Teste 5'), 'folha: nome')
+assert(plainFolha.includes(dados.nascimento), 'folha: nascimento')
+assert(plainFolha.includes(dados.der), 'folha: DER')
+assert(
+  plainPet.includes(dados.nascimento) && plainFolha.includes(dados.nascimento),
+  'nascimento alinhado',
+)
+assert(plainPet.includes('20/11/2025') || plainPet.includes('20/11/25'), 'petição cita DER')
+if (/REAP\s*2025/i.test(plainPet)) {
+  assert(
+    /REAP\s*2025\s*e\s*DAEs/i.test(plainFolha),
+    'folha deve listar REAP 2025 e DAEs quando a petição cita REAP 2025',
+  )
+}
+for (const a of escritorioFolha.advogados) {
+  assert(plainFolha.includes(a.nome), `folha advogado ${a.nome}`)
+  assert(plainFolha.includes(a.oab), `folha OAB ${a.oab}`)
+}
 
 // —— Combinações ——
 type Combo = {

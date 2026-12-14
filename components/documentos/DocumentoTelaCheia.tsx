@@ -179,6 +179,7 @@ export function DocumentoTelaCheia({ documentId }: Props) {
   const [docId, setDocId] = useState<string | null>(documentId)
   const [estilo, setEstilo] = useState<EstiloPeticao>('moderno')
   const [adv, setAdv] = useState<DadosAdvogadoPeticao | null>(null)
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null)
 
   const voltarLista = useCallback(() => {
     const ret = readDocsListReturnPath()
@@ -223,6 +224,7 @@ export function DocumentoTelaCheia({ documentId }: Props) {
       setErro(null)
       setText('')
       setFormData({})
+      setUpdatedAt(null)
       setAgentType(null)
       try {
         const {
@@ -241,7 +243,7 @@ export function DocumentoTelaCheia({ documentId }: Props) {
         const { data: doc, error } = await supabase
           .from('documents')
           .select(
-            'id, title, content, form_data, agent_type, client_id, client_name, lawyer_snapshot',
+            'id, title, content, form_data, agent_type, client_id, client_name, lawyer_snapshot, updated_at, created_at',
           )
           .eq('id', documentId)
           .maybeSingle()
@@ -267,6 +269,13 @@ export function DocumentoTelaCheia({ documentId }: Props) {
         setDocId(doc.id)
         setText(conteudo)
         setFormData(fd)
+        setUpdatedAt(
+          typeof doc.updated_at === 'string' && doc.updated_at
+            ? doc.updated_at
+            : typeof doc.created_at === 'string' && doc.created_at
+              ? doc.created_at
+              : null,
+        )
         setAgentType(doc.agent_type || null)
         setClientId(doc.client_id || null)
         setClientName(doc.client_name || null)
@@ -496,6 +505,7 @@ export function DocumentoTelaCheia({ documentId }: Props) {
             onFileNameChange={setFileName}
             documentId={docId}
             onDocumentIdChange={setDocId}
+            updatedAt={updatedAt}
             onVoltarFormulario={voltarLista}
             onFechar={voltarLista}
             onGerarDeNovo={voltarLista}

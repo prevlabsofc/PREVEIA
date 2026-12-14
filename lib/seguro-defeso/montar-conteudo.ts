@@ -12,6 +12,10 @@ import {
   TITULO_ACAO_SEGURO_DEFESO,
 } from '@/lib/seguro-defeso/constantes'
 import { periodosAnterioresInformativos } from '@/lib/seguro-defeso/folha-rosto-valores'
+import {
+  extrairPeriodosEParcelasBeneficio,
+  normalizarBeneficiosAnteriores,
+} from '@/lib/seguro-defeso/normalizar-campos-chat'
 import type {
   BlocoSeguroDefeso,
   ConteudoSeguroDefeso,
@@ -251,7 +255,11 @@ export function montarConteudoSeguroDefeso(
 
   const enderecamento = `AO JUÍZO DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${campo(d.subsecaoJudiciariaUf, 'subseção judiciária')}`
 
-  const qualificacao = `${campo(d.nome, 'nome')}, ${campo(d.nacionalidade, 'nacionalidade')}, ${campo(d.estadoCivil, 'estado civil')}, ${campo(d.profissao, 'profissão')}, ${t(d.nascidoA) || 'nascido(a)'} em ${campoData(d.nascimento, 'nascimento')}, RG nº ${campo(d.rg, 'RG')}, CPF nº ${campo(d.cpf, 'CPF')}, residente em ${campo(d.enderecoCompleto, 'endereço')}, por seus advogados, conforme instrumento procuratório, vem propor a presente`
+  const nascidoA =
+    t(d.nascidoA) === 'nascido' || t(d.nascidoA) === 'nascida'
+      ? t(d.nascidoA)
+      : campo(d.nascidoA, 'nascido/nascida')
+  const qualificacao = `${campo(d.nome, 'nome')}, ${campo(d.nacionalidade, 'nacionalidade')}, ${campo(d.estadoCivil, 'estado civil')}, ${campo(d.profissao, 'profissão')}, ${nascidoA} em ${campoData(d.nascimento, 'nascimento')}, RG nº ${campo(d.rg, 'RG')}, CPF nº ${campo(d.cpf, 'CPF')}, residente em ${campo(d.enderecoCompleto, 'endereço')}, por seus advogados, conforme instrumento procuratório, vem propor a presente`
 
   const emFace =
     'em face da UNIÃO FEDERAL (Ministério do Trabalho e Emprego – MTE), inscrita no CNPJ sob o nº 23.612.685/0001-22, com sede na Esplanada dos Ministérios, Bloco F, Brasília/DF, CEP 70059-900, representada pela Advocacia-Geral da União, pelos fundamentos a seguir expostos.'
@@ -932,7 +940,7 @@ export function dadosSeguroDefesoDoForm(
     nascidoA: (() => {
       const n = t(form.nascido_a).toLowerCase()
       if (n === 'nascido' || n === 'nascida') return n
-      return t(form.nascido_a) || 'nascido(a)'
+      return t(form.nascido_a)
     })(),
     nascimento: t(form.nascimento),
     rg: t(form.rg),
@@ -947,8 +955,21 @@ export function dadosSeguroDefesoDoForm(
     dataIndeferimento: t(form.data_indeferimento),
     dataDecisaoRecursal: t(form.data_decisao_recursal),
     dataExtratoPortal: t(form.data_extrato_portal),
-    periodosBeneficiosAnteriores: t(form.periodos_beneficios_anteriores),
-    numeroParcelasCicloAnterior: t(form.numero_parcelas_ciclo_anterior) || undefined,
+    periodosBeneficiosAnteriores: (() => {
+      const raw = t(form.periodos_beneficios_anteriores)
+      const norm = normalizarBeneficiosAnteriores(raw)
+      if (norm === 'nenhum') return norm
+      const { textoPeriodos, periodos } = extrairPeriodosEParcelasBeneficio(raw)
+      return textoPeriodos || (periodos.length ? periodos.join(', ') : norm || raw)
+    })(),
+    numeroParcelasCicloAnterior: (() => {
+      const direto = t(form.numero_parcelas_ciclo_anterior)
+      if (direto) return direto
+      const { parcelas } = extrairPeriodosEParcelasBeneficio(
+        form.periodos_beneficios_anteriores,
+      )
+      return parcelas != null ? String(parcelas) : undefined
+    })(),
     valorUnitarioCicloAnterior: t(form.valor_unitario_ciclo_anterior) || undefined,
     valorTotalCicloAnterior: t(form.valor_total_ciclo_anterior) || undefined,
     anosDomicilioEleitoral: t(form.anos_domicilio_eleitoral),

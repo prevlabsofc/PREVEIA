@@ -13,7 +13,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { saveAs } from 'file-saver'
+import PizZip from 'pizzip'
 import {
+  ChevronDown,
   Download,
   FileText,
   Loader2,
@@ -25,6 +27,7 @@ import {
 import { createBrowserClient } from '@supabase/ssr'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import { SeguroDefesoAbaEditar } from '@/components/agentes/SeguroDefesoAbaEditar'
+import { gerarPdfBlob } from '@/components/DownloadButtons'
 import {
   StatusAnimado,
   ETAPAS_GERAR_PETICAO,
@@ -57,6 +60,14 @@ type FolhaPreview = {
 
 type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 
+type DownloadKind = 'peticao' | 'folha' | 'tudo' | 'pdf'
+
+type BaselineSalvo = {
+  text: string
+  title: string
+  formJson: string
+}
+
 type Props = {
   text: string
   onChange: (text: string) => void
@@ -71,12 +82,39 @@ type Props = {
   onFileNameChange: (name: string) => void
   documentId?: string | null
   onDocumentIdChange?: (id: string) => void
+  /** Timestamp da última gravação no banco (abre como Salvo). */
+  updatedAt?: string | null
   onVoltarFormulario: () => void
   onFechar: () => void
   onGerarDeNovo: () => void
   gerandoDeNovo?: boolean
   /** Rótulo do botão Voltar (padrão: formulário). */
   voltarLabel?: string
+}
+
+function snapshotBaseline(
+  content: string,
+  title: string,
+  form: Record<string, string>,
+): BaselineSalvo {
+  return {
+    text: content,
+    title,
+    formJson: JSON.stringify(form),
+  }
+}
+
+function conteudoDiferenteDoBaseline(
+  baseline: BaselineSalvo,
+  content: string,
+  title: string,
+  form: Record<string, string>,
+): boolean {
+  return (
+    content !== baseline.text ||
+    title !== baseline.title ||
+    JSON.stringify(form) !== baseline.formJson
+  )
 }
 
 function formatarHora(d: Date): string {
@@ -102,6 +140,7 @@ export function SeguroDefesoTelaResultado({
   onFileNameChange,
   documentId = null,
   onDocumentIdChange,
+  updatedAt = null,
   onVoltarFormulario,
   onFechar,
   onGerarDeNovo,
@@ -112,7 +151,9 @@ export function SeguroDefesoTelaResultado({
   const [titleDraft, setTitleDraft] = useState(fileName)
   const [editingTitle, setEditingTitle] = useState(false)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
-  const [salvoEm, setSalvoEm] = useState<Date | null>(null)
+  const [salvoEm, setSalvoEm] = useState<Date | null>(() =>
+    updatedAt ? new Date(updatedAt) : documentId ? new Date() : null,
+  )
   const [docId, setDocId] = useState<string | null>(documentId)
   const [zoom, setZoom] = useState(0.85)
   const [pagina, setPagina] = useState(1)
@@ -124,12 +165,16 @@ export function SeguroDefesoTelaResultado({
     useState<RelatorioConferenciaSeguroDefeso | null>(null)
   const [relErro, setRelErro] = useState<string | null>(null)
   const [carregandoRel, setCarregandoRel] = useState(false)
-  const [baixando, setBaixando] = useState<'peticao' | 'folha' | 'tudo' | null>(
-    null,
-  )
+  const [baixando, setBaixando] = useState<DownloadKind | null>(null)
+  const [menuDownloadAberto, setMenuDownloadAberto] = useState(false)
   const previewHostRef = useRef<HTMLDivElement>(null)
+  const downloadMenuRef = useRef<HTMLDivElement>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dirtyRef = useRef(false)
+  const baselineRef = useRef<BaselineSalvo>(
+    snapshotBaseline(text, fileName, formData),
+  )
+  const baselineDocKeyRef = useRef<string | null>(null)
 
   const nomeCliente =
     (clientName || formData.nome || '').trim() || 'Cliente'
@@ -138,6 +183,11 @@ export function SeguroDefesoTelaResultado({
   const border = isLight ? '#E5E7EB' : 'rgba(255,255,255,0.1)'
   const ink = isLight ? '#111827' : '#F5F5F5'
   const muted = isLight ? '#6B7280' : '#9CA3AF'
+  const downloadPadrao: DownloadKind = aba === 'folha' ? 'folha' : 'peticao'
+  const labelDownloadPadrao =
+    downloadPadrao === 'folha'
+      ? 'Baixar folha de rosto (.docx)'
+      : 'Baixar petição (.docx)'
 
   useEffect(() => {
     setTitleDraft(fileName)
@@ -147,9 +197,38 @@ export function SeguroDefesoTelaResultado({
     setDocId(documentId)
   }, [documentId])
 
+  // Baseline = última versão gravada ao abrir o documento (ou após Salvar).
+  useEffect(() => {
+    const key = `${documentId || 'novo'}::${updatedAt || ''}`
+    if (baselineDocKeyRef.current === key) return
+    baselineDocKeyRef.current = key
+    baselineRef.current = snapshotBaseline(text, fileName, formData)
+    setTitleDraft(fileName)
+    if (documentId) {
+      setSalvoEm(updatedAt ? new Date(updatedAt) : new Date())
+      setSaveStatus('idle')
+    } else {
+      setSalvoEm(null)
+      setSaveStatus('idle')
+    }
+  }, [documentId, updatedAt, text, fileName, formData])
+
   useEffect(() => {
     dirtyRef.current = saveStatus === 'dirty'
   }, [saveStatus])
+
+  useEffect(() => {
+    if (!menuDownloadAberto) return
+    function onDocClick(e: MouseEvent) {
+      const host = downloadMenuRef.current
+      if (!host) return
+      if (e.target instanceof Node && !host.contains(e.target)) {
+        setMenuDownloadAberto(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [menuDownloadAberto])
 
   useEffect(() => {
     function onBeforeUnload(e: BeforeUnloadEvent) {
@@ -329,6 +408,8 @@ export function SeguroDefesoTelaResultado({
         onDocumentIdChange?.(data.document_id)
       }
       const agora = new Date()
+      baselineRef.current = snapshotBaseline(content, titulo, formToSave)
+      baselineDocKeyRef.current = `${idPersistido || 'novo'}::${agora.toISOString()}`
       setSalvoEm(agora)
       setSaveStatus('saved')
       onFileNameChange(titulo)
@@ -352,7 +433,14 @@ export function SeguroDefesoTelaResultado({
   }
 
   function scheduleSave(nextTitle: string, nextContent: string) {
-    setSaveStatus('dirty')
+    const dirty = conteudoDiferenteDoBaseline(
+      baselineRef.current,
+      nextContent,
+      nextTitle,
+      formData,
+    )
+    setSaveStatus(dirty ? 'dirty' : 'idle')
+    if (!dirty) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
       void persist(nextTitle, nextContent)
@@ -385,26 +473,54 @@ export function SeguroDefesoTelaResultado({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers usam state atual
   }, [titleDraft, text, docId, editingTitle])
 
+  async function gerarBlobPeticao(): Promise<{ blob: Blob; name: string }> {
+    const res = await fetch('/api/gerar-documento-docx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        advogado: adv,
+        estilo,
+        agentType: AGENT_SEGURO_DEFESO,
+        fileName: nomeArquivoPeticaoInicial(nomeCliente).replace(/\.docx$/i, ''),
+      }),
+    })
+    if (!res.ok) throw new Error('Falha ao gerar Petição (.docx)')
+    const blob = await res.blob()
+    const name =
+      res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ||
+      nomeArquivoPeticaoInicial(nomeCliente)
+    return {
+      blob,
+      name: name.endsWith('.docx') ? name : `${name}.docx`,
+    }
+  }
+
+  async function gerarBlobFolha(): Promise<{ blob: Blob; name: string }> {
+    const res = await fetch('/api/seguro-defeso/folha-rosto', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formData, previewOnly: false }),
+    })
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string }
+      throw new Error(err.error || 'Falha ao gerar Folha de Rosto')
+    }
+    const blob = await res.blob()
+    const name =
+      res.headers
+        .get('Content-Disposition')
+        ?.match(/filename="([^"]+)"/)?.[1] ||
+      nomeArquivoFolhaRosto(nomeCliente)
+    return { blob, name }
+  }
+
   async function baixarPeticao() {
     setBaixando('peticao')
+    setMenuDownloadAberto(false)
     try {
-      const res = await fetch('/api/gerar-documento-docx', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          advogado: adv,
-          estilo,
-          agentType: AGENT_SEGURO_DEFESO,
-          fileName: nomeArquivoPeticaoInicial(nomeCliente).replace(/\.docx$/i, ''),
-        }),
-      })
-      if (!res.ok) throw new Error('Falha ao gerar Petição (.docx)')
-      const blob = await res.blob()
-      const name =
-        res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ||
-        nomeArquivoPeticaoInicial(nomeCliente)
-      saveAs(blob, name.endsWith('.docx') ? name : `${name}.docx`)
+      const { blob, name } = await gerarBlobPeticao()
+      saveAs(blob, name)
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Falha no download',
@@ -417,22 +533,9 @@ export function SeguroDefesoTelaResultado({
 
   async function baixarFolha() {
     setBaixando('folha')
+    setMenuDownloadAberto(false)
     try {
-      const res = await fetch('/api/seguro-defeso/folha-rosto', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ formData, previewOnly: false }),
-      })
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(err.error || 'Falha ao gerar Folha de Rosto')
-      }
-      const blob = await res.blob()
-      const name =
-        res.headers
-          .get('Content-Disposition')
-          ?.match(/filename="([^"]+)"/)?.[1] ||
-        nomeArquivoFolhaRosto(nomeCliente)
+      const { blob, name } = await gerarBlobFolha()
       saveAs(blob, name)
     } catch (err) {
       showToast(
@@ -446,48 +549,24 @@ export function SeguroDefesoTelaResultado({
 
   async function baixarTudo() {
     setBaixando('tudo')
+    setMenuDownloadAberto(false)
     try {
-      const petRes = await fetch('/api/gerar-documento-docx', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          advogado: adv,
-          estilo,
-          agentType: AGENT_SEGURO_DEFESO,
-          fileName: nomeArquivoPeticaoInicial(nomeCliente).replace(
-            /\.docx$/i,
-            '',
-          ),
-        }),
-      })
-      if (!petRes.ok) throw new Error('Falha ao gerar Petição (.docx)')
-      const petBlob = await petRes.blob()
-      const petName =
-        petRes.headers
-          .get('Content-Disposition')
-          ?.match(/filename="([^"]+)"/)?.[1] ||
-        nomeArquivoPeticaoInicial(nomeCliente)
-      saveAs(petBlob, petName.endsWith('.docx') ? petName : `${petName}.docx`)
-
-      const folhaRes = await fetch('/api/seguro-defeso/folha-rosto', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ formData, previewOnly: false }),
-      })
-      if (!folhaRes.ok) {
-        const err = (await folhaRes.json().catch(() => ({}))) as {
-          error?: string
-        }
-        throw new Error(err.error || 'Falha ao gerar Folha de Rosto')
-      }
-      const folhaBlob = await folhaRes.blob()
-      const folhaName =
-        folhaRes.headers
-          .get('Content-Disposition')
-          ?.match(/filename="([^"]+)"/)?.[1] ||
-        nomeArquivoFolhaRosto(nomeCliente)
-      saveAs(folhaBlob, folhaName)
+      const [pet, folhaDoc] = await Promise.all([
+        gerarBlobPeticao(),
+        gerarBlobFolha(),
+      ])
+      const zip = new PizZip()
+      zip.file(pet.name, await pet.blob.arrayBuffer())
+      zip.file(folhaDoc.name, await folhaDoc.blob.arrayBuffer())
+      const zipBlob = zip.generate({ type: 'blob' })
+      const base =
+        String(nomeCliente || 'Cliente')
+          .normalize('NFD')
+          .replace(/\p{M}/gu, '')
+          .replace(/[^a-zA-Z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')
+          .slice(0, 50) || 'Cliente'
+      saveAs(zipBlob, `Seguro_Defeso_${base}.zip`)
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Falha nos downloads',
@@ -496,6 +575,39 @@ export function SeguroDefesoTelaResultado({
     } finally {
       setBaixando(null)
     }
+  }
+
+  async function baixarPdf() {
+    setBaixando('pdf')
+    setMenuDownloadAberto(false)
+    try {
+      if (!(text || '').trim()) {
+        throw new Error('Petição sem conteúdo para gerar PDF')
+      }
+      const blob = await gerarPdfBlob(
+        text,
+        adv || {},
+        estilo,
+        AGENT_SEGURO_DEFESO,
+      )
+      const base = nomeArquivoPeticaoInicial(nomeCliente).replace(/\.docx$/i, '')
+      saveAs(blob, `${base}.pdf`)
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Falha ao gerar PDF',
+        'erro',
+      )
+    } finally {
+      setBaixando(null)
+    }
+  }
+
+  function baixarPadrao() {
+    if (downloadPadrao === 'folha') {
+      void baixarFolha()
+      return
+    }
+    void baixarPeticao()
   }
 
   function commitTitle() {
@@ -521,18 +633,16 @@ export function SeguroDefesoTelaResultado({
 
   const statusLabel =
     saveStatus === 'dirty'
-      ? 'Não salvo'
+      ? 'Alterações não salvas'
       : saveStatus === 'saving'
         ? 'Salvando…'
-        : saveStatus === 'saved' && salvoEm
-          ? `Salvo ✓ às ${formatarHora(salvoEm)}`
-          : saveStatus === 'saved'
-            ? 'Salvo ✓'
-            : saveStatus === 'error'
-              ? 'Erro ao salvar'
-              : salvoEm
-                ? `Salvo às ${formatarHora(salvoEm)}`
-                : 'Não salvo'
+        : saveStatus === 'error'
+          ? 'Erro ao salvar'
+          : salvoEm
+            ? `Salvo às ${formatarHora(salvoEm)}`
+            : docId
+              ? 'Salvo'
+              : 'Alterações não salvas'
 
   const opcionais = pendenciasQuestionarioDoForm(formData)
   const pendObrigatorias = [
@@ -610,20 +720,98 @@ export function SeguroDefesoTelaResultado({
           {saveStatus === 'saving' ? 'Salvando…' : 'Salvar'}
         </button>
 
-        <button
-          type="button"
-          onClick={() => void baixarPeticao()}
-          disabled={baixando != null}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold"
-          style={{
-            border: `1px solid ${border}`,
-            color: ink,
-            background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
-          }}
-        >
-          <Download size={14} />
-          Baixar .docx
-        </button>
+        <div className="relative" ref={downloadMenuRef}>
+          <div
+            className="inline-flex rounded-xl overflow-hidden"
+            style={{
+              border: `1px solid ${border}`,
+              background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => baixarPadrao()}
+              disabled={baixando != null}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold disabled:opacity-60"
+              style={{ color: ink }}
+            >
+              {baixando != null ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+              {baixando != null ? 'Baixando…' : labelDownloadPadrao}
+            </button>
+            <button
+              type="button"
+              aria-label="Mais opções de download"
+              aria-expanded={menuDownloadAberto}
+              disabled={baixando != null}
+              onClick={() => setMenuDownloadAberto((v) => !v)}
+              className="px-2 py-2 disabled:opacity-60"
+              style={{
+                color: ink,
+                borderLeft: `1px solid ${border}`,
+              }}
+            >
+              <ChevronDown size={14} />
+            </button>
+          </div>
+          {menuDownloadAberto ? (
+            <div
+              role="menu"
+              className="absolute right-0 mt-1 z-30 min-w-[240px] rounded-xl py-1 shadow-lg"
+              style={{
+                background: isLight ? '#fff' : '#1a1a1a',
+                border: `1px solid ${border}`,
+              }}
+            >
+              {(
+                [
+                  {
+                    id: 'peticao' as const,
+                    label: 'Baixar petição (.docx)',
+                    run: () => void baixarPeticao(),
+                  },
+                  {
+                    id: 'folha' as const,
+                    label: 'Baixar folha de rosto (.docx)',
+                    run: () => void baixarFolha(),
+                  },
+                  {
+                    id: 'tudo' as const,
+                    label: 'Baixar tudo (.zip com os dois)',
+                    run: () => void baixarTudo(),
+                  },
+                  {
+                    id: 'pdf' as const,
+                    label: 'Baixar PDF',
+                    run: () => void baixarPdf(),
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={item.run}
+                  className="w-full text-left px-3 py-2 text-xs font-medium hover:opacity-90"
+                  style={{
+                    color: ink,
+                    background:
+                      item.id === downloadPadrao
+                        ? isLight
+                          ? 'rgba(212,175,55,0.12)'
+                          : 'rgba(212,175,55,0.15)'
+                        : 'transparent',
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         <button
           type="button"
@@ -1088,7 +1276,7 @@ export function SeguroDefesoTelaResultado({
             <Download size={14} />
             {baixando === 'tudo'
               ? 'Baixando…'
-              : 'Baixar tudo (petição + folha)'}
+              : 'Baixar tudo (.zip com os dois)'}
           </button>
         </footer>
       )}

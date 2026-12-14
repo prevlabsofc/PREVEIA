@@ -67,8 +67,9 @@ assert(Boolean(theme), 'theme1.xml deve permanecer')
 assert(/w:top="1417"/.test(docXml), 'margens 1417 twips')
 assert(/w:header="57"/.test(docXml), 'header 57')
 assert(/w:footer="249"/.test(docXml), 'footer 249')
-assert(/<w:drawing\b/.test(header), 'header da matriz com logo')
 assert(/Página/.test(footer), 'rodapé com Página')
+// Sem logo no opts → drawing do Custódio removido
+assert(!/<w:drawing\b/.test(header), 'sem logo: drawing removido do header')
 
 const modeloZip = new PizZip(fs.readFileSync(CAMINHO_MODELO_PETICAO_MATRIZ))
 for (const parte of PARTES_IMUTAVEIS_DOCX) {
@@ -76,6 +77,8 @@ for (const parte of PARTES_IMUTAVEIS_DOCX) {
   const b = zip.file(parte)?.asText()
   assert(a === b, `parte imutável divergiu: ${parte}`)
 }
+assert(header !== (modeloZip.file('word/header1.xml')?.asText() || ''), 'header alterado')
+assert(footer !== (modeloZip.file('word/footer1.xml')?.asText() || ''), 'footer alterado')
 assert(
   extrairSectPr(modeloZip.file('word/document.xml')!.asText()) ===
     extrairSectPr(docXml),
@@ -84,6 +87,8 @@ assert(
 assert(listarColchetesMaiusculosRestantes(docXml).length === 0, 'colchetes restantes')
 assert(!/w:fill="DCE8F2"/i.test(docXml), 'shd azul residual')
 assert(!/w:fill="FFF2CC"/i.test(docXml), 'shd amarelo residual')
+assert(!/w:val="1F3B8C"/i.test(docXml), 'cor placeholder 1F3B8C residual')
+assert(!/\(a\)/.test(textoPlanoDeXml(docXml)), 'sem (a) no documento')
 
 const plain = textoPlanoDeXml(docXml)
 assert(plain.includes('João Teste'), 'nome João Teste')
@@ -97,6 +102,9 @@ assert((docXml.match(/<w:tbl[\s>]/g) || []).length >= 3, 'tabelas da matriz pres
 assert(!/\[ANO ELEITORAL\]/.test(plain), 'ANO ELEITORAL preenchido')
 assert(!/\[DER\]/.test(plain), 'DER preenchido')
 assert(plain.includes('2005'), 'ano eleitoral 2005 na timeline')
+assert(plain.includes('20/11/25'), 'DER em dd/mm/aa na timeline 02')
+assert(plain.includes('nascido'), 'gênero nascido')
+assert(footer.includes('Rua Teste'), 'rodapé com endereço do escritório')
 
 const outDir = path.join(process.cwd(), 'tmp-validacao-matriz')
 fs.mkdirSync(outDir, { recursive: true })

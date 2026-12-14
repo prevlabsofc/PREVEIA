@@ -100,7 +100,7 @@ caso('tudo completo → pronto direto', () => {
   assert(prep.status === 'pronto', `esperado pronto, veio ${prep.status}`)
 })
 
-caso('falta obrigatório → parada com blocos + Gerar', () => {
+caso('falta obrigatório → parada com blocos + Responda', () => {
   const prep = prepararGeracaoSeguroDefesoChat({
     form_data: formCompleto({ der: '', tem_notificacao_orcamentaria: '' }),
   })
@@ -109,7 +109,10 @@ caso('falta obrigatório → parada com blocos + Gerar', () => {
   assert(prep.faltantes.some((f) => f.campo === 'der'), 'DER na lista')
   assert(prep.mensagem.includes('Faltam (obrigatórios)'), 'bloco faltam')
   assert(prep.mensagem.includes('Vou assumir como Não'), 'bloco assumir')
-  assert(prep.mensagem.includes('Gerar'), 'pede Gerar')
+  assert(
+    prep.mensagem.includes('Responda com esses dados'),
+    'pede Responda com esses dados',
+  )
   assert(prep.rascunho[META_PARADA_UNICA_SD] === '1', 'meta parada')
 })
 

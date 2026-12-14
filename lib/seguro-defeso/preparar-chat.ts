@@ -21,6 +21,10 @@ import {
 } from '@/lib/seguro-defeso/validar'
 import { calcularValorCausaDefeso } from '@/lib/seguro-defeso/valor-causa'
 import { parseMoedaBr } from '@/lib/seguro-defeso/auto-preenchimento'
+import {
+  labelCampoFormularioSd,
+  opcoesCampoFormularioSd,
+} from '@/lib/seguro-defeso/schema-chat'
 
 export type InputPrepararSeguroDefesoChat = {
   form_data?: Record<string, string | number | boolean | null> | null
@@ -33,7 +37,12 @@ export type InputPrepararSeguroDefesoChat = {
   cliente_nome?: string | null
 }
 
-export type FaltanteSeguroDefeso = { campo: string; label: string }
+export type FaltanteSeguroDefeso = {
+  campo: string
+  label: string
+  /** Opções/exemplos do esquema do formulário. */
+  opcoes?: string[]
+}
 
 const SET_SIM_NAO = new Set<string>(CAMPOS_SIM_NAO_SEGURO_DEFESO)
 
@@ -51,64 +60,15 @@ function listarSimNaoAusentesParadaChat(form: Record<string, string>): string[] 
 const SET_DATA = new Set<string>(CAMPOS_DATA_SEGURO_DEFESO)
 const SET_ANO = new Set<string>(CAMPOS_ANO_SEGURO_DEFESO)
 
-const LABELS_FALTANTES: Record<string, string> = {
-  nome: 'nome',
-  nacionalidade: 'nacionalidade',
-  estado_civil: 'estado civil',
-  profissao: 'profissão',
-  nascimento: 'nascimento (data completa DD/MM/AAAA)',
-  rg: 'RG',
-  cpf: 'CPF (000.000.000-00)',
-  endereco_completo: 'endereço completo',
-  subsecao_judiciaria: 'subseção judiciária/UF',
-  protocolo: 'protocolo (número)',
-  der: 'DER (data completa DD/MM/AAAA)',
-  houve_recurso: 'houve recurso (sim/não)',
-  numero_recurso: 'nº do recurso',
-  data_recurso: 'data do recurso (DD/MM/AAAA)',
-  data_decisao_recursal: 'data da decisão recursal (DD/MM/AAAA)',
-  data_indeferimento: 'data do indeferimento (DD/MM/AAAA)',
-  data_extrato_portal: 'data do extrato do Portal (DD/MM/AAAA)',
-  periodos_beneficios_anteriores: 'períodos de benefícios anteriores',
-  anos_domicilio_eleitoral: 'ano do domicílio eleitoral (AAAA)',
-  anos_colonia: 'ano da colônia (AAAA)',
-  anos_cei: 'ano do CEI (AAAA)',
-  anos_rgp: 'ano do RGP (AAAA)',
-  colonia: 'colônia',
-  data_certificado_mpa: 'data do certificado MPA (DD/MM/AAAA)',
-  data_cadunico: 'data do CadÚnico (DD/MM/AAAA)',
-  data_cei: 'data do CEI (DD/MM/AAAA)',
-  data_rgp: 'data do RGP (DD/MM/AAAA)',
-  numero_rgp: 'nº do RGP',
-  municipio_comunidade: 'município/comunidade',
-  data_domicilio_eleitoral: 'data do domicílio eleitoral (DD/MM/AAAA)',
-  variante_33: 'variante 3.3 (A ou B)',
-  justificativa_33: 'justificativa 3.3',
-  municipio_uf_eleitoral: 'município/UF eleitoral',
-  nome_comunidade: 'nome da comunidade',
-  variante_34: 'variante 3.4 (A ou B)',
-  data_fim_vinculo: 'data fim do vínculo (DD/MM/AAAA)',
-  data_retorno: 'data de retorno (DD/MM/AAAA)',
-  tem_notificacao_orcamentaria: 'notificação orçamentária (sim/não)',
-  data_notificacao_orcamentaria: 'data da notificação orçamentária (DD/MM/AAAA)',
-  percentual_honorarios: 'percentual de honorários (ex.: 30)',
-  entrevista_integral: 'entrevista integral (texto)',
-  teses_individualizadas: 'teses individualizadas (texto)',
-  sintese_respostas_favoraveis: 'síntese das respostas favoráveis (texto)',
-  perfil_escolaridade: 'perfil de escolaridade (folha de rosto)',
-  poderes_procuracao: 'poderes conforme procuração (folha de rosto)',
-}
-
-function labelFaltante(campo: string): string {
-  const base = LABELS_FALTANTES[campo] || campo.replace(/_/g, ' ')
-  if (LABELS_FALTANTES[campo]) return base
-  if (SET_DATA.has(campo) && !/\(DD\/MM\/AAAA\)/.test(base)) {
-    return `${base} (data completa DD/MM/AAAA)`
+function faltanteDeCampo(campo: string): FaltanteSeguroDefeso {
+  let label = labelCampoFormularioSd(campo)
+  if (SET_DATA.has(campo) && !/\(DD\/MM\/AAAA\)/.test(label)) {
+    label = `${label} (DD/MM/AAAA)`
+  } else if (SET_ANO.has(campo) && !/\(AAAA\)/.test(label)) {
+    label = `${label} (AAAA)`
   }
-  if (SET_ANO.has(campo) && !/\(AAAA\)/.test(base)) {
-    return `${base} (AAAA)`
-  }
-  return base
+  const opcoes = opcoesCampoFormularioSd(campo)
+  return opcoes.length ? { campo, label, opcoes } : { campo, label }
 }
 
 /** Campos que ainda bloqueiam — sim/não sem resposta ficam de fora (parada / Gerar). */
@@ -117,7 +77,7 @@ export function listarFaltantesSeguroDefeso(
 ): FaltanteSeguroDefeso[] {
   return Object.keys(erros)
     .filter((k) => erros[k] && !SET_SIM_NAO.has(k))
-    .map((campo) => ({ campo, label: labelFaltante(campo) }))
+    .map((campo) => faltanteDeCampo(campo))
 }
 
 /** Folha de rosto: sem esses campos o doc sai com [PENDENTE] — bloquear geração. */
@@ -126,19 +86,13 @@ export function faltantesFolhaRostoSeguroDefeso(
 ): FaltanteSeguroDefeso[] {
   const out: FaltanteSeguroDefeso[] = []
   if (!String(form.perfil_escolaridade || '').trim()) {
-    out.push({
-      campo: 'perfil_escolaridade',
-      label: labelFaltante('perfil_escolaridade'),
-    })
+    out.push(faltanteDeCampo('perfil_escolaridade'))
   }
   if (
     !String(form.poderes_procuracao || '').trim() &&
     !String(form.procuracao || '').trim()
   ) {
-    out.push({
-      campo: 'poderes_procuracao',
-      label: labelFaltante('poderes_procuracao'),
-    })
+    out.push(faltanteDeCampo('poderes_procuracao'))
   }
   return out
 }
@@ -151,7 +105,7 @@ function faltantesObrigatoriosLista(
   if (!formSeguroDefesoTemErros(erros)) return []
   return Object.keys(erros)
     .filter((k) => erros[k] && !SET_SIM_NAO.has(k))
-    .map((campo) => ({ campo, label: labelFaltante(campo) }))
+    .map((campo) => faltanteDeCampo(campo))
 }
 
 function marcarMetaParada(
@@ -170,7 +124,11 @@ export function mensagemParadaUnicaSeguroDefeso(opts: {
   linhas.push('**Faltam (obrigatórios):**')
   if (opts.faltantes.length) {
     for (const f of opts.faltantes) {
-      linhas.push(`• ${f.label}`)
+      const op =
+        f.opcoes && f.opcoes.length
+          ? ` — opções: ${f.opcoes.join('; ')}`
+          : ''
+      linhas.push(`• ${f.label}${op}`)
     }
   } else {
     linhas.push('• (nenhum)')
@@ -183,19 +141,31 @@ export function mensagemParadaUnicaSeguroDefeso(opts: {
     }
   }
   linhas.push('')
-  linhas.push(
-    'Se não for mandar mais nada, responda **Gerar** e eu gero agora.',
-  )
+  if (opts.faltantes.length) {
+    linhas.push('Responda com esses dados e eu gero.')
+  } else {
+    linhas.push(
+      'Se não for mandar mais nada, responda **Gerar** e eu gero agora.',
+    )
+  }
   return linhas.join('\n')
 }
 
 export function mensagemBloqueioObrigatoriosSeguroDefeso(
   faltantes: FaltanteSeguroDefeso[],
 ): string {
-  const lista = faltantes.map((f) => `• ${f.label}`).join('\n')
+  const lista = faltantes
+    .map((f) => {
+      const op =
+        f.opcoes && f.opcoes.length
+          ? ` — opções: ${f.opcoes.join('; ')}`
+          : ''
+      return `• ${f.label}${op}`
+    })
+    .join('\n')
   return (
     `Ainda não dá para gerar — faltam dados obrigatórios:\n${lista}\n` +
-    'Envie os campos acima (não invento valores).'
+    'Responda com esses dados e eu gero.'
   )
 }
 

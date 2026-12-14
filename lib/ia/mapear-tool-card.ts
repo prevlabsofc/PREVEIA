@@ -232,9 +232,13 @@ export function mapearToolResultParaCard(
           prompt: String(r.prompt || r.mensagem || 'Ainda falta:'),
           faltantes: faltantesRaw.map((f) => {
             const x = f as Record<string, unknown>
+            const opcoes = Array.isArray(x.opcoes)
+              ? x.opcoes.map((o) => String(o)).filter(Boolean)
+              : undefined
             return {
               campo: String(x.campo || ''),
               label: String(x.label || x.campo || ''),
+              ...(opcoes?.length ? { opcoes } : {}),
             }
           }),
           assumirNao: assumirRaw.map((x) => String(x)),

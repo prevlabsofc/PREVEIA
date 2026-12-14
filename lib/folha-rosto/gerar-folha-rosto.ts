@@ -25,11 +25,13 @@ import type {
 import { montarValoresFolha } from '@/lib/folha-rosto/valores'
 import {
   assertSemColchetesMaiusculos,
+  assertSemColorPlaceholder,
   assertSemShadingPlaceholder,
   extrairSectPr,
+  limparColorPlaceholderRestante,
   limparShadingAmareloMantidos,
   limparShadingsPlaceholderRestantes,
-  PARTES_IMUTAVEIS_DOCX,
+  PARTES_IMUTAVEIS_FOLHA_DOCX,
   substituirPlaceholdersNoXml,
   textoPlanoDeXml,
 } from '@/lib/seguro-defeso/docx-xml'
@@ -162,8 +164,10 @@ export function gerarFolhaRosto(
     docXml = aplicarBloco07Escritorio(docXml, entrada.escritorio)
     docXml = limparShadingAmareloMantidos(docXml)
     docXml = limparShadingsPlaceholderRestantes(docXml)
+    docXml = limparColorPlaceholderRestante(docXml)
     assertSemColchetesMaiusculos(docXml)
     assertSemShadingPlaceholder(docXml)
+    assertSemColorPlaceholder(docXml)
   } catch (err) {
     return {
       buffer: Buffer.alloc(0),
@@ -215,7 +219,7 @@ export function compararPartesImutaveisFolha(
   const mat = new PizZip(modelo)
   const ger = new PizZip(gerado)
   const diffs: string[] = []
-  for (const parte of PARTES_IMUTAVEIS_DOCX) {
+  for (const parte of PARTES_IMUTAVEIS_FOLHA_DOCX) {
     const a = mat.file(parte)?.asText()
     const b = ger.file(parte)?.asText()
     if (a == null && b == null) continue

@@ -12,7 +12,8 @@ export function toolsChatAcoesAnthropic(): Anthropic.Tool[] {
   return listarAcoes().map((acao) => ({
     name: acao.nome,
     description: acao.descricao,
-    input_schema: schemaParaAnthropic(acao.schema) as Anthropic.Tool['input_schema'],
+    input_schema: (acao.inputSchemaAnthropic ||
+      schemaParaAnthropic(acao.schema)) as Anthropic.Tool['input_schema'],
   }))
 }
 

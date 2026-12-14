@@ -110,6 +110,11 @@ export const W_TC = {
 
 export const FILL_AZUL_PLACEHOLDER = 'DCE8F2'
 export const FILL_AMARELO_INSTRUCAO = 'FFF2CC'
+/** Cor tipográfica dos placeholders na matriz (azul). */
+export const COR_PLACEHOLDER = '1F3B8C'
+/** Fundo das células escuras das linhas do tempo. */
+export const FILL_CELULA_ESCURA = '15354A'
+export const COR_TEXTO_CELULA_ESCURA = 'FFFFFF'
 
 export function escapeXml(s: string): string {
   return s
@@ -144,11 +149,79 @@ export function textoPlanoDeXml(xml: string): string {
   return parts.join('')
 }
 
+export function extrairCorDoRpr(rPrXml: string): string | null {
+  const m = rPrXml.match(/<w:color\b[^>]*w:val="([^"]+)"/i)
+  return m?.[1] ? m[1].toUpperCase() : null
+}
+
+/** Run de placeholder: shading azul e/ou cor 1F3B8C. */
+export function runEhPlaceholderVisual(runXml: string): boolean {
+  return (
+    /w:fill="DCE8F2"/i.test(runXml) ||
+    new RegExp(`w:val="${COR_PLACEHOLDER}"`, 'i').test(runXml)
+  )
+}
+
+/**
+ * Cor de um run vizinho não-placeholder no mesmo parágrafo.
+ * Sem vizinho com cor → null (não emitir &lt;w:color&gt;).
+ */
+export function corVizinhaNaoPlaceholder(pXml: string): string | null {
+  for (const m of pXml.matchAll(reR())) {
+    const run = m[0]
+    if (runEhPlaceholderVisual(run)) continue
+    const plain = textoPlanoDeXml(run).trim()
+    if (!plain || /^\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(plain)) continue
+    const rPr = run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0]
+    if (!rPr) continue
+    const cor = extrairCorDoRpr(rPr)
+    if (cor && cor !== COR_PLACEHOLDER) return cor
+  }
+  return null
+}
+
 /** Remove shading azul (placeholder) e amarelo (instrução) do rPr. */
 export function removerShadingPlaceholderDoRpr(rPrXml: string): string {
   return rPrXml
     .replace(/<w:shd\b[^>]*w:fill="DCE8F2"[^>]*\/>/gi, '')
     .replace(/<w:shd\b[^>]*w:fill="FFF2CC"[^>]*\/>/gi, '')
+}
+
+/** Remove a cor tipográfica de placeholder (1F3B8C). */
+export function removerColorPlaceholderDoRpr(rPrXml: string): string {
+  return rPrXml.replace(
+    /<w:color\b[^>]*w:val="1F3B8C"[^>]*\/>/gi,
+    '',
+  )
+}
+
+/**
+ * Após preencher placeholder: tira shd azul/amarelo + cor 1F3B8C;
+ * aplica cor herdada/forçada se houver; senão fica sem &lt;w:color&gt;.
+ */
+export function limparRprAposPreencherPlaceholder(
+  rPrXml: string,
+  opts?: { corHerdada?: string | null; forcarCor?: string | null },
+): string {
+  let out = removerShadingPlaceholderDoRpr(rPrXml)
+  out = removerColorPlaceholderDoRpr(out)
+  const cor =
+    opts?.forcarCor != null && opts.forcarCor !== ''
+      ? opts.forcarCor
+      : opts?.corHerdada != null && opts.corHerdada !== ''
+        ? opts.corHerdada
+        : null
+  if (cor) {
+    if (/<w:color\b/i.test(out)) {
+      out = out.replace(
+        /<w:color\b[^>]*\/>/i,
+        `<w:color w:val="${cor}"/>`,
+      )
+    } else {
+      out = out.replace(/<w:rPr>/i, `<w:rPr><w:color w:val="${cor}"/>`)
+    }
+  }
+  return out
 }
 
 /** @deprecated Use removerShadingPlaceholderDoRpr */
@@ -176,10 +249,44 @@ export function limparShadingsPlaceholderRestantes(xml: string): string {
     .replace(/<w:shd\b[^>]*w:fill="FFF2CC"[^>]*\/>/gi, '')
 }
 
+/** Remove residual 1F3B8C em qualquer rPr. */
+export function limparColorPlaceholderRestante(xml: string): string {
+  return xml.replace(/<w:color\b[^>]*w:val="1F3B8C"[^>]*\/>/gi, '')
+}
+
+export function celulaTemFill(
+  tcXml: string,
+  fill: string,
+): boolean {
+  const tcPr = tcXml.match(/<w:tcPr>[\s\S]*?<\/w:tcPr>/)?.[0] || ''
+  return new RegExp(`w:fill="${fill}"`, 'i').test(tcPr)
+}
+
+/** Texto preenchido em células com fundo escuro → cor branca. */
+export function forcarCorEmCelulasComFill(
+  xml: string,
+  fill: string,
+  cor: string,
+): string {
+  return xml.replace(reTc(), (tc) => {
+    if (!celulaTemFill(tc, fill)) return tc
+    return tc.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, (rPr) => {
+      let out = rPr.replace(/<w:color\b[^>]*\/>/gi, '')
+      if (!/<w:rPr>/i.test(out)) return out
+      return out.replace(/<w:rPr>/i, `<w:rPr><w:color w:val="${cor}"/>`)
+    })
+  })
+}
+
 export function substituirTextoNoRunXml(
   runXml: string,
   novoTexto: string,
-  opts?: { removerShadingPlaceholder?: boolean; removerShadingAzul?: boolean },
+  opts?: {
+    removerShadingPlaceholder?: boolean
+    removerShadingAzul?: boolean
+    corHerdada?: string | null
+    forcarCor?: string | null
+  },
 ): string {
   let out = runXml
   const limpar =
@@ -187,7 +294,10 @@ export function substituirTextoNoRunXml(
     opts?.removerShadingAzul !== false
   if (limpar) {
     out = out.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, (rPr) =>
-      removerShadingPlaceholderDoRpr(rPr),
+      limparRprAposPreencherPlaceholder(rPr, {
+        corHerdada: opts?.corHerdada,
+        forcarCor: opts?.forcarCor,
+      }),
     )
   }
   const tMatch = out.match(/<w:t(\s[^>]*)?>([^<]*)<\/w:t>/)
@@ -206,12 +316,13 @@ export function substituirTextoNoRunXml(
 
 /**
  * Substitui placeholders [TOKEN] no parágrafo.
- * Token inteiro em um w:t → troca só esse run (mantém rPr, tira azul/amarelo).
+ * Token inteiro em um w:t → troca só esse run (mantém rPr, tira azul/amarelo/1F3B8C).
  * Token partido entre runs → escreve o valor no 1º run do campo e esvazia os demais.
  */
 export function substituirPlaceholdersNoParagrafoXml(
   pXml: string,
   mapa: Record<string, string>,
+  opts?: { forcarCor?: string | null },
 ): string {
   const texto = textoDoParagrafoXml(pXml)
   if (!/\[[^\]]{1,200}\]/.test(texto)) return pXml
@@ -220,6 +331,8 @@ export function substituirPlaceholdersNoParagrafoXml(
   let novoTexto = texto
   let precisaColapsar = false
   const ts = [...pXml.matchAll(reT())].map((m) => unescapeXml(m[2] || ''))
+  const corHerdada =
+    opts?.forcarCor != null ? null : corVizinhaNaoPlaceholder(pXml)
 
   for (const k of keys) {
     const token = `[${k}]`
@@ -228,6 +341,11 @@ export function substituirPlaceholdersNoParagrafoXml(
     novoTexto = novoTexto.split(token).join(mapa[k] ?? '')
   }
   if (novoTexto === texto) return pXml
+
+  const corOpts = {
+    corHerdada,
+    forcarCor: opts?.forcarCor ?? null,
+  }
 
   if (!precisaColapsar) {
     let mudouPorRun = false
@@ -242,7 +360,7 @@ export function substituirPlaceholdersNoParagrafoXml(
       }
       if (local === t) return runXml
       mudouPorRun = true
-      return substituirTextoNoRunXml(runXml, local)
+      return substituirTextoNoRunXml(runXml, local, corOpts)
     })
     if (mudouPorRun) {
       const ainda = textoDoParagrafoXml(outRuns)
@@ -252,7 +370,7 @@ export function substituirPlaceholdersNoParagrafoXml(
 
   let out = colapsarTextoParagrafoXml(pXml, novoTexto)
   out = out.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, (rPr) =>
-    removerShadingPlaceholderDoRpr(rPr),
+    limparRprAposPreencherPlaceholder(rPr, corOpts),
   )
   return out
 }
@@ -316,9 +434,23 @@ export function substituirPlaceholdersNoXml(
   xml: string,
   mapa: Record<string, string>,
 ): string {
-  return xml.replace(reP(), (pXml) =>
-    substituirPlaceholdersNoParagrafoXml(pXml, mapa),
+  // Células escuras: forçar branco; demais: herdar cor do vizinho.
+  let out = xml.replace(reTbl(), (tbl) =>
+    tbl.replace(reTc(), (tc) => {
+      const escuro = celulaTemFill(tc, FILL_CELULA_ESCURA)
+      return tc.replace(reP(), (pXml) =>
+        substituirPlaceholdersNoParagrafoXml(pXml, mapa, {
+          forcarCor: escuro ? COR_TEXTO_CELULA_ESCURA : null,
+        }),
+      )
+    }),
   )
+  out = out.replace(reP(), (pXml) => {
+    // Parágrafos fora de tabela (já processados dentro de tbl ficam iguais se sem token)
+    if (!/\[[^\]]{1,200}\]/.test(textoDoParagrafoXml(pXml))) return pXml
+    return substituirPlaceholdersNoParagrafoXml(pXml, mapa)
+  })
+  return out
 }
 
 export function removerParagrafosXml(
@@ -379,12 +511,14 @@ export function removerBlocoEntreAncoras(
 
 /**
  * Clona o <w:p> âncora N vezes, cada um com um texto (pPr/rPr do original).
+ * Sem prefixo interno; sem &lt;w:br/&gt; — um parágrafo por item.
  * Se textos vazio → remove o parágrafo âncora.
  */
 export function substituirAncoraPorParagrafos(
   xml: string,
   predAncora: (texto: string) => boolean,
   textos: string[],
+  opts?: { rPrCorpoXml?: string | null },
 ): string {
   let achou = false
   const out = xml.replace(reP(), (pXml) => {
@@ -392,12 +526,29 @@ export function substituirAncoraPorParagrafos(
     if (!predAncora(texto)) return pXml
     achou = true
     if (!textos.length) return ''
+    const corHerdada = corVizinhaNaoPlaceholder(pXml)
+    // rPr de corpo: 1º run com texto do parágrafo âncora (já limpo) ou opts
+    const rPrCorpo =
+      opts?.rPrCorpoXml ||
+      pXml.match(/<w:r\b[\s\S]*?<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0]?.match(
+        /<w:rPr>[\s\S]*?<\/w:rPr>/,
+      )?.[0] ||
+      null
     return textos
-      .map((t) => {
+      .map((tRaw) => {
+        const t = String(tRaw || '')
+          .replace(/<w:br\b[^>]*\/>/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
         let p = colapsarTextoParagrafoXml(pXml, t)
-        p = p.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, (rPr) =>
-          removerShadingPlaceholderDoRpr(rPr),
-        )
+        // Remove quebras internas residuais da âncora
+        p = p.replace(/<w:br\b[^>]*\/>/gi, '')
+        p = p.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, (rPr) => {
+          const base = rPrCorpo
+            ? limparRprAposPreencherPlaceholder(rPrCorpo, { corHerdada })
+            : limparRprAposPreencherPlaceholder(rPr, { corHerdada })
+          return base
+        })
         return p
       })
       .join('')
@@ -430,6 +581,41 @@ export function assertSemShadingPlaceholder(xml: string): void {
       'Shading de placeholder (DCE8F2/FFF2CC) restante no document.xml',
     )
   }
+}
+
+export function assertSemColorPlaceholder(xml: string): void {
+  if (/w:val="1F3B8C"/i.test(xml)) {
+    throw new Error('Cor de placeholder (1F3B8C) restante no document.xml')
+  }
+}
+
+/** DD/MM/AAAA → DD/MM/AA (só se casar o padrão completo). */
+export function dataParaDdMmAa(valor: string): string {
+  const v = String(valor || '').trim()
+  const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
+  if (!m) return v
+  return `${m[1]}/${m[2]}/${m[3]!.slice(2)}`
+}
+
+/**
+ * Na tabela da Linha do Tempo 02 (âncora "Início do defeso"),
+ * datas dd/mm/aaaa → dd/mm/aa.
+ */
+export function encurtarDatasTimeline02(xml: string): string {
+  return xml.replace(reTbl(), (tbl) => {
+    const plain = textoPlanoDeXml(tbl)
+    if (!plain.includes('Início do defeso')) return tbl
+    return tbl.replace(reT(), (full, attrs, texto) => {
+      const raw = unescapeXml(texto || '')
+      const curto = dataParaDdMmAa(raw)
+      if (curto === raw) return full
+      const a = attrs || ''
+      const attrsComSpace = /\bxml:space=/.test(a)
+        ? a
+        : `${a} xml:space="preserve"`
+      return `<w:t${attrsComSpace}>${escapeXml(curto)}</w:t>`
+    })
+  })
 }
 
 /**
@@ -547,8 +733,19 @@ export function extrairSectPr(xml: string): string {
   return xml.match(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/)?.[0] || ''
 }
 
-/** Partes do zip que devem permanecer idênticas ao template. */
+/**
+ * Partes do zip que devem permanecer idênticas ao template
+ * (header/footer/media podem mudar com logo e contato do escritório).
+ */
 export const PARTES_IMUTAVEIS_DOCX = [
+  'word/styles.xml',
+  'word/numbering.xml',
+  'word/settings.xml',
+  'word/theme/theme1.xml',
+] as const
+
+/** Partes imutáveis da folha (header/footer ainda fixos no modelo da folha). */
+export const PARTES_IMUTAVEIS_FOLHA_DOCX = [
   'word/styles.xml',
   'word/numbering.xml',
   'word/settings.xml',

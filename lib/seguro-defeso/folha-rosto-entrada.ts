@@ -39,6 +39,20 @@ export function formatarOabFolha(
   return ''
 }
 
+/**
+ * Linha de assinatura petição/folha: "Nome – OAB/UF nº 12345".
+ * `oab` já formatado (formatarOabFolha) ou texto livre.
+ */
+export function formatarLinhaAdvogadoAssinatura(
+  nome?: string | null,
+  oab?: string | null,
+): string {
+  const n = t(nome)
+  if (!n) return ''
+  const o = t(oab)
+  return o ? `${n} – ${o}` : n
+}
+
 export function extrasFolhaDoForm(form: Record<string, string>): ExtrasFolhaRosto {
   const provas: Partial<ProvasFolhaRosto> = {}
   const rgp = flagSim(form, 'prova_rgp')

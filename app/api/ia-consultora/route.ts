@@ -77,7 +77,7 @@ Regras de ferramentas:
 - Se buscar_clientes retornar várias pessoas, NÃO escolha sozinha — diga para o usuário escolher no card.
 - Se retornar 1 pessoa e o usuário não confirmou, use tom de confirmação ("É a Maria José já cadastrada?").
 - Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos (exceto Seguro-Defeso).
-- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia TODOS os campos do texto colado para form_data (snake_case). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Sem cartão “Confirmar ação”. Se a ferramenta devolver faltantes: repasse a mensagem dela (blocos “Faltam (obrigatórios)” / “Vou assumir como Não” / “responda Gerar”) SEM reescrever e SEM perguntar de novo. Se o usuário disser Gerar/gera/pode gerar/sim/pode mandar/não tenho mais nada, chame a ferramenta de novo. Se mandou os dados faltantes, chame de novo e GERE (sem nova parada). Nunca invente valor de campo obrigatório. Se gerou: no máximo o resumo curto + linha “Assumi Não em: …” se houver — NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
+- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia TODOS os campos do texto colado para form_data (schema do formulário; entrevista_integral = texto ou lista {pergunta,resposta}). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Sem cartão “Confirmar ação”. Se a ferramenta devolver faltantes: repasse a mensagem dela (“Faltam” / “Vou assumir como Não” / “Responda com esses dados e eu gero”) SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE (sem nova parada). Se devolver erro de validação com campos, corrija form_data e chame de novo (até 2 vezes). Nunca invente valor de campo obrigatório. Se gerou: responda só com a mensagem curta da ferramenta (ex. “Prontos: petição e folha de rosto”). NÃO escreva links/URLs (“Abrir documento: …”). NÃO repita avisos de teste/figuras — o cartão já mostra. NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
 - Se o usuário disser só “seguro desemprego” sem pescador/defeso, NÃO adivinhe — peça para escolher entre Seguro-Defeso do pescador e Seguro-desemprego CLT (este último ainda sem fluxo no app).
 - Pedido cortado (“Gere uma petição de” sem tipo/dados): peça o complemento em UMA linha.
 - Use buscar_documentos / abrir_documento para pedidos do tipo "busque as 3 petições da Ana", "abre a segunda", "manda em DOCX".
@@ -500,6 +500,10 @@ export async function POST(req: Request) {
           const working: Anthropic.MessageParam[] = [...messages]
           let rounds = 0
           const maxRounds = 5
+          /** Retries automáticos de validação SD (erro devolvido ao modelo). */
+          const MAX_RETRY_VALIDACAO_SD = 2
+          let retriesValidacaoSd = 0
+          let sdToolStartEmitido = false
           let totalIn = 0
           let totalOut = 0
           let cacheW = 0
@@ -561,13 +565,25 @@ export async function POST(req: Request) {
                 ? (body.seguroDefesoRascunho as Record<string, unknown>)
                 : null
             for (const tu of toolUses) {
-              controller.enqueue(encodeEvt({ type: 'tool_start', name: tu.name }))
+              const isSd = tu.name === 'gerar_peticao_seguro_defeso'
+              if (isSd) {
+                if (!sdToolStartEmitido) {
+                  controller.enqueue(
+                    encodeEvt({ type: 'tool_start', name: tu.name }),
+                  )
+                  sdToolStartEmitido = true
+                }
+              } else {
+                controller.enqueue(
+                  encodeEvt({ type: 'tool_start', name: tu.name }),
+                )
+              }
               let input =
                 tu.input && typeof tu.input === 'object'
                   ? (tu.input as Record<string, unknown>)
                   : {}
               // Rascunho SD fica no cliente (LGPD); mescla no servidor sem reenviar PII ao modelo.
-              if (tu.name === 'gerar_peticao_seguro_defeso' && rascunhoSdBody) {
+              if (isSd && rascunhoSdBody) {
                 const prev =
                   input.rascunho && typeof input.rascunho === 'object'
                     ? (input.rascunho as Record<string, unknown>)
@@ -597,6 +613,36 @@ export async function POST(req: Request) {
                 result = { error: e instanceof Error ? e.message : 'Erro na ferramenta' }
               }
               const enxuto = enxugarToolResult(tu.name, result)
+              const resultObj =
+                result && typeof result === 'object'
+                  ? (result as Record<string, unknown>)
+                  : null
+              const dadosObj =
+                resultObj?.dados && typeof resultObj.dados === 'object'
+                  ? (resultObj.dados as Record<string, unknown>)
+                  : null
+              const validacaoSd =
+                isSd &&
+                (resultObj?.codigo === 'validacao' ||
+                  dadosObj?.status === 'erro' ||
+                  (resultObj?.ok === false &&
+                    resultObj?.status === 'error' &&
+                    resultObj?.codigo === 'validacao'))
+              const retryValidacao =
+                validacaoSd && retriesValidacaoSd < MAX_RETRY_VALIDACAO_SD
+
+              if (retryValidacao) {
+                retriesValidacaoSd += 1
+                // Erro só para o modelo — UI aguarda a tentativa seguinte.
+                toolResults.push({
+                  type: 'tool_result',
+                  tool_use_id: tu.id,
+                  is_error: true,
+                  content: JSON.stringify(enxuto).slice(0, 8000),
+                })
+                continue
+              }
+
               // UI recebe o resultado completo (downloads); o modelo só vê o resumo sem PII.
               controller.enqueue(
                 encodeEvt({ type: 'tool_result', name: tu.name, result }),
@@ -604,6 +650,7 @@ export async function POST(req: Request) {
               toolResults.push({
                 type: 'tool_result',
                 tool_use_id: tu.id,
+                is_error: Boolean(validacaoSd || resultObj?.ok === false),
                 content: JSON.stringify(enxuto).slice(0, 8000),
               })
             }

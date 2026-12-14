@@ -214,7 +214,8 @@ async function handleFolhaRosto(req: Request): Promise<Response> {
       logoDataUrl: logoCab.logo_data_url,
     })
 
-    // Prévia HTML usa só os valores — independente do .docx (modelo ausente no NFT).
+    // Prévia HTML das 7 seções com os mesmos valores/config do .docx
+    // (funciona mesmo se o modelo .docx estiver ausente no bundle).
     const htmlPreview = montarHtmlPreviewFolhaRosto(
       gerado.valores,
       entrada.escritorio,

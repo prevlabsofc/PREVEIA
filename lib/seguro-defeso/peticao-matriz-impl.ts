@@ -1,7 +1,7 @@
 /**
  * Gera Peticao_Inicial_*.docx a partir da matriz V3 (modo híbrido).
- * Copia o .docx e edita SOMENTE word/document.xml.
- * styles/numbering/settings/header/footer/theme/media ficam byte a byte iguais.
+ * Edita document.xml + header/footer/logo do escritório.
+ * styles/numbering/settings/theme permanecem iguais ao template.
  */
 
 import fs from 'fs'
@@ -10,9 +10,12 @@ import PizZip from 'pizzip'
 import { PERCENTUAL_HONORARIOS_PADRAO_V3 } from '@/lib/seguro-defeso/constantes'
 import {
   assertSemColchetesMaiusculos,
+  assertSemColorPlaceholder,
   assertSemShadingPlaceholder,
   colapsarTextoParagrafoXml,
+  encurtarDatasTimeline02,
   exigirAncora,
+  limparColorPlaceholderRestante,
   limparShadingAmareloMantidos,
   limparShadingsPlaceholderRestantes,
   reP,
@@ -21,13 +24,20 @@ import {
   removerParagrafosXml,
   substituirAncoraPorParagrafos,
   substituirPlaceholdersNoXml,
+  substituirTextoNoRunXml,
   textoDoParagrafoXml,
+  textoPlanoDeXml,
 } from '@/lib/seguro-defeso/docx-xml'
+import { formatarLinhaAdvogadoAssinatura } from '@/lib/seguro-defeso/folha-rosto-entrada'
 import type { ProvasFolhaRosto } from '@/lib/seguro-defeso/folha-rosto-valores'
 import {
   inferirProvasFolha,
   periodosAnterioresInformativos,
 } from '@/lib/seguro-defeso/folha-rosto-valores'
+import {
+  extrairPeriodosEParcelasBeneficio,
+  formatarListaPeriodosBeneficio,
+} from '@/lib/seguro-defeso/normalizar-campos-chat'
 import type {
   ConteudoSeguroDefeso,
   DadosSeguroDefeso,
@@ -52,6 +62,13 @@ const CUSTODIO_NOME_ESCRITORIO = 'CUSTÓDIO ADVOGADOS & CONSULTORES ASSOCIADOS'
 
 const AVISO_TESE_LABORAL =
   'Tese laboral exige análise individual' as const
+
+export type EscritorioPeticaoMatriz = {
+  enderecoRodape?: string
+  telefones?: string
+  email?: string
+  logoDataUrl?: string | null
+}
 
 function t(s: string | undefined | null): string {
   return String(s || '').trim()
@@ -121,7 +138,14 @@ export function montarMapaPlaceholdersMatriz(
   put(mapa, 'NACIONALIDADE', t(d.nacionalidade))
   put(mapa, 'ESTADO CIVIL', t(d.estadoCivil))
   put(mapa, 'PROFISSÃO', t(d.profissao))
-  put(mapa, 'NASCIDO/A', t(d.nascidoA) || 'nascido(a)')
+  {
+    const g = t(d.nascidoA).toLowerCase()
+    put(
+      mapa,
+      'NASCIDO/A',
+      g === 'nascido' || g === 'nascida' ? g : '',
+    )
+  }
   put(mapa, 'NASCIMENTO', valorData(d.nascimento))
   put(mapa, 'RG', t(d.rg))
   put(mapa, 'CPF', t(d.cpf))
@@ -135,9 +159,16 @@ export function montarMapaPlaceholdersMatriz(
   put(mapa, 'DATA EXTRATO', valorData(d.dataExtratoPortal))
   {
     const periodosOk = periodosAnterioresInformativos(d.periodosBeneficiosAnteriores)
-    const periodosValor = periodosOk
-      ? t(d.periodosBeneficiosAnteriores)
-      : 'não registra concessões anteriores'
+    let periodosValor = 'não registra concessões anteriores'
+    if (periodosOk) {
+      const { textoPeriodos, periodos } = extrairPeriodosEParcelasBeneficio(
+        d.periodosBeneficiosAnteriores,
+      )
+      periodosValor =
+        textoPeriodos ||
+        formatarListaPeriodosBeneficio(periodos) ||
+        t(d.periodosBeneficiosAnteriores)
+    }
     put(mapa, 'PERÍODOS DE BENEFÍCIOS ANTERIORES', periodosValor)
     put(mapa, 'PERÍODOS ANTERIORES', periodosValor)
   }
@@ -561,11 +592,21 @@ function aplicarPontosIa(xml: string, d: DadosSeguroDefeso): string {
     linhasEntrevista,
   )
 
-  const teses = t(d.tesesIndividualizadas)
+  const tesesLinhas = t(d.tesesIndividualizadas)
+    .split(/\n+/)
+    .map((l) =>
+      l
+        .trim()
+        .replace(/^Tese\s*\d+\s*[:.\-–—]\s*/i, '')
+        .replace(/<w:br\b[^>]*\/>/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
   out = substituirAncoraPorParagrafos(
     out,
     (texto) => /^\[TESES INDIVIDUALIZADAS/.test(texto),
-    teses ? [teses] : [],
+    tesesLinhas,
   )
 
   const sintese = t(d.sinteseRespostasFavoraveis)
@@ -580,28 +621,252 @@ function aplicarPontosIa(xml: string, d: DadosSeguroDefeso): string {
 
 function aplicarAssinaturas(xml: string, d: DadosSeguroDefeso): string {
   const nomeEsc = t(d.nomeEscritorio)
-  const advs = (d.advogadosAssinatura || []).filter((a) => t(a.nome))
+  const nomeEscNorm = nomeEsc.toLowerCase()
+  const advs = (d.advogadosAssinatura || [])
+    .filter((a) => t(a.nome))
+    .filter(
+      (a) => !nomeEscNorm || t(a.nome).toLowerCase() !== nomeEscNorm,
+    )
 
-  return xml.replace(reP(), (pXml) => {
+  // Linhas da matriz: escritório + até 2 advogados Custódio.
+  const ancoraEscritorio = (texto: string) =>
+    texto.includes('CUSTÓDIO ADVOGADOS') || texto === CUSTODIO_NOME_ESCRITORIO
+  const ancoraAdv1 = (texto: string) =>
+    texto.includes('Fernando Custódio da Silva')
+  const ancoraAdv2 = (texto: string) =>
+    texto.includes('Fábio Custódio de Moraes')
+
+  let out = xml.replace(reP(), (pXml) => {
     const texto = textoDoParagrafoXml(pXml)
-    if (texto.includes('CUSTÓDIO ADVOGADOS') || texto === CUSTODIO_NOME_ESCRITORIO) {
-      if (!nomeEsc) return colapsarTextoParagrafoXml(pXml, '')
+    if (ancoraEscritorio(texto)) {
+      if (!nomeEsc) return ''
       return colapsarTextoParagrafoXml(pXml, nomeEsc.toUpperCase())
     }
-    if (texto.includes('Fernando Custódio da Silva')) {
+    if (ancoraAdv1(texto)) {
       const a = advs[0]
-      if (!a) return colapsarTextoParagrafoXml(pXml, '')
-      const linha = t(a.oab) ? `${t(a.nome)} – ${t(a.oab)}` : t(a.nome)
-      return colapsarTextoParagrafoXml(pXml, linha)
+      if (!a) return ''
+      return colapsarTextoParagrafoXml(
+        pXml,
+        formatarLinhaAdvogadoAssinatura(a.nome, a.oab),
+      )
     }
-    if (texto.includes('Fábio Custódio de Moraes')) {
+    if (ancoraAdv2(texto)) {
       const a = advs[1]
-      if (!a) return colapsarTextoParagrafoXml(pXml, '')
-      const linha = t(a.oab) ? `${t(a.nome)} – ${t(a.oab)}` : t(a.nome)
-      return colapsarTextoParagrafoXml(pXml, linha)
+      if (!a) return ''
+      return colapsarTextoParagrafoXml(
+        pXml,
+        formatarLinhaAdvogadoAssinatura(a.nome, a.oab),
+      )
     }
     return pXml
   })
+
+  // Advogados além dos 2 slots da matriz: clona o estilo do 1º slot.
+  if (advs.length > 2) {
+    const extras = advs.slice(2).map((a) =>
+      formatarLinhaAdvogadoAssinatura(a.nome, a.oab),
+    )
+    let inseriu = false
+    out = out.replace(reP(), (pXml) => {
+      const texto = textoDoParagrafoXml(pXml)
+      if (inseriu) return pXml
+      if (!advs[1] || !texto.includes(formatarLinhaAdvogadoAssinatura(advs[1].nome, advs[1].oab))) {
+        if (
+          advs[0] &&
+          texto.includes(formatarLinhaAdvogadoAssinatura(advs[0].nome, advs[0].oab))
+        ) {
+          inseriu = true
+          return (
+            pXml +
+            extras
+              .map((linha) => colapsarTextoParagrafoXml(pXml, linha))
+              .join('')
+          )
+        }
+        return pXml
+      }
+      inseriu = true
+      return (
+        pXml +
+        extras.map((linha) => colapsarTextoParagrafoXml(pXml, linha)).join('')
+      )
+    })
+  }
+
+  return out
+}
+
+const LOGO_MAX_CX = 1332000
+const LOGO_MAX_CY = 782434
+
+function dataUrlParaImagem(dataUrl: string): {
+  bytes: Buffer
+  ext: 'png' | 'jpeg'
+} | null {
+  const m = dataUrl.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
+  if (!m) return null
+  const kind = (m[1] || '').toLowerCase()
+  if (kind === 'webp') return null
+  const ext: 'png' | 'jpeg' = kind === 'png' ? 'png' : 'jpeg'
+  try {
+    const bytes = Buffer.from(m[2] || '', 'base64')
+    if (bytes.length < 32) return null
+    return { bytes, ext }
+  } catch {
+    return null
+  }
+}
+
+function dimensoesPng(bytes: Buffer): { w: number; h: number } | null {
+  if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+    const w =
+      (bytes[16]! << 24) | (bytes[17]! << 16) | (bytes[18]! << 8) | bytes[19]!
+    const h =
+      (bytes[20]! << 24) | (bytes[21]! << 16) | (bytes[22]! << 8) | bytes[23]!
+    if (w > 0 && h > 0) return { w, h }
+  }
+  return null
+}
+
+function ajustarExtentNoMaximo(
+  wPx: number,
+  hPx: number,
+  maxCx: number,
+  maxCy: number,
+): { cx: number; cy: number } {
+  const ratio = wPx > 0 && hPx > 0 ? wPx / hPx : maxCx / maxCy
+  let cx = maxCx
+  let cy = Math.round(cx / ratio)
+  if (cy > maxCy) {
+    cy = maxCy
+    cx = Math.round(cy * ratio)
+  }
+  return { cx, cy }
+}
+
+/** Substitui logo Custódio (image3) pelo do escritório; sem logo → remove só o drawing. */
+export function aplicarLogoCabecalhoPeticao(
+  zip: PizZip,
+  logoDataUrl?: string | null,
+): void {
+  const headerPath = 'word/header1.xml'
+  const relsPath = 'word/_rels/header1.xml.rels'
+  const headerFile = zip.file(headerPath)
+  if (!headerFile) return
+  let header = headerFile.asText()
+
+  const img = logoDataUrl ? dataUrlParaImagem(logoDataUrl) : null
+  if (!img) {
+    header = header.replace(/<w:drawing\b[\s\S]*?<\/w:drawing>/g, '')
+    zip.file(headerPath, header)
+    return
+  }
+
+  const mediaName =
+    img.ext === 'png' ? 'word/media/image3.png' : 'word/media/image3.jpeg'
+  zip.file(mediaName, img.bytes)
+
+  const relsFile = zip.file(relsPath)
+  if (relsFile) {
+    let rels = relsFile.asText()
+    const target = mediaName.replace(/^word\//, '')
+    if (/Target="media\/image3\.(png|jpeg|jpg)"/i.test(rels)) {
+      rels = rels.replace(
+        /Target="media\/image3\.(png|jpeg|jpg)"/i,
+        `Target="${target}"`,
+      )
+    } else {
+      rels = rels.replace(
+        /<\/Relationships>/,
+        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${target}"/></Relationships>`,
+      )
+    }
+    zip.file(relsPath, rels)
+  }
+
+  const dim = img.ext === 'png' ? dimensoesPng(img.bytes) : null
+  const { cx, cy } = ajustarExtentNoMaximo(
+    dim?.w || 400,
+    dim?.h || 200,
+    LOGO_MAX_CX,
+    LOGO_MAX_CY,
+  )
+  header = header.replace(
+    /<wp:extent\b[^>]*\/>/g,
+    `<wp:extent cx="${cx}" cy="${cy}"/>`,
+  )
+  header = header.replace(
+    /<a:ext\b[^>]*cx="\d+"[^>]*cy="\d+"[^>]*\/>/g,
+    `<a:ext cx="${cx}" cy="${cy}"/>`,
+  )
+  zip.file(headerPath, header)
+
+  const ctFile = zip.file('[Content_Types].xml')
+  if (ctFile && img.ext === 'jpeg') {
+    let ct = ctFile.asText()
+    if (!/Extension="jpeg"/i.test(ct)) {
+      ct = ct.replace(
+        '</Types>',
+        '<Default Extension="jpeg" ContentType="image/jpeg"/></Types>',
+      )
+      zip.file('[Content_Types].xml', ct)
+    }
+  }
+}
+
+/** Rodapé: endereço + telefones|e-mail do escritório, preservando rPr. */
+export function aplicarRodapeEscritorioPeticao(
+  zip: PizZip,
+  escritorio?: EscritorioPeticaoMatriz | null,
+): void {
+  const footerPath = 'word/footer1.xml'
+  const footerFile = zip.file(footerPath)
+  if (!footerFile || !escritorio) return
+  const endereco = t(escritorio.enderecoRodape)
+  const contatos = [t(escritorio.telefones), t(escritorio.email)]
+    .filter(Boolean)
+    .join(' | ')
+  if (!endereco && !contatos) return
+
+  let footer = footerFile.asText()
+  let paraIdx = 0
+  footer = footer.replace(reP(), (pXml) => {
+    const i = paraIdx++
+    if (i !== 0) return pXml
+    const runs = [...pXml.matchAll(/<w:r\b[\s\S]*?<\/w:r>/g)]
+    if (!runs.length) return pXml
+    let out = pXml
+    // Run 0 = endereço; run 1 = telefones | e-mail (estrutura da matriz).
+    if (runs[0] && endereco) {
+      out = out.replace(runs[0][0], substituirTextoNoRunXml(runs[0][0], endereco, {
+        removerShadingPlaceholder: false,
+      }))
+    }
+    if (runs[1] && contatos) {
+      // Re-lê runs após 1ª troca
+      const runs2 = [...out.matchAll(/<w:r\b[\s\S]*?<\/w:r>/g)]
+      if (runs2[1]) {
+        out = out.replace(
+          runs2[1][0],
+          substituirTextoNoRunXml(runs2[1][0], contatos, {
+            removerShadingPlaceholder: false,
+          }),
+        )
+      }
+    } else if (runs[1] && !contatos) {
+      const runs2 = [...out.matchAll(/<w:r\b[\s\S]*?<\/w:r>/g)]
+      if (runs2[1]) {
+        out = out.replace(
+          runs2[1][0],
+          substituirTextoNoRunXml(runs2[1][0], '', {
+            removerShadingPlaceholder: false,
+          }),
+        )
+      }
+    }
+    return out
+  })
+  zip.file(footerPath, footer)
 }
 
 function atualizarValorCausa(
@@ -648,15 +913,8 @@ export type ResultadoGeracaoPeticaoMatriz = {
   bloqueado?: boolean
 }
 
-export type EscritorioPeticaoMatriz = {
-  enderecoRodape?: string
-  telefones?: string
-  email?: string
-  logoDataUrl?: string | null
-}
-
 /**
- * Copia a matriz V3 e individualiza SOMENTE o document.xml.
+ * Copia a matriz V3 e individualiza document.xml (+ header/footer/logo).
  */
 export function gerarPeticaoMatrizDocx(
   d: DadosSeguroDefeso,
@@ -752,18 +1010,26 @@ export function gerarPeticaoMatrizDocx(
     const mapa = montarMapaPlaceholdersMatriz(d)
     docXml = substituirPlaceholdersNoXml(docXml, mapa)
 
+    // 8b) Datas da Linha do Tempo 02 em dd/mm/aa
+    docXml = encurtarDatasTimeline02(docXml)
+
     // 9) Valor da causa
     docXml = atualizarValorCausa(docXml, d, opts?.conteudo)
 
     // 10) Assinaturas no corpo
     docXml = aplicarAssinaturas(docXml, d)
 
-    // 11) Limpar amarelo/azul residual
+    // 11) Limpar amarelo/azul/cor placeholder residual
     docXml = limparShadingAmareloMantidos(docXml)
     docXml = limparShadingsPlaceholderRestantes(docXml)
+    docXml = limparColorPlaceholderRestante(docXml)
 
     assertSemColchetesMaiusculos(docXml)
     assertSemShadingPlaceholder(docXml)
+    assertSemColorPlaceholder(docXml)
+    if (/\(a\)/.test(textoPlanoDeXml(docXml))) {
+      throw new Error('Documento contém "(a)" — use nascido/nascida')
+    }
   } catch (err) {
     return {
       buffer: Buffer.alloc(0),
@@ -773,11 +1039,10 @@ export function gerarPeticaoMatrizDocx(
     }
   }
 
-  // SOMENTE document.xml — header/footer/styles/media intactos
   zip.file('word/document.xml', docXml)
 
-  // escritorio/logo NÃO alteram header/footer/media (spec híbrido)
-  void opts?.escritorio
+  aplicarLogoCabecalhoPeticao(zip, opts?.escritorio?.logoDataUrl)
+  aplicarRodapeEscritorioPeticao(zip, opts?.escritorio)
 
   const buffer = Buffer.from(
     zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }),

@@ -447,9 +447,34 @@ export function enxugarToolResult(name: string, result: unknown): unknown {
           mensagem: r.mensagem || r.prompt,
           faltantes: faltantes.map((f) => {
             const x = f as Record<string, unknown>
-            return { campo: String(x.campo || ''), label: String(x.label || x.campo || '') }
+            const opcoes = Array.isArray(x.opcoes)
+              ? x.opcoes.map((o) => String(o)).filter(Boolean)
+              : undefined
+            return {
+              campo: String(x.campo || ''),
+              label: String(x.label || x.campo || ''),
+              ...(opcoes?.length ? { opcoes } : {}),
+            }
           }),
           // Sem rascunho/PII — o cliente reenvia o rascunho no body.
+        }
+      }
+      if (status === 'erro' || r.ok === false || r.status === 'error') {
+        const problemas = Array.isArray(dados.problemas) ? dados.problemas : []
+        return {
+          ok: false,
+          status: 'erro',
+          codigo: r.codigo || 'validacao',
+          mensagem: String(r.mensagem || r.prompt || 'Dados inválidos'),
+          problemas: problemas.map((p) => {
+            if (typeof p === 'string') return { path: p, label: p, mensagem: '' }
+            const x = p as Record<string, unknown>
+            return {
+              path: String(x.path || ''),
+              label: String(x.label || x.path || ''),
+              mensagem: String(x.mensagem || ''),
+            }
+          }),
         }
       }
       if (status === 'gerado') {
@@ -457,10 +482,11 @@ export function enxugarToolResult(name: string, result: unknown): unknown {
           dados.resumo && typeof dados.resumo === 'object'
             ? (dados.resumo as Record<string, unknown>)
             : null
+        // Sem href/avisos — o modelo não deve ecoar link cru nem avisos (só o cartão).
         return {
           ok: true,
           status: 'gerado',
-          mensagem: r.mensagem || r.prompt,
+          mensagem: 'Prontos: petição e folha de rosto',
           documentId: dados.documentId ? String(dados.documentId) : null,
           title: dados.title ? String(dados.title) : null,
           resumo: resumo
@@ -470,9 +496,6 @@ export function enxugarToolResult(name: string, result: unknown): unknown {
                 valor: resumo.valor ? String(resumo.valor) : '',
               }
             : null,
-          avisoTeste: dados.avisoTeste ? String(dados.avisoTeste) : null,
-          avisoFiguras: dados.avisoFiguras ? String(dados.avisoFiguras) : null,
-          href: r.href || dados.hrefResultado || null,
         }
       }
       return {

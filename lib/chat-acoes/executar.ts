@@ -33,6 +33,11 @@ import {
   ACOES_GERACAO_SEM_CONFIRMAR_CARTAO,
   mensagemPedeGerarAgora,
 } from '@/lib/ia/pedido-gerar'
+import type { z } from 'zod'
+import {
+  mensagemClienteValidacaoSd,
+  problemasValidacaoSeguroDefeso,
+} from '@/lib/seguro-defeso/schema-chat'
 
 export type ExecutarAcaoOpts = {
   supabase: SupabaseClient
@@ -122,6 +127,50 @@ function forcarConfirmacaoAcao(opts: {
   )
 }
 
+function resultadoErroValidacaoSchema(
+  nome: string,
+  error: z.ZodError,
+): ChatAcaoResultado {
+  const issues = error.issues
+
+  if (nome === 'gerar_peticao_seguro_defeso') {
+    const problemas = problemasValidacaoSeguroDefeso(issues)
+    const paths = problemas.map((p) => p.path)
+    console.warn('[chat-acoes] validacao', { acao: nome, paths })
+    const mensagem = mensagemClienteValidacaoSd(problemas)
+    return {
+      ok: false,
+      codigo: 'validacao',
+      mensagem,
+      dados: {
+        status: 'erro',
+        ui: 'seguro_defeso_gerado',
+        title: 'Seguro-Defeso',
+        problemas,
+        formData: {},
+        resumo: null,
+      },
+    }
+  }
+
+  const paths = issues.map((i) => i.path.map(String).join('.') || '(raiz)')
+  console.warn('[chat-acoes] validacao', { acao: nome, paths })
+  const partes = issues.map((i) => {
+    const path = i.path.map(String).join('.')
+    const msg =
+      /invalid input/i.test(i.message) || i.message === 'Invalid input'
+        ? 'formato inválido'
+        : i.message
+    return path ? `${path}: ${msg}` : msg
+  })
+  return {
+    ok: false,
+    codigo: 'validacao',
+    mensagem: `Dados inválidos: ${partes.join('; ')}`,
+    dados: { problemas: partes, paths },
+  }
+}
+
 async function rodarHandler(
   ctx: ChatAcaoHandlerCtx,
   nome: string,
@@ -146,14 +195,14 @@ async function rodarHandler(
 
   const parsedResult = def.schema.safeParse(inputRaw)
   if (!parsedResult.success) {
+    const resultado = resultadoErroValidacaoSchema(
+      nome,
+      parsedResult.error,
+    )
     return {
       parsed: inputRaw,
       reversivel: false,
-      resultado: {
-        ok: false,
-        codigo: 'validacao',
-        mensagem: `Dados inválidos: ${parsedResult.error.issues.map((i) => i.message).join('; ')}`,
-      },
+      resultado,
     }
   }
 

@@ -1,8 +1,8 @@
 {
-  "petBytes": 287794,
-  "folhaBytes": 32339,
-  "petPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Peticao_Seguro-Defeso_Joao_Teste.docx",
-  "folhaPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Folha_de_Rosto_Joao_Teste.docx",
+  "petBytes": 287470,
+  "folhaBytes": 32333,
+  "petPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Peticao_Seguro-Defeso_Joao_Teste_5.docx",
+  "folhaPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Folha_de_Rosto_Joao_Teste_5.docx",
   "cmpPet": {
     "ok": true,
     "diffs": []

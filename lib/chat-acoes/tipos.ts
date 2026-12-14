@@ -74,6 +74,11 @@ export type ChatAcaoDefinicao<TSchema extends z.ZodType = z.ZodType> = {
   /** Descrição para a IA (Anthropic tool description). */
   descricao: string
   schema: TSchema
+  /**
+   * JSON Schema Anthropic opcional (ex.: derivado do formulário).
+   * Se ausente, deriva de `schema` via Zod → JSON Schema.
+   */
+  inputSchemaAnthropic?: Record<string, unknown>
   /** null = qualquer membro autenticado do escritório. */
   permissao: PermissaoKey | null
   /**

@@ -198,12 +198,12 @@ export function SeguroDefesoGeradoCard({
     }
   }, [baixarPeticao, baixarFolha])
 
-  const hrefEditor = documentId ? `/documentos/${documentId}` : null
-  const hrefRes =
-    hrefResultado ||
-    (documentId
-      ? `/gerar-peca?tab=fluxos&agent=${AGENT_SEGURO_DEFESO}&resultado=${encodeURIComponent(documentId)}`
-      : `/gerar-peca?tab=fluxos&agent=${AGENT_SEGURO_DEFESO}`)
+  const hrefDoc =
+    documentId
+      ? `/documentos/${documentId}`
+      : hrefResultado && hrefResultado.startsWith('/documentos/')
+        ? hrefResultado
+        : null
 
   if (geracaoFalhou) {
     const msgErro = erro || 'Não consegui gerar a petição. Tente de novo.'
@@ -298,13 +298,27 @@ export function SeguroDefesoGeradoCard({
           </div>
         ) : null}
 
+        {hrefDoc ? (
+          <Link
+            href={hrefDoc}
+            className="inline-flex w-full items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold"
+            style={{ background: '#D4AF37', color: '#18213A' }}
+          >
+            <ExternalLink size={16} /> Abrir documento
+          </Link>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             disabled={!!baixando || !texto}
             onClick={() => void baixarPeticao()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-40"
-            style={{ background: '#D4AF37', color: '#18213A' }}
+            style={{
+              border: '1px solid rgba(212,175,55,0.35)',
+              color: '#D4AF37',
+              background: 'rgba(212,175,55,0.08)',
+            }}
           >
             {baixando === 'peticao' ? (
               <Loader2 size={12} className="animate-spin" />
@@ -348,25 +362,6 @@ export function SeguroDefesoGeradoCard({
             )}
             Baixar tudo
           </button>
-          {hrefEditor ? (
-            <Link
-              href={hrefEditor}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
-              style={{
-                border: '1px solid rgba(212,175,55,0.35)',
-                color: '#D4AF37',
-              }}
-            >
-              <ExternalLink size={11} /> Abrir no editor
-            </Link>
-          ) : null}
-          <Link
-            href={hrefRes}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
-            style={{ color: isLight ? '#666' : '#aaa' }}
-          >
-            Tela de resultado (4 abas)
-          </Link>
           {avisoFiguras && onAnexarFiguras ? (
             <button
               type="button"
@@ -391,7 +386,7 @@ export function SeguroDefesoFaltandoCard({
   done = false,
 }: {
   prompt: string
-  faltantes: Array<{ campo: string; label: string }>
+  faltantes: Array<{ campo: string; label: string; opcoes?: string[] }>
   assumirNao?: string[]
   isLight?: boolean
   /** Após geração bem-sucedida da mesma rodada — recolhe / marca resolvido. */
@@ -403,16 +398,14 @@ export function SeguroDefesoFaltandoCard({
     return (
       <PeticaoChatCard
         isLight={isLight}
-        title="Seguro-Defeso — dados completados"
-        subtitle="Pendências desta rodada resolvidas"
+        title="Seguro-Defeso — resolvido"
+        subtitle={
+          faltantes.length
+            ? `Pendências resolvidas: ${faltantes.map((f) => f.label).join(', ')}`
+            : 'Pendências desta rodada resolvidas'
+        }
         done
-      >
-        <p className="text-xs" style={{ color: muted }}>
-          {faltantes.length
-            ? `Resolvido: ${faltantes.map((f) => f.label).join(', ')}.`
-            : 'As pendências desta rodada foram resolvidas.'}
-        </p>
-      </PeticaoChatCard>
+      />
     )
   }
   return (
@@ -424,9 +417,21 @@ export function SeguroDefesoFaltandoCard({
       <p className="text-xs mb-2 font-semibold" style={{ color: muted }}>
         Faltam (obrigatórios):
       </p>
-      <ul className="text-xs space-y-1 mb-3" style={{ color: cor }}>
+      <ul className="text-xs space-y-2 mb-3" style={{ color: cor }}>
         {faltantes.length ? (
-          faltantes.map((f) => <li key={f.campo}>• {f.label}</li>)
+          faltantes.map((f) => (
+            <li key={f.campo}>
+              <span>• {f.label}</span>
+              {f.opcoes && f.opcoes.length > 0 ? (
+                <p
+                  className="pl-3 pt-0.5 text-[10px] leading-snug"
+                  style={{ color: muted }}
+                >
+                  Opções: {f.opcoes.join('; ')}
+                </p>
+              ) : null}
+            </li>
+          ))
         ) : (
           <li>• (nenhum)</li>
         )}
@@ -444,9 +449,11 @@ export function SeguroDefesoFaltandoCard({
         </>
       ) : null}
       <p className="text-xs" style={{ color: muted }}>
-        {prompt.includes('não dá para gerar')
-          ? prompt
-          : 'Se não for mandar mais nada, responda Gerar e eu gero agora.'}
+        {faltantes.length
+          ? 'Responda com esses dados e eu gero.'
+          : prompt.includes('não dá para gerar')
+            ? prompt
+            : 'Se não for mandar mais nada, responda Gerar e eu gero agora.'}
       </p>
     </PeticaoChatCard>
   )

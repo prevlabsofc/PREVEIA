@@ -6,8 +6,6 @@ import {
   configFolhaPorTipo,
   TEXTO_TEMPLATE_LINHA_DEFESO,
   TEXTO_TEMPLATE_OBJETO_SD,
-  TEXTO_TEMPLATE_PEDIDO_PRINCIPAL_SD,
-  TEXTO_TEMPLATE_PEDIDO_SUBSIDIARIO_SD,
   TEXTO_TEMPLATE_PERFIL_SD,
   TEXTO_TEMPLATE_REU_SD,
   TEXTO_TEMPLATE_TITULO_SD,
@@ -61,20 +59,36 @@ export function aplicarTextosConfigTipo(
     [TEXTO_TEMPLATE_REU_SD, cfg.reu],
     [TEXTO_TEMPLATE_OBJETO_SD.replace(/\.$/, ''), cfg.objetoAcao],
     [TEXTO_TEMPLATE_LINHA_DEFESO, linhaValor],
-    [
-      TEXTO_TEMPLATE_PEDIDO_PRINCIPAL_SD,
-      `Pedido principal: ${cfg.pedidoPrincipal}`,
-    ],
-    [
-      TEXTO_TEMPLATE_PEDIDO_SUBSIDIARIO_SD,
-      `Pedido subsidiário: ${cfg.pedidoSubsidiario}`,
-    ],
   ]
   for (const [de, para] of subs) {
     out = out.replace(reP(), (pXml) =>
       substituirTrechoNoParagrafoXml(pXml, de, para),
     )
   }
+
+  // Seção 06: só o rótulo em negrito; troca apenas o valor (run sem <w:b/>).
+  out = out.replace(reP(), (pXml) => {
+    const texto = textoDoParagrafoXml(pXml)
+    if (texto.trimStart().startsWith('Pedido principal:')) {
+      const antigo = texto.slice(texto.indexOf('Pedido principal:') + 'Pedido principal:'.length)
+      const novo = ` ${cfg.pedidoPrincipal}`
+      if (antigo === novo || antigo.trim() === cfg.pedidoPrincipal.trim()) {
+        return pXml
+      }
+      return substituirTrechoNoParagrafoXml(pXml, antigo, novo)
+    }
+    if (texto.trimStart().startsWith('Pedido subsidiário:')) {
+      const antigo = texto.slice(
+        texto.indexOf('Pedido subsidiário:') + 'Pedido subsidiário:'.length,
+      )
+      const novo = ` ${cfg.pedidoSubsidiario}`
+      if (antigo === novo || antigo.trim() === cfg.pedidoSubsidiario.trim()) {
+        return pXml
+      }
+      return substituirTrechoNoParagrafoXml(pXml, antigo, novo)
+    }
+    return pXml
+  })
   return out
 }
 

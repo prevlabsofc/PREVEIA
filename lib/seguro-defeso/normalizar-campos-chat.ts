@@ -276,6 +276,68 @@ export function normalizarGeneroParaNascidoA(raw: string): string {
   return String(raw || '').trim()
 }
 
+const EXTENSO_PARA_NUMERO: Record<string, number> = {
+  uma: 1,
+  um: 1,
+  duas: 2,
+  dois: 2,
+  tres: 3,
+  três: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+}
+
+/** Extrai períodos AAAA/AAAA e quantidade de parcelas de texto livre do chat. */
+export function extrairPeriodosEParcelasBeneficio(raw: string): {
+  periodos: string[]
+  textoPeriodos: string
+  parcelas: number | null
+} {
+  const v = String(raw ?? '').trim()
+  const periodos: string[] = []
+  const seen = new Set<string>()
+  for (const m of v.matchAll(/\b(20\d{2})\s*\/\s*(20\d{2})\b/g)) {
+    const p = `${m[1]}/${m[2]}`
+    if (!seen.has(p)) {
+      seen.add(p)
+      periodos.push(p)
+    }
+  }
+  let parcelas: number | null = null
+  const mNum = v.match(/(\d+)\s*parcelas?/i)
+  if (mNum) {
+    const n = Number(mNum[1])
+    if (Number.isFinite(n) && n > 0) parcelas = n
+  } else {
+    const mExt = v.match(
+      /\b(uma|um|duas|dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez)\s+parcelas?/i,
+    )
+    if (mExt) {
+      const key = mExt[1]!.toLowerCase()
+      parcelas = EXTENSO_PARA_NUMERO[key] ?? null
+    }
+  }
+  return {
+    periodos,
+    textoPeriodos: formatarListaPeriodosBeneficio(periodos),
+    parcelas,
+  }
+}
+
+/** "2024/2025"; vários → "2022/2023 e 2024/2025" / "a, b e c". */
+export function formatarListaPeriodosBeneficio(periodos: string[]): string {
+  const ps = periodos.map((p) => p.trim()).filter(Boolean)
+  if (!ps.length) return ''
+  if (ps.length === 1) return ps[0]!
+  if (ps.length === 2) return `${ps[0]} e ${ps[1]}`
+  return `${ps.slice(0, -1).join(', ')} e ${ps[ps.length - 1]}`
+}
+
 /** "nenhum" / "primeiro pedido" / array vazio → sentinel "nenhum". */
 export function normalizarBeneficiosAnteriores(raw: string): string {
   const v = String(raw ?? '').trim()
@@ -304,6 +366,8 @@ export function normalizarBeneficiosAnteriores(raw: string): string {
   ) {
     return 'nenhum'
   }
+  const { textoPeriodos, periodos } = extrairPeriodosEParcelasBeneficio(v)
+  if (periodos.length) return textoPeriodos
   return v
 }
 
@@ -325,6 +389,12 @@ export function normalizarValorCampoSd(chave: string, valor: string): string {
   if (chave === 'nascido_a') return normalizarGeneroParaNascidoA(v)
   if (chave === 'periodos_beneficios_anteriores') {
     return normalizarBeneficiosAnteriores(v)
+  }
+  if (chave === 'numero_parcelas_ciclo_anterior') {
+    const { parcelas } = extrairPeriodosEParcelasBeneficio(v)
+    if (parcelas != null) return String(parcelas)
+    const soNum = v.replace(/\D/g, '')
+    return soNum || v
   }
   if (CAMPOS_SIM_NAO.has(chave)) return normalizarSimNao(v)
   if (CAMPOS_VARIANTE.has(chave)) return normalizarVariante(v)
@@ -356,7 +426,8 @@ function chaveCanonicaSd(kRaw: string): string | null {
   return chave
 }
 
-function valorPatchParaString(
+/** Converte valor da tool (string, lista de entrevista, etc.) em texto de formulário. */
+export function valorPatchParaString(
   vRaw: string | number | boolean | null | undefined | unknown,
 ): string | null {
   if (vRaw == null) return null
@@ -424,6 +495,37 @@ export function mesclarCamposSeguroDefeso(
       const norm = normalizarValorCampoSd(chave, r.valor)
       if (!norm && !force) continue
       if (norm || force) out[chave] = norm
+      continue
+    }
+
+    // Benefícios anteriores: separa períodos × parcelas ("…2024/2025, com quatro parcelas").
+    if (chave === 'periodos_beneficios_anteriores') {
+      const { textoPeriodos, periodos, parcelas } =
+        extrairPeriodosEParcelasBeneficio(raw)
+      const norm = normalizarBeneficiosAnteriores(raw)
+      if (norm || force) out[chave] = norm || ''
+      if (
+        periodos.length &&
+        parcelas != null &&
+        (!out.numero_parcelas_ciclo_anterior || force)
+      ) {
+        out.numero_parcelas_ciclo_anterior = String(parcelas)
+      }
+      if (textoPeriodos && periodos.length) out[chave] = textoPeriodos
+      continue
+    }
+
+    // Teses: array de strings → um item por linha (sem rótulo "Tese N:").
+    if (chave === 'teses_individualizadas' && Array.isArray(vRaw)) {
+      const linhas = (vRaw as unknown[])
+        .map((x) =>
+          String(x ?? '')
+            .trim()
+            .replace(/^Tese\s*\d+\s*[:.\-–—]\s*/i, ''),
+        )
+        .filter(Boolean)
+      const joined = linhas.join('\n')
+      if (joined || force) out[chave] = joined
       continue
     }
 
