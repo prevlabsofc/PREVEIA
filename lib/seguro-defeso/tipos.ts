@@ -82,7 +82,7 @@ export type DadosSeguroDefeso = {
   dataRetorno?: string
   temNotificacaoOrcamentaria: boolean
   dataNotificacaoOrcamentaria?: string
-  /** Liga 6.3 e o trecho contextual de 6.4. */
+  /** Se true: 6.3 compreensão, 6.4 confirmação, 6.5 contexto. Se false: renumera 6.3 confirmação, 6.4 contexto. */
   perfilCompreensao: boolean
   entrevistaIntegral: string
   tesesIndividualizadas: string

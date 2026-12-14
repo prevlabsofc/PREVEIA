@@ -30,8 +30,11 @@ export {
   type ErrosFormSeguroDefeso,
 } from '@/lib/seguro-defeso/validar'
 export {
+  camposFormPendenciaSeguroDefeso,
   dadosSeguroDefesoDoForm,
   isSeguroDefesoStructured,
+  LABELS_CAMPOS_SEGURO_DEFESO,
+  marcadorPendente,
   montarConteudoSeguroDefeso,
   parseConteudoSeguroDefeso,
   sanitizarTextoPeca,

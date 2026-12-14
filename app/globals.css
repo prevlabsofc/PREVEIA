@@ -365,7 +365,8 @@ body.marple-keyboard-open .marple-support-fab {
   }
 }
 
-/* Chat interno: 100dvh com padding-top do header (border-box) → área útil cheia */
+/* Chat interno: preenche a coluna do main (já em 100dvh no shell); sem height:100dvh
+ * no main — isso conflita com o header fixo + flex e deixava o painel ~na metade. */
 .marple-chat-page {
   flex: 1 1 0%;
   min-height: 0;
@@ -379,9 +380,9 @@ body.marple-keyboard-open .marple-support-fab {
   flex-direction: column;
   flex: 1 1 0%;
   min-height: 0;
+  height: 100%;
+  max-height: 100%;
   box-sizing: border-box;
-  height: 100dvh;
-  max-height: 100dvh;
   overflow: hidden;
   padding-top: var(--marple-header-offset, 5rem) !important;
   padding-bottom: 0 !important;

@@ -143,6 +143,19 @@ function pareceNomeEscritorioLocal(nome: string | null | undefined, officeName: 
   return !!n && !!o && n === o
 }
 
+/** Descarta sentinelas/genéricos — "Membro" não é nome real. */
+function nomePessoaUtil(
+  nome: string | null | undefined,
+  officeName: string | null | undefined,
+): string | null {
+  const n = String(nome || '').trim()
+  if (!n) return null
+  if (n === 'Membro' || n === 'Sem nome' || n === 'Participante' || n === 'Você') return null
+  if (n.includes('@')) return null
+  if (pareceNomeEscritorioLocal(n, officeName)) return null
+  return n
+}
+
 /** Canais de grupo/geral: uma letra (evita "G—" com travessões no nome). */
 function iniciaisCanalChat(tipo: string, nome?: string | null): string | undefined {
   if (tipo !== 'general' && tipo !== 'group') return undefined
@@ -452,14 +465,28 @@ export function ChatInternoApp() {
         )
       )
       if (missingIds.length > 0) {
-        const { data: laws } = await supabase
-          .from('lawyers')
-          .select('id, name, email, logo_url, selfie_url, office_name, office_role')
-          .in('id', missingIds)
+        const [{ data: laws }, { data: memRows }] = await Promise.all([
+          supabase
+            .from('lawyers')
+            .select('id, name, email, logo_url, selfie_url, office_name, office_role')
+            .in('id', missingIds),
+          supabase
+            .from('office_members')
+            .select('lawyer_id, display_name')
+            .in('lawyer_id', missingIds),
+        ])
+        const displayByLawyer = new Map<string, string | null>()
+        for (const row of memRows || []) {
+          const lid = row.lawyer_id as string
+          const dn = (row.display_name as string | null) || null
+          if (dn && !displayByLawyer.get(lid)) displayByLawyer.set(lid, dn)
+        }
         for (const l of laws || []) {
           const lid = l.id as string
           const isDono = ownerIds.has(lid)
+          const displayName = displayByLawyer.get(lid) || null
           const nome = nomeExibicao({
+            display_name: displayName,
             name: l.name,
             email: l.email,
             office_name: l.office_name,
@@ -479,7 +506,7 @@ export function ChatInternoApp() {
               l.logo_url as string | null,
             ),
             email: (l.email as string) || null,
-            display_name: null,
+            display_name: displayName,
           })
         }
       }
@@ -1006,7 +1033,8 @@ export function ChatInternoApp() {
         })
         const nomeReal = nomeExibicao({
           display_name: m.display_name,
-          name: m.name,
+          // m.name já pode ser o sentinel "Membro" de nomeExibicao na equipe
+          name: m.name && m.name !== 'Membro' ? m.name : null,
           email: m.email,
           office_name: officeNomeExibicao,
           full_name: m.id === user.id ? meuFullName : null,
@@ -1654,46 +1682,35 @@ export function ChatInternoApp() {
 
   function nomeRemetente(senderId: string, senderName: string | null, isMe: boolean): string {
     const membro = team.find((t) => t.id === senderId)
+    // Não usar `active` aqui — declarado mais abaixo; resolve via activeId.
+    const convM = conversas
+      .find((c) => c.id === activeId)
+      ?.members.find((m) => m.user_id === senderId)
     const officeNome = currentOffice?.nome || null
     if (isMe) {
       // Próprio usuário: nunca "Membro" — meName / lawyers.name / perfil
-      if (meName && !pareceNomeEscritorioLocal(meName, officeNome) && meName !== 'Membro') {
-        return meName
-      }
-      const nomeLawyer = profileLawyer?.name
-      if (nomeLawyer && !pareceNomeEscritorioLocal(nomeLawyer, officeNome)) return nomeLawyer
-      if (
-        membro?.name &&
-        membro.name !== 'Membro' &&
-        !pareceNomeEscritorioLocal(membro.name, officeNome)
-      ) {
-        return membro.name
-      }
-      if (
-        senderName &&
-        !senderName.includes('@') &&
-        senderName !== 'Membro' &&
-        !pareceNomeEscritorioLocal(senderName, officeNome)
-      ) {
-        return senderName
-      }
-      return meName && meName !== 'Membro' ? meName : nomeLawyer || 'Você'
+      return (
+        nomePessoaUtil(meName, officeNome) ||
+        nomePessoaUtil(profileLawyer?.name, officeNome) ||
+        nomePessoaUtil(membro?.display_name, officeNome) ||
+        nomePessoaUtil(membro?.name, officeNome) ||
+        nomePessoaUtil(senderName, officeNome) ||
+        'Você'
+      )
     }
-    if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
-    // sender_name pode ter sido gravado como e-mail — nunca mostrar e-mail completo.
-    if (
-      senderName &&
-      !senderName.includes('@') &&
-      !pareceNomeEscritorioLocal(senderName, officeNome)
-    ) {
-      return senderName
-    }
+    // Terceiros: nome real em team / office_members / sender_name; "Membro" só no fim
+    const resolvido =
+      nomePessoaUtil(membro?.display_name, officeNome) ||
+      nomePessoaUtil(membro?.name, officeNome) ||
+      nomePessoaUtil(convM?.name, officeNome) ||
+      nomePessoaUtil(senderName, officeNome)
+    if (resolvido) return resolvido
     const rotulo = nomeExibicao({
-      name: membro?.name || (!senderName?.includes('@') ? senderName : null),
+      display_name: membro?.display_name,
+      name: nomePessoaUtil(membro?.name, officeNome),
       email: membro?.email,
       office_name: officeNome,
     })
-    // "Membro" só como fallback para terceiros sem nome cadastrado
     return rotulo === 'Sem nome' || !rotulo ? 'Membro' : rotulo
   }
 
@@ -2812,10 +2829,11 @@ export function ChatInternoApp() {
                 const membro = team.find((t) => t.id === g.senderId)
                 const nome = nomeRemetente(g.senderId, g.senderName, isMe)
                 const authorColor = corAutor(g.senderId)
-                // Outros à esquerda com nome em grupo/geral; próprio usuário à direita com o nome dele
+                // Outros à esquerda com nome em grupo/geral; próprio usuário à direita sem rótulo
                 const showAuthor =
                   (active.type === 'group' || active.type === 'general') &&
-                  Boolean(nome)
+                  Boolean(nome) &&
+                  !isMe
                 const sistema = isMensagemSistema(g.items[0])
 
                 return (

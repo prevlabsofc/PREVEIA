@@ -328,7 +328,7 @@ export function FormularioSeguroDefeso({
             <input className={inputCls} value={formData.data_notificacao_orcamentaria || ''} onChange={onChange('data_notificacao_orcamentaria')} />
           </FormField>
         ) : null}
-        <FormField label="Perfil de compreensão (liga 6.3 e trecho de 6.4)">
+        <FormField label="Perfil de compreensão (Se Sim: 6.3 compreensão; Se Não: renumera 6.3→confirmação)">
           <select className={inputCls} style={optionStyle} value={formData.perfil_compreensao || 'nao'} onChange={onChange('perfil_compreensao')}>
             <option value="sim">Sim</option>
             <option value="nao">Não</option>

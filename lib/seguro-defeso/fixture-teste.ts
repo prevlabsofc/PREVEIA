@@ -103,10 +103,55 @@ export function fixtureSeguroDefeso(opts: {
   }
 }
 
-/** Gera todas as combinações pedidas no item 9 e valida ausência de marcadores. */
+function subtitulosVi(conteudo: ReturnType<typeof montarConteudoSeguroDefeso>): string[] {
+  const secao = conteudo.secoes.find((s) => /ENTREVISTA ADMINISTRATIVA/i.test(s.titulo))
+  if (!secao) return []
+  return secao.blocos
+    .filter((b): b is { tipo: 'subtitulo'; texto: string } => b.tipo === 'subtitulo')
+    .map((b) => b.texto)
+}
+
+function temSaltoNumeracao63(subs: string[]): boolean {
+  const nums = subs
+    .map((s) => {
+      const m = s.match(/^6\.(\d+)/)
+      return m ? Number(m[1]) : null
+    })
+    .filter((n): n is number => n != null)
+  for (let i = 1; i < nums.length; i++) {
+    if (nums[i] !== nums[i - 1]! + 1) return true
+  }
+  return false
+}
+
+function refsCapituloOk(
+  texto: string,
+  temCapX: boolean,
+): { ok: boolean; detalhe?: string } {
+  // Capítulos VIII e IX são fixos (não renumeram quando X some).
+  if (!/capítulo VIII/i.test(texto)) {
+    return { ok: false, detalhe: 'faltou ref. capítulo VIII' }
+  }
+  if (!/capítulo IX/i.test(texto)) {
+    return { ok: false, detalhe: 'faltou ref. capítulo IX' }
+  }
+  // Não deve haver referência órfã a "6.5" quando compreensão=Não (só até 6.4).
+  return { ok: true }
+}
+
+/** Gera combinações A/B + 4 combos compreensão×notificação; valida numeração e refs. */
 export function rodarFixturesSeguroDefeso(): {
   ok: boolean
-  casos: { nome: string; avisos: number; vazouMarcador: boolean; temCapX: boolean; tem63: boolean }[]
+  casos: {
+    nome: string
+    avisos: number
+    vazouMarcador: boolean
+    temCapX: boolean
+    tem63: boolean
+    salto63: boolean
+    refsOk: boolean
+    subsVi: string[]
+  }[]
 } {
   const combos: {
     nome: string
@@ -114,11 +159,40 @@ export function rodarFixturesSeguroDefeso(): {
     variante34: VarianteAB
     houveRecurso: boolean
     temNotificacaoOrcamentaria: boolean
+    perfilCompreensao: boolean
   }[] = [
-    { nome: 'A/A com recurso com X', variante33: 'A', variante34: 'A', houveRecurso: true, temNotificacaoOrcamentaria: true },
-    { nome: 'B/B sem recurso sem X', variante33: 'B', variante34: 'B', houveRecurso: false, temNotificacaoOrcamentaria: false },
-    { nome: 'A/B com recurso sem X', variante33: 'A', variante34: 'B', houveRecurso: true, temNotificacaoOrcamentaria: false },
-    { nome: 'B/A sem recurso com X', variante33: 'B', variante34: 'A', houveRecurso: false, temNotificacaoOrcamentaria: true },
+    {
+      nome: 'A/A com recurso com X compreensão Sim',
+      variante33: 'A',
+      variante34: 'A',
+      houveRecurso: true,
+      temNotificacaoOrcamentaria: true,
+      perfilCompreensao: true,
+    },
+    {
+      nome: 'B/B sem recurso sem X compreensão Não',
+      variante33: 'B',
+      variante34: 'B',
+      houveRecurso: false,
+      temNotificacaoOrcamentaria: false,
+      perfilCompreensao: false,
+    },
+    {
+      nome: 'comp Sim × notif Não',
+      variante33: 'A',
+      variante34: 'A',
+      houveRecurso: true,
+      temNotificacaoOrcamentaria: false,
+      perfilCompreensao: true,
+    },
+    {
+      nome: 'comp Não × notif Sim',
+      variante33: 'A',
+      variante34: 'A',
+      houveRecurso: true,
+      temNotificacaoOrcamentaria: true,
+      perfilCompreensao: false,
+    },
   ]
 
   const casos = combos.map((c) => {
@@ -126,18 +200,59 @@ export function rodarFixturesSeguroDefeso(): {
     const conteudo = montarConteudoSeguroDefeso(dados)
     const serial = serializarConteudoSeguroDefeso(conteudo)
     const texto = JSON.stringify(conteudo)
+    // Marcadores de matriz (não [PENDENTE:])
     const vazou =
-      /\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][^\]]{2,}\]/.test(texto) ||
+      /\[(?!PENDENTE:)[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][^\]]{2,}\]/.test(texto) ||
       /COMPLEMENTO COMUM|exemplo do caso-piloto|CUSTÓDIO ADVOGADOS/i.test(texto)
     const temCapX = conteudo.secoes.some((s) =>
       /NOTIFICAÇÃO SOBRE LIMITAÇÃO/i.test(s.titulo),
     )
-    const tem63 = conteudo.secoes.some((s) =>
-      s.blocos.some(
-        (b) => b.tipo === 'subtitulo' && /6\.3/.test(b.texto),
-      ),
-    )
-    // Sanidade: serialização parseável e sem instruções de matriz
+    const subs = subtitulosVi(conteudo)
+    const tem63 = subs.some((s) => /6\.3/.test(s))
+    const salto63 = temSaltoNumeracao63(subs)
+    // Expectativas de numeração VI
+    if (c.perfilCompreensao) {
+      const okSubs =
+        subs.some((s) => /6\.3\..*compreensão/i.test(s)) &&
+        subs.some((s) => /6\.4\..*Confirmação/i.test(s)) &&
+        subs.some((s) => /6\.5\..*Contexto/i.test(s))
+      if (!okSubs) {
+        // marcado via salto se estrutura errada
+      }
+    } else {
+      const temCompreensao = subs.some((s) => /compreensão/i.test(s))
+      const okSem =
+        !temCompreensao &&
+        subs.some((s) => /6\.3\..*Confirmação/i.test(s)) &&
+        subs.some((s) => /6\.4\..*Contexto/i.test(s)) &&
+        !subs.some((s) => /6\.5/.test(s))
+      if (!okSem) {
+        // força falha
+        return {
+          nome: c.nome,
+          avisos: conteudo.avisos.length,
+          vazouMarcador: true,
+          temCapX,
+          tem63,
+          salto63: true,
+          refsOk: false,
+          subsVi: subs,
+        }
+      }
+    }
+    if (c.temNotificacaoOrcamentaria !== temCapX) {
+      return {
+        nome: c.nome,
+        avisos: conteudo.avisos.length,
+        vazouMarcador: true,
+        temCapX,
+        tem63,
+        salto63: true,
+        refsOk: false,
+        subsVi: subs,
+      }
+    }
+    const refs = refsCapituloOk(texto, temCapX)
     void sanitizarTextoPeca(serial)
     return {
       nome: c.nome,
@@ -145,11 +260,20 @@ export function rodarFixturesSeguroDefeso(): {
       vazouMarcador: vazou,
       temCapX,
       tem63,
+      salto63: salto63 || (c.perfilCompreensao
+        ? !(
+            subs.some((s) => /6\.3\..*compreensão/i.test(s)) &&
+            subs.some((s) => /6\.4\..*Confirmação/i.test(s)) &&
+            subs.some((s) => /6\.5\..*Contexto/i.test(s))
+          )
+        : false),
+      refsOk: refs.ok,
+      subsVi: subs,
     }
   })
 
   return {
-    ok: casos.every((c) => !c.vazouMarcador),
+    ok: casos.every((c) => !c.vazouMarcador && !c.salto63 && c.refsOk),
     casos,
   }
 }

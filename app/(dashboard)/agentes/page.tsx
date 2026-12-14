@@ -46,6 +46,10 @@ import {
   formSeguroDefesoTemErros,
   validarFormularioSeguroDefeso,
 } from '@/lib/seguro-defeso/validar'
+import {
+  LABELS_CAMPOS_SEGURO_DEFESO,
+  camposFormPendenciaSeguroDefeso,
+} from '@/lib/seguro-defeso/montar-conteudo'
 import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
@@ -842,10 +846,19 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     }
   }
 
-  const alertasConsistencia = useMemo(
-    () => alertasConsistenciaPeca(formData),
-    [formData],
-  )
+  const alertasConsistencia = useMemo(() => {
+    if (selectedAgent?.key === AGENT_SEGURO_DEFESO) {
+      const keys = camposFormPendenciaSeguroDefeso(formData)
+      return alertasConsistenciaPeca(formData, {
+        camposObrigatorios: keys,
+      }).map((a) => {
+        if (!a.id.startsWith('obrigatorio-')) return a
+        const label = LABELS_CAMPOS_SEGURO_DEFESO[a.campo] || a.campo
+        return { ...a, mensagem: `Campo pendente: ${label}.` }
+      })
+    }
+    return alertasConsistenciaPeca(formData)
+  }, [formData, selectedAgent?.key])
 
   function checarRegrasElegibilidade(opts?: {
     ignorarAvisos?: boolean

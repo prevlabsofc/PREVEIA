@@ -23,6 +23,11 @@ function t(s: string | undefined | null): string {
   return String(s || '').trim()
 }
 
+/** Lacuna visível na prévia/docx — nunca espaço em branco silencioso. */
+export function marcadorPendente(label: string): string {
+  return `[PENDENTE: ${label}]`
+}
+
 function temCicloAnterior(d: DadosSeguroDefeso): boolean {
   return Boolean(
     t(d.numeroParcelasCicloAnterior) &&
@@ -39,13 +44,113 @@ function paragrafosEntrevista(raw: string): string {
     .join('\n\n')
 }
 
-/** Remove vazamentos de marcadores/instruções da matriz. */
+/**
+ * Remove vazamentos de marcadores/instruções da matriz.
+ * Preserva [PENDENTE: …] (lacunas explícitas da peça).
+ */
 export function sanitizarTextoPeca(s: string): string {
   return s
-    .replace(/\[[^\]]{1,200}\]/g, '')
+    .replace(/\[(?!PENDENTE:)[^\]]{1,200}\]/g, '')
     .replace(/COMPLEMENTO COMUM\s*—[^\n]*/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
+}
+
+/** Labels dos campos azuis usados em montarConteudoSeguroDefeso (form keys). */
+export const LABELS_CAMPOS_SEGURO_DEFESO: Record<string, string> = {
+  nome: 'nome',
+  nacionalidade: 'nacionalidade',
+  estado_civil: 'estado civil',
+  profissao: 'profissão',
+  nascido_a: 'nascido/a',
+  nascimento: 'nascimento',
+  rg: 'RG',
+  cpf: 'CPF',
+  endereco_completo: 'endereço',
+  subsecao_judiciaria: 'subseção judiciária',
+  protocolo: 'nº do requerimento',
+  der: 'DER',
+  data_indeferimento: 'data do indeferimento',
+  numero_recurso: 'nº do recurso',
+  data_recurso: 'data do recurso',
+  data_decisao_recursal: 'data da decisão recursal',
+  data_extrato_portal: 'data do extrato do Portal da Transparência',
+  periodos_beneficios_anteriores: 'períodos de benefícios anteriores',
+  anos_domicilio_eleitoral: 'ano do domicílio eleitoral (timeline)',
+  anos_colonia: 'ano da matrícula na colônia',
+  anos_cei: 'ano do CEI (timeline)',
+  anos_rgp: 'ano do RGP (timeline)',
+  colonia: 'colônia de pescadores',
+  data_certificado_mpa: 'data do certificado MPA',
+  data_cadunico: 'data do Cadastro Único',
+  data_cei: 'data do CEI',
+  data_rgp: 'data do RGP',
+  numero_rgp: 'nº do RGP',
+  municipio_comunidade: 'município/comunidade',
+  municipio_uf_eleitoral: 'município/UF eleitoral',
+  nome_comunidade: 'nome da comunidade',
+  data_domicilio_eleitoral: 'data do domicílio eleitoral',
+  justificativa_33: 'justificativa do domicílio eleitoral (3.3 B)',
+  data_fim_vinculo: 'data de fim do vínculo',
+  data_retorno: 'data de retorno à pesca',
+  data_notificacao_orcamentaria: 'data da notificação orçamentária',
+  entrevista_integral: 'entrevista integral',
+  teses_individualizadas: 'teses individualizadas',
+  sintese_respostas_favoraveis: 'síntese das respostas favoráveis',
+}
+
+/**
+ * Campos do formulário que, vazios, geram [PENDENTE] / alerta "Confira estes pontos".
+ * Condicionais conforme Anexo + variantes (não inventar).
+ */
+export function camposFormPendenciaSeguroDefeso(
+  form: Record<string, string>,
+): string[] {
+  const keys: string[] = [
+    'nome',
+    'nacionalidade',
+    'estado_civil',
+    'profissao',
+    'nascimento',
+    'rg',
+    'cpf',
+    'endereco_completo',
+    'subsecao_judiciaria',
+    'protocolo',
+    'der',
+    'data_indeferimento',
+    'data_extrato_portal',
+    'periodos_beneficios_anteriores',
+    'anos_domicilio_eleitoral',
+    'anos_colonia',
+    'anos_cei',
+    'anos_rgp',
+    'colonia',
+    'data_certificado_mpa',
+    'data_cadunico',
+    'data_cei',
+    'data_rgp',
+    'numero_rgp',
+    'municipio_comunidade',
+    'data_domicilio_eleitoral',
+    'entrevista_integral',
+    'teses_individualizadas',
+    'sintese_respostas_favoraveis',
+  ]
+  if (String(form.houve_recurso || '').toLowerCase() === 'sim') {
+    keys.push('numero_recurso', 'data_recurso', 'data_decisao_recursal')
+  }
+  if (String(form.variante_33 || 'A').toUpperCase() === 'B') {
+    keys.push('municipio_uf_eleitoral', 'nome_comunidade', 'justificativa_33')
+  }
+  if (String(form.variante_34 || 'A').toUpperCase() === 'B') {
+    keys.push('data_fim_vinculo', 'data_retorno')
+  }
+  if (String(form.tem_notificacao_orcamentaria || '').toLowerCase() === 'sim') {
+    keys.push('data_notificacao_orcamentaria')
+  }
+  // Opcionais (não entram): ciclo anterior, complemento territorial, % honorários, figuras
+  return keys
 }
 
 export function isSeguroDefesoStructured(text: string): boolean {
@@ -82,13 +187,21 @@ export function montarConteudoSeguroDefeso(
   d: DadosSeguroDefeso,
 ): ConteudoSeguroDefeso {
   const avisos: string[] = []
+  const pendencias: string[] = []
+  const campo = (valor: string | undefined | null, label: string): string => {
+    const v = t(valor)
+    if (v) return v
+    if (!pendencias.includes(label)) pendencias.push(label)
+    return marcadorPendente(label)
+  }
+
   const vc = calcularValorCausaDefeso({
     valorJaRecebido: d.valorJaRecebido,
   })
 
-  const enderecamento = `AO JUÍZO DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${t(d.subsecaoJudiciariaUf)}`
+  const enderecamento = `AO JUÍZO DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${campo(d.subsecaoJudiciariaUf, 'subseção judiciária')}`
 
-  const qualificacao = `${t(d.nome)}, ${t(d.nacionalidade)}, ${t(d.estadoCivil)}, ${t(d.profissao)}, ${t(d.nascidoA)} em ${t(d.nascimento)}, RG nº ${t(d.rg)}, CPF nº ${t(d.cpf)}, residente em ${t(d.enderecoCompleto)}, por seus advogados, conforme instrumento procuratório, vem propor a presente`
+  const qualificacao = `${campo(d.nome, 'nome')}, ${campo(d.nacionalidade, 'nacionalidade')}, ${campo(d.estadoCivil, 'estado civil')}, ${campo(d.profissao, 'profissão')}, ${t(d.nascidoA) || 'nascido(a)'} em ${campo(d.nascimento, 'nascimento')}, RG nº ${campo(d.rg, 'RG')}, CPF nº ${campo(d.cpf, 'CPF')}, residente em ${campo(d.enderecoCompleto, 'endereço')}, por seus advogados, conforme instrumento procuratório, vem propor a presente`
 
   const emFace =
     'em face da UNIÃO FEDERAL (Ministério do Trabalho e Emprego – MTE), inscrita no CNPJ sob o nº 23.612.685/0001-22, com sede na Esplanada dos Ministérios, Bloco F, Brasília/DF, CEP 70059-900, representada pela Advocacia-Geral da União, pelos fundamentos a seguir expostos.'
@@ -96,10 +209,10 @@ export function montarConteudoSeguroDefeso(
   /* —— 1.3 Interesse de agir —— */
   let p13: string
   if (d.houveRecurso) {
-    p13 = `O requerimento nº ${t(d.protocolo)} foi apresentado em ${t(d.der)}, dentro do período de defeso, e o recurso nº ${t(d.numeroRecurso)} foi cadastrado em ${t(d.dataRecurso)}. O indeferimento originário de ${t(d.dataIndeferimento)} e o indeferimento recursal de ${t(d.dataDecisaoRecursal)} configuram resistência administrativa e interesse processual.`
+    p13 = `O requerimento nº ${campo(d.protocolo, 'nº do requerimento')} foi apresentado em ${campo(d.der, 'DER')}, dentro do período de defeso, e o recurso nº ${campo(d.numeroRecurso, 'nº do recurso')} foi cadastrado em ${campo(d.dataRecurso, 'data do recurso')}. O indeferimento originário de ${campo(d.dataIndeferimento, 'data do indeferimento')} e o indeferimento recursal de ${campo(d.dataDecisaoRecursal, 'data da decisão recursal')} configuram resistência administrativa e interesse processual.`
   } else {
     // Adaptação prevista na matriz: omitir cláusulas recursais do parágrafo existente.
-    p13 = `O requerimento nº ${t(d.protocolo)} foi apresentado em ${t(d.der)}, dentro do período de defeso. O indeferimento de ${t(d.dataIndeferimento)} configura resistência administrativa e interesse processual.`
+    p13 = `O requerimento nº ${campo(d.protocolo, 'nº do requerimento')} foi apresentado em ${campo(d.der, 'DER')}, dentro do período de defeso. O indeferimento de ${campo(d.dataIndeferimento, 'data do indeferimento')} configura resistência administrativa e interesse processual.`
   }
   const p13stf =
     'Ressalte-se que o acesso à jurisdição independe do esgotamento da via administrativa (CF, art. 5º, XXXV), conforme orientação do STF no Tema 350 (RE 631.240/MG), aplicável por analogia ao caso. A negativa administrativa já caracteriza a pretensão resistida.'
@@ -108,8 +221,9 @@ export function montarConteudoSeguroDefeso(
   const pFatos1 =
     'A parte autora exerce tradicionalmente a pesca artesanal em economia familiar na região amazônica. A controvérsia consiste no preenchimento dos requisitos do seguro-defeso, diante de negativas genéricas baseadas na entrevista, apesar da trajetória profissional documentada e das concessões anteriores.'
 
-  let pHistorico = `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em ${t(d.dataExtratoPortal)} e juntado em anexo, registra concessões nos períodos ${t(d.periodosBeneficiosAnteriores)}, corroborando a continuidade da atividade pesqueira.`
+  let pHistorico = `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em ${campo(d.dataExtratoPortal, 'data do extrato do Portal da Transparência')} e juntado em anexo, registra concessões nos períodos ${campo(d.periodosBeneficiosAnteriores, 'períodos de benefícios anteriores')}, corroborando a continuidade da atividade pesqueira.`
   if (temCicloAnterior(d)) {
+    // Ciclo anterior: opcional — só entra se completo (sem [PENDENTE]).
     pHistorico += ` No ciclo imediatamente anterior, a parte autora recebeu ${t(d.numeroParcelasCicloAnterior)} parcelas de ${t(d.valorUnitarioCicloAnterior)}, totalizando ${t(d.valorTotalCicloAnterior)}, conforme histórico oficial de pagamentos, reforçando a continuidade da atividade pesqueira reconhecida pela própria Administração Pública.`
   }
 
@@ -122,25 +236,25 @@ export function montarConteudoSeguroDefeso(
   /* —— 3.3 A/B —— */
   let p33: string
   if (d.variante33 === 'B') {
-    p33 = `O domicílio eleitoral em ${t(d.municipioUfEleitoral)} remonta a ${t(d.dataDomicilioEleitoral)}. Embora resida na comunidade rural ${t(d.nomeComunidade)}, a parte autora mantém seu registro eleitoral na sede urbana do município, circunstância explicada pela ${t(d.justificativaQuestionario33)}.
+    p33 = `O domicílio eleitoral em ${campo(d.municipioUfEleitoral, 'município/UF eleitoral')} remonta a ${campo(d.dataDomicilioEleitoral, 'data do domicílio eleitoral')}. Embora resida na comunidade rural ${campo(d.nomeComunidade, 'nome da comunidade')}, a parte autora mantém seu registro eleitoral na sede urbana do município, circunstância explicada pela ${campo(d.justificativaQuestionario33, 'justificativa do domicílio eleitoral (3.3 B)')}.
 Tal circunstância é compatível com a realidade territorial das comunidades ribeirinhas amazônicas, nas quais a ausência atual ou pretérita de locais de votação nas próprias comunidades leva muitos moradores a manterem seus registros eleitorais nas sedes municipais. Essa particularidade, por si só, não descaracteriza a residência rural nem o exercício da atividade pesqueira artesanal na comunidade.`
   } else {
-    p33 = `O domicílio eleitoral em ${t(d.municipioComunidade)} remonta a ${t(d.dataDomicilioEleitoral)}, corroborando o vínculo territorial da parte autora com a localidade em que reside e exerce tradicionalmente a atividade pesqueira.`
+    p33 = `O domicílio eleitoral em ${campo(d.municipioComunidade, 'município/comunidade')} remonta a ${campo(d.dataDomicilioEleitoral, 'data do domicílio eleitoral')}, corroborando o vínculo territorial da parte autora com a localidade em que reside e exerce tradicionalmente a atividade pesqueira.`
   }
-  const complementoTerr = t(d.complementoTerritorial)
-  const p33comp = `O Cadastro Único registra histórico familiar desde ${t(d.dataCadUnico)}.${complementoTerr ? ` ${complementoTerr}` : ''} A convergência dos registros territoriais, cadastrais e profissionais, associada ao histórico de concessões anteriores, evidencia vínculo territorial consolidado, corroborando a residência na região abrangida pelo defeso.`
+  const complementoTerr = t(d.complementoTerritorial) // opcional
+  const p33comp = `O Cadastro Único registra histórico familiar desde ${campo(d.dataCadUnico, 'data do Cadastro Único')}.${complementoTerr ? ` ${complementoTerr}` : ''} A convergência dos registros territoriais, cadastrais e profissionais, associada ao histórico de concessões anteriores, evidencia vínculo territorial consolidado, corroborando a residência na região abrangida pelo defeso.`
 
   /* —— 3.4 A/B —— */
   let p34: string
   if (d.variante34 === 'B') {
-    p34 = `O CNIS e a CTPS Digital registram vínculo laboral pretérito, encerrado em ${t(d.dataFimVinculo)}. A documentação profissional, cadastral e contributiva demonstra o retorno à pesca artesanal em ${t(d.dataRetorno)} e seu exercício habitual e exclusivo durante o período legalmente exigido. A existência de vínculo encerrado anteriormente a esse período não constitui, por si só, impedimento permanente ao seguro-defeso. À luz dos arts. 1º e 2º da Lei nº 10.779/2003, a situação contemporânea ao período de referência, comprovada pelos registros e pelo histórico pesqueiro, evidencia o preenchimento dos requisitos pertinentes.`
+    p34 = `O CNIS e a CTPS Digital registram vínculo laboral pretérito, encerrado em ${campo(d.dataFimVinculo, 'data de fim do vínculo')}. A documentação profissional, cadastral e contributiva demonstra o retorno à pesca artesanal em ${campo(d.dataRetorno, 'data de retorno à pesca')} e seu exercício habitual e exclusivo durante o período legalmente exigido. A existência de vínculo encerrado anteriormente a esse período não constitui, por si só, impedimento permanente ao seguro-defeso. À luz dos arts. 1º e 2º da Lei nº 10.779/2003, a situação contemporânea ao período de referência, comprovada pelos registros e pelo histórico pesqueiro, evidencia o preenchimento dos requisitos pertinentes.`
   } else {
     p34 =
       'A CTPS Digital não registra contratos de trabalho, e o CNIS informa a inexistência de relações previdenciárias. Esses registros oficiais, associados à documentação profissional e às informações prestadas pela parte autora, corroboram a pesca artesanal como sua atividade profissional habitual e fonte regular de sustento.'
   }
-  const p34hist = `O histórico de concessões do seguro-defeso entre ${t(d.periodosBeneficiosAnteriores)}, somado aos registros profissionais contemporâneos ao período pleiteado, reforça a continuidade da atividade pesqueira reiteradamente reconhecida pela própria Administração Pública.`
+  const p34hist = `O histórico de concessões do seguro-defeso entre ${campo(d.periodosBeneficiosAnteriores, 'períodos de benefícios anteriores')}, somado aos registros profissionais contemporâneos ao período pleiteado, reforça a continuidade da atividade pesqueira reiteradamente reconhecida pela própria Administração Pública.`
 
-  const p31 = `A matrícula na colônia de pescadores ${t(d.colonia)} remonta a ${t(d.anosColonia)}. O cadastro de atividade econômica perante a Receita Federal registra início em ${t(d.dataCei)}, na condição de segurado especial. O RGP nº ${t(d.numeroRgp)} remonta a ${t(d.dataRgp)}. O certificado emitido pelo Ministério da Pesca e Aquicultura em ${t(d.dataCertificadoMpa)} corrobora a regularidade da licença na data de emissão. A antiguidade desses registros evidencia que a documentação profissional não foi constituída exclusivamente para instruir o presente requerimento, mas decorre de trajetória pesqueira consolidada ao longo dos anos.`
+  const p31 = `A matrícula na colônia de pescadores ${campo(d.colonia, 'colônia de pescadores')} remonta a ${campo(d.anosColonia, 'ano da matrícula na colônia')}. O cadastro de atividade econômica perante a Receita Federal registra início em ${campo(d.dataCei, 'data do CEI')}, na condição de segurado especial. O RGP nº ${campo(d.numeroRgp, 'nº do RGP')} remonta a ${campo(d.dataRgp, 'data do RGP')}. O certificado emitido pelo Ministério da Pesca e Aquicultura em ${campo(d.dataCertificadoMpa, 'data do certificado MPA')} corrobora a regularidade da licença na data de emissão. A antiguidade desses registros evidencia que a documentação profissional não foi constituída exclusivamente para instruir o presente requerimento, mas decorre de trajetória pesqueira consolidada ao longo dos anos.`
 
   const p32 =
     'O Relatório de Exercício da Atividade Pesqueira (REAP) de 2025 integra o acervo documental e demonstra o exercício da pesca artesanal desembarcada, em regime de economia familiar, com comercialização por intermediários. Quanto à documentação fiscal e contributiva, foram apresentados comprovantes de arrecadação (DAEs). O próprio Portal Emprega Brasil registra resposta afirmativa à realização de contribuições previdenciárias. O questionário destinado à Justiça Federal descreve os instrumentos, locais e períodos de pesca, reforçando a demonstração do efetivo exercício da atividade pesqueira pela parte autora.'
@@ -185,27 +299,27 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
   const timeline01 = {
     titulo: 'LINHA DO TEMPO 01 – HISTÓRICO PROFISSIONAL',
     eventos: [
-      { data: t(d.anosDomicilioEleitoral), titulo: 'Domicílio eleitoral' },
-      { data: t(d.anosColonia), titulo: 'colônia de pescadores' },
-      { data: t(d.anosCei), titulo: 'Cadastro CEI' },
-      { data: t(d.anosRgp), titulo: 'Registro RGP' },
-      { data: t(d.periodosBeneficiosAnteriores), titulo: 'Benefícios anteriores' },
+      { data: campo(d.anosDomicilioEleitoral, 'ano do domicílio eleitoral (timeline)'), titulo: 'Domicílio eleitoral' },
+      { data: campo(d.anosColonia, 'ano da matrícula na colônia'), titulo: 'colônia de pescadores' },
+      { data: campo(d.anosCei, 'ano do CEI (timeline)'), titulo: 'Cadastro CEI' },
+      { data: campo(d.anosRgp, 'ano do RGP (timeline)'), titulo: 'Registro RGP' },
+      { data: campo(d.periodosBeneficiosAnteriores, 'períodos de benefícios anteriores'), titulo: 'Benefícios anteriores' },
       { data: '2026', titulo: 'Demanda atual' },
     ],
   }
 
   const eventosT2 = [
     { data: '15/11/25', titulo: 'Início do defeso' },
-    { data: t(d.der), titulo: 'DER' },
+    { data: campo(d.der, 'DER'), titulo: 'DER' },
   ]
   if (d.houveRecurso) {
-    eventosT2.push({ data: t(d.dataRecurso), titulo: 'Recurso' })
+    eventosT2.push({ data: campo(d.dataRecurso, 'data do recurso'), titulo: 'Recurso' })
   }
   eventosT2.push({ data: '15/03/26', titulo: 'Fim do defeso' })
-  eventosT2.push({ data: t(d.dataIndeferimento), titulo: 'Indeferimento' })
+  eventosT2.push({ data: campo(d.dataIndeferimento, 'data do indeferimento'), titulo: 'Indeferimento' })
   if (d.houveRecurso) {
     eventosT2.push({
-      data: t(d.dataDecisaoRecursal),
+      data: campo(d.dataDecisaoRecursal, 'data da decisão recursal'),
       titulo: 'Decisão recursal',
     })
   }
@@ -221,7 +335,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     { campo: 'Recolhimentos exigíveis', valor: 'Comprovantes de arrecadação (DAEs)' },
     { campo: 'Histórico laboral e ausência de vínculo impeditivo', valor: 'CNIS e CTPS Digital' },
     { campo: 'Vínculo territorial', valor: 'Documentação eleitoral, CadÚnico, declaração e registros escolares' },
-    { campo: 'Continuidade profissional', valor: `Histórico de concessões ${t(d.periodosBeneficiosAnteriores)}` },
+    { campo: 'Continuidade profissional', valor: `Histórico de concessões ${campo(d.periodosBeneficiosAnteriores, 'períodos de benefícios anteriores')}` },
     { campo: 'Requisitos cadastrais', valor: 'CadÚnico e documentação biométrica' },
   ]
 
@@ -362,27 +476,44 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     },
     { tipo: 'subtitulo', texto: '6.2. Interpretação integral dos quesitos' },
     { tipo: 'paragrafo', texto: 'Veja abaixo a entrevista realizada:' },
-    { tipo: 'entrevista', texto: paragrafosEntrevista(d.entrevistaIntegral) },
-    { tipo: 'paragrafo', texto: t(d.tesesIndividualizadas) },
-    { tipo: 'paragrafo', texto: t(d.sinteseRespostasFavoraveis) },
+    {
+      tipo: 'entrevista',
+      texto:
+        paragrafosEntrevista(d.entrevistaIntegral) ||
+        campo('', 'entrevista integral'),
+    },
+    {
+      tipo: 'paragrafo',
+      texto: campo(d.tesesIndividualizadas, 'teses individualizadas'),
+    },
+    {
+      tipo: 'paragrafo',
+      texto: campo(d.sinteseRespostasFavoraveis, 'síntese das respostas favoráveis'),
+    },
     {
       tipo: 'paragrafo',
       texto:
         'Embora determinadas respostas, examinadas isoladamente, possam suscitar interpretações distintas, sua análise conjunta, contextualizada pelas circunstâncias individuais efetivamente demonstradas e confrontada com a documentação profissional, cadastral e contributiva, revela substancial coerência com a realidade da atividade pesqueira exercida. A convergência desses elementos, associada ao histórico de concessões anteriores, evidencia o preenchimento dos requisitos legais e oferece suporte probatório ao reconhecimento judicial do direito pleiteado.',
     },
   ]
+  // Numeração contínua: com compreensão = 6.3/6.4/6.5; sem = 6.3 confirmação / 6.4 contexto
+  let nSubVi = 3
   if (d.perfilCompreensao) {
     blocosVi.push({
       tipo: 'subtitulo',
-      texto: '6.3. Possibilidade de equívoco de compreensão',
+      texto: `6.${nSubVi}. Possibilidade de equívoco de compreensão`,
     })
     blocosVi.push({
       tipo: 'paragrafo',
       texto:
         'As limitações de leitura e interpretação da parte autora permitem compreender a possibilidade de equívoco na interpretação das alternativas apresentadas durante a entrevista, especialmente quanto à distinção entre a captura e a comercialização do próprio pescado ou entre práticas familiares de subsistência e atividade profissional remunerada. Nesse contexto, eventuais imprecisões nas respostas devem ser valoradas à luz da realidade profissional demonstrada pelos documentos, dos registros oficiais e das sucessivas concessões anteriores. A consistência do conjunto probatório permite ao Juízo apreciar o efetivo preenchimento dos requisitos legais, independentemente da repetição da entrevista administrativa, quando suficientes os elementos dos autos.',
     })
+    nSubVi += 1
   }
-  blocosVi.push({ tipo: 'subtitulo', texto: '6.4. Confirmação eletrônica' })
+  blocosVi.push({
+    tipo: 'subtitulo',
+    texto: `6.${nSubVi}. Confirmação eletrônica`,
+  })
   blocosVi.push({
     tipo: 'paragrafo',
     texto:
@@ -395,10 +526,10 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
         'Eventual uso de celular não demonstra necessariamente compreensão textual.',
     })
   }
+  nSubVi += 1
   blocosVi.push({
     tipo: 'subtitulo',
-    texto:
-      '6.5. Contexto administrativo das entrevistas e necessidade de aperfeiçoamento do procedimento',
+    texto: `6.${nSubVi}. Contexto administrativo das entrevistas e necessidade de aperfeiçoamento do procedimento`,
   })
   blocosVi.push({
     tipo: 'paragrafo',
@@ -484,7 +615,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
       [
         {
           tipo: 'paragrafo',
-          texto: `Consta do procedimento administrativo notificação datada de ${t(d.dataNotificacaoOrcamentaria)} acerca da limitação de recursos destinados ao pagamento do seguro-defeso, com referência às Medidas Provisórias nº 1.303/2025 e nº 1.323/2025. A MP nº 1.303/2025 teve sua vigência encerrada em 08/10/2025, conforme Ato do Presidente da Mesa do Congresso Nacional nº 67, de 14/10/2025, publicado no DOU de 15/10/2025, anteriormente ao início do defeso objeto desta demanda. A MP nº 1.323/2025 foi convertida na Lei nº 15.399/2026, que estabeleceu limites de despesa no art. 5º da Lei nº 10.779/2003, fixando para 2026 o teto de R$ 7.909.535.000,00. Embora exista disciplina orçamentária, a comunicação genérica não demonstra esgotamento efetivo da dotação nem sua incidência concreta sobre o requerimento da parte autora.`,
+          texto: `Consta do procedimento administrativo notificação datada de ${campo(d.dataNotificacaoOrcamentaria, 'data da notificação orçamentária')} acerca da limitação de recursos destinados ao pagamento do seguro-defeso, com referência às Medidas Provisórias nº 1.303/2025 e nº 1.323/2025. A MP nº 1.303/2025 teve sua vigência encerrada em 08/10/2025, conforme Ato do Presidente da Mesa do Congresso Nacional nº 67, de 14/10/2025, publicado no DOU de 15/10/2025, anteriormente ao início do defeso objeto desta demanda. A MP nº 1.323/2025 foi convertida na Lei nº 15.399/2026, que estabeleceu limites de despesa no art. 5º da Lei nº 10.779/2003, fixando para 2026 o teto de R$ 7.909.535.000,00. Embora exista disciplina orçamentária, a comunicação genérica não demonstra esgotamento efetivo da dotação nem sua incidência concreta sobre o requerimento da parte autora.`,
         },
         {
           tipo: 'paragrafo',
@@ -571,11 +702,33 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     { tipo: 'demonstrativo' },
   ])
 
-  const local = t(d.localEscritorio) || '[Cidade/UF]'
+  const local = t(d.localEscritorio) || marcadorPendente('cidade/UF do escritório')
+  if (!t(d.localEscritorio) && !pendencias.includes('cidade/UF do escritório')) {
+    pendencias.push('cidade/UF do escritório')
+  }
+  const assinaturasRaw = d.advogadosAssinatura.filter((a) => t(a.nome))
   const assinaturas =
-    d.advogadosAssinatura.filter((a) => t(a.nome)).length > 0
-      ? d.advogadosAssinatura.filter((a) => t(a.nome))
-      : [{ nome: 'Advogado(a)', oab: 'OAB' }]
+    assinaturasRaw.length > 0
+      ? assinaturasRaw.map((a) => ({
+          nome: t(a.nome),
+          oab: t(a.oab) || marcadorPendente('OAB'),
+        }))
+      : [{ nome: marcadorPendente('advogado'), oab: marcadorPendente('OAB') }]
+  for (const a of assinaturas) {
+    if (a.oab.startsWith('[PENDENTE:') && !pendencias.includes('OAB')) {
+      pendencias.push('OAB')
+    }
+    if (a.nome.startsWith('[PENDENTE:') && !pendencias.includes('advogado')) {
+      pendencias.push('advogado')
+    }
+  }
+  if (!t(d.nomeEscritorio) && !pendencias.includes('escritório')) {
+    pendencias.push('escritório')
+  }
+
+  for (const p of pendencias) {
+    avisos.push(`Campo pendente: ${p}`)
+  }
 
   return {
     enderecamento,
@@ -588,7 +741,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     valorCausaParagrafo,
     fechamento: 'Nestes termos, pede deferimento.',
     localDataLinha: `${local}, data do protocolo.`,
-    nomeEscritorio: t(d.nomeEscritorio),
+    nomeEscritorio: t(d.nomeEscritorio) || marcadorPendente('escritório'),
     assinaturas,
     timeline01,
     timeline02,
@@ -605,19 +758,19 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     demonstrativo: {
       titulo: 'DEMONSTRATIVO DE CÁLCULO DO VALOR DA CAUSA',
       meta: [
-        { campo: 'Autor', valor: t(d.nome) },
+        { campo: 'Autor', valor: campo(d.nome, 'nome') },
         { campo: 'Benefício', valor: 'Seguro-defeso 2025/2026' },
         {
           campo: 'Período de defeso',
           valor: `${PERIODO_DEFESO_INICIO} a ${PERIODO_DEFESO_FIM}`,
         },
-        { campo: 'DER', valor: t(d.der) },
+        { campo: 'DER', valor: campo(d.der, 'DER') },
       ],
       rows: demoRowsFinais,
       notas: [
         'Nos termos do art. 1º da Lei nº 10.779/2003, o seguro-defeso corresponde a um salário mínimo mensal durante o período de suspensão da atividade pesqueira.',
         'O art. 16 da Resolução CODEFAT/MTE nº 1.027, de 10 de novembro de 2025, estabelece que o valor do benefício corresponde ao salário mínimo vigente à época do pagamento, enquanto o art. 17, § 1º, determina que a quantidade de parcelas seja equivalente à duração do período de defeso, observado o limite legal.',
-        `Considerando que o período de defeso objeto da presente demanda compreende as datas de ${PERIODO_DEFESO_INICIO} a ${PERIODO_DEFESO_FIM}, totalizando quatro meses, e que o requerimento administrativo foi formulado em ${t(d.der)}, adota-se como base de cálculo o salário mínimo vigente no exercício de 2026, observada a sistemática de pagamento prevista no art. 18, parágrafo único, da referida Resolução.`,
+        `Considerando que o período de defeso objeto da presente demanda compreende as datas de ${PERIODO_DEFESO_INICIO} a ${PERIODO_DEFESO_FIM}, totalizando quatro meses, e que o requerimento administrativo foi formulado em ${campo(d.der, 'DER')}, adota-se como base de cálculo o salário mínimo vigente no exercício de 2026, observada a sistemática de pagamento prevista no art. 18, parágrafo único, da referida Resolução.`,
         `O salário mínimo aplicável corresponde a ${vc.valorParcelaFmt}, conforme o art. 1º do Decreto nº 12.797, de 23 de dezembro de 2025.`,
         `O proveito econômico nominal perseguido corresponde, portanto, a ${vc.saldoFmt} (${vc.saldoExtenso}), devendo o valor da causa observar o disposto no art. 292, incisos I e VIII, do Código de Processo Civil, com os acréscimos legais incidentes até a data do ajuizamento, quando cabíveis.`,
       ],
@@ -664,7 +817,7 @@ export function dadosSeguroDefesoDoForm(
 
   return {
     nome: t(form.nome),
-    nacionalidade: t(form.nacionalidade) || 'brasileiro(a)',
+    nacionalidade: t(form.nacionalidade),
     estadoCivil: t(form.estado_civil),
     profissao: t(form.profissao),
     nascidoA: t(form.nascido_a) || 'nascido(a)',

@@ -11,6 +11,10 @@ import {
   montarConteudoSeguroDefeso,
   serializarConteudoSeguroDefeso,
 } from '@/lib/seguro-defeso'
+import {
+  LABELS_CAMPOS_SEGURO_DEFESO,
+  camposFormPendenciaSeguroDefeso,
+} from '@/lib/seguro-defeso/montar-conteudo'
 
 type Props = {
   formData: Record<string, string>
@@ -42,22 +46,11 @@ function fmtDataBr(iso: string): string {
   return s
 }
 
-/** Preenche vazios com [PENDENTE: campo] só na prévia (mesmo padrão da folha). */
+/** Preenche vazios com [PENDENTE: campo] (espelha montar-conteudo + condicionais). */
 function formSdComPendentes(form: Record<string, string>): Record<string, string> {
-  const labels: Record<string, string> = {
-    nome: 'nome',
-    nacionalidade: 'nacionalidade',
-    estado_civil: 'estado civil',
-    profissao: 'profissão',
-    nascido_a: 'nascido/a',
-    nascimento: 'nascimento',
-    rg: 'RG',
-    cpf: 'CPF',
-    endereco_completo: 'endereço',
-    subsecao_judiciaria: 'subseção judiciária',
-  }
   const out: Record<string, string> = { ...form }
-  for (const [k, label] of Object.entries(labels)) {
+  for (const k of camposFormPendenciaSeguroDefeso(form)) {
+    const label = LABELS_CAMPOS_SEGURO_DEFESO[k] || k
     if (!String(out[k] || '').trim()) out[k] = `[PENDENTE: ${label}]`
   }
   return out
@@ -132,17 +125,17 @@ export function PetitionLivePreview({
     const dados = dadosSeguroDefesoDoForm(form, {
       nomeEscritorio: String(adv?.office_name || adv?.name || '').trim() || '[PENDENTE: escritório]',
       localEscritorio: String(adv?.cidade || adv?.estado || '').trim(),
-      advogadosAssinatura:
-        adv?.name && (adv.oab_number || adv.oab_sociedade)
-          ? [
-              {
-                nome: String(adv.name),
-                oab: `OAB/${String(adv.oab_uf || '').trim()} ${String(adv.oab_number || adv.oab_sociedade || '').trim()}`.trim(),
-              },
-            ]
-          : adv?.name
-            ? [{ nome: String(adv.name), oab: '' }]
-            : [],
+      advogadosAssinatura: adv?.name
+        ? [
+            {
+              nome: String(adv.name),
+              oab:
+                adv.oab_number || adv.oab_sociedade
+                  ? `OAB/${String(adv.oab_uf || '').trim()} nº ${String(adv.oab_number || adv.oab_sociedade || '').trim()}`.trim()
+                  : '',
+            },
+          ]
+        : [],
       percentualHonorarios: null,
     })
     return serializarConteudoSeguroDefeso(montarConteudoSeguroDefeso(dados))
