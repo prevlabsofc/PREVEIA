@@ -142,6 +142,13 @@ function pareceNomeEscritorioLocal(nome: string | null | undefined, officeName: 
   return !!n && !!o && n === o
 }
 
+/** Canais de grupo/geral: uma letra (evita "G—" com travessões no nome). */
+function iniciaisCanalChat(tipo: string, nome?: string | null): string | undefined {
+  if (tipo !== 'general' && tipo !== 'group') return undefined
+  const letra = String(nome || 'Geral').match(/[\p{L}\p{N}]/u)
+  return letra ? letra[0]!.toLocaleUpperCase('pt-BR') : 'G'
+}
+
 function Avatar({
   nome,
   logo,
@@ -153,6 +160,7 @@ function Avatar({
   accentColor,
   showRoleDot = true,
   surfaceColor = '#14120C',
+  initialsFallback,
 }: {
   nome: string | null | undefined
   logo?: string | null
@@ -165,6 +173,7 @@ function Avatar({
   accentColor?: string | null
   showRoleDot?: boolean
   surfaceColor?: string
+  initialsFallback?: string
 }) {
   return (
     <PersonAvatar
@@ -177,6 +186,7 @@ function Avatar({
       accentColor={accentColor}
       showRoleDot={showRoleDot}
       surfaceColor={surfaceColor}
+      initialsFallback={initialsFallback}
     />
   )
 }
@@ -1593,12 +1603,20 @@ export function ChatInternoApp() {
     const officeNome = currentOffice?.nome || null
     if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
     if (isMe && meName && !pareceNomeEscritorioLocal(meName, officeNome)) return meName
-    if (senderName && !pareceNomeEscritorioLocal(senderName, officeNome)) return senderName
-    return nomeExibicao({
-      name: membro?.name || senderName,
+    // sender_name pode ter sido gravado como e-mail — nunca mostrar e-mail completo.
+    if (
+      senderName &&
+      !senderName.includes('@') &&
+      !pareceNomeEscritorioLocal(senderName, officeNome)
+    ) {
+      return senderName
+    }
+    const rotulo = nomeExibicao({
+      name: membro?.name || (!senderName?.includes('@') ? senderName : null),
       email: membro?.email,
       office_name: officeNome,
     })
+    return rotulo === 'Sem nome' ? 'Membro' : rotulo
   }
 
   function voltarListaMobile() {
@@ -1936,11 +1954,15 @@ export function ChatInternoApp() {
         </div>
       </div>
 
-      {/* Busca */}
-      <div className="px-3 pt-2 flex-shrink-0">
+      {/* Busca — abaixo do header interno da coluna (não sob o header do dashboard) */}
+      <div className="px-3 pt-2 pb-1 flex-shrink-0 relative z-[1]">
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: muted }} />
           <input
+            id="chat-busca-conversas"
+            name="busca_conversas"
+            aria-label="Buscar conversas"
+            autoComplete="off"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Pesquisar ou começar uma nova conversa"
@@ -2351,6 +2373,10 @@ export function ChatInternoApp() {
                 accentColor={c.type === 'general' || c.type === 'group' ? '#D4AF37' : undefined}
                 showRoleDot={c.type === 'private'}
                 surfaceColor={isLight ? '#FFFFFF' : '#0F0F0F'}
+                initialsFallback={iniciaisCanalChat(
+                  c.type,
+                  c.type === 'general' ? c.name || 'Geral' : nome,
+                )}
               />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -2519,6 +2545,11 @@ export function ChatInternoApp() {
               accentColor={activeAvatar.showRoleDot ? undefined : '#D4AF37'}
               showRoleDot={activeAvatar.showRoleDot}
               surfaceColor={isLight ? '#FFFFFF' : '#0F0F0F'}
+              initialsFallback={
+                active && (active.type === 'general' || active.type === 'group')
+                  ? iniciaisCanalChat(active.type, activeNome)
+                  : undefined
+              }
             />
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-semibold truncate" style={{ color: text }}>

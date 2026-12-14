@@ -20,6 +20,8 @@ import {
 } from '@/lib/alertas-movimentos'
 import { TRIBUNAIS_CONSULTA, TRIBUNAIS_PRINCIPAIS } from '@/lib/tribunais'
 import type { Database } from '@/lib/supabase/database.types'
+import { lerNdjsonStream } from '@/lib/ia/ndjson-stream'
+import { LIMITES_CHAMADA } from '@/lib/planos/limites'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -126,6 +128,7 @@ export default function ProcessosPage() {
   const [analiseNum, setAnaliseNum] = useState('')
   const [analiseInfo, setAnaliseInfo] = useState('')
   const [analiseResult, setAnaliseResult] = useState('')
+  const [analiseInterrompida, setAnaliseInterrompida] = useState(false)
   const [analisando, setAnalisando] = useState(false)
   const [buscaProcessos, setBuscaProcessos] = useState('')
   const [mostrarArquivados, setMostrarArquivados] = useState(false)
@@ -308,11 +311,13 @@ export default function ProcessosPage() {
     }
   }
 
-  async function analisarProcesso() {
+  async function analisarProcesso(continuar = false) {
     if (!analiseNum && !analiseInfo) return
     setAnalisando(true)
-    setAnaliseResult('')
-    const prompt = `Você é um especialista em Direito Previdenciário brasileiro. Analise o processo abaixo e forneça um parecer completo:
+    setAnaliseInterrompida(false)
+    if (!continuar) setAnaliseResult('')
+
+    const promptBase = `Você é um especialista em Direito Previdenciário brasileiro. Analise o processo abaixo e forneça um parecer completo:
 
 NÚMERO DO PROCESSO: ${analiseNum || 'Não informado'}
 TRIBUNAL: ${tribunalSel || 'Não identificado'}
@@ -328,24 +333,29 @@ Forneça:
 7. ESTRATÉGIA RECOMENDADA — Melhor abordagem processual
 8. PRÓXIMOS PASSOS — O que fazer agora`
 
+    const prompt = continuar && analiseResult.trim()
+      ? `${promptBase}\n\nContinue a partir do texto já gerado (não repita o que já está escrito):\n\n${analiseResult.trim()}`
+      : promptBase
+
     try {
       const res = await fetch('/api/ia-consultora', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [{ role: 'user', content: prompt }] }),
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: prompt }],
+          maxTokens: LIMITES_CHAMADA.maxTokensAnalise,
+        }),
       })
       if (!res.ok || !res.body) throw new Error()
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let acc = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        acc += decoder.decode(value)
-        setAnaliseResult(acc)
-      }
+      const base = continuar ? analiseResult : ''
+      const { text, interrompida } = await lerNdjsonStream(res, (acc) => {
+        setAnaliseResult(base + acc)
+      })
+      setAnaliseResult(base + text)
+      setAnaliseInterrompida(interrompida)
     } catch {
       setAnaliseResult('Erro ao analisar. Tente novamente.')
+      setAnaliseInterrompida(false)
     } finally {
       setAnalisando(false)
     }
@@ -389,9 +399,18 @@ Forneça:
             <h3 className="font-bold mb-4" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Buscar Processo</h3>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs text-gray-400 mb-1">Número do processo</label>
-                <input value={numero} onChange={e => setNumero(e.target.value)}
-                  placeholder="Ex: 0000000-00.0000.4.01.0000" className={inputCls} style={{ height: 44 }} spellCheck={true} />
+                <label htmlFor="processo-numero" className="block text-xs text-gray-400 mb-1">Número do processo</label>
+                <input
+                  id="processo-numero"
+                  name="numero_processo"
+                  value={numero}
+                  onChange={e => setNumero(e.target.value)}
+                  placeholder="Ex: 0000000-00.0000.4.01.0000"
+                  className={inputCls}
+                  style={{ height: 44 }}
+                  spellCheck={true}
+                  autoComplete="off"
+                />
                 {tribunalDetectado && (
                   <p className="text-[10px] mt-1" style={{ color: '#D4AF37' }}>
                     Tribunal detectado: {tribunalDetectado}
@@ -399,8 +418,15 @@ Forneça:
                 )}
               </div>
               <div>
-                <label className="block text-xs text-gray-400 mb-1">Tribunal</label>
-                <select value={tribunalSel} onChange={e => selecionarTribunal(e.target.value)} className={inputCls} style={{ height: 44 }}>
+                <label htmlFor="processo-tribunal" className="block text-xs text-gray-400 mb-1">Tribunal</label>
+                <select
+                  id="processo-tribunal"
+                  name="tribunal"
+                  value={tribunalSel}
+                  onChange={e => selecionarTribunal(e.target.value)}
+                  className={inputCls}
+                  style={{ height: 44 }}
+                >
                   <option value="" style={{ background: '#111' }}>Selecionar tribunal...</option>
                   {TRIBUNAIS.map(t => <option key={t.nome} value={t.nome} style={{ background: '#111' }}>{t.nome} — {t.dica}</option>)}
                 </select>
@@ -488,7 +514,7 @@ Forneça:
 
         <div className="col-span-3">
           <FadeUp index={2}>
-          <GlassCard intensity={0.3} style={{ padding: 24, minHeight: 400 }}>
+          <GlassCard intensity={0.3} style={{ padding: 24 }}>
             <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
               <h3 className="font-bold flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
                 <Scale size={16} color="#D4AF37"/> Processos Monitorados ({processosVisiveis.length})
@@ -670,8 +696,12 @@ Forneça:
             <input value={analiseNum} onChange={e => setAnaliseNum(e.target.value)}
               placeholder="Ex: 0000000-00.0000.4.01.0000" className={inputCls} style={{ height: 40 }} spellCheck={true} />
           </div>
-          <button onClick={analisarProcesso} disabled={analisando || (!analiseNum && !analiseInfo)}
-            className="btn-gold flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold mb-4">
+          <button
+            type="button"
+            onClick={() => void analisarProcesso(false)}
+            disabled={analisando || (!analiseNum && !analiseInfo)}
+            className="btn-gold flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold mb-4"
+          >
             {analisando ? <><span className="animate-spin">⚡</span> Analisando...</> : '⚡ Analisar com IA'}
           </button>
           {analiseResult && (
@@ -683,6 +713,21 @@ Forneça:
               wrapperStyle={{ background: isLight ? '#F8F8F8' : 'rgba(0,0,0,0.3)', border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}
             >
               <MarkdownMessage content={analiseResult} isLight={isLight} fontes />
+              {analiseInterrompida && !analisando && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="text-xs" style={{ color: '#F59E0B' }}>
+                    Resposta interrompida
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void analisarProcesso(true)}
+                    className="text-xs font-bold px-3 py-1.5 rounded-lg"
+                    style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
+                  >
+                    Continuar
+                  </button>
+                </div>
+              )}
             </ScrollFade>
           )}
         </GlassCard>
@@ -694,15 +739,20 @@ Forneça:
         <GlassCard intensity={0.2} style={{ padding: 20 }}>
           <h3 className="text-sm font-bold mb-3" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Acesso rápido</h3>
           <p className="text-[10px] text-gray-500 mb-3 -mt-1.5">Atalhos para os portais oficiais dos tribunais</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+          <div
+            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 rounded-xl p-2"
+            style={{
+              background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.02)',
+            }}
+          >
             {TRIBUNAIS_PRINCIPAIS.map((t, i) => (
               <FadeUp key={t.sigla} index={Math.min(i, 11)}>
               <a
                 href={t.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={`${t.sigla} — ${t.nome}`}
-                className="flex flex-col items-center gap-1.5 p-3 rounded-xl text-center transition-colors hover:border-[#D4AF37]/50 hover:bg-[#D4AF37]/[0.06]"
+                aria-label={`${t.sigla} — ${t.nome}`}
+                className="group relative flex flex-col items-center gap-1.5 p-3 min-h-[5.5rem] rounded-xl text-center transition-colors hover:border-[#D4AF37]/50 hover:bg-[#D4AF37]/[0.06]"
                 style={{
                   background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.03)',
                   border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.08)',
@@ -714,10 +764,21 @@ Forneça:
                 >
                   {t.sigla}
                 </span>
-                <span className="text-[10px] leading-tight line-clamp-2" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
+                <span className="text-[10px] leading-snug line-clamp-2 min-h-[2.4em]" style={{ color: isLight ? '#5E5E5E' : '#9ca3af' }}>
                   {t.nome}
                 </span>
                 <ExternalLink size={10} style={{ color: '#666' }} />
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(100%+6px)] z-20 hidden group-hover:block group-focus-visible:block whitespace-nowrap px-2 py-1 rounded-md text-[10px] shadow-lg"
+                  style={{
+                    background: isLight ? '#fff' : '#1a1a1a',
+                    color: isLight ? '#18213a' : '#f5f0e6',
+                    border: isLight ? '1px solid #e0e0e0' : '1px solid rgba(212,175,55,0.25)',
+                  }}
+                >
+                  {t.sigla} — {t.nome}
+                </span>
               </a>
               </FadeUp>
             ))}

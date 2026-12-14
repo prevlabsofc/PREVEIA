@@ -77,9 +77,10 @@ export function nomeExibicao(input: NomeExibicaoInput): string {
   const email = limpar(input.email)
   const fromEmail = nomeDoEmail(email)
   if (fromEmail) return formatarNome(fromEmail)
-  if (email) return email
+  // Nunca exibir e-mail completo para outros usuários — preferir rótulo neutro.
+  if (email) return 'Membro'
 
-  return 'Sem nome'
+  return 'Membro'
 }
 
 /**
@@ -166,10 +167,17 @@ export function saudacaoAdvogado(input: SaudacaoInput): string {
 }
 
 /** Iniciais para avatar a partir do nome de exibição. */
+function palavraComLetra(w: string): string {
+  const limpa = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+  return /[\p{L}\p{N}]/u.test(limpa) ? limpa : ''
+}
+
 export function iniciaisNome(nome: string): string {
   return (
     nome
       .split(/\s+/)
+      .map(palavraComLetra)
+      .filter(Boolean)
       .map((w) => w[0])
       .filter(Boolean)
       .slice(0, 2)

@@ -109,20 +109,11 @@ async function mensagemDeErro(res: Response) {
   return `Falha na comunicação com a IA (erro ${res.status}). Tente novamente em instantes.`
 }
 
-/** Lê o corpo em streaming preservando acentuação entre chunks e devolve o texto final. */
+/** Lê NDJSON (token/done) ou texto legado; devolve o texto acumulado. */
 async function lerStream(res: Response, onTexto: (texto: string) => void) {
-  const reader = res.body!.getReader()
-  const decoder = new TextDecoder()
-  let acc = ''
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    acc += decoder.decode(value, { stream: true })
-    onTexto(acc)
-  }
-  acc += decoder.decode()
-  onTexto(acc)
-  return acc
+  const { lerNdjsonStream } = await import('@/lib/ia/ndjson-stream')
+  const { text } = await lerNdjsonStream(res, onTexto)
+  return text
 }
 
 function BannerErro({ mensagem, onFechar }: { mensagem: string; onFechar?: () => void }) {

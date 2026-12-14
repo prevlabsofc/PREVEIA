@@ -1,10 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Loader2,
   Plus,
@@ -13,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { AdminNavShell } from '@/components/admin/AdminNavShell'
 import {
   normalizarVisibilidade,
   type CursoAula,
@@ -75,6 +75,7 @@ export default function AdminCursoPage() {
   const [acessosMod, setAcessosMod] = useState('')
   const [acessosAula, setAcessosAula] = useState('')
   const [painel, setPainel] = useState<'modulo' | 'aula'>('modulo')
+  const tituloModuloRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const check = () =>
@@ -122,6 +123,7 @@ export default function AdminCursoPage() {
       ...VIS_PADRAO,
     })
     setAcessosMod('')
+    requestAnimationFrame(() => tituloModuloRef.current?.focus())
   }
 
   function editarModulo(m: ModuloComAulas) {
@@ -307,18 +309,9 @@ export default function AdminCursoPage() {
   }
 
   return (
-    <div className="min-h-screen p-4 md:p-8 max-w-6xl mx-auto">
+    <AdminNavShell title="Curso">
+    <div className="max-w-6xl mx-auto">
       <div className="flex items-center gap-3 mb-6 flex-wrap">
-        <Link
-          href="/admin"
-          className="inline-flex items-center gap-1 text-sm"
-          style={{ color: muted }}
-        >
-          <ArrowLeft className="w-4 h-4" /> Admin
-        </Link>
-        <h1 className="text-xl font-bold" style={{ color: text }}>
-          Curso
-        </h1>
         <Link
           href="/admin/modelos-prontos"
           className="ml-auto text-xs underline"
@@ -347,6 +340,15 @@ export default function AdminCursoPage() {
               className="w-5 h-5 animate-spin mx-auto my-8"
               style={{ color: '#D4AF37' }}
             />
+          ) : modulos.length === 0 ? (
+            <div className="text-center py-10 px-4">
+              <p className="text-sm" style={{ color: muted }}>
+                Nenhum módulo cadastrado ainda.
+              </p>
+              <p className="text-xs mt-1" style={{ color: '#666' }}>
+                Clique em “+ Módulo” para criar o primeiro.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3 max-h-[70vh] overflow-y-auto">
               {modulos.map((m, mi) => (
@@ -467,6 +469,7 @@ export default function AdminCursoPage() {
                 {formMod.id ? 'Editar módulo' : 'Novo módulo'}
               </h2>
               <input
+                ref={tituloModuloRef}
                 className="input-glass w-full text-sm h-10 px-3"
                 placeholder="Título"
                 value={formMod.titulo}
@@ -638,5 +641,6 @@ export default function AdminCursoPage() {
         </GlassCard>
       </div>
     </div>
+    </AdminNavShell>
   )
 }

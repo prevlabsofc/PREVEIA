@@ -788,13 +788,13 @@ function TarefasPageInner() {
         </div>
         <TemposCard t={t} muted={muted} />
         {t.checklist.length > 0 && (
-          <div className="mt-2" onClick={(e) => e.stopPropagation()}>
-            <TarefaChecklist
-              items={t.checklist}
-              isLight={isLight}
-              onChange={(checklist) => void atualizar(t.id, { checklist })}
-            />
-          </div>
+          <TarefaChecklist
+            items={t.checklist}
+            isLight={isLight}
+            compact
+            readOnly
+            onChange={() => {}}
+          />
         )}
       </div>
     )
@@ -959,6 +959,9 @@ function TarefasPageInner() {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
           <select
+            id="tarefas-filtro-tipo"
+            name="filtro_tipo"
+            aria-label="Filtrar por tipo"
             value={filtroTipo}
             onChange={(e) => setFiltroTipo(e.target.value)}
             className="text-xs rounded-lg px-2 py-2"
@@ -972,6 +975,9 @@ function TarefasPageInner() {
             ))}
           </select>
           <select
+            id="tarefas-filtro-responsavel"
+            name="filtro_responsavel"
+            aria-label="Filtrar por responsável"
             value={filtroResponsavel}
             onChange={(e) => setFiltroResponsavel(e.target.value)}
             className="text-xs rounded-lg px-2 py-2"
@@ -986,6 +992,9 @@ function TarefasPageInner() {
           </select>
           {officeId && (
             <select
+              id="tarefas-filtro-cargo"
+              name="filtro_cargo"
+              aria-label="Filtrar por cargo"
               value={filtroCargo}
               onChange={(e) => setFiltroCargo(e.target.value)}
               className="text-xs rounded-lg px-2 py-2"
@@ -1000,22 +1009,26 @@ function TarefasPageInner() {
             </select>
           )}
           <ClienteCombobox
+            id="tarefas-filtro-cliente"
             value={filtroCliente}
             onChange={(id) => setFiltroCliente(id)}
             isLight={isLight}
             allowNone
             noneLabel="Cliente"
             allowCreate={false}
-            className="text-xs rounded-lg"
+            aria-label="Filtrar por cliente"
             style={{ ...fieldStyle, height: 36, minWidth: 160, fontSize: 12, borderRadius: 8 }}
           />
           <input
+            id="tarefas-filtro-prazo"
+            name="filtro_prazo_ate"
             type="date"
             value={filtroPrazoAte}
             onChange={(e) => setFiltroPrazoAte(e.target.value)}
             className="text-xs rounded-lg px-2 py-2"
             style={fieldStyle}
             title="Prazo até"
+            aria-label="Prazo até"
           />
         </div>
       </GlassCard>

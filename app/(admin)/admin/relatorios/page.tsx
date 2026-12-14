@@ -1,15 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import {
-  ArrowLeft,
   Download,
   FileText,
   Loader2,
   RefreshCw,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
+import { AdminNavShell } from '@/components/admin/AdminNavShell'
 import type { RelatorioCompleto, PeriodoPreset } from '@/lib/relatorios'
 
 export default function AdminRelatoriosPage() {
@@ -89,19 +88,12 @@ export default function AdminRelatoriosPage() {
   const text = '#fff'
 
   return (
-    <div className="min-h-screen p-6" style={{ background: '#0a0a0a', color: text }}>
+    <AdminNavShell title="Relatórios">
+    <div style={{ color: text }}>
       <div className="max-w-6xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1 text-xs mb-2"
-              style={{ color: muted }}
-            >
-              <ArrowLeft size={14} /> Admin
-            </Link>
-            <h1 className="text-2xl font-bold">Relatórios</h1>
-            <p className="text-sm mt-1" style={{ color: muted }}>
+            <p className="text-sm" style={{ color: muted }}>
               Só contagens — sem dados pessoais de clientes. Super admin.
             </p>
           </div>
@@ -207,32 +199,32 @@ export default function AdminRelatoriosPage() {
                 ['Contratos', g.contratos],
                 ['Docs gerados', g.documentosGerados],
               ].map(([label, val]) => (
-                <GlassCard key={String(label)}>
-                  <div className="text-[10px] uppercase tracking-wider" style={{ color: muted }}>
+                <GlassCard key={String(label)} style={{ padding: 20 }}>
+                  <div className="text-[10px] uppercase tracking-wider px-0.5" style={{ color: muted }}>
                     {label}
                   </div>
-                  <div className="text-2xl font-bold mt-1">{val}</div>
+                  <div className="text-2xl font-bold mt-1 px-0.5 tabular-nums">{val}</div>
                 </GlassCard>
               ))}
             </div>
 
-            <GlassCard>
+            <GlassCard style={{ padding: 20 }}>
               <h2 className="text-sm font-bold mb-3">Uso por recurso</h2>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+                <table className="w-full text-xs border-separate border-spacing-x-4 border-spacing-y-1">
                   <thead>
                     <tr style={{ color: muted }}>
-                      <th className="text-left py-2">Recurso</th>
-                      <th className="text-left">Ação</th>
-                      <th className="text-right">Total</th>
+                      <th className="text-left py-2 px-2">Recurso</th>
+                      <th className="text-left px-2">Ação</th>
+                      <th className="text-right px-2">Total</th>
                     </tr>
                   </thead>
                   <tbody>
                     {relatorio.usoPorRecurso.maisUsados.map((i) => (
                       <tr key={`${i.recurso}-${i.acao}`}>
-                        <td className="py-1.5">{i.recurso}</td>
-                        <td>{i.acao}</td>
-                        <td className="text-right">{i.total}</td>
+                        <td className="py-2 px-2">{i.recurso}</td>
+                        <td className="px-2">{i.acao}</td>
+                        <td className="text-right px-2 tabular-nums">{i.total}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -245,27 +237,29 @@ export default function AdminRelatoriosPage() {
               )}
             </GlassCard>
 
-            <GlassCard>
+            <GlassCard style={{ padding: 20 }}>
               <h2 className="text-sm font-bold mb-3">Por escritório</h2>
               <div className="overflow-x-auto max-h-80 overflow-y-auto">
-                <table className="w-full text-xs">
+                <table className="w-full text-xs border-separate border-spacing-x-4 border-spacing-y-1">
                   <thead>
                     <tr style={{ color: muted }}>
-                      <th className="text-left py-2">Nome</th>
-                      <th className="text-right">Usos</th>
-                      <th className="text-left">Último acesso</th>
-                      <th className="text-right">Cota</th>
-                      <th className="text-left">Funções off</th>
+                      <th className="text-left py-2 px-2">Nome</th>
+                      <th className="text-right px-2">Usos</th>
+                      <th className="text-left px-2">Último acesso</th>
+                      <th className="text-right px-2">Cota</th>
+                      <th className="text-left px-2">Funções off</th>
                     </tr>
                   </thead>
                   <tbody>
                     {relatorio.porEscritorio.slice(0, 40).map((e) => (
                       <tr key={e.officeId}>
-                        <td className="py-1.5">{e.nome}</td>
-                        <td className="text-right">{e.usos}</td>
-                        <td>{e.ultimoAcesso ? e.ultimoAcesso.slice(0, 10) : '—'}</td>
-                        <td className="text-right">{e.cotaUsada}</td>
-                        <td>{e.funcoesDesligadas.join(', ') || '—'}</td>
+                        <td className="py-2 px-2">{e.nome}</td>
+                        <td className="text-right px-2 tabular-nums">{e.usos}</td>
+                        <td className="px-2 tabular-nums whitespace-nowrap">
+                          {e.ultimoAcesso ? e.ultimoAcesso.slice(0, 10) : '—'}
+                        </td>
+                        <td className="text-right px-2 tabular-nums">{e.cotaUsada}</td>
+                        <td className="px-2">{e.funcoesDesligadas.join(', ') || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -273,29 +267,29 @@ export default function AdminRelatoriosPage() {
               </div>
             </GlassCard>
 
-            <GlassCard>
+            <GlassCard style={{ padding: 20 }}>
               <h2 className="text-sm font-bold mb-3">Custo IA × margem</h2>
               <div className="overflow-x-auto max-h-72 overflow-y-auto">
-                <table className="w-full text-xs">
+                <table className="w-full text-xs border-separate border-spacing-x-4 border-spacing-y-1">
                   <thead>
                     <tr style={{ color: muted }}>
-                      <th className="text-left py-2">Escritório</th>
-                      <th className="text-right">Custo R$</th>
-                      <th className="text-right">Chamadas</th>
-                      <th className="text-right">Receita est.</th>
-                      <th className="text-right">Margem</th>
-                      <th className="text-left">Plano</th>
+                      <th className="text-left py-2 px-2">Escritório</th>
+                      <th className="text-right px-2">Custo R$</th>
+                      <th className="text-right px-2">Chamadas</th>
+                      <th className="text-right px-2">Receita est.</th>
+                      <th className="text-right px-2">Margem</th>
+                      <th className="text-left px-2">Plano</th>
                     </tr>
                   </thead>
                   <tbody>
                     {relatorio.custoIa.slice(0, 40).map((c) => (
                       <tr key={c.officeId}>
-                        <td className="py-1.5">{c.nome}</td>
-                        <td className="text-right">{c.custoBrl.toFixed(2)}</td>
-                        <td className="text-right">{c.chamadas}</td>
-                        <td className="text-right">{c.receitaEstimadaBrl}</td>
-                        <td className="text-right">{c.margemBrl.toFixed(2)}</td>
-                        <td>{c.plano || '—'}</td>
+                        <td className="py-2 px-2">{c.nome}</td>
+                        <td className="text-right px-2 tabular-nums">{c.custoBrl.toFixed(2)}</td>
+                        <td className="text-right px-2 tabular-nums">{c.chamadas}</td>
+                        <td className="text-right px-2 tabular-nums">{c.receitaEstimadaBrl}</td>
+                        <td className="text-right px-2 tabular-nums">{c.margemBrl.toFixed(2)}</td>
+                        <td className="px-2">{c.plano || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -326,5 +320,6 @@ export default function AdminRelatoriosPage() {
         )}
       </div>
     </div>
+    </AdminNavShell>
   )
 }

@@ -46,6 +46,7 @@ import { mascaraTelefone } from '@/lib/mascaras-documento'
 import { showToast } from '@/lib/ui/toast'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
+import { opcoesEstadoCivilComLegado } from '@/lib/validar-form-peticao'
 import {
   listScopeOfficeIds,
   readListScope,
@@ -112,6 +113,7 @@ export default function ClientesPage() {
   const [form, setForm] = useState({
     name: '', cpf: '', rg: '', birth_date: '', phone: '',
     whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
+    estado_civil: '',
     cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: '',
     whatsapp_opt_in: false,
   })
@@ -352,6 +354,7 @@ export default function ClientesPage() {
       profession: form.profession,
       zone: form.zone,
       sexo: form.sexo || null,
+      estado_civil: form.estado_civil || null,
       cep: form.cep,
       rua: form.rua || null,
       numero: form.numero || null,
@@ -383,8 +386,8 @@ export default function ClientesPage() {
         setSaving(false)
         return
       }
-      // Fallback: base sem colunas novas (rua/numero/bairro/sexo) ainda
-      if (/rua|numero|bairro|sexo/i.test(error.message)) {
+      // Fallback: base sem colunas novas (rua/numero/bairro/sexo/estado_civil) ainda
+      if (/rua|numero|bairro|sexo|estado_civil/i.test(error.message)) {
         const retryPayload: Record<string, unknown> = { ...payload }
         if (/rua|numero|bairro/i.test(error.message)) {
           delete retryPayload.rua
@@ -392,6 +395,7 @@ export default function ClientesPage() {
           delete retryPayload.bairro
         }
         if (/sexo/i.test(error.message)) delete retryPayload.sexo
+        if (/estado_civil/i.test(error.message)) delete retryPayload.estado_civil
         const retry = await supabase.from('clients').insert(retryPayload).select('id').maybeSingle()
         if (retry.error) {
           console.error('[clientes] insert falhou:', retry.error.message)
@@ -404,6 +408,7 @@ export default function ClientesPage() {
         setForm({
           name: '', cpf: '', rg: '', birth_date: '', phone: '',
           whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
+          estado_civil: '',
           cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: '',
           whatsapp_opt_in: false,
         })
@@ -470,6 +475,7 @@ export default function ClientesPage() {
     setForm({
       name: '', cpf: '', rg: '', birth_date: '', phone: '',
       whatsapp: '', email: '', profession: '', zone: 'rural', sexo: '',
+      estado_civil: '',
       cep: '', rua: '', numero: '', bairro: '', city: '', state: '', notes: '',
       whatsapp_opt_in: false,
     })
@@ -1151,13 +1157,29 @@ export default function ClientesPage() {
                   </div>
                 </div>
 
-                {/* Profissão */}
-                <div>
-                  <label className="block text-[10px] font-bold tracking-widest mb-1.5"
-                    style={{ color: 'rgba(212,175,55,0.7)' }}>PROFISSÃO</label>
-                  <input type="text" value={form.profession} placeholder="Agricultor(a)"
-                    style={inputStyle}
-                    onChange={e => setForm(p => ({ ...p, profession: e.target.value }))} spellCheck={true} />
+                {/* Estado civil + Profissão */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold tracking-widest mb-1.5"
+                      style={{ color: 'rgba(212,175,55,0.7)' }}>ESTADO CIVIL</label>
+                    <select
+                      value={form.estado_civil}
+                      onChange={e => setForm(p => ({ ...p, estado_civil: e.target.value }))}
+                      style={{ ...inputStyle, cursor: 'pointer' }}
+                    >
+                      <option value="" style={{ background: '#111' }}>Selecionar...</option>
+                      {opcoesEstadoCivilComLegado(form.estado_civil).map((opt) => (
+                        <option key={opt} value={opt} style={{ background: '#111' }}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold tracking-widest mb-1.5"
+                      style={{ color: 'rgba(212,175,55,0.7)' }}>PROFISSÃO</label>
+                    <input type="text" value={form.profession} placeholder="Agricultor(a)"
+                      style={inputStyle}
+                      onChange={e => setForm(p => ({ ...p, profession: e.target.value }))} spellCheck={true} />
+                  </div>
                 </div>
 
                 {/* Telefone + WhatsApp */}

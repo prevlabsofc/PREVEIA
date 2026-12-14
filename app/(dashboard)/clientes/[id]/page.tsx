@@ -38,6 +38,7 @@ import { ObservacoesRelevantesCliente } from '@/components/clientes/ObservacoesR
 import { SobreOCasoCliente } from '@/components/clientes/SobreOCasoCliente'
 import { RelatorioPessoalCliente } from '@/components/clientes/RelatorioPessoalCliente'
 import { DadosContratoCliente } from '@/components/clientes/DadosContratoCliente'
+import { opcoesEstadoCivilComLegado } from '@/lib/validar-form-peticao'
 import { ProximoPassoCliente } from '@/components/clientes/ProximoPassoCliente'
 import {
   ehContratoDocumento,
@@ -650,28 +651,49 @@ export default function ClienteDetalhesPage() {
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
-                { label: 'Estado civil', field: 'estado_civil' },
-                { label: 'Nacionalidade', field: 'nacionalidade' },
-                { label: 'Data de nascimento', field: 'data_nascimento', type: 'date' },
-                { label: 'RG — órgão emissor', field: 'rg_orgao_emissor' },
-                { label: 'RG — UF', field: 'rg_uf' },
-                { label: 'Complemento do endereço', field: 'complemento' },
-              ].map(({ label, field, type }) => (
+                { label: 'Estado civil', field: 'estado_civil', kind: 'estado_civil' as const },
+                { label: 'Nacionalidade', field: 'nacionalidade', kind: 'text' as const },
+                { label: 'Data de nascimento', field: 'data_nascimento', kind: 'date' as const },
+                { label: 'RG — órgão emissor', field: 'rg_orgao_emissor', kind: 'text' as const },
+                { label: 'RG — UF', field: 'rg_uf', kind: 'text' as const },
+                { label: 'Complemento do endereço', field: 'complemento', kind: 'text' as const },
+              ].map(({ label, field, kind }) => (
                 <label key={field} className="block text-[10px] text-gray-500">
                   {label}
                   {editing ? (
-                    <input
-                      type={type || 'text'}
-                      className="input-glass w-full mt-0.5 px-3 text-sm"
-                      style={{ height: 36 }}
-                      value={String(form[field] ?? '')}
-                      onChange={(e) =>
-                        setForm((f: Record<string, unknown>) => ({
-                          ...f,
-                          [field]: e.target.value,
-                        }))
-                      }
-                    />
+                    kind === 'estado_civil' ? (
+                      <select
+                        className="input-glass w-full mt-0.5 px-3 text-sm"
+                        style={{ height: 36 }}
+                        value={String(form[field] ?? '')}
+                        onChange={(e) =>
+                          setForm((f: Record<string, unknown>) => ({
+                            ...f,
+                            [field]: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="" style={{ background: '#111' }}>Selecionar...</option>
+                        {opcoesEstadoCivilComLegado(String(form[field] ?? '')).map((opt) => (
+                          <option key={opt} value={opt} style={{ background: '#111' }}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={kind === 'date' ? 'date' : 'text'}
+                        className="input-glass w-full mt-0.5 px-3 text-sm"
+                        style={{ height: 36 }}
+                        value={String(form[field] ?? '')}
+                        onChange={(e) =>
+                          setForm((f: Record<string, unknown>) => ({
+                            ...f,
+                            [field]: e.target.value,
+                          }))
+                        }
+                      />
+                    )
                   ) : (
                     <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
                       {String(client?.[field] ?? '—')}
@@ -801,17 +823,38 @@ export default function ClienteDetalhesPage() {
                 <label key={field} className="block text-[10px] text-gray-500">
                   {label}
                   {editing ? (
-                    <input
-                      className="input-glass w-full mt-0.5 px-3 text-sm"
-                      style={{ height: 36 }}
-                      value={String(form[field] ?? '')}
-                      onChange={(e) =>
-                        setForm((f: Record<string, unknown>) => ({
-                          ...f,
-                          [field]: e.target.value,
-                        }))
-                      }
-                    />
+                    field === 'representante_estado_civil' ? (
+                      <select
+                        className="input-glass w-full mt-0.5 px-3 text-sm"
+                        style={{ height: 36 }}
+                        value={String(form[field] ?? '')}
+                        onChange={(e) =>
+                          setForm((f: Record<string, unknown>) => ({
+                            ...f,
+                            [field]: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="" style={{ background: '#111' }}>Selecionar...</option>
+                        {opcoesEstadoCivilComLegado(String(form[field] ?? '')).map((opt) => (
+                          <option key={opt} value={opt} style={{ background: '#111' }}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        className="input-glass w-full mt-0.5 px-3 text-sm"
+                        style={{ height: 36 }}
+                        value={String(form[field] ?? '')}
+                        onChange={(e) =>
+                          setForm((f: Record<string, unknown>) => ({
+                            ...f,
+                            [field]: e.target.value,
+                          }))
+                        }
+                      />
+                    )
                   ) : (
                     <div className="text-sm mt-0.5" style={{ color: isLight ? '#1E1E1E' : '#ccc' }}>
                       {String(client?.[field] ?? '—')}

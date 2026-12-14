@@ -36,6 +36,14 @@ import {
   Clock,
   Play,
   RefreshCw,
+  Wallet,
+  Package,
+  UserCheck,
+  UserX,
+  CalendarDays,
+  Percent,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -390,6 +398,25 @@ export default function AdminPanel() {
   }, [tab])
 
   useEffect(() => {
+    if (tab !== 'consumo') return
+    let cancelado = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/consumo')
+        if (!res.ok || cancelado) return
+        setConsumoAdmin(await res.json())
+      } catch {
+        /* rede */
+      }
+    })()
+    return () => {
+      cancelado = true
+    }
+  }, [tab])
+
+  const [logExpandido, setLogExpandido] = useState<string | null>(null)
+
+  useEffect(() => {
     const mrrVal = allLawyers.reduce((sum, l) => {
       const prices: Record<string, number> = {
         starter: 97,
@@ -514,9 +541,9 @@ export default function AdminPanel() {
   const planColors: Record<string, string> = {
     trial: '#EAB308',
     starter: '#888',
-    plus: '#3B82F6',
+    plus: '#B8860B',
     premium: '#D4AF37',
-    enterprise: '#A855F7',
+    enterprise: '#9E9E9E',
   }
 
   const filteredUsers = allLawyers
@@ -762,7 +789,7 @@ export default function AdminPanel() {
   }
 
   return (
-    <div className="flex min-h-screen admin-theme-root" style={{ background: isLight ? '#F8F8F8' : '#0A0A0A' }}>
+    <div className="flex min-h-[100dvh] h-[100dvh] overflow-hidden admin-theme-root" style={{ background: isLight ? '#F8F8F8' : '#0A0A0A' }}>
       {/* SIDEBAR */}
       <aside
         className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col transition-transform duration-300 ${menuOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
@@ -773,7 +800,8 @@ export default function AdminPanel() {
           margin: '0.75rem',
           borderRadius: 24,
           bottom: '0.75rem',
-          height: 'calc(100vh - 1.5rem)',
+          height: 'calc(100dvh - 1.5rem)',
+          maxHeight: 'calc(100dvh - 1.5rem)',
         }}
       >
         <div className="flex items-center gap-2.5 px-5 py-5">
@@ -809,8 +837,8 @@ export default function AdminPanel() {
           </button>
         </div>
 
-        <nav className="flex-1 min-h-0">
-          <ScrollFade className="px-3 h-full scroll-area-sm" wrapperClassName="h-full">
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <ScrollFade className="px-3 h-full scroll-area-sm" wrapperClassName="h-full min-h-0">
           {sidebarSections.map((section) => (
             <div key={section.title} className="mb-5">
               <div className="px-3 mb-2 text-[9px] font-bold tracking-[0.2em]" style={{ color: '#555' }}>
@@ -913,10 +941,10 @@ export default function AdminPanel() {
       )}
 
       {/* MAIN */}
-      <div className="flex-1 min-w-0 lg:ml-[264px]">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto overscroll-contain lg:ml-[264px]">
         {/* HEADER */}
         <header
-          className="sticky top-0 z-30 flex items-center gap-4 px-8 py-4"
+          className="sticky top-0 z-30 flex items-center gap-4 px-8 py-4 flex-shrink-0"
           style={{
             background: isLight ? 'rgba(255,255,255,0.92)' : 'rgba(15,13,8,0.85)',
             backdropFilter: 'blur(20px)',
@@ -1018,22 +1046,25 @@ export default function AdminPanel() {
 
             {/* CARDS COMPLETOS */}
             <div className="grid grid-cols-4 gap-3 mb-6">
-              {[
-                { label: '💰 Receita Total (MRR)', value: `R$ ${mrr.toLocaleString('pt-BR')}`, color: '#22C55E' },
-                { label: '💸 Gastos API (est.)', value: `R$ ${gastoTotal.toFixed(2)}`, color: '#EF4444' },
-                { label: '📈 Lucro Bruto', value: `R$ ${lucroTotal.toFixed(2)}`, color: '#D4AF37' },
-                { label: '📅 Receita Hoje', value: `R$ ${receitaHoje}`, color: '#3B82F6' },
-                { label: '👥 Total Usuários', value: totalLawyersReal, color: '#A855F7' },
-                { label: '✅ Usuários Ativos', value: usuariosAtivos, color: '#22C55E' },
-                { label: '❌ Usuários Inativos', value: usuariosInativos, color: '#EF4444' },
-                { label: '📦 Plano Top', value: planoMaisVendido, color: '#F59E0B' },
-                { label: '📄 Total Docs', value: totalDocs, color: '#D4AF37' },
-                { label: '📄 Docs Hoje', value: docsHoje, color: '#22C55E' },
-                { label: '📄 Docs Este Mês', value: docsMes, color: '#3B82F6' },
-                { label: '📊 Conversão', value: `${totalLawyersReal > 0 ? Math.round((paidLawyers/totalLawyersReal)*100) : 0}%`, color: '#A855F7' },
-              ].map(({ label, value, color }) => (
+              {([
+                { label: 'Receita Total (MRR)', value: `R$ ${mrr.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: '#22C55E', Icon: Wallet },
+                { label: 'Gastos API (est.)', value: `R$ ${gastoTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: '#EF4444', Icon: DollarSign },
+                { label: 'Lucro Bruto', value: `R$ ${lucroTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: '#D4AF37', Icon: TrendingUp },
+                { label: 'Receita Hoje', value: `R$ ${Number(receitaHoje).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: '#D4AF37', Icon: CalendarDays },
+                { label: 'Total Usuários', value: totalLawyersReal, color: '#D4AF37', Icon: Users },
+                { label: 'Usuários Ativos', value: usuariosAtivos, color: '#22C55E', Icon: UserCheck },
+                { label: 'Usuários Inativos', value: usuariosInativos, color: '#EF4444', Icon: UserX },
+                { label: 'Plano Top', value: planoMaisVendido, color: '#F59E0B', Icon: Package },
+                { label: 'Total Docs', value: totalDocs, color: '#D4AF37', Icon: FileText },
+                { label: 'Docs Hoje', value: docsHoje, color: '#22C55E', Icon: FileText },
+                { label: 'Docs Este Mês', value: docsMes, color: '#D4AF37', Icon: FileText },
+                { label: 'Conversão', value: `${totalLawyersReal > 0 ? Math.round((paidLawyers/totalLawyersReal)*100) : 0}%`, color: '#D4AF37', Icon: Percent },
+              ] as const).map(({ label, value, color, Icon }) => (
                 <GlassCard key={label} intensity={0.8} style={{ padding: 16 }}>
-                  <div className="text-xl font-black mb-1" style={{ color }}>{value}</div>
+                  <div className="flex items-start justify-between gap-2 mb-1">
+                    <div className="text-xl font-black tabular-nums" style={{ color }}>{value}</div>
+                    <Icon size={16} color={color} className="shrink-0 mt-1 opacity-80" />
+                  </div>
                   <div className="text-[10px] text-gray-500">{label}</div>
                 </GlassCard>
               ))}
@@ -1050,7 +1081,7 @@ export default function AdminPanel() {
 
             <div className="grid grid-cols-3 gap-4 mb-4">
               <GlassCard intensity={0.8} style={{ padding: 20 }}>
-                <div className="text-xs font-bold mb-3" style={{ color: '#D4AF37' }}>📄 DOCUMENTOS GERADOS</div>
+                <div className="text-xs font-bold mb-3 flex items-center gap-1.5" style={{ color: '#D4AF37' }}><FileText size={12} /> DOCUMENTOS GERADOS</div>
                 <div className="space-y-2">
                   {[
                     { label: 'Hoje', value: docsHoje, color: '#22C55E' },
@@ -1067,7 +1098,7 @@ export default function AdminPanel() {
               </GlassCard>
 
               <GlassCard intensity={0.8} style={{ padding: 20 }}>
-                <div className="text-xs font-bold mb-3" style={{ color: '#3B82F6' }}>👥 CADASTROS</div>
+                <div className="text-xs font-bold mb-3 flex items-center gap-1.5" style={{ color: '#D4AF37' }}><Users size={12} /> CADASTROS</div>
                 <div className="space-y-2">
                   {[
                     { label: 'Hoje', value: cadastrosHoje, color: '#22C55E' },
@@ -1084,13 +1115,13 @@ export default function AdminPanel() {
               </GlassCard>
 
               <GlassCard intensity={0.8} style={{ padding: 20 }}>
-                <div className="text-xs font-bold mb-3" style={{ color: '#22C55E' }}>💰 FINANCEIRO & CUSTOS</div>
+                <div className="text-xs font-bold mb-3 flex items-center gap-1.5" style={{ color: '#22C55E' }}><Wallet size={12} /> FINANCEIRO & CUSTOS</div>
                 <div className="space-y-2">
                   {[
-                    { label: 'MRR', value: `R$ ${mrr.toLocaleString('pt-BR')}`, color: '#22C55E' },
-                    { label: 'ARR', value: `R$ ${(mrr * 12).toLocaleString('pt-BR')}`, color: '#D4AF37' },
-                    { label: 'Usuários ativos', value: usuariosAtivos, color: '#3B82F6' },
-                    { label: 'Custo API (est.)', value: `$${tokensCusto}`, color: '#F59E0B' },
+                    { label: 'MRR', value: `R$ ${mrr.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: '#22C55E' },
+                    { label: 'ARR', value: `R$ ${(mrr * 12).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, color: '#D4AF37' },
+                    { label: 'Usuários ativos', value: usuariosAtivos, color: '#D4AF37' },
+                    { label: 'Custo API (est. US$)', value: `US$ ${tokensCusto}`, color: '#F59E0B' },
                   ].map(({ label, value, color }) => (
                     <div key={label} className="flex items-center justify-between">
                       <span className="text-xs text-gray-400">{label}</span>
@@ -1103,7 +1134,7 @@ export default function AdminPanel() {
 
             {/* CONVERSÃO */}
             <GlassCard gold intensity={0.4} style={{ padding: 20 }}>
-              <div className="text-xs font-bold mb-3" style={{ color: '#D4AF37' }}>📊 FUNIL DE CONVERSÃO</div>
+              <div className="text-xs font-bold mb-3 flex items-center gap-1.5" style={{ color: '#D4AF37' }}><Percent size={12} /> FUNIL DE CONVERSÃO</div>
               <div className="grid grid-cols-4 gap-4">
                 {[
                   { label: 'Cadastros', value: totalLawyersReal, color: '#3B82F6' },
@@ -1330,7 +1361,7 @@ export default function AdminPanel() {
 
             {/* LUCRO E CUSTO POR PLANO */}
             <GlassCard intensity={0.4} style={{ padding: 24 }}>
-              <h3 className="font-bold text-white mb-4">💰 Análise por Plano — Receita × Custo × Lucro</h3>
+              <h3 className="font-bold text-white mb-4 flex items-center gap-2"><BarChart3 size={16} color="#D4AF37" /> Análise por Plano — Receita × Custo × Lucro</h3>
               <table className="w-full text-sm">
                 <thead>
                   <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
@@ -1342,9 +1373,9 @@ export default function AdminPanel() {
                 <tbody>
                   {[
                     { plano: 'starter', label: 'Autônomo', preco: 97, cor: '#888' },
-                    { plano: 'plus', label: 'Pequeno', preco: 210, cor: '#3B82F6' },
+                    { plano: 'plus', label: 'Pequeno', preco: 210, cor: '#B8860B' },
                     { plano: 'premium', label: 'Médio', preco: 379, cor: '#D4AF37' },
-                    { plano: 'enterprise', label: 'Enterprise', preco: 997, cor: '#A855F7' },
+                    { plano: 'enterprise', label: 'Enterprise', preco: 997, cor: '#9E9E9E' },
                   ].map(({ plano, label, preco, cor }) => {
                     const usuarios = allLawyers.filter(l => l.plan === plano).length
                     const receita = usuarios * preco
@@ -2122,7 +2153,7 @@ export default function AdminPanel() {
               <div>
                 <h2 className="text-lg font-bold text-white">Consumo de cotas</h2>
                 <p className="text-xs text-gray-500">
-                  Período {consumoAdmin?.periodo || '—'} · fonte /api/admin/consumo
+                  Período {consumoAdmin?.periodo || 'carregando…'}
                 </p>
               </div>
               <button
@@ -2160,7 +2191,9 @@ export default function AdminPanel() {
               <h3 className="text-sm font-bold text-white mb-3">Alertas (≥80%)</h3>
               <div className="space-y-2 max-h-64 overflow-y-auto">
                 {(consumoAdmin?.alertas || []).length === 0 && (
-                  <p className="text-xs text-gray-500">Nenhum alerta. Clique em Atualizar.</p>
+                  <p className="text-xs text-gray-500">
+                    {consumoAdmin ? 'Nenhum alerta no período.' : 'Carregando consumo…'}
+                  </p>
                 )}
                 {(consumoAdmin?.alertas || []).map((u: any) => (
                   <div
@@ -2470,22 +2503,75 @@ export default function AdminPanel() {
                         EXCLUIR_CLIENTE: '#EF4444',
                         EXCLUIR_DOCUMENTO: '#EF4444',
                         ALTERAR_PLANO: '#A855F7',
-                        CADASTRAR_CLIENTE: '#3B82F6',
+                        CADASTRAR_CLIENTE: '#D4AF37',
                       }
+                      const detailsObj =
+                        l.details && typeof l.details === 'object' ? (l.details as Record<string, unknown>) : null
+                      const pessoa =
+                        (typeof detailsObj?.lawyer_email === 'string' && detailsObj.lawyer_email) ||
+                        (typeof detailsObj?.email === 'string' && detailsObj.email) ||
+                        (typeof detailsObj?.user_email === 'string' && detailsObj.user_email) ||
+                        (typeof l.lawyer_email === 'string' && l.lawyer_email) ||
+                        null
+                      const nomePessoa =
+                        (typeof detailsObj?.user_name === 'string' && detailsObj.user_name) ||
+                        (typeof detailsObj?.lawyer_name === 'string' && detailsObj.lawyer_name) ||
+                        (typeof detailsObj?.name === 'string' && detailsObj.name) ||
+                        null
+                      const advogadoMatch = allLawyers.find(
+                        (a) => a.id === l.lawyer_id || (pessoa && a.email === pessoa),
+                      )
+                      const rotuloUsuario =
+                        advogadoMatch?.name ||
+                        nomePessoa ||
+                        (pessoa ? String(pessoa).split('@')[0] : null) ||
+                        l.lawyer_name ||
+                        '—'
+                      const expandido = logExpandido === l.id
+                      const payloadTxt = l.details ? JSON.stringify(l.details, null, 2) : ''
                       return (
                         <tr key={l.id} className="transition-all duration-200 hover:bg-[rgba(212,175,55,0.05)] hover:[box-shadow:inset_3px_0_0_rgba(212,175,55,0.5)]" style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                          <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
+                          <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap align-top">
                             {new Date(l.created_at).toLocaleString('pt-BR')}
                           </td>
-                          <td className="px-4 py-3 text-xs text-gray-300">{l.lawyer_name || '—'}</td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3 text-xs text-gray-300 align-top">
+                            <div className="font-medium">{rotuloUsuario}</div>
+                            {pessoa && (
+                              <div className="text-[10px] text-gray-500 truncate max-w-[160px]">{pessoa}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 align-top">
                             <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: `${actionColors[l.action] || '#888'}18`, color: actionColors[l.action] || '#888' }}>
                               {l.action}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-xs text-gray-400">{l.resource || '—'}</td>
-                          <td className="px-4 py-3 text-xs text-gray-500 max-w-xs truncate">
-                            {l.details ? JSON.stringify(l.details) : '—'}
+                          <td className="px-4 py-3 text-xs text-gray-400 align-top">{l.resource || '—'}</td>
+                          <td className="px-4 py-3 text-xs text-gray-500 max-w-md align-top">
+                            {!payloadTxt ? (
+                              '—'
+                            ) : (
+                              <div>
+                                <pre
+                                  className={`whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed ${expandido ? '' : 'line-clamp-2'}`}
+                                  style={{ color: '#9ca3af' }}
+                                >
+                                  {payloadTxt}
+                                </pre>
+                                {payloadTxt.length > 80 && (
+                                  <button
+                                    type="button"
+                                    className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-bold"
+                                    style={{ color: '#D4AF37' }}
+                                    onClick={() =>
+                                      setLogExpandido((cur) => (cur === l.id ? null : l.id))
+                                    }
+                                  >
+                                    {expandido ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                    {expandido ? 'Recolher' : 'Expandir'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       )

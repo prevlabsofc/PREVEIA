@@ -55,6 +55,8 @@ export function JurisprudenciaLista({
   isLight,
   onToggleSelecionado,
   onAbrir,
+  /** Se false (tabela ausente), não destaca itens como não lidos. */
+  leiturasDisponiveis = true,
 }: {
   secoes: SecaoRender[]
   lidas: Set<string>
@@ -62,6 +64,7 @@ export function JurisprudenciaLista({
   isLight: boolean
   onToggleSelecionado: (id: string) => void
   onAbrir: (item: Item) => void
+  leiturasDisponiveis?: boolean
 }) {
   return (
     <div className="space-y-6">
@@ -89,7 +92,7 @@ export function JurisprudenciaLista({
               const trib = String(item.tribunal ?? '')
               const tc = tribunalColor[trib] || { bg: 'rgba(255,255,255,0.05)', color: '#888' }
               const relevancia = Number(item.relevancia ?? 0)
-              const lida = lidas.has(item.id)
+              const lida = !leiturasDisponiveis || lidas.has(item.id)
               const sel = selecionados.has(item.id)
               return (
                 <motion.div

@@ -5,6 +5,22 @@
 const PARTICULAS_NOME = new Set(['da', 'de', 'do', 'das', 'dos', 'e'])
 
 /**
+ * Título de documento para exibição: troca slug (`peticao_salario...`) por
+ * palavras legíveis. Não altera o valor gravado.
+ */
+export function formatarTituloDocumento(titulo: string | null | undefined): string {
+  if (titulo == null) return ''
+  const raw = String(titulo).trim()
+  if (!raw) return ''
+  const spaced = raw
+    .replace(/\.[a-z0-9]{1,5}$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return formatarNome(spaced)
+}
+
+/**
  * Title case PT-BR para nomes de pessoas.
  * Partículas (da, de, do, das, dos, e) ficam em minúsculo, exceto no início.
  * Texto entre parênteses NÃO é capitalizado (ex.: "(cliente fictícia)").

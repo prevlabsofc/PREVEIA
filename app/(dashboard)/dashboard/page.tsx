@@ -535,7 +535,7 @@ export default function Dashboard() {
           </div>
 
           <div
-            className="lg:col-span-4 rounded-2xl p-4 sm:p-5 flex flex-col h-full min-h-0"
+            className="lg:col-span-4 rounded-2xl p-4 sm:p-5 flex flex-col self-start w-full"
             style={{
               background: cardBg,
               border: `1px solid ${cardBorder}`,
@@ -545,7 +545,7 @@ export default function Dashboard() {
             <h3 className="font-bold mb-1 text-sm flex-shrink-0" style={{ color: heroText }}>
               Ações Rápidas
             </h3>
-            <div className="flex flex-col flex-1 justify-start">
+            <div className="flex flex-col">
               {[
                 ...acoesRapidas.map((a) => ({ ...a, kind: 'link' as const })),
                 {
@@ -572,7 +572,7 @@ export default function Dashboard() {
                       <Icon size={15} color={iconNeutral} strokeWidth={1.75} />
                     </div>
                     <span
-                      className="text-xs font-medium flex-1 text-left min-w-0 truncate"
+                      className="text-xs font-medium flex-1 text-left min-w-0 leading-snug line-clamp-2"
                       style={{ color: heroText }}
                     >
                       {item.label}
@@ -798,6 +798,8 @@ export default function Dashboard() {
               docs={docs}
               membros={membros}
               isLight={isLight}
+              peticoesEsteMes={metricas.peticoes.esteMes}
+              tempoEconomizadoHoras={metricas.tempoEconomizadoHoras}
             />
           </motion.div>
 

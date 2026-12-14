@@ -7,6 +7,7 @@ import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageTitle } from '@/components/ui/PageTitle'
+import { MarpleModal } from '@/components/ui/MarpleModalPortal'
 import { ImportarPrazosDjen } from '@/components/prazos/ImportarPrazosDjen'
 import {
   carregarMembrosEscritorio,
@@ -304,7 +305,7 @@ export default function PrazosPage() {
         {[
           { label: 'Total', value: prazos.length, color: '#D4AF37' },
           { label: 'A confirmar', value: aConfirmar, color: '#F59E0B' },
-          { label: 'Pendentes', value: pendentes, color: '#3B82F6' },
+          { label: 'Pendentes', value: pendentes, color: '#D4AF37' },
           { label: 'Urgentes (≤3d)', value: urgentes, color: '#EF4444' },
           { label: 'Concluídos', value: prazos.filter(p => p.concluido).length, color: '#22C55E' },
         ].map(({ label, value, color }) => (
@@ -358,9 +359,24 @@ export default function PrazosPage() {
         {prazosFiltrados.length === 0 && (
           <GlassCard intensity={0.2} style={{ padding: 32 }}>
             <div className="text-center">
-              <Calendar size={36} color="#333" className="mx-auto mb-3"/>
-              <p className="text-sm text-gray-500">Nenhum prazo encontrado</p>
-              <button onClick={() => setShowForm(true)} className="btn-gold mt-3 px-4 py-2 rounded-xl text-sm">Adicionar prazo</button>
+              <Calendar size={36} color="#555" className="mx-auto mb-3"/>
+              <p className="text-sm font-medium" style={{ color: isLight ? '#5E5E5E' : '#bbb' }}>
+                {filtro === 'pendentes'
+                  ? 'Nenhum prazo pendente'
+                  : filtro === 'a_confirmar'
+                    ? 'Nenhuma intimação a confirmar'
+                    : filtro === 'urgentes'
+                      ? 'Nenhum prazo urgente'
+                      : filtro === 'concluidos'
+                        ? 'Nenhum prazo concluído'
+                        : 'Nenhum prazo encontrado'}
+              </p>
+              <p className="text-xs mt-1 text-gray-500">
+                {filtro === 'pendentes'
+                  ? 'Prazos em aberto aparecerão aqui.'
+                  : 'Ajuste o filtro ou cadastre um novo prazo.'}
+              </p>
+              <button type="button" onClick={() => setShowForm(true)} className="btn-gold mt-3 px-4 py-2 rounded-xl text-sm">Adicionar prazo</button>
             </div>
           </GlassCard>
         )}
@@ -516,78 +532,124 @@ export default function PrazosPage() {
         })}
       </div>
 
-      {/* MODAL NOVO PRAZO */}
-      {showForm && (
-        <div className="marple-modal-overlay" onClick={() => setShowForm(false)}>
-          <div className="marple-modal-shell max-w-md" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.2)' }} onClick={e => e.stopPropagation()}>
-            <div className="marple-modal-header px-6 pt-5 pb-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-              <h2 className="text-lg font-bold text-white">Novo Prazo</h2>
-              <button type="button" onClick={() => setShowForm(false)} className="text-gray-500 hover:text-white" aria-label="Fechar">
-                <X size={20} />
-              </button>
+      <MarpleModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Novo Prazo"
+        isLight={isLight}
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={salvarPrazo}
+              disabled={salvando || !form.titulo || !form.data_prazo}
+              className="btn-gold flex-1 py-2.5 rounded-xl text-sm font-bold"
+            >
+              {salvando ? 'Salvando...' : 'Salvar Prazo'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2.5 rounded-xl text-sm"
+              style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
+            >
+              Cancelar
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label htmlFor="prazo-titulo" className="block text-xs text-gray-400 mb-1">Título *</label>
+            <input
+              id="prazo-titulo"
+              name="titulo"
+              value={form.titulo}
+              onChange={e => setForm(f => ({ ...f, titulo: e.target.value }))}
+              placeholder="Ex: Prazo para contestação"
+              className={inputCls}
+              style={{ height: 44 }}
+              spellCheck={true}
+              autoComplete="off"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="prazo-tipo" className="block text-xs text-gray-400 mb-1">Tipo</label>
+              <select
+                id="prazo-tipo"
+                name="tipo"
+                value={form.tipo}
+                onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}
+                className={inputCls}
+                style={{ height: 44 }}
+              >
+                <option value="" style={{ background: '#111' }}>Selecionar...</option>
+                {TIPOS_PRAZO.map(t => <option key={t} value={t} style={{ background: '#111' }}>{t}</option>)}
+              </select>
             </div>
-            <div className="marple-modal-body px-6 py-4 space-y-3">
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Título *</label>
-                <input value={form.titulo} onChange={e => setForm(f => ({ ...f, titulo: e.target.value }))}
-                  placeholder="Ex: Prazo para contestação" className={inputCls} style={{ height: 44 }} spellCheck={true} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Tipo</label>
-                  <select value={form.tipo} onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))} className={inputCls} style={{ height: 44 }}>
-                    <option value="" style={{ background: '#111' }}>Selecionar...</option>
-                    {TIPOS_PRAZO.map(t => <option key={t} value={t} style={{ background: '#111' }}>{t}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Data do prazo *</label>
-                  <input type="date" value={form.data_prazo} onChange={e => setForm(f => ({ ...f, data_prazo: e.target.value }))}
-                    className={inputCls} style={{ height: 44 }}/>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Número do processo</label>
-                <input value={form.processo} onChange={e => setForm(f => ({ ...f, processo: e.target.value }))}
-                  placeholder="Ex: 0000000-00.0000.4.01.0000" className={inputCls} style={{ height: 44 }} spellCheck={true} />
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Cliente</label>
-                <ClienteCombobox
-                  value={clientes.find((c) => c.name === form.cliente)?.id || ''}
-                  onChange={(_id, cliente) =>
-                    setForm((f) => ({ ...f, cliente: cliente?.name || '' }))
-                  }
-                  isLight={isLight}
-                  allowNone
-                  noneLabel="Selecionar cliente..."
-                  allowCreate
-                  className={inputCls}
-                  style={{ height: 44 }}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Prioridade</label>
-                <select value={form.prioridade} onChange={e => setForm(f => ({ ...f, prioridade: e.target.value }))} className={inputCls} style={{ height: 44 }}>
-                  <option value="baixa" style={{ background: '#111' }}>Baixa</option>
-                  <option value="normal" style={{ background: '#111' }}>Normal</option>
-                  <option value="alta" style={{ background: '#111' }}>Alta</option>
-                  <option value="urgente" style={{ background: '#111' }}>Urgente</option>
-                </select>
-              </div>
-            </div>
-            <div className="marple-modal-footer flex gap-2 px-6 py-4 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-              <button onClick={salvarPrazo} disabled={salvando || !form.titulo || !form.data_prazo}
-                className="btn-gold flex-1 py-2.5 rounded-xl text-sm font-bold">
-                {salvando ? 'Salvando...' : 'Salvar Prazo'}
-              </button>
-              <button onClick={() => setShowForm(false)} className="px-4 py-2.5 rounded-xl text-sm" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-                Cancelar
-              </button>
+            <div>
+              <label htmlFor="prazo-data" className="block text-xs text-gray-400 mb-1">Data do prazo *</label>
+              <input
+                id="prazo-data"
+                name="data_prazo"
+                type="date"
+                value={form.data_prazo}
+                onChange={e => setForm(f => ({ ...f, data_prazo: e.target.value }))}
+                className={inputCls}
+                style={{ height: 44 }}
+              />
             </div>
           </div>
+          <div>
+            <label htmlFor="prazo-processo" className="block text-xs text-gray-400 mb-1">Número do processo</label>
+            <input
+              id="prazo-processo"
+              name="processo"
+              value={form.processo}
+              onChange={e => setForm(f => ({ ...f, processo: e.target.value }))}
+              placeholder="Ex: 0000000-00.0000.4.01.0000"
+              className={inputCls}
+              style={{ height: 44 }}
+              spellCheck={true}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <label htmlFor="prazo-cliente" className="block text-xs text-gray-400 mb-1">Cliente</label>
+            <ClienteCombobox
+              id="prazo-cliente"
+              value={clientes.find((c) => c.name === form.cliente)?.id || ''}
+              onChange={(_id, cliente) =>
+                setForm((f) => ({ ...f, cliente: cliente?.name || '' }))
+              }
+              isLight={isLight}
+              allowNone
+              noneLabel="Selecionar cliente..."
+              allowCreate
+              aria-label="Cliente"
+              style={{ height: 44 }}
+            />
+          </div>
+          <div>
+            <label htmlFor="prazo-prioridade" className="block text-xs text-gray-400 mb-1">Prioridade</label>
+            <select
+              id="prazo-prioridade"
+              name="prioridade"
+              value={form.prioridade}
+              onChange={e => setForm(f => ({ ...f, prioridade: e.target.value }))}
+              className={inputCls}
+              style={{ height: 44 }}
+            >
+              <option value="baixa" style={{ background: '#111' }}>Baixa</option>
+              <option value="normal" style={{ background: '#111' }}>Normal</option>
+              <option value="alta" style={{ background: '#111' }}>Alta</option>
+              <option value="urgente" style={{ background: '#111' }}>Urgente</option>
+            </select>
+          </div>
         </div>
-      )}
+      </MarpleModal>
     </PageContainer>
   )
 }

@@ -32,9 +32,9 @@ export function OrigemBadge({
     <span
       className="text-[10px] px-2 py-0.5 rounded-full font-bold"
       style={{
-        background: auto ? 'rgba(59,130,246,0.12)' : 'rgba(255,255,255,0.06)',
-        color: auto ? '#3B82F6' : '#888',
-        border: `1px solid ${auto ? 'rgba(59,130,246,0.3)' : 'rgba(255,255,255,0.1)'}`,
+        background: auto ? 'rgba(212,175,55,0.12)' : 'rgba(255,255,255,0.06)',
+        color: auto ? '#D4AF37' : '#888',
+        border: `1px solid ${auto ? 'rgba(212,175,55,0.3)' : 'rgba(255,255,255,0.1)'}`,
       }}
       title={auto ? 'Obtida pelo sync diário automático' : 'Cadastrada manualmente ou via CSV'}
     >

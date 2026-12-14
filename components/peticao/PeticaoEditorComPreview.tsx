@@ -367,82 +367,82 @@ export function PeticaoEditorComPreview({
 
   return (
     <div className="mt-4">
-      <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          {editingTitle && editable && !streaming ? (
-            <input
-              ref={titleInputRef}
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => commitTitle(titleDraft)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  commitTitle(titleDraft)
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  setTitleDraft(fileName)
-                  setEditingTitle(false)
-                }
-              }}
-              aria-label="Nome do documento"
-              className="input-glass px-3 text-sm font-bold min-w-0 flex-1 max-w-md"
-              style={{ height: 36 }}
-              spellCheck={true}
-            />
-          ) : (
-            <button
-              type="button"
-              disabled={!editable || Boolean(streaming)}
-              onClick={() => setEditingTitle(true)}
-              className="flex items-center gap-2 min-w-0 text-left group"
-              title="Renomear documento"
-            >
-              <span
-                className="text-sm font-bold truncate"
-                style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+      <div className="mb-3 space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            {editingTitle && editable && !streaming ? (
+              <input
+                ref={titleInputRef}
+                id="doc-titulo"
+                name="titulo_documento"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => commitTitle(titleDraft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitTitle(titleDraft)
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    setTitleDraft(fileName)
+                    setEditingTitle(false)
+                  }
+                }}
+                aria-label="Nome do documento"
+                className="input-glass px-3 text-sm font-bold w-full"
+                style={{ height: 40 }}
+                spellCheck={true}
+                autoComplete="off"
+              />
+            ) : (
+              <button
+                type="button"
+                disabled={!editable || Boolean(streaming)}
+                onClick={() => setEditingTitle(true)}
+                className="flex items-start gap-2 w-full min-w-0 text-left group"
+                title="Renomear documento"
               >
-                {titleDraft || 'Petição'}
+                <span
+                  className="text-sm font-bold leading-snug break-words"
+                  style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+                >
+                  {titleDraft || 'Petição'}
+                </span>
+                {editable && !streaming && (
+                  <Pencil
+                    size={12}
+                    className="flex-shrink-0 mt-1 opacity-60 group-hover:opacity-100"
+                    style={{ color: '#D4AF37' }}
+                    aria-hidden
+                  />
+                )}
+              </button>
+            )}
+            <p className="text-[11px] mt-1.5 leading-snug" style={{ color: isLight ? '#6B7280' : '#888' }}>
+              Edite o texto e o nome sem regerar. Autosave grava no banco.
+            </p>
+            {statusLabel && (
+              <span
+                className="text-[11px] inline-flex items-center gap-1 mt-1"
+                style={{
+                  color:
+                    saveStatus === 'error'
+                      ? '#EF4444'
+                      : saveStatus === 'saved'
+                        ? '#22C55E'
+                        : '#D4AF37',
+                }}
+                aria-live="polite"
+              >
+                {saveStatus === 'saving' && <Loader2 size={11} className="animate-spin" />}
+                {saveStatus === 'saved' && <Check size={11} />}
+                {statusLabel}
               </span>
-              {editable && !streaming && (
-                <Pencil
-                  size={12}
-                  className="flex-shrink-0 opacity-60 group-hover:opacity-100"
-                  style={{ color: '#D4AF37' }}
-                  aria-hidden
-                />
-              )}
-            </button>
-          )}
-          <span
-            className="text-[10px] font-bold tracking-widest hidden sm:inline"
-            style={{ color: 'rgba(212,175,55,0.55)' }}
-          >
-            DOCUMENTO
-          </span>
-        </div>
+            )}
+          </div>
 
-        <div className="flex gap-2 items-center flex-wrap">
-          {statusLabel && (
-            <span
-              className="text-[11px] flex items-center gap-1"
-              style={{
-                color:
-                  saveStatus === 'error'
-                    ? '#EF4444'
-                    : saveStatus === 'saved'
-                      ? '#22C55E'
-                      : '#D4AF37',
-              }}
-              aria-live="polite"
-            >
-              {saveStatus === 'saving' && <Loader2 size={11} className="animate-spin" />}
-              {saveStatus === 'saved' && <Check size={11} />}
-              {statusLabel}
-            </span>
-          )}
-
+          <div className="flex gap-2 items-center flex-shrink-0 flex-wrap justify-end">
           {editable && !streaming && (
             <button
               type="button"
@@ -501,6 +501,7 @@ export function PeticaoEditorComPreview({
               {gerandoDeNovo ? 'Gerando…' : 'Gerar de novo'}
             </button>
           )}
+          </div>
         </div>
       </div>
 

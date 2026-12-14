@@ -140,73 +140,91 @@ export function ScrollFade({
   const showStart = scrollable && !atStart
   const showEnd = scrollable && !atEnd
 
+  const chevronBubble = (
+    <div
+      className={`pointer-events-none flex items-center justify-center rounded-full ${
+        horizontal ? 'animate-scroll-hint-x' : 'animate-scroll-hint-y'
+      }`}
+      style={{
+        pointerEvents: 'none',
+        width: 22,
+        height: 22,
+        background: isLight ? 'rgba(255,255,255,0.92)' : 'rgba(20,18,10,0.92)',
+        border: '1px solid rgba(212,175,55,0.45)',
+        boxShadow: '0 2px 10px rgba(0,0,0,0.35)',
+      }}
+    >
+      {horizontal ? <ChevronRight size={13} color="#D4AF37" /> : <ChevronDown size={13} color="#D4AF37" />}
+    </div>
+  )
+
   return (
     <div
-      className={`relative min-h-0 ${wrapperClassName}`}
+      className={`relative flex min-h-0 flex-col ${wrapperClassName}`}
       style={{ borderRadius: radius, overflow: radius ? 'hidden' : undefined, ...wrapperStyle }}
     >
       {/*
         O elemento que rola precisa ser o que recebe hit-test. Overlays (degradê /
-        chevron) ficam acima só visualmente, com pointer-events:none em cascata
-        (inline) para nenhum “fantasma” no rodapé bloquear scroll/clique.
+        chevron horizontal) ficam acima só visualmente, com pointer-events:none.
+        No eixo vertical a seta fica abaixo da lista, sem cobrir o último item.
       */}
-      <div
-        ref={ref}
-        className={`scroll-area relative z-0 min-h-0 ${horizontal ? 'overflow-x-auto' : 'overflow-y-auto'} overscroll-contain ${className}`}
-        style={style}
-      >
-        {children}
-      </div>
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={ref}
+          className={`scroll-area relative z-0 min-h-0 ${horizontal ? 'overflow-x-auto' : 'overflow-y-auto'} overscroll-contain ${className}`}
+          style={style}
+        >
+          {children}
+        </div>
 
-      <div
-        aria-hidden
-        className={`pointer-events-none absolute z-[1] transition-opacity duration-200 ${
-          horizontal ? 'inset-y-0 left-0' : 'inset-x-0 top-0'
-        } ${showStart ? 'opacity-100' : 'opacity-0'}`}
-        style={{
-          pointerEvents: 'none',
-          width: horizontal ? size : undefined,
-          height: horizontal ? undefined : size,
-          background: gradient(horizontal ? 'to right' : 'to bottom'),
-        }}
-      />
-
-      <div
-        aria-hidden
-        className={`pointer-events-none absolute z-[1] transition-opacity duration-200 ${
-          horizontal ? 'inset-y-0 right-0' : 'inset-x-0 bottom-0'
-        } ${showEnd ? 'opacity-100' : 'opacity-0'}`}
-        style={{
-          pointerEvents: 'none',
-          width: horizontal ? size : undefined,
-          height: horizontal ? undefined : size,
-          background: gradient(horizontal ? 'to left' : 'to top'),
-        }}
-      />
-
-      {chevron && (
         <div
           aria-hidden
           className={`pointer-events-none absolute z-[1] transition-opacity duration-200 ${
-            horizontal ? 'right-1.5 top-1/2 -translate-y-1/2' : 'bottom-1.5 left-1/2 -translate-x-1/2'
+            horizontal ? 'inset-y-0 left-0' : 'inset-x-0 top-0'
+          } ${showStart ? 'opacity-100' : 'opacity-0'}`}
+          style={{
+            pointerEvents: 'none',
+            width: horizontal ? size : undefined,
+            height: horizontal ? undefined : size,
+            background: gradient(horizontal ? 'to right' : 'to bottom'),
+          }}
+        />
+
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute z-[1] transition-opacity duration-200 ${
+            horizontal ? 'inset-y-0 right-0' : 'inset-x-0 bottom-0'
           } ${showEnd ? 'opacity-100' : 'opacity-0'}`}
+          style={{
+            pointerEvents: 'none',
+            width: horizontal ? size : undefined,
+            height: horizontal ? undefined : size,
+            background: gradient(horizontal ? 'to left' : 'to top'),
+          }}
+        />
+
+        {chevron && horizontal && (
+          <div
+            aria-hidden
+            className={`pointer-events-none absolute z-[1] transition-opacity duration-200 right-1.5 top-1/2 -translate-y-1/2 ${
+              showEnd ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{ pointerEvents: 'none' }}
+          >
+            {chevronBubble}
+          </div>
+        )}
+      </div>
+
+      {chevron && !horizontal && (
+        <div
+          aria-hidden
+          className={`pointer-events-none flex shrink-0 justify-center items-center transition-all duration-200 ${
+            showEnd ? 'h-7 opacity-100' : 'h-0 opacity-0 overflow-hidden'
+          }`}
           style={{ pointerEvents: 'none' }}
         >
-          <div
-            className={`pointer-events-none flex items-center justify-center rounded-full ${
-              horizontal ? 'animate-scroll-hint-x' : 'animate-scroll-hint-y'
-            }`}
-            style={{
-              pointerEvents: 'none',
-              width: 22,
-              height: 22,
-              background: isLight ? 'rgba(255,255,255,0.92)' : 'rgba(20,18,10,0.92)',
-              border: '1px solid rgba(212,175,55,0.45)',
-              boxShadow: '0 2px 10px rgba(0,0,0,0.35)',
-            }}
-          >
-            {horizontal ? <ChevronRight size={13} color="#D4AF37" /> : <ChevronDown size={13} color="#D4AF37" />}
-          </div>
+          {chevronBubble}
         </div>
       )}
     </div>

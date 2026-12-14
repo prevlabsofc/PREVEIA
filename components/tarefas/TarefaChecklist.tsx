@@ -15,6 +15,8 @@ export function TarefaChecklist({
   readOnly = false,
   allowReorder = false,
   showMeta = true,
+  /** Só barra "feitos/total" — para cartão do kanban. */
+  compact = false,
 }: {
   items: TaskChecklistItem[]
   onChange: (next: TaskChecklistItem[]) => void
@@ -23,10 +25,39 @@ export function TarefaChecklist({
   allowReorder?: boolean
   /** Mostra quem marcou e quando. */
   showMeta?: boolean
+  compact?: boolean
 }) {
   const { feitos, total, pct } = progressoChecklist(items)
   const muted = isLight ? '#5E5E5E' : '#9ca3af'
   const text = isLight ? '#1E1E1E' : '#fff'
+
+  if (compact) {
+    if (total === 0) return null
+    return (
+      <div className="mt-2">
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-[10px] font-semibold tabular-nums" style={{ color: muted }}>
+            {feitos}/{total}
+          </span>
+          <span className="text-[10px] tabular-nums" style={{ color: '#D4AF37' }}>
+            {pct}%
+          </span>
+        </div>
+        <div
+          className="w-full h-1.5 rounded-full"
+          style={{ background: isLight ? '#EDEDED' : 'rgba(255,255,255,0.08)' }}
+        >
+          <div
+            className="h-full rounded-full transition-[width] duration-300"
+            style={{
+              width: `${pct}%`,
+              background: 'linear-gradient(90deg, #D4AF37, #F0D060)',
+            }}
+          />
+        </div>
+      </div>
+    )
+  }
 
   function toggle(id: string) {
     if (readOnly) return

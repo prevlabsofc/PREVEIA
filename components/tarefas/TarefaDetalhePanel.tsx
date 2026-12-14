@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Calendar, Clock, Lock, Pencil, Send, Trash2, X } from 'lucide-react'
+import { MarpleModalPortal } from '@/components/ui/MarpleModalPortal'
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import {
@@ -161,17 +162,20 @@ export function TarefaDetalhePanel({
   const durCard = formatarDuracao(tarefa.iniciada_em, tarefa.concluida_em)
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
-      onClick={onClose}
-    >
+    <MarpleModalPortal open>
+      <div
+        className="marple-modal-overlay !items-stretch !justify-end !p-0"
+        style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}
+        data-modal-open="true"
+        onClick={onClose}
+      >
       <div
         ref={panelScrollRef}
         className="h-full w-full md:w-[720px] max-w-full overflow-y-auto shadow-2xl"
         style={{
           background: isLight ? '#fff' : '#141410',
           borderLeft: '1px solid rgba(212,175,55,0.25)',
+          maxHeight: '100dvh',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -476,7 +480,8 @@ export function TarefaDetalhePanel({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </MarpleModalPortal>
   )
 }
 

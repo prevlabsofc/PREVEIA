@@ -4,7 +4,10 @@ import { createServerComponentClient } from '@/lib/supabase/server'
 import { resolvePodeAcessarAdminMonitor } from '@/lib/auth/admin-conteudo'
 import { privateRobotsMetadata } from '@/lib/seo/private-metadata'
 
-export const metadata: Metadata = privateRobotsMetadata
+export const metadata: Metadata = {
+  ...privateRobotsMetadata,
+  title: 'Admin',
+}
 
 /**
  * Barreira server-side: /admin para super admin OU admin_conteudo.

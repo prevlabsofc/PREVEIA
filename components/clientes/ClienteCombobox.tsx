@@ -571,8 +571,38 @@ export const ClienteCombobox = forwardRef<ClienteComboboxHandle, ClienteCombobox
       </div>
     )
 
+    /* Evita borda dupla: callers passam `input-glass` / border no className (legado). */
+    const wrapperClass = ['relative', 'w-full', className]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\binput-glass\b/g, '')
+      .replace(/\bborder(-[a-z0-9/[\]%.]+)?\b/gi, '')
+      .replace(/\brounded(-\w+)?\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+
+    const triggerStyle: CSSProperties = {
+      height: 44,
+      background: triggerBg,
+      border: triggerBorder,
+      color: value ? text : muted,
+      ...(style || {}),
+    }
+    // Uma única borda: ignore border* vindo do style do caller.
+    delete triggerStyle.border
+    delete triggerStyle.borderColor
+    delete triggerStyle.borderWidth
+    delete triggerStyle.borderStyle
+    triggerStyle.border = triggerBorder
+    if (style?.height != null) triggerStyle.height = style.height
+    if (style?.minWidth != null) triggerStyle.minWidth = style.minWidth
+    if (style?.fontSize != null) triggerStyle.fontSize = style.fontSize
+    if (style?.borderRadius != null) triggerStyle.borderRadius = style.borderRadius
+    if (style?.background != null) triggerStyle.background = style.background
+    if (style?.color != null && value) triggerStyle.color = style.color
+
     return (
-      <div ref={rootRef} className={`relative ${className || ''}`}>
+      <div ref={rootRef} className={wrapperClass}>
         <button
           ref={triggerRef}
           id={id}
@@ -582,13 +612,7 @@ export const ClienteCombobox = forwardRef<ClienteComboboxHandle, ClienteCombobox
           aria-expanded={open}
           aria-label={ariaLabel}
           className="w-full flex items-center gap-2 px-3 rounded-xl text-sm outline-none text-left disabled:opacity-50"
-          style={{
-            height: 44,
-            background: triggerBg,
-            border: triggerBorder,
-            color: value ? text : muted,
-            ...style,
-          }}
+          style={triggerStyle}
           onClick={() => {
             if (disabled) return
             setOpen((v) => !v)

@@ -7,9 +7,7 @@
  */
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   type ReactNode,
@@ -33,6 +31,10 @@ import {
   sessionCacheInvalidate,
   sessionCacheSet,
 } from '@/lib/session-cache'
+import {
+  ProfileContext,
+  type ProfileContextValue,
+} from '@/components/providers/profile-context'
 
 const OAB_SELECT =
   'id, lawyer_id, numero, uf, tipo, is_principal, created_at'
@@ -43,24 +45,6 @@ type ProfileBundle = {
   profile: SessionLawyer | null
   oabs: LawyerOab[]
 }
-
-type ProfileContextValue = {
-  profile: SessionLawyer | null
-  /** Alias legado */
-  lawyer: SessionLawyer | null
-  oabs: LawyerOab[]
-  loading: boolean
-  ready: boolean
-  error: Error | null
-  refresh: () => Promise<void>
-  /** Alias — force ignorado (sempre force via invalidate) */
-  refreshLawyer: (force?: boolean) => Promise<SessionLawyer | null>
-  refreshOabs: () => Promise<LawyerOab[]>
-  patchLawyer: (patch: Partial<SessionLawyer>) => void
-  invalidateLawyer: () => void
-}
-
-const ProfileContext = createContext<ProfileContextValue | null>(null)
 
 function normalizar(raw: Record<string, unknown> | null): SessionLawyer | null {
   if (!raw?.id) return null
@@ -236,63 +220,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>
 }
 
-const EMPTY_PROFILE: ProfileContextValue = {
-  profile: null,
-  lawyer: null,
-  oabs: [],
-  loading: false,
-  ready: false,
-  error: null,
-  refresh: async () => {},
-  refreshLawyer: async () => null,
-  refreshOabs: async () => [],
-  patchLawyer: () => {},
-  invalidateLawyer: () => {},
-}
-
-/** API canônica F0: { profile, oabs, loading, refresh } */
-export function useProfile(): ProfileContextValue {
-  return useContext(ProfileContext) ?? EMPTY_PROFILE
-}
-
-/** Alias legado */
-export function useLawyerProfile(): ProfileContextValue {
-  return useProfile()
-}
-
-export function useLawyerProfileOptional(): ProfileContextValue | null {
-  return useContext(ProfileContext)
-}
-
-type OabsSlice = {
-  oabs: LawyerOab[]
-  loading: boolean
-  refreshOabs: () => Promise<LawyerOab[]>
-}
-
-export function useLawyerOabs(): OabsSlice {
-  const ctx = useProfile()
-  return useMemo(
-    () => ({
-      oabs: ctx.oabs,
-      loading: ctx.loading,
-      refreshOabs: ctx.refreshOabs,
-    }),
-    [ctx.oabs, ctx.loading, ctx.refreshOabs],
-  )
-}
-
-export function useLawyerOabsOptional(): OabsSlice | null {
-  const ctx = useContext(ProfileContext)
-  return useMemo(() => {
-    if (!ctx) return null
-    return {
-      oabs: ctx.oabs,
-      loading: ctx.loading,
-      refreshOabs: ctx.refreshOabs,
-    }
-  }, [ctx])
-}
+export {
+  useProfile,
+  useLawyerProfile,
+  useLawyerProfileOptional,
+  useLawyerOabs,
+  useLawyerOabsOptional,
+} from '@/components/providers/profile-hooks'
 
 /** Evita unused — SESSION_LAWYER_SELECT documenta o contrato. */
 void SESSION_LAWYER_SELECT

@@ -1,11 +1,15 @@
 /**
- * Agrupamento visual de documentos por cliente (nome + CPF) e, dentro do
+ * Agrupamento visual de documentos por cliente (id) e, dentro do
  * cliente, por protocolo/número de processo (`processos.numero`).
  *
  * Documents não têm FK obrigatória para processo — resolve protocolo via
  * `processo_id` (se existir), campos soltos ou `form_data`, casando com
  * `processos`. Sem match → pasta "Sem protocolo".
+ *
+ * Exibição do nome usa title-case (`formatarNome`) — não altera o banco.
  */
+
+import { formatarNome } from '@/lib/texto'
 
 export const CHAVE_SEM_CLIENTE = '__sem_cliente__'
 export const CHAVE_SEM_PROTOCOLO = '__sem_protocolo__'
@@ -99,9 +103,17 @@ export function extrairNumeroProtocoloDoc(doc: DocParaPasta): string | null {
   return null
 }
 
-function chaveClienteDoc(doc: DocParaPasta): string {
+function nomeChave(nome: string): string {
+  return nome.trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')
+}
+
+function chaveClienteDoc(
+  doc: DocParaPasta,
+  clienteIdPorNome: Map<string, string>,
+): string {
   if (doc.client_id) return doc.client_id
-  const nome = (doc.client_name || '').trim().toLowerCase()
+  const nome = nomeChave(doc.client_name || '')
+  if (nome && clienteIdPorNome.has(nome)) return clienteIdPorNome.get(nome)!
   if (nome) return `manual:${nome}`
   return CHAVE_SEM_CLIENTE
 }
@@ -164,6 +176,21 @@ export function agruparDocumentosEmPastas(opts: {
   }
 
   const pastas = new Map<string, AccCliente>()
+  /** Preferir o cadastro COM CPF quando há homônimos. */
+  const clienteIdPorNome = new Map<string, string>()
+  for (const c of clientes) {
+    const nk = nomeChave(c.name || '')
+    if (!nk) continue
+    const atual = clienteIdPorNome.get(nk)
+    if (!atual) {
+      clienteIdPorNome.set(nk, c.id)
+      continue
+    }
+    const atualCli = clientesPorId.get(atual)
+    const atualTemCpf = Boolean(atualCli?.cpf && soDigitos(atualCli.cpf).length >= 11)
+    const novoTemCpf = Boolean(c.cpf && soDigitos(c.cpf).length >= 11)
+    if (novoTemCpf && !atualTemCpf) clienteIdPorNome.set(nk, c.id)
+  }
 
   function garantirCliente(chave: string, seed?: Partial<AccCliente>): AccCliente {
     let acc = pastas.get(chave)
@@ -176,13 +203,24 @@ export function agruparDocumentosEmPastas(opts: {
         protocolos: new Map(),
       }
       pastas.set(chave, acc)
+    } else if (seed) {
+      // Preferir nome/CPF do cadastro com CPF quando a pasta já existe.
+      if (seed.cpf && !acc.cpf) acc.cpf = seed.cpf
+      if (seed.clientId && !acc.clientId) acc.clientId = seed.clientId
+      if (seed.nome && seed.cpf) acc.nome = seed.nome
     }
     return acc
   }
 
   // Garante pastas de protocolo cadastradas mesmo sem documentos.
+  // Homônimos: só cria pasta do id preferido (com CPF).
+  const idsPreferidos = new Set(clienteIdPorNome.values())
   for (const c of clientes) {
     if (clientIdFiltro && c.id !== clientIdFiltro) continue
+    const nk = nomeChave(c.name || '')
+    if (!clientIdFiltro && nk && idsPreferidos.has(clienteIdPorNome.get(nk)!) && c.id !== clienteIdPorNome.get(nk)) {
+      continue
+    }
     const acc = garantirCliente(c.id, {
       clientId: c.id,
       nome: c.name || 'Cliente',
@@ -203,17 +241,20 @@ export function agruparDocumentosEmPastas(opts: {
   }
 
   for (const doc of documentos) {
-    const chaveCli = chaveClienteDoc(doc)
+    const chaveCli = chaveClienteDoc(doc, clienteIdPorNome)
     if (clientIdFiltro) {
       const bateId = doc.client_id === clientIdFiltro
       const cli = clientesPorId.get(clientIdFiltro)
-      const bateNome = Boolean(cli?.name && doc.client_name === cli.name)
+      const bateNome = Boolean(cli?.name && nomeChave(doc.client_name || '') === nomeChave(cli.name))
       if (!bateId && !bateNome) continue
     }
 
-    const cadastro = doc.client_id ? clientesPorId.get(doc.client_id) : undefined
+    const cadastro = (doc.client_id ? clientesPorId.get(doc.client_id) : undefined)
+      || (chaveCli !== CHAVE_SEM_CLIENTE && !chaveCli.startsWith('manual:')
+        ? clientesPorId.get(chaveCli)
+        : undefined)
     const acc = garantirCliente(clientIdFiltro || chaveCli, {
-      clientId: doc.client_id || (clientIdFiltro ?? null),
+      clientId: cadastro?.id || doc.client_id || (clientIdFiltro ?? null),
       nome: cadastro?.name || doc.client_name || ROTULO_SEM_CLIENTE,
       cpf: cadastro?.cpf || null,
     })
@@ -306,7 +347,10 @@ export function agruparDocumentosEmPastas(opts: {
     resultado.push({
       chave: acc.chave,
       clientId: acc.clientId,
-      nome: acc.nome,
+      nome:
+        acc.chave === CHAVE_SEM_CLIENTE || acc.nome === ROTULO_SEM_CLIENTE
+          ? acc.nome
+          : formatarNome(acc.nome) || acc.nome,
       cpf: acc.cpf,
       cpfFormatado: formatarCpfExibicao(acc.cpf),
       documentosTotal: total,

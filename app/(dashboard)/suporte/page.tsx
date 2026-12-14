@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { LifeBuoy, Plus, X, Send, Loader2, CheckCircle, Clock, AlertCircle } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageTitle } from '@/components/ui/PageTitle'
+import { MarpleModal } from '@/components/ui/MarpleModalPortal'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -134,38 +135,69 @@ export default function SuportePage() {
         </div>
       )}
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }} onClick={() => setShowForm(false)}>
-          <div className="w-full max-w-lg rounded-2xl p-6" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.2)' }} onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-white">Abrir Chamado</h2>
-              <button onClick={() => setShowForm(false)} className="text-gray-500 hover:text-white"><X size={20}/></button>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium mb-1.5 text-gray-400">Assunto</label>
-                <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="Descreva o problema brevemente..." className="input-glass w-full px-4 text-sm" style={{ height: 46 }} spellCheck={true} />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5 text-gray-400">Prioridade</label>
-                <select value={form.priority} onChange={e => setForm(f => ({ ...f, priority: e.target.value }))} className="input-glass w-full px-4 text-sm" style={{ height: 46 }}>
-                  <option value="low" style={{ background: '#111' }}>Baixa</option>
-                  <option value="normal" style={{ background: '#111' }}>Normal</option>
-                  <option value="high" style={{ background: '#111' }}>Alta</option>
-                  <option value="urgent" style={{ background: '#111' }}>Urgente</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5 text-gray-400">Descricao detalhada</label>
-                <textarea value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} placeholder="Descreva o problema com detalhes..." className="input-glass w-full px-4 text-sm" style={{ height: 120, paddingTop: 12, resize: 'none' }} spellCheck={true} />
-              </div>
-              <button onClick={enviarTicket} disabled={sending || !form.title || !form.message} className="btn-gold w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold">
-                {sending ? 'Enviando...' : 'Enviar Chamado'}
-              </button>
-            </div>
+      <MarpleModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Abrir Chamado"
+        isLight={isLight}
+        maxWidthClass="max-w-lg"
+        footer={
+          <button
+            type="button"
+            onClick={enviarTicket}
+            disabled={sending || !form.title || !form.message}
+            className="btn-gold w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold"
+          >
+            {sending ? 'Enviando...' : 'Enviar Chamado'}
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="chamado-assunto" className="block text-xs font-medium mb-1.5 text-gray-400">Assunto</label>
+            <input
+              id="chamado-assunto"
+              name="title"
+              value={form.title}
+              onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
+              placeholder="Descreva o problema brevemente..."
+              className="input-glass w-full px-4 text-sm"
+              style={{ height: 46 }}
+              spellCheck={true}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <label htmlFor="chamado-prioridade" className="block text-xs font-medium mb-1.5 text-gray-400">Prioridade</label>
+            <select
+              id="chamado-prioridade"
+              name="priority"
+              value={form.priority}
+              onChange={e => setForm(f => ({ ...f, priority: e.target.value }))}
+              className="input-glass w-full px-4 text-sm"
+              style={{ height: 46 }}
+            >
+              <option value="low" style={{ background: '#111' }}>Baixa</option>
+              <option value="normal" style={{ background: '#111' }}>Normal</option>
+              <option value="high" style={{ background: '#111' }}>Alta</option>
+              <option value="urgent" style={{ background: '#111' }}>Urgente</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="chamado-descricao" className="block text-xs font-medium mb-1.5 text-gray-400">Descrição detalhada</label>
+            <textarea
+              id="chamado-descricao"
+              name="message"
+              value={form.message}
+              onChange={e => setForm(f => ({ ...f, message: e.target.value }))}
+              placeholder="Descreva o problema com detalhes..."
+              className="input-glass w-full px-4 text-sm"
+              style={{ height: 120, paddingTop: 12, resize: 'none' }}
+              spellCheck={true}
+            />
           </div>
         </div>
-      )}
+      </MarpleModal>
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }} onClick={() => setSelected(null)}>

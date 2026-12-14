@@ -2,10 +2,11 @@
 import { showToast } from '@/lib/ui/toast'
 import { useState, useEffect } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { BookOpen, Plus, Edit2, Trash2, Eye, X, Save, Loader2 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageTitle } from '@/components/ui/PageTitle'
+import { MarpleModal } from '@/components/ui/MarpleModalPortal'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { DestinoPublicacao, type DestinoPublicacaoId } from '@/components/blog/DestinoPublicacao'
 import type { Database } from '@/lib/supabase/database.types'
@@ -186,70 +187,103 @@ export default function BlogPage() {
         ))}
       </div>
 
-      {/* MODAL FORM */}
-      <AnimatePresence>
-        {showForm && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="marple-modal-overlay"
-            onClick={() => setShowForm(false)}>
-            <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }}
-              className="marple-modal-shell max-w-2xl"
-              style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.2)' }}
-              onClick={e => e.stopPropagation()}>
-              <div className="marple-modal-header px-6 pt-5 pb-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                <h2 className="text-lg font-bold text-white">{editando ? 'Editar Artigo' : 'Novo Artigo'}</h2>
-                <button type="button" onClick={() => setShowForm(false)} className="text-gray-500 hover:text-white" aria-label="Fechar"><X size={20}/></button>
-              </div>
-              <div className="marple-modal-body px-6 py-4 space-y-3">
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Título *</label>
-                  <input value={form.titulo} onChange={e => setForm(f => ({ ...f, titulo: e.target.value }))}
-                    placeholder="Ex: Aposentadoria Rural: O que você precisa saber" className={inputCls} style={{ height: 44 }} spellCheck={true} />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-gray-400 mb-1">Categoria</label>
-                    <select value={form.categoria} onChange={e => setForm(f => ({ ...f, categoria: e.target.value }))} className={inputCls} style={{ height: 44 }}>
-                      {CATEGORIAS.map(c => <option key={c} value={c} style={{ background: '#111' }}>{c}</option>)}
-                    </select>
-                  </div>
-                  <div className="flex items-end">
-                    <button onClick={gerarComIA} disabled={gerando || !form.titulo} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm transition-all hover:bg-white/5" style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37', height: 44 }}>
-                      {gerando ? <><Loader2 size={14} className="animate-spin"/> Gerando...</> : '✨ Gerar com IA'}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">Conteúdo *</label>
-                  <textarea value={form.conteudo} onChange={e => setForm(f => ({ ...f, conteudo: e.target.value }))}
-                    placeholder="Escreva o conteúdo do artigo aqui ou use a IA para gerar..." className={inputCls} style={{ height: 250, resize: 'none', paddingTop: 12 }} spellCheck={true} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <input type="checkbox" id="publicado" checked={form.publicado} onChange={e => setForm(f => ({ ...f, publicado: e.target.checked }))} className="w-4 h-4"/>
-                    <label htmlFor="publicado" className="text-sm text-gray-400">Publicar imediatamente</label>
-                  </div>
-                  <DestinoPublicacao
-                    value={form.destino_publicacao}
-                    onChange={v => setForm(f => ({ ...f, destino_publicacao: v }))}
-                    oab={lawyer?.oab_number}
-                    siteUrl={lawyer?.site_url}
-                    linkedinUrl={lawyer?.linkedin_url}
-                    publicado={form.publicado}
-                  />
-                </div>
-              </div>
-              <div className="marple-modal-footer flex gap-2 px-6 py-4 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                <button onClick={salvar} disabled={salvando || !form.titulo || !form.conteudo}
-                  className="btn-gold flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold">
-                  {salvando ? <><Loader2 size={15} className="animate-spin"/> Salvando...</> : <><Save size={15}/> {editando ? 'Salvar alterações' : 'Criar artigo'}</>}
-                </button>
-                <button onClick={() => setShowForm(false)} className="px-4 py-2.5 rounded-xl text-sm" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>Cancelar</button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <MarpleModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title={editando ? 'Editar Artigo' : 'Novo Artigo'}
+        isLight={isLight}
+        maxWidthClass="max-w-2xl"
+        footer={
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={salvar}
+              disabled={salvando || !form.titulo || !form.conteudo}
+              className="btn-gold flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold"
+            >
+              {salvando ? <><Loader2 size={15} className="animate-spin"/> Salvando...</> : <><Save size={15}/> {editando ? 'Salvar alterações' : 'Criar artigo'}</>}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2.5 rounded-xl text-sm"
+              style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
+            >
+              Cancelar
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label htmlFor="blog-titulo" className="block text-xs text-gray-400 mb-1">Título *</label>
+            <input
+              id="blog-titulo"
+              name="titulo"
+              value={form.titulo}
+              onChange={e => setForm(f => ({ ...f, titulo: e.target.value }))}
+              placeholder="Ex: Aposentadoria Rural: O que você precisa saber"
+              className={inputCls}
+              style={{ height: 44 }}
+              spellCheck={true}
+              autoComplete="off"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="blog-categoria" className="block text-xs text-gray-400 mb-1">Categoria</label>
+              <select
+                id="blog-categoria"
+                name="categoria"
+                value={form.categoria}
+                onChange={e => setForm(f => ({ ...f, categoria: e.target.value }))}
+                className={inputCls}
+                style={{ height: 44 }}
+              >
+                {CATEGORIAS.map(c => <option key={c} value={c} style={{ background: '#111' }}>{c}</option>)}
+              </select>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={gerarComIA}
+                disabled={gerando || !form.titulo}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm transition-all hover:bg-white/5"
+                style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37', height: 44 }}
+              >
+                {gerando ? <><Loader2 size={14} className="animate-spin"/> Gerando...</> : '✨ Gerar com IA'}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="blog-conteudo" className="block text-xs text-gray-400 mb-1">Conteúdo *</label>
+            <textarea
+              id="blog-conteudo"
+              name="conteudo"
+              value={form.conteudo}
+              onChange={e => setForm(f => ({ ...f, conteudo: e.target.value }))}
+              placeholder="Escreva o conteúdo do artigo aqui ou use a IA para gerar..."
+              className={inputCls}
+              style={{ height: 250, resize: 'none', paddingTop: 12 }}
+              spellCheck={true}
+            />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <input type="checkbox" id="publicado" name="publicado" checked={form.publicado} onChange={e => setForm(f => ({ ...f, publicado: e.target.checked }))} className="w-4 h-4"/>
+              <label htmlFor="publicado" className="text-sm text-gray-400">Publicar imediatamente</label>
+            </div>
+            <DestinoPublicacao
+              value={form.destino_publicacao}
+              onChange={v => setForm(f => ({ ...f, destino_publicacao: v }))}
+              oab={lawyer?.oab_number}
+              siteUrl={lawyer?.site_url}
+              linkedinUrl={lawyer?.linkedin_url}
+              publicado={form.publicado}
+            />
+          </div>
+        </div>
+      </MarpleModal>
 
       {/* MODAL VISUALIZAR */}
       {visualizando && (

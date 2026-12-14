@@ -11,10 +11,9 @@ export const DESTINOS_PUBLICACAO: {
   {
     id: 'portal_cliente',
     label: 'Perfil público Marple',
-    descricao: ({ oab }) =>
-      oab
-        ? `Será publicado em: Perfil público do advogado (slug pelo nome em /advogado/…; OAB ${oab})`
-        : 'Será publicado em: Perfil público do advogado (configure nome/OAB em Configurações)',
+    descricao: () =>
+      'Será publicado no perfil público do advogado (página /advogado/[slug]).',
+    // Rota app/advogado/[slug] existe; aviso sem número de OAB fictício.
     disponivel: () => true,
   },
   {
@@ -68,7 +67,15 @@ export function DestinoPublicacao({
 
   if (unico) {
     return (
-      <p className="text-[11px] mt-1.5" style={{ color: '#D4AF37' }}>
+      <p
+        className="text-[11px] mt-1.5 leading-relaxed rounded-lg px-2.5 py-2"
+        style={{
+          color: '#E8D5A3',
+          background: 'rgba(212,175,55,0.1)',
+          border: '1px solid rgba(212,175,55,0.28)',
+        }}
+        role="status"
+      >
         {disponiveis[0].descricao(ctx)}
       </p>
     )

@@ -14,5 +14,5 @@ export {
   useOfficeScopeOptional,
 } from '@/components/providers/OfficeProvider'
 export { QueryProvider } from '@/components/providers/QueryProvider'
-export { PostHogProvider } from '@/components/providers/PostHogProvider'
-export { AnalyticsIdentity } from '@/components/providers/AnalyticsIdentity'
+// PostHogProvider / AnalyticsIdentity: importar direto dos arquivos
+// (não pelo barrel) para evitar TDZ no layout raiz.

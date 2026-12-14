@@ -26,7 +26,7 @@ import {
   invalidateEquipeCache,
   type MembroEquipe,
 } from '@/lib/equipe'
-import { useLawyerProfileOptional } from '@/components/providers/ProfileProvider'
+import { useLawyerProfileOptional } from '@/components/providers/profile-hooks'
 import { OFFICES_SELECT_SAFE } from '@/lib/offices-select'
 import { OFFICE_UPDATED_EVENT } from '@/lib/perfil/profile-events'
 

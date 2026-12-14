@@ -50,6 +50,9 @@ interface Props {
   docs: Doc[]
   membros: Membro[]
   isLight: boolean
+  /** Fonte única do dashboard (dashboard_resumo / metricas) — evita "0" vs "+N". */
+  peticoesEsteMes?: number
+  tempoEconomizadoHoras?: number
 }
 
 function planLabel(plan: string | null | undefined): string {
@@ -58,7 +61,14 @@ function planLabel(plan: string | null | undefined): string {
   return LIMITES_POR_PLANO[id]?.nome ?? plan
 }
 
-export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
+export function CardPlanoAtual({
+  lawyer,
+  docs,
+  membros,
+  isLight,
+  peticoesEsteMes,
+  tempoEconomizadoHoras,
+}: Props) {
   const hoje = new Date()
   const anoAtual = hoje.getFullYear()
   const mesAtual = hoje.getMonth()
@@ -109,12 +119,16 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
         ? 100
         : 0
 
-  const peticoesUsadoApi =
-    consumo?.peticoes?.usado ?? consumo?.usado ?? null
+  // Prioridade: métricas do dashboard_resumo (mesma fonte dos cards superiores).
   const peticoesMesExibicao =
-    peticoesUsadoApi != null ? peticoesUsadoApi : docsEsteMes
+    typeof peticoesEsteMes === 'number'
+      ? peticoesEsteMes
+      : docsEsteMes
 
-  const tempoEconomizadoH = peticoesMesExibicao * 2
+  const tempoEconomizadoH =
+    typeof tempoEconomizadoHoras === 'number'
+      ? tempoEconomizadoHoras
+      : peticoesMesExibicao * 2
 
   // Plano — mesma fonte que ConsumoSidebar (/api/consumo → obterResumoCota)
   const planKey = consumo?.plan ?? lawyer?.plan ?? null
@@ -256,7 +270,7 @@ export function CardPlanoAtual({ lawyer, docs, membros, isLight }: Props) {
           </div>
           <div className="flex items-center gap-1 text-[10px] mt-0.5" style={{ color: textMuted }}>
             <Clock size={10} />
-            {peticoesMesExibicao} × 2h est.
+            ~2h por petição gerada
           </div>
         </div>
 

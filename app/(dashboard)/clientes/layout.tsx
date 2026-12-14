@@ -3,7 +3,7 @@ import { privateRobotsMetadata } from '@/lib/seo/private-metadata'
 
 export const metadata: Metadata = {
   ...privateRobotsMetadata,
-  title: 'Clientes | Marple',
+  title: 'Clientes',
 }
 
 export default function ClientesLayout({ children }: { children: React.ReactNode }) {

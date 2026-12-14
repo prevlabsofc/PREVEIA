@@ -1018,7 +1018,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           setProgressStage(null)
           return
         }
-        setResult(`⚠️ ${err.error || 'Erro ao gerar petição. Verifique os dados do cliente.'}`)
+        // Nunca gravar mensagem de erro como corpo da petição / resultado editável.
+        setResult('')
+        showToast(
+          String(err.error || 'Erro ao gerar petição. Verifique os dados do cliente.'),
+        )
         setStreaming(false)
         setProgressStage(null)
         return
@@ -1086,9 +1090,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                 '⚠️ Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
               )
             } else if (errMsg === 'cargo_sem_permissao') {
-              setResult('⚠️ Seu cargo não permite gerar petições com estes dados.')
+              setResult('')
+              showToast('Seu cargo não permite gerar petições com estes dados.')
             } else {
-              setResult(`⚠️ ${errMsg}`)
+              setResult('')
+              showToast(errMsg)
             }
             setStreaming(false)
             setProgressStage(null)
@@ -1145,7 +1151,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         setAdvPeticao((prev) => ({ ...prev, logo_url: logoData }))
       }
     } catch {
-      setResult('Erro ao gerar petição. Tente novamente.')
+      setResult('')
+      showToast('Erro ao gerar petição. Tente novamente.')
     }
     setStreaming(false)
     setProgressStage(null)
@@ -1273,7 +1280,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           setCustomResult(acc)
         }
       } catch {
-        setCustomResult('Erro ao gerar petição.')
+        setCustomResult('')
+        showToast('Erro ao gerar petição.')
       } finally {
         setLoadingCustom(false)
       }

@@ -900,6 +900,23 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return pathname === href || pathname.startsWith(`${href}/`)
   }
 
+  // Expande automaticamente o grupo da página atual ao navegar.
+  useEffect(() => {
+    const activeSection = sidebarSections.find((section) =>
+      section.items.some((item) => isSidebarItemActive(item.href)),
+    )
+    if (!activeSection) return
+    setSidebarSectionsOpen((prev) => {
+      if (prev[activeSection.key] !== false) return prev
+      const next = { ...prev, [activeSection.key]: true }
+      try {
+        localStorage.setItem('marple:sidebar-sections', JSON.stringify(next))
+      } catch { /* ignora */ }
+      return next
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só reage à rota
+  }, [pathname])
+
   const tourAttrPorHref: Record<string, string> = {
     '/dashboard': 'dashboard',
     '/institucional': 'institucional',
@@ -942,7 +959,11 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         }}
       >
         {/* Logo + fechar (mobile) + toggle collapse (desktop) */}
-        <div className={`flex items-center ${sidebarCollapsed ? 'flex-col gap-2 px-2 py-4' : 'gap-2.5 px-4 py-4'}`}>
+        <div
+          className={`flex-shrink-0 flex min-w-0 ${
+            sidebarCollapsed ? 'flex-col items-center gap-2 px-2 py-3' : 'items-start gap-2.5 px-4 py-4'
+          }`}
+        >
           <SidebarBrand
             collapsed={sidebarCollapsed}
             isLight={isLight}
@@ -984,11 +1005,15 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         {/* Nav sections — scroll interno sempre do topo ao abrir */}
         <nav
           ref={sidebarNavRef}
-          className={`marple-sidebar-nav flex-1 overflow-y-auto overscroll-contain ${
-            sidebarCollapsed ? 'px-2 pt-1' : 'px-3 pt-1'
+          className={`marple-sidebar-nav flex-1 min-h-0 overflow-y-auto overscroll-contain ${
+            sidebarCollapsed ? 'px-2 pt-1 pb-2' : 'px-3 pt-1 pb-2'
           }`}
         >
-          {sidebarSections.map((section, sectionIdx) => (
+          {sidebarSections.map((section, sectionIdx) => {
+            const sectionHasActive = section.items.some((item) =>
+              isSidebarItemActive(item.href),
+            )
+            return (
             <SidebarCollapsibleSection
               key={section.key}
               sectionKey={section.key}
@@ -998,6 +1023,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
               onToggle={() => toggleSidebarSection(section.key)}
               isLight={isLight}
               showDivider={sectionIdx > 0}
+              hasActive={sectionHasActive}
             >
               <div className="flex flex-col gap-0.5">
                 {section.items.map((item) => {
@@ -1045,37 +1071,39 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                 })}
               </div>
             </SidebarCollapsibleSection>
-          ))}
+            )
+          })}
         </nav>
 
-        {/* Consumo (cotas unificadas) */}
-        <ConsumoSidebar collapsed={sidebarCollapsed} isLight={isLight} />
+        {/* Rodapé fixo: consumo + usuário — não sobrepõe a lista */}
+        <div className="flex-shrink-0 flex flex-col">
+          <ConsumoSidebar collapsed={sidebarCollapsed} isLight={isLight} />
 
-        <SidebarPoweredBy
-          collapsed={sidebarCollapsed}
-          isLight={isLight}
-          lawyerLogoUrl={lawyer?.logo_url}
-        />
+          <SidebarPoweredBy
+            collapsed={sidebarCollapsed}
+            isLight={isLight}
+            lawyerLogoUrl={lawyer?.logo_url}
+          />
 
-        {/* Usuário */}
-        <UserAvatarMenu
-          variant="sidebar"
-          collapsed={sidebarCollapsed}
-          isLight={isLight}
-          initials={initials}
-          name={lawyer?.name}
-          email={lawyer?.email}
-          logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
-          showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
-          themePref={themePref}
-          onThemeChange={(pref) => void persistThemePreference(pref)}
-          roleLabel={isAdmin ? 'Administrador' : 'Advogado'}
-          onOpenSupport={() => setSupportOpen(true)}
-          onSignOut={async () => {
-            await supabase.auth.signOut()
-            router.push('/login')
-          }}
-        />
+          <UserAvatarMenu
+            variant="sidebar"
+            collapsed={sidebarCollapsed}
+            isLight={isLight}
+            initials={initials}
+            name={lawyer?.name}
+            email={lawyer?.email}
+            logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
+            showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
+            themePref={themePref}
+            onThemeChange={(pref) => void persistThemePreference(pref)}
+            roleLabel={isAdmin ? 'Administrador' : 'Advogado'}
+            onOpenSupport={() => setSupportOpen(true)}
+            onSignOut={async () => {
+              await supabase.auth.signOut()
+              router.push('/login')
+            }}
+          />
+        </div>
       </aside>
 
       {/* MAIN */}
@@ -1276,7 +1304,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         <AvisoPlano isLight={isLight} />
 
         <main
-          className="marple-dashboard-main flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto pb-2"
+          className="marple-dashboard-main flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto pb-2"
           style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
         >
           {children}

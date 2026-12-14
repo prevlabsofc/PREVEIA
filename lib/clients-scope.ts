@@ -26,9 +26,13 @@ export type ClienteComEscritorio = ClienteNormalizado & {
 
 const CLIENTS_LIST_LIMIT = 500
 
+const CLIENTS_SEM_STAGE = CLIENTS_COLUMNS.replace(/, stage/, '')
+
 const SELECT_ATTEMPTS = [
   `${CLIENTS_SELECT_SAFE}, office_id`,
-  `${CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, '')}, office_id`,
+  // Produção pode não ter clients.stage ainda — tenta sem a coluna.
+  `${CLIENTS_SEM_STAGE}, office_id`,
+  `${CLIENTS_COLUMNS.replace(/, observacoes_relevantes/, '').replace(/, stage/, '')}, office_id`,
   'id, lawyer_id, name, cpf, phone, whatsapp, email, profession, zone, cep, address, city, state, status, created_at, office_id, import_id',
 ] as const
 

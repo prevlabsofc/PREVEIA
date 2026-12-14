@@ -51,6 +51,7 @@ import { PageTitle } from '@/components/ui/PageTitle'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { TabTransition } from '@/components/motion/TabTransition'
 import { FadeUp } from '@/components/motion/Stagger'
+import { opcoesEstadoCivilComLegado } from '@/lib/validar-form-peticao'
 import type { Database } from '@/lib/supabase/database.types'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 
@@ -734,43 +735,54 @@ export default function ContratosPage() {
             </h3>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs text-gray-400 mb-1">Cliente</label>
+                <label htmlFor="contrato-cliente" className="block text-xs text-gray-400 mb-1">Cliente</label>
                 <ClienteCombobox
+                  id="contrato-cliente"
                   value={form.clienteId || ''}
                   onChange={(id, cliente) => void selecionarCliente(id, cliente)}
                   isLight={isLight}
                   allowNone
                   noneLabel="Selecionar cliente..."
                   allowCreate
-                  className={inputCls}
+                  aria-label="Cliente"
                   style={{ height: 44 }}
                 />
               </div>
               {!form.clienteId && (
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Ou digite o nome</label>
+                  <label htmlFor="contrato-cliente-nome" className="block text-xs text-gray-400 mb-1">Ou digite o nome</label>
                   <input
+                    id="contrato-cliente-nome"
+                    name="clienteNome"
                     value={form.clienteNome}
                     onChange={(e) => set('clienteNome', e.target.value)}
                     placeholder="Nome completo do cliente"
                     className={`${inputCls}${tentouGerar && !form.clienteNome ? ' input-erro' : ''}`}
                     style={{ height: 44 }}
                     spellCheck={true}
+                    autoComplete="name"
                   />
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Estado civil</label>
-                  <input
+                  <label htmlFor="contrato-estado-civil" className="block text-xs text-gray-400 mb-1">Estado civil</label>
+                  <select
+                    id="contrato-estado-civil"
+                    name="estadoCivil"
                     value={form.estadoCivil}
                     onChange={(e) => set('estadoCivil', e.target.value)}
-                    placeholder="Ex: Casado(a)"
                     className={`${inputCls}${tentouGerar && !form.estadoCivil.trim() ? ' input-erro' : ''}`}
                     style={{ height: 44 }}
-                    spellCheck={true}
-                  />
+                  >
+                    <option value="" style={{ background: '#111' }}>Selecionar...</option>
+                    {opcoesEstadoCivilComLegado(form.estadoCivil).map((opt) => (
+                      <option key={opt} value={opt} style={{ background: '#111' }}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">Profissão</label>

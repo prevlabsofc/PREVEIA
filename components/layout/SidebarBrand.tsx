@@ -101,7 +101,7 @@ export function SidebarBrand({
       <button
         type="button"
         onClick={onClickLogo}
-        className={`flex items-center min-w-0 w-full ${collapsed ? 'justify-center' : 'gap-2.5'}`}
+        className={`flex min-w-0 w-full ${collapsed ? 'items-center justify-center' : 'items-start gap-2.5'}`}
         aria-label={nome}
       >
         <LogoBox
@@ -115,7 +115,7 @@ export function SidebarBrand({
         {!collapsed && (
           <div className="min-w-0 flex-1 text-left overflow-hidden">
             <div
-              className="font-bold text-sm leading-snug line-clamp-2 break-words"
+              className="font-bold text-sm leading-snug line-clamp-2 break-words whitespace-normal"
               style={{ color: isLight ? '#1E1E1E' : '#fff' }}
               title={nome}
             >
@@ -123,7 +123,7 @@ export function SidebarBrand({
             </div>
             {linha ? (
               <div
-                className="text-[10px] leading-snug mt-0.5 line-clamp-2 break-words"
+                className="text-[10px] leading-snug mt-0.5 line-clamp-2 break-words whitespace-normal"
                 style={{ color: isLight ? '#9E9E9E' : '#6b7280' }}
                 title={linha}
               >
@@ -239,7 +239,9 @@ function LogoBox({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: 'rgba(212,175,55,0.1)',
+          background: '#1a1810',
+          border: '1px solid rgba(212,175,55,0.25)',
+          padding: 4,
         }}
       >
         {showImg ? (
@@ -251,7 +253,12 @@ function LogoBox({
             height={height}
             loading="lazy"
             decoding="async"
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              display: 'block',
+            }}
             onError={() => setFailed(true)}
           />
         ) : (

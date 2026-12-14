@@ -22,6 +22,7 @@ import { OfficeMultiFilter } from '@/components/office/OfficeMultiFilter'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { extrairNumeroProtocoloDoc, formatarCpfExibicao } from '@/lib/documentos-pastas'
+import { formatarNome, formatarTituloDocumento } from '@/lib/texto'
 import type { ProcessoParaPasta } from '@/lib/documentos-pastas'
 import {
   EXTRACAO_PDF_AGENT_TYPE,
@@ -74,12 +75,12 @@ interface Doc {
 
 function docTypeLabel(d: Doc) {
   if (d.agent_type === 'contrato' || d.agent_type?.startsWith('contrato-honorarios')) {
-    return d.title || 'Contrato'
+    return formatarTituloDocumento(d.title) || 'Contrato'
   }
   if (d.agent_type === 'procuracao' || d.agent_type?.startsWith('procuracao')) {
-    return d.title || 'Procuração'
+    return formatarTituloDocumento(d.title) || 'Procuração'
   }
-  return d.title || d.agent_type || d.type || 'Petição'
+  return formatarTituloDocumento(d.title) || formatarTituloDocumento(d.agent_type) || d.type || 'Petição'
 }
 
 export default function DocumentosPage() {
@@ -518,11 +519,11 @@ export default function DocumentosPage() {
                     <div className="flex items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-                          {d.title || 'PDF jurídico'}
+                          {formatarTituloDocumento(d.title) || 'PDF jurídico'}
                         </div>
                         <div className="text-xs mt-0.5" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
                           {extr?.numero_processo ? `Proc. ${extr.numero_processo} · ` : ''}
-                          {d.client_name ? `${d.client_name} · ` : ''}
+                          {d.client_name ? `${formatarNome(d.client_name)} · ` : ''}
                           {new Date(d.created_at).toLocaleDateString('pt-BR')}
                           {!extr ? ' · aguardando extração' : ''}
                         </div>
@@ -659,7 +660,11 @@ export default function DocumentosPage() {
           emptyMessage="Nenhum documento nestas pastas"
           renderDocumento={(d) => {
             const hasLinkedClient = Boolean(d.client_id)
-            const clientLabel = d.client_name || (hasLinkedClient ? 'Cliente' : null)
+            const clientLabel = d.client_name
+              ? formatarNome(d.client_name)
+              : hasLinkedClient
+                ? 'Cliente'
+                : null
             const arquivado = Boolean(d.client_id && archivedClientIds.has(d.client_id))
             return (
               <GlassCard intensity={0.6} style={{ padding: 16 }}>
@@ -732,13 +737,12 @@ export default function DocumentosPage() {
             <div className="flex items-start justify-between gap-3 mb-2">
               <div className="min-w-0">
                 <p className="text-xs" style={{ color: '#888' }}>
-                  {selected.client_name ? `Cliente: ${selected.client_name}` : 'Sem cliente vinculado'}
+                  {selected.client_name
+                    ? `Cliente: ${formatarNome(selected.client_name)}`
+                    : 'Sem cliente vinculado'}
                   {!selected.client_id && selected.client_name ? ' (nome manual)' : ''}
                   {' · '}
                   {selected.agent_type || selected.type || 'Petição'}
-                </p>
-                <p className="text-[11px] mt-1" style={{ color: isLight ? '#6B7280' : '#666' }}>
-                  Edite o texto e o nome sem regerar. Autosave grava no banco; as alterações permanecem ao fechar e reabrir.
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">

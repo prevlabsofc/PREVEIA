@@ -110,28 +110,43 @@ export function ConsultaProcessoDatajud({ isLight = false, numeroInicial = '' }:
   const corTexto = isLight ? '#1E1E1E' : '#fff'
 
   return (
-    <div className="p-4 rounded-xl mb-4" style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.2)' }}>
-      <div className="flex items-center gap-2 mb-1">
-        <Gavel size={16} color="#3B82F6" />
-        <p className="text-xs font-bold" style={{ color: '#3B82F6' }}>Consulta processual no sistema (API Pública do CNJ — Datajud)</p>
+    <div
+      className="p-4 rounded-xl mb-4 min-w-0"
+      style={{
+        background: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.08)',
+        border: '1px solid rgba(212,175,55,0.28)',
+      }}
+    >
+      <div className="flex items-center gap-2 mb-1 min-w-0">
+        <Gavel size={16} color="#D4AF37" className="shrink-0" />
+        <p className="text-xs font-bold leading-snug" style={{ color: '#D4AF37' }}>
+          Consulta processual no sistema (CNJ — Datajud)
+        </p>
       </div>
-      <p className="text-[10px] mb-3" style={{ color: '#888' }}>
+      <p className="text-[10px] mb-3 leading-relaxed" style={{ color: '#888' }}>
         Traz capa e movimentações direto para cá, sem sair do Marple. A API do CNJ só aceita busca por número único —
         não existe consulta por CPF nem emissão de certidão de antecedentes.
       </p>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-2 min-w-0">
         <input
+          id="consulta-processo-cnj"
+          name="numero_processo"
           value={numero}
           onChange={e => setNumero(mascaraProcesso(e.target.value))}
           onKeyDown={e => { if (e.key === 'Enter') consultar() }}
           placeholder="0000000-00.0000.0.00.0000"
-          className="input-glass flex-1 px-4 text-sm"
-          style={{ height: 40 }} spellCheck={true} />
+          aria-label="Número do processo CNJ"
+          autoComplete="off"
+          className="input-glass min-w-0 w-full px-3 text-sm"
+          style={{ height: 40 }}
+          spellCheck={true}
+        />
         <button
+          type="button"
           onClick={consultar}
           disabled={carregando}
-          className="btn-gold px-4 rounded-xl text-xs font-bold flex items-center gap-1.5"
+          className="btn-gold px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 w-full"
           style={{ height: 40 }}
         >
           {carregando ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}

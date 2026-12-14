@@ -15,6 +15,7 @@ import { JurisprudenciaLista } from '@/components/jurisprudencia/JurisprudenciaL
 import FeedbackToast from '@/components/clientes/FeedbackToast'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageTitle } from '@/components/ui/PageTitle'
+import { MarpleModal } from '@/components/ui/MarpleModalPortal'
 import type { Feedback } from '@/components/clientes/clientes-shared'
 import type { Database } from '@/lib/supabase/database.types'
 import { isSuperAdmin } from '@/lib/auth/super-admin'
@@ -44,6 +45,8 @@ export default function JurisprudenciaPage() {
   const [lawyerId, setLawyerId] = useState<string | null>(null)
   const [podeAdministrarBase, setPodeAdministrarBase] = useState(false)
   const [lidas, setLidas] = useState<Set<string>>(new Set())
+  /** false se a tabela de visualizações falhar — UI não marca tudo como "não lida". */
+  const [leiturasDisponiveis, setLeiturasDisponiveis] = useState(true)
   const [apenasNaoLidas, setApenasNaoLidas] = useState(false)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   const [feedback, setFeedback] = useState<Feedback>(null)
@@ -73,12 +76,28 @@ export default function JurisprudenciaPage() {
   }
 
   async function load() {
-    const { data } = await supabase
-      .from('jurisprudencias')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .order('relevancia', { ascending: false })
-    setItems(data || [])
+    let lista: unknown[] | null = null
+    {
+      const first = await supabase
+        .from('jurisprudencias')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .order('relevancia', { ascending: false })
+      if (first.error && /relevancia|does not exist|42703/i.test(first.error.message || '')) {
+        console.warn('[jurisprudencia] relevancia ausente — listando só por created_at')
+        const retry = await supabase
+          .from('jurisprudencias')
+          .select('*')
+          .order('created_at', { ascending: false })
+        if (retry.error) console.error('[jurisprudencia] listagem:', retry.error)
+        else lista = retry.data
+      } else if (first.error) {
+        console.error('[jurisprudencia] listagem:', first.error)
+      } else {
+        lista = first.data
+      }
+    }
+    setItems(lista || [])
     setLoading(false)
 
     const { data: { user } } = await supabase.auth.getUser()
@@ -90,12 +109,20 @@ export default function JurisprudenciaPage() {
         .eq('id', user.id)
         .maybeSingle()
       setPodeAdministrarBase(isSuperAdmin(law))
+      // TODO-INTEGRACAO: tabela jurisprudencia_visualizacoes (outro agente / migration).
+      // Se ausente, não tratar todos os itens como "não lidos".
       const { data: vistas, error } = await supabase
         .from('jurisprudencia_visualizacoes')
         .select('jurisprudencia_id')
         .eq('lawyer_id', user.id)
-      if (error) console.error('[jurisprudencia] falha ao carregar as visualizações', error)
-      else setLidas(new Set((vistas ?? []).map(v => v.jurisprudencia_id as string)))
+      if (error) {
+        console.error('[jurisprudencia] falha ao carregar as visualizações', error)
+        setLeiturasDisponiveis(false)
+        setLidas(new Set())
+      } else {
+        setLeiturasDisponiveis(true)
+        setLidas(new Set((vistas ?? []).map(v => v.jurisprudencia_id as string)))
+      }
     }
 
     const termoBusca = localStorage.getItem('marple_search')
@@ -107,7 +134,7 @@ export default function JurisprudenciaPage() {
 
   function abrirEmenta(item: any) {
     setPreview(item)
-    if (!lawyerId || lidas.has(item.id)) return
+    if (!leiturasDisponiveis || !lawyerId || lidas.has(item.id)) return
     setLidas(prev => new Set(prev).add(item.id))
     void supabase
       .from('jurisprudencia_visualizacoes')
@@ -193,7 +220,10 @@ export default function JurisprudenciaPage() {
   const filtered = items.filter(it => {
     const matchSearch = matchFuzzy(searchDebounced, [it.assunto, it.numero, it.ementa])
     const matchTribunal = tribunal === 'Todos' || it.tribunal === tribunal
-    const matchLeitura = !apenasNaoLidas || !lidas.has(it.id)
+    const matchLeitura =
+      !apenasNaoLidas ||
+      !leiturasDisponiveis ||
+      !lidas.has(it.id)
     return matchSearch && matchTribunal && matchLeitura
   })
 
@@ -206,11 +236,16 @@ export default function JurisprudenciaPage() {
   const secoes = SECOES
     .map(secao => {
       const itens = filtered.filter(it => secaoDaJurisprudencia(it, hojeBrasil) === secao.id)
-      return { ...secao, itens, naoLidas: itens.filter(it => !lidas.has(it.id)).length }
+      const naoLidas = leiturasDisponiveis
+        ? itens.filter(it => !lidas.has(it.id)).length
+        : 0
+      return { ...secao, itens, naoLidas }
     })
     .filter(secao => secao.itens.length > 0)
 
-  const totalNaoLidas = items.filter(it => !lidas.has(it.id)).length
+  const totalNaoLidas = leiturasDisponiveis
+    ? items.filter(it => !lidas.has(it.id)).length
+    : 0
 
   const stats = [
     { label: 'Cadastradas', value: items.length },
@@ -349,9 +384,9 @@ export default function JurisprudenciaPage() {
           </div>
 
           {podeAdministrarBase ? (
-            <div className="p-5 rounded-2xl" style={{ background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}>
+            <div className="p-5 rounded-2xl" style={{ background: 'rgba(212,175,55,0.06)', border: '1px solid rgba(212,175,55,0.2)' }}>
               <div className="flex items-center gap-2 mb-2">
-                <Filter size={14} color="#3B82F6" />
+                <Filter size={14} color="#D4AF37" />
                 <span className="text-sm font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Importação em Massa</span>
               </div>
               <p className="text-xs mb-3" style={{ color: '#666' }}>Atualize sua base via arquivos CSV.</p>
@@ -360,8 +395,12 @@ export default function JurisprudenciaPage() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="btn-glass w-full h-9 rounded-lg text-xs font-bold transition-all hover:opacity-90"
-                style={{ color: '#D4AF37', border: '1px solid rgba(212,175,55,0.35)' }}
+                className="w-full h-9 rounded-lg text-xs font-bold transition-all hover:opacity-90"
+                style={{
+                  color: '#D4AF37',
+                  border: '1px solid rgba(212,175,55,0.4)',
+                  background: 'rgba(212,175,55,0.1)',
+                }}
               >
                 {importing ? 'Importando...' : 'Selecionar Arquivo'}
               </button>
@@ -413,6 +452,7 @@ export default function JurisprudenciaPage() {
               lidas={lidas}
               selecionados={selecionados}
               isLight={isLight}
+              leiturasDisponiveis={leiturasDisponiveis}
               onToggleSelecionado={toggleSelecionado}
               onAbrir={abrirEmenta}
             />
@@ -453,8 +493,8 @@ export default function JurisprudenciaPage() {
                       </span>
                     )}
                     {preview.data_julgamento && (
-                      <span className="text-[10px] px-2.5 py-1 rounded-full font-bold" style={{ background: 'rgba(59,130,246,0.12)', color: '#3B82F6' }}>
-                        📅 {new Date(preview.data_julgamento).toLocaleDateString('pt-BR')}
+                      <span className="text-[10px] px-2.5 py-1 rounded-full font-bold" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>
+                        {new Date(preview.data_julgamento).toLocaleDateString('pt-BR')}
                       </span>
                     )}
                     {preview.relevancia && (
@@ -523,102 +563,157 @@ export default function JurisprudenciaPage() {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {showModal && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="marple-modal-overlay"
-            onClick={() => setShowModal(false)}>
-            <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }}
-              className="marple-modal-shell max-w-lg"
-              style={{ background: '#0A0800', border: '1px solid rgba(212,175,55,0.2)' }}
-              onClick={(e) => e.stopPropagation()}>
-              <div className="marple-modal-header p-5 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                <h2 className="font-bold" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Nova Jurisprudência</h2>
-                <button type="button" onClick={() => setShowModal(false)} className="text-gray-600 hover:text-white" aria-label="Fechar">
-                  <X size={20} />
-                </button>
-              </div>
-              <div className="marple-modal-body p-5 space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>TRIBUNAL*</label>
-                    <select value={form.tribunal} onChange={e => setForm(p => ({ ...p, tribunal: e.target.value }))}
-                      style={inputStyle}>
-                      {['STF', 'STJ', 'TRF1', 'TRF2', 'TRF3', 'TRF4', 'TRF5', 'TRF6', 'TNU', 'CF/88', 'Lei 8.213/91'].map(t => (
-                        <option key={t} value={t} style={{ background: '#111' }}>{t}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>TIPO</label>
-                    <input type="text" value={form.tipo} placeholder="ADI, REsp, Súmula..."
-                      style={inputStyle} onChange={e => setForm(p => ({ ...p, tipo: e.target.value }))} spellCheck={true} />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>NÚMERO</label>
-                    <input type="text" value={form.numero} placeholder="2110 e 2111"
-                      style={inputStyle} onChange={e => setForm(p => ({ ...p, numero: e.target.value }))} spellCheck={true} />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>DATA DO JULGAMENTO</label>
-                    <input type="date" value={form.data_julgamento}
-                      style={inputStyle} onChange={e => setForm(p => ({ ...p, data_julgamento: e.target.value }))} />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>ASSUNTO*</label>
-                  <input type="text" value={form.assunto} placeholder="Tema da jurisprudência"
-                    style={inputStyle} onChange={e => setForm(p => ({ ...p, assunto: e.target.value }))} spellCheck={true} />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>EMENTA*</label>
-                  <textarea value={form.ementa} placeholder="Texto completo da ementa..."
-                    style={{ ...inputStyle, height: 120, resize: 'none' as const }}
-                    onChange={e => setForm(p => ({ ...p, ementa: e.target.value }))} spellCheck={true} />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>URL DO ACÓRDÃO</label>
-                  <input type="url" value={form.url_original} placeholder="https://..."
-                    style={inputStyle} onChange={e => setForm(p => ({ ...p, url_original: e.target.value }))} spellCheck={true} />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold tracking-widest mb-2" style={{ color: 'rgba(212,175,55,0.7)' }}>
-                    RELEVÂNCIA: {form.relevancia}/5
-                  </label>
-                  <div className="flex gap-2">
-                    {[1, 2, 3, 4, 5].map(n => (
-                      <button key={n} type="button" onClick={() => setForm(p => ({ ...p, relevancia: n }))}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center transition-all"
-                        style={{
-                          background: n <= form.relevancia ? 'rgba(212,175,55,0.2)' : 'rgba(255,255,255,0.04)',
-                          border: `1px solid ${n <= form.relevancia ? '#D4AF37' : 'rgba(255,255,255,0.1)'}`,
-                        }}>
-                        <span style={{ color: n <= form.relevancia ? '#D4AF37' : '#555', fontSize: 12 }}>★</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <div className="marple-modal-footer flex gap-3 p-5 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-                <button onClick={() => setShowModal(false)}
-                  className="flex-1 h-11 rounded-xl text-sm font-medium transition-all hover:bg-white/5"
-                  style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
-                  Cancelar
-                </button>
+      <MarpleModal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        title="Nova Jurisprudência"
+        isLight={isLight}
+        maxWidthClass="max-w-lg"
+        shellStyle={{ background: isLight ? '#fff' : '#0A0800' }}
+        footer={
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="flex-1 h-11 rounded-xl text-sm font-medium transition-all hover:bg-white/5"
+              style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="btn-gold flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
+            >
+              {saving ? <><Loader2 size={15} className="animate-spin" /> Salvando...</> : '✓ Salvar'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="jurisp-tribunal" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>TRIBUNAL*</label>
+              <select
+                id="jurisp-tribunal"
+                name="tribunal"
+                value={form.tribunal}
+                onChange={e => setForm(p => ({ ...p, tribunal: e.target.value }))}
+                style={inputStyle}
+              >
+                {['STF', 'STJ', 'TRF1', 'TRF2', 'TRF3', 'TRF4', 'TRF5', 'TRF6', 'TNU', 'CF/88', 'Lei 8.213/91'].map(t => (
+                  <option key={t} value={t} style={{ background: '#111' }}>{t}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="jurisp-tipo" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>TIPO</label>
+              <input
+                id="jurisp-tipo"
+                name="tipo"
+                type="text"
+                value={form.tipo}
+                placeholder="ADI, REsp, Súmula..."
+                style={inputStyle}
+                onChange={e => setForm(p => ({ ...p, tipo: e.target.value }))}
+                spellCheck={true}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="jurisp-numero" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>NÚMERO</label>
+              <input
+                id="jurisp-numero"
+                name="numero"
+                type="text"
+                value={form.numero}
+                placeholder="2110 e 2111"
+                style={inputStyle}
+                onChange={e => setForm(p => ({ ...p, numero: e.target.value }))}
+                spellCheck={true}
+                autoComplete="off"
+              />
+            </div>
+            <div>
+              <label htmlFor="jurisp-data" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>DATA DO JULGAMENTO</label>
+              <input
+                id="jurisp-data"
+                name="data_julgamento"
+                type="date"
+                value={form.data_julgamento}
+                style={inputStyle}
+                onChange={e => setForm(p => ({ ...p, data_julgamento: e.target.value }))}
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="jurisp-assunto" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>ASSUNTO*</label>
+            <input
+              id="jurisp-assunto"
+              name="assunto"
+              type="text"
+              value={form.assunto}
+              placeholder="Tema da jurisprudência"
+              style={inputStyle}
+              onChange={e => setForm(p => ({ ...p, assunto: e.target.value }))}
+              spellCheck={true}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <label htmlFor="jurisp-ementa" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>EMENTA*</label>
+            <textarea
+              id="jurisp-ementa"
+              name="ementa"
+              value={form.ementa}
+              placeholder="Texto completo da ementa..."
+              style={{ ...inputStyle, height: 120, resize: 'none' as const }}
+              onChange={e => setForm(p => ({ ...p, ementa: e.target.value }))}
+              spellCheck={true}
+            />
+          </div>
+          <div>
+            <label htmlFor="jurisp-url" className="block text-[10px] font-bold tracking-widest mb-1.5" style={{ color: 'rgba(212,175,55,0.7)' }}>URL DO ACÓRDÃO</label>
+            <input
+              id="jurisp-url"
+              name="url_original"
+              type="url"
+              value={form.url_original}
+              placeholder="https://..."
+              style={inputStyle}
+              onChange={e => setForm(p => ({ ...p, url_original: e.target.value }))}
+              spellCheck={true}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold tracking-widest mb-2" style={{ color: 'rgba(212,175,55,0.7)' }}>
+              RELEVÂNCIA: {form.relevancia}/5
+            </label>
+            <div className="flex gap-2" role="group" aria-label="Relevância">
+              {[1, 2, 3, 4, 5].map(n => (
                 <button
-                  onClick={handleSave}
-                  disabled={saving}
-                  className="btn-gold flex-1 h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
+                  key={n}
+                  type="button"
+                  onClick={() => setForm(p => ({ ...p, relevancia: n }))}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center transition-all"
+                  aria-label={`Relevância ${n}`}
+                  aria-pressed={n <= form.relevancia}
+                  style={{
+                    background: n <= form.relevancia ? 'rgba(212,175,55,0.2)' : 'rgba(255,255,255,0.04)',
+                    border: `1px solid ${n <= form.relevancia ? '#D4AF37' : 'rgba(255,255,255,0.1)'}`,
+                  }}
                 >
-                  {saving ? <><Loader2 size={15} className="animate-spin" /> Salvando...</> : '✓ Salvar'}
+                  <span style={{ color: n <= form.relevancia ? '#D4AF37' : '#555', fontSize: 12 }}>★</span>
                 </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              ))}
+            </div>
+          </div>
+        </div>
+      </MarpleModal>
     </PageContainer>
   )
 }

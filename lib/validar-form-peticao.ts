@@ -172,6 +172,28 @@ export const LABELS_ESTADO_CIVIL: Record<EstadoCivilSm, string> = {
   separada_judicialmente: 'Separada judicialmente',
 }
 
+/** Opções neutras para cadastro/contratos (reaproveita a lista de Gerar peça). */
+export const ESTADOS_CIVIS_CADASTRO = [
+  'Solteiro(a)',
+  'Casado(a)',
+  'União estável',
+  'Divorciado(a)',
+  'Separado(a)',
+  'Viúvo(a)',
+] as const
+
+export type EstadoCivilCadastro = (typeof ESTADOS_CIVIS_CADASTRO)[number]
+
+/** Inclui valor legado digitado à mão se não estiver na lista padrão. */
+export function opcoesEstadoCivilComLegado(valorAtual?: string | null): string[] {
+  const base: string[] = [...ESTADOS_CIVIS_CADASTRO]
+  const v = String(valorAtual || '').trim()
+  if (!v) return base
+  const jaTem = base.some((o) => o.toLowerCase() === v.toLowerCase())
+  if (!jaTem) return [v, ...base]
+  return base
+}
+
 /** Máscara CPF 000.000.000-00. */
 export function mascaraCPF(v: string): string {
   return v

@@ -497,7 +497,25 @@ function IAPageInner() {
           supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
         ])
         if (cancelled) return
-        const lista = ((data as Conversa[]) || []).slice().sort((a, b) => {
+        const lista = ((data as Conversa[]) || [])
+          .map((c) => {
+            const msgs = (c as Conversa).messages
+            const messages = Array.isArray(msgs)
+              ? msgs
+              : typeof msgs === 'string'
+                ? (() => {
+                    try {
+                      const p = JSON.parse(msgs)
+                      return Array.isArray(p) ? p : []
+                    } catch {
+                      return []
+                    }
+                  })()
+                : []
+            return { ...(c as Conversa), messages } as Conversa
+          })
+          .slice()
+          .sort((a, b) => {
           const ap = a.pinned ? 1 : 0
           const bp = b.pinned ? 1 : 0
           if (ap !== bp) return bp - ap
@@ -521,6 +539,38 @@ function IAPageInner() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (!activeId) return
+    const cur = conversas.find(c => c.id === activeId)
+    // Se a lista veio sem messages (coluna grande / cache), recarrega só essa conversa.
+    if (cur && (!Array.isArray(cur.messages) || cur.messages.length === 0)) {
+      void (async () => {
+        const { data, error } = await supabase
+          .from('ia_conversations')
+          .select('id, messages, title, title_locked, conversation_type, document_generated, updated_at')
+          .eq('id', activeId)
+          .maybeSingle()
+        if (error) {
+          console.error('[ia] reload conversa:', error.message)
+          return
+        }
+        if (!data) return
+        const raw = (data as { messages?: unknown }).messages
+        const messages = Array.isArray(raw) ? (raw as IaMessage[]) : []
+        if (!messages.length) return
+        setConversas((prev) =>
+          prev.map((c) =>
+            c.id === activeId
+              ? ({ ...c, ...data, messages } as Conversa)
+              : c,
+          ),
+        )
+      })()
+    }
+  }, [activeId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeMessagesLen = active?.messages?.length ?? 0
 
   useEffect(() => {
     if (!activeId) return
@@ -552,7 +602,7 @@ function IAPageInner() {
         grupoLabel: last.grupoLabel || '',
       })
     }
-  }, [activeId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeId, activeMessagesLen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function resetPeticaoLocal() {
     setPetForm({})
@@ -812,7 +862,13 @@ function IAPageInner() {
     }
     if (conversation_type && !cur?.title_locked) updates.conversation_type = conversation_type
     if (document_generated) updates.document_generated = true
-    await supabase.from('ia_conversations').update(updates).eq('id', id)
+    const { error: saveErr } = await supabase
+      .from('ia_conversations')
+      .update(updates)
+      .eq('id', id)
+    if (saveErr) {
+      console.error('[ia] salvarConversa:', saveErr.message)
+    }
     if (saveGenRef.current[id] !== gen) return
   }
 

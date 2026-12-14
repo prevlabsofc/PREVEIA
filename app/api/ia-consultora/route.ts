@@ -276,6 +276,15 @@ export async function POST(req: Request) {
       typeof body.conversationId === 'string' && body.conversationId.trim()
         ? body.conversationId.trim()
         : null
+    // Parecer/análise longos pedem teto maior; chat curto usa o default.
+    const maxTokensPedido = Number(body.maxTokens)
+    const maxTokens =
+      Number.isFinite(maxTokensPedido) && maxTokensPedido > 0
+        ? Math.min(
+            Math.floor(maxTokensPedido),
+            LIMITES_CHAMADA.maxTokensAnalise,
+          )
+        : LIMITES_CHAMADA.maxTokensMensagemChat
 
     const chatInput: ChatMsg[] = rawMessages
       .filter((m: { role?: string; content?: string }) =>
@@ -458,7 +467,7 @@ export async function POST(req: Request) {
             const response = await anthropic.messages.create(
               {
                 model: MODELO_CHAT,
-                max_tokens: LIMITES_CHAMADA.maxTokensMensagemChat,
+                max_tokens: maxTokens,
                 system: systemBlocks,
                 messages: working,
                 tools: mesclarToolsIa(IA_TOOLS),

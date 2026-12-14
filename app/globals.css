@@ -526,11 +526,16 @@ html.light .marple-dashboard-header {
   }
 }
 
-/* FAB suporte + toasts: reservar canto inferior direito no desktop */
+/* FAB suporte + toasts: reservar canto inferior direito no desktop.
+ * Header e main usam o MESMO padding-right para alinhar bordas (item UX #5).
+ * padding-bottom moderado — valores altos geravam scroll vazio em /chat e /processos. */
 @media (min-width: 768px) {
   .marple-dashboard-main {
     padding-right: 4.75rem;
-    padding-bottom: 5.25rem;
+    padding-bottom: 0.75rem;
+  }
+  .marple-dashboard-header {
+    padding-right: 4.75rem;
   }
 }
 .marple-notif-toast,
@@ -543,7 +548,8 @@ html.light .marple-dashboard-header {
 .marple-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  /* Acima do header (40), sidebar (50) e FAB (70) */
+  z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -669,14 +675,25 @@ body::before {
   background: var(--action-primary-pressed);
   transform: translateY(0);
 }
-/* Sem isto o botão desabilitado fica idêntico ao habilitado e o clique parece
-   não ter efeito nenhum. */
+/* Habilitado: cor cheia e contraste alto. Desabilitado: claramente apagado. */
+.btn-gold:not(:disabled) {
+  opacity: 1;
+  filter: none;
+  background: var(--action-primary);
+  color: var(--action-primary-text);
+}
 .btn-gold:disabled {
-  opacity: 0.55;
+  opacity: 0.38;
   cursor: not-allowed;
-  filter: saturate(0.7);
+  filter: grayscale(0.45) saturate(0.35);
+  background: rgba(212, 175, 55, 0.22);
+  color: rgba(0, 0, 0, 0.45);
   box-shadow: none;
   transform: none;
+}
+html.light .btn-gold:disabled {
+  background: rgba(184, 134, 11, 0.18);
+  color: rgba(0, 0, 0, 0.35);
 }
 .btn-gold:disabled::after { content: none; }
 

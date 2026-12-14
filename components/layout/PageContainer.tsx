@@ -66,7 +66,7 @@ export function PageContainer({
         'w-full max-w-none min-w-0',
         'px-4 md:px-6 marple-page-pad',
         isApp
-          ? 'flex flex-col h-[calc(100dvh-var(--marple-header-offset,7.5rem))] min-h-0 overflow-hidden pt-2 pb-2'
+          ? 'flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-var(--marple-header-offset,7.5rem))] overflow-hidden pt-3 pb-2'
           : 'pt-2 pb-6',
         className,
       ]

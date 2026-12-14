@@ -1096,6 +1096,21 @@ ${JSON.stringify(formComSexo ?? {})}`
           const ehPeticaoRevisavel =
             !ehContratoDocumento(agentType) && !ehProcuracaoDocumento(agentType)
 
+          // Nunca persistir corpo de erro / vazio como petição gerada.
+          const textoPersistir = (fullText || '').trim()
+          if (
+            !textoPersistir ||
+            /^⚠/.test(textoPersistir) ||
+            /^Erro ao gerar/i.test(textoPersistir) ||
+            /Verifique os dados do cliente/i.test(textoPersistir)
+          ) {
+            emit({
+              type: 'error',
+              message: 'Erro ao gerar petição. O documento não foi salvo.',
+            })
+            return
+          }
+
           const { data: novoDoc } = await supabaseAdmin
             .from('documents')
             .insert({
@@ -1104,7 +1119,7 @@ ${JSON.stringify(formComSexo ?? {})}`
               client_name: resolvedClientName,
               agent_type: agentType,
               title: docTitle,
-              content: fullText,
+              content: textoPersistir,
               form_data: formComSexo as import('@/lib/supabase/database.types').Json,
               status: 'generated',
               /** Prompt M: petições entram em revisão IA; contratos/procurações liberam. */

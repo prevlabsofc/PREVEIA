@@ -89,6 +89,13 @@ export function PersonAvatar({
     }
   }, [tipOpen])
 
+  const [imgFailed, setImgFailed] = useState(false)
+  const srcOk = Boolean(src) && !imgFailed
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [src])
+
   const initials =
     initialsFallback ||
     iniciaisNome(name || '') ||
@@ -107,24 +114,34 @@ export function PersonAvatar({
       style={{ width: size, height: size }}
     >
       <span
-        className="rounded-full flex items-center justify-center font-bold overflow-hidden w-full h-full"
+        className="rounded-full flex items-center justify-center font-bold overflow-hidden w-full h-full relative"
         style={{
           fontSize: size * 0.32,
-          background: src ? '#fff' : `linear-gradient(135deg, ${fill}, #B8941F)`,
+          background: `linear-gradient(135deg, ${fill}, #B8941F)`,
           color: '#000',
-          border: src ? '1px solid rgba(212,175,55,0.25)' : 'none',
+          border: srcOk ? '1px solid rgba(212,175,55,0.25)' : 'none',
         }}
       >
-        {src ? (
+        {/* Iniciais sempre por baixo — evita texto alt ("Mar") se a imagem quebrar */}
+        <span aria-hidden className="absolute inset-0 flex items-center justify-center">
+          {initials}
+        </span>
+        {srcOk ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={src}
-            alt={alt ?? name ?? ''}
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            src={src!}
+            alt={alt === undefined ? '' : alt}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              position: 'relative',
+              zIndex: 1,
+              background: surfaceColor,
+            }}
+            onError={() => setImgFailed(true)}
           />
-        ) : (
-          initials
-        )}
+        ) : null}
       </span>
 
       {showCadastroIncompleto && (
