@@ -189,6 +189,71 @@ function resolveDashboardPageTitle(pathname: string): string | null {
   return null
 }
 
+/** Seções estáticas da sidebar — usadas só para expandir o grupo da rota atual. */
+const SIDEBAR_SECTION_HREFS: Array<{ key: string; hrefs: string[] }> = [
+  {
+    key: 'trabalho',
+    hrefs: [
+      '/dashboard',
+      '/ia',
+      '/gerar-peca',
+      '/documentos',
+      '/tarefas',
+      '/processos',
+      '/prazos',
+      '/ferramentas',
+    ],
+  },
+  {
+    key: 'clientes',
+    hrefs: ['/clientes', '/contratos', '/jurisprudencia', '/blog', '/newsletter'],
+  },
+  {
+    key: 'escritorio',
+    hrefs: [
+      '/institucional',
+      '/escritorio',
+      '/equipe',
+      '/chat',
+      '/controladoria',
+      '/financeiro',
+      '/jurisdicao',
+    ],
+  },
+  {
+    key: 'conta',
+    hrefs: ['/configuracoes', '/assinatura', '/suporte', '/admin'],
+  },
+]
+
+function isSidebarHrefActive(pathname: string, href: string): boolean {
+  if (href === '/gerar-peca') {
+    return (
+      pathname === '/gerar-peca' ||
+      pathname === '/agentes' ||
+      pathname === '/modelos' ||
+      pathname === '/modelos-prontos'
+    )
+  }
+  if (href === '/escritorio') {
+    return pathname === '/escritorio' || pathname.startsWith('/escritorio/')
+  }
+  if (href === '/dashboard') return pathname === '/dashboard'
+  return pathname === href || pathname.startsWith(`${href}/`)
+}
+
+/** Chave da seção da sidebar ativa para o pathname (expansão automática). */
+function resolveSidebarSectionKey(pathname: string): string | null {
+  const aliasHref = DASHBOARD_NAV_ALIASES[pathname]
+  const effective = aliasHref || pathname
+  for (const section of SIDEBAR_SECTION_HREFS) {
+    if (section.hrefs.some((href) => isSidebarHrefActive(effective, href))) {
+      return section.key
+    }
+  }
+  return null
+}
+
 // Recorta um trecho do conteúdo em torno do termo buscado, para mostrar
 // por que um documento apareceu no resultado da busca.
 function trechoComTermo(conteudo: string | null | undefined, termo: string) {
@@ -640,6 +705,21 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [layoutModalOpen, toggleSidebarCollapsed, abrirNovaConversaIa])
 
+  // Expande automaticamente o grupo da página atual ao navegar.
+  // DEVE ficar antes de qualquer return antecipado (React #310).
+  useEffect(() => {
+    const activeKey = resolveSidebarSectionKey(pathname)
+    if (!activeKey) return
+    setSidebarSectionsOpen((prev) => {
+      if (prev[activeKey] !== false) return prev
+      const next = { ...prev, [activeKey]: true }
+      try {
+        localStorage.setItem('marple:sidebar-sections', JSON.stringify(next))
+      } catch { /* ignora */ }
+      return next
+    })
+  }, [pathname])
+
   const rotaMap: Record<string, string> = {
     'Documento': '/documentos',
     'Cliente': '/clientes',
@@ -885,37 +965,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const pageTitle = resolveDashboardPageTitle(pathname)
 
   function isSidebarItemActive(href: string) {
-    if (href === '/gerar-peca') {
-      return (
-        pathname === '/gerar-peca' ||
-        pathname === '/agentes' ||
-        pathname === '/modelos' ||
-        pathname === '/modelos-prontos'
-      )
-    }
-    if (href === '/escritorio') {
-      return pathname === '/escritorio' || pathname.startsWith('/escritorio/')
-    }
-    if (href === '/dashboard') return pathname === '/dashboard'
-    return pathname === href || pathname.startsWith(`${href}/`)
+    return isSidebarHrefActive(pathname, href)
   }
-
-  // Expande automaticamente o grupo da página atual ao navegar.
-  useEffect(() => {
-    const activeSection = sidebarSections.find((section) =>
-      section.items.some((item) => isSidebarItemActive(item.href)),
-    )
-    if (!activeSection) return
-    setSidebarSectionsOpen((prev) => {
-      if (prev[activeSection.key] !== false) return prev
-      const next = { ...prev, [activeSection.key]: true }
-      try {
-        localStorage.setItem('marple:sidebar-sections', JSON.stringify(next))
-      } catch { /* ignora */ }
-      return next
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só reage à rota
-  }, [pathname])
 
   const tourAttrPorHref: Record<string, string> = {
     '/dashboard': 'dashboard',
