@@ -787,7 +787,7 @@ export function PeticaoEditorComPreview({
                   streaming={Boolean(streaming)}
                   isLight={isLight}
                   minHeight={420}
-                  modoWord={modoResultadoSd || ehSd}
+                  modoWord={true}
                   ajustandoIndice={ajustandoIndice}
                   onAjustarTrecho={async ({
                     trecho,
@@ -943,9 +943,9 @@ export function PeticaoEditorComPreview({
 
         {showPreviewPane && (
           <div
-            className="rounded-xl overflow-hidden flex flex-col"
+            className="folha-mesa rounded-xl overflow-hidden flex flex-col"
             style={{
-              background: isLight ? '#E8E8E8' : '#1a1a16',
+              background: 'var(--folha-mesa)',
               border: '1px solid rgba(212,175,55,0.15)',
               minHeight: 320,
               maxHeight: '70vh',

@@ -28,6 +28,8 @@ export type SeguroDefesoGeradoCardProps = {
   resumo?: { nome: string; der: string; valor: string } | null
   avisoTeste?: string | null
   avisoFiguras?: string | null
+  /** Ex.: "Assumi Não em: notificação orçamentária, …" */
+  linhaAssumidos?: string | null
   hrefResultado?: string | null
   formDataProp?: Record<string, string> | null
   textoProp?: string | null
@@ -52,6 +54,7 @@ export function SeguroDefesoGeradoCard({
   resumo,
   avisoTeste,
   avisoFiguras,
+  linhaAssumidos = null,
   hrefResultado,
   formDataProp = null,
   textoProp = null,
@@ -207,6 +210,11 @@ export function SeguroDefesoGeradoCard({
           </p>
         ) : null}
 
+        {linhaAssumidos ? (
+          <p className="text-[11px]" style={{ color: isLight ? '#666' : '#aaa' }}>
+            {linhaAssumidos}
+          </p>
+        ) : null}
         {avisoTeste ? (
           <p className="text-[11px]" style={{ color: '#D4AF37' }}>
             {avisoTeste}
@@ -328,26 +336,49 @@ export function SeguroDefesoGeradoCard({
 export function SeguroDefesoFaltandoCard({
   prompt,
   faltantes,
+  assumirNao = [],
   isLight = false,
 }: {
   prompt: string
   faltantes: Array<{ campo: string; label: string }>
+  assumirNao?: string[]
   isLight?: boolean
 }) {
+  const cor = isLight ? '#333' : '#ccc'
+  const muted = isLight ? '#444' : '#bbb'
   return (
     <PeticaoChatCard
       isLight={isLight}
       title="Seguro-Defeso — faltam dados"
       done={false}
     >
-      <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
-        {prompt || 'Ainda falta:'}
+      <p className="text-xs mb-2 font-semibold" style={{ color: muted }}>
+        Faltam (obrigatórios):
       </p>
-      <ul className="text-xs space-y-1" style={{ color: isLight ? '#333' : '#ccc' }}>
-        {faltantes.map((f) => (
-          <li key={f.campo}>• {f.label}</li>
-        ))}
+      <ul className="text-xs space-y-1 mb-3" style={{ color: cor }}>
+        {faltantes.length ? (
+          faltantes.map((f) => <li key={f.campo}>• {f.label}</li>)
+        ) : (
+          <li>• (nenhum)</li>
+        )}
       </ul>
+      {assumirNao.length > 0 ? (
+        <>
+          <p className="text-xs mb-2 font-semibold" style={{ color: muted }}>
+            Vou assumir como Não:
+          </p>
+          <ul className="text-xs space-y-1 mb-3" style={{ color: cor }}>
+            {assumirNao.map((l) => (
+              <li key={l}>• {l}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p className="text-xs" style={{ color: muted }}>
+        {prompt.includes('não dá para gerar')
+          ? prompt
+          : 'Se não for mandar mais nada, responda Gerar e eu gero agora.'}
+      </p>
     </PeticaoChatCard>
   )
 }

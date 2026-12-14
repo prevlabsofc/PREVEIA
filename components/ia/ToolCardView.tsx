@@ -740,8 +740,15 @@ export function ToolCardView({
           </div>
         )}
         {!pending && (
-          <p className="text-[11px]" style={{ color: '#888' }}>
-            {card.status === 'cancelled' ? 'Cancelada' : 'Confirmada'}
+          <p
+            className="text-[11px]"
+            style={{ color: card.status === 'error' ? '#ef4444' : '#888' }}
+          >
+            {card.status === 'cancelled'
+              ? 'Cancelada'
+              : card.status === 'error'
+                ? 'Falha ao executar — tente de novo'
+                : 'Confirmada'}
           </p>
         )}
       </PeticaoChatCard>
@@ -839,6 +846,7 @@ export function ToolCardView({
         isLight={isLight}
         prompt={card.prompt}
         faltantes={card.faltantes}
+        assumirNao={card.assumirNao}
       />
     )
   }
@@ -852,6 +860,7 @@ export function ToolCardView({
         resumo={card.resumo}
         avisoTeste={card.avisoTeste}
         avisoFiguras={card.avisoFiguras}
+        linhaAssumidos={card.linhaAssumidos}
         hrefResultado={card.hrefResultado}
         formDataProp={card.formData}
         textoProp={card.texto}

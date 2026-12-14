@@ -223,6 +223,9 @@ export function mapearToolResultParaCard(
         for (const [k, v] of Object.entries(rascunhoRaw)) {
           rascunho[k] = v == null ? '' : String(v)
         }
+        const assumirRaw = Array.isArray(dados?.assumirNao)
+          ? dados!.assumirNao
+          : []
         return {
           kind: 'seguro_defeso_faltando',
           prompt: String(r.prompt || r.mensagem || 'Ainda falta:'),
@@ -233,6 +236,7 @@ export function mapearToolResultParaCard(
               label: String(x.label || x.campo || ''),
             }
           }),
+          assumirNao: assumirRaw.map((x) => String(x)),
           rascunho,
           status: 'active',
         }
@@ -266,6 +270,14 @@ export function mapearToolResultParaCard(
           : null,
         avisoTeste: dados?.avisoTeste ? String(dados.avisoTeste) : null,
         avisoFiguras: dados?.avisoFiguras ? String(dados.avisoFiguras) : null,
+        linhaAssumidos: (() => {
+          const raw = dados?.linhaAssumidos
+          if (typeof raw === 'string' && raw.trim()) return raw.trim()
+          const arr = Array.isArray(dados?.assumidos)
+            ? (dados!.assumidos as unknown[]).map((x) => String(x)).filter(Boolean)
+            : []
+          return arr.length ? `Assumi Não em: ${arr.join(', ')}` : null
+        })(),
         hrefResultado: dados?.hrefResultado
           ? String(dados.hrefResultado)
           : r.href

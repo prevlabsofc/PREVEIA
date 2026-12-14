@@ -50,6 +50,13 @@
   pointer-events: none;
 }
 
+/* Fora da folha: placeholder acompanha tema. */
 :is(.dark) .marple-editor-surface p.is-editor-empty:first-child::before {
   color: rgba(255, 255, 255, 0.35);
+}
+
+/* Dentro da folha: sempre contraste sobre branco. */
+.folha-pagina .marple-editor-surface p.is-editor-empty:first-child::before,
+.folha-pagina.marple-editor-surface p.is-editor-empty:first-child::before {
+  color: var(--folha-placeholder, rgba(0, 0, 0, 0.35)) !important;
 }

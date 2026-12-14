@@ -3394,33 +3394,48 @@ function IAPageInner() {
           })
           const data = (await res.json()) as {
             ok?: boolean
-            result?: unknown
+            result?: Record<string, unknown>
             error?: string
           }
+          const result =
+            data.result && typeof data.result === 'object'
+              ? data.result
+              : {
+                  ui: 'resultado_acao',
+                  ok: false,
+                  mensagem: data.error || 'Falha ao confirmar',
+                  prompt: data.error || 'Falha ao confirmar',
+                }
+          const executou =
+            data.ok === true ||
+            String(result.status || '') === 'done' ||
+            result.ok === true
           patchToolCard(
             (m) =>
               isToolCardMessage(m) &&
               m.toolCard.kind === 'confirmar_acao' &&
               m.toolCard.token === token &&
               m.toolCard.status === 'pending',
-            (card) => ({ ...card, status: 'done' } as typeof card),
+            (card) =>
+              ({
+                ...card,
+                status: executou ? 'done' : 'error',
+              }) as typeof card,
           )
-          const mapped = mapearToolResultParaCard(
-            'acao_confirmada',
-            data.result || {
-              ui: 'resultado_acao',
-              ok: false,
-              mensagem: data.error || 'Falha ao confirmar',
-              prompt: data.error || 'Falha ao confirmar',
-            },
-          )
+          const nomeAcao = String(result.acao || 'acao_confirmada')
+          const mapped = mapearToolResultParaCard(nomeAcao, result)
           if (!mapped) return
           const convId = activeIdRef.current || activeId
           if (!convId) return
           const cardMsg: IaMessage = {
             role: 'assistant',
             type: 'tool_card',
-            content: mapped.kind === 'resultado_acao' ? mapped.prompt : 'Resultado',
+            content:
+              mapped.kind === 'resultado_acao'
+                ? mapped.prompt
+                : mapped.kind === 'seguro_defeso_gerado'
+                  ? 'Prontos: petição e folha de rosto'
+                  : 'Resultado',
             toolCard: mapped,
           }
           setConversas((prev) =>

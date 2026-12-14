@@ -15,6 +15,7 @@ import {
   AlignRight,
   Bold,
   Italic,
+  Layers,
   List,
   ListOrdered,
   Maximize2,
@@ -43,6 +44,7 @@ import {
   segmentarPeticao,
   type SegmentoPeticao,
 } from '@/lib/peticao-marcadores-ui'
+import '@/components/editor/folha-documento.css'
 
 export type EscopoAjusteIa = 'selecao' | 'paragrafo' | 'documento'
 
@@ -100,11 +102,23 @@ export function PeticaoRichEditor({
   const [zoom, setZoom] = useState(1)
   const [hist, setHist] = useState<string[]>([value])
   const [histIdx, setHistIdx] = useState(0)
+  /** Marcadores <<<SD_*>>> só como metadado; UI off por padrão. */
+  const [mostrarEstrutura, setMostrarEstrutura] = useState(false)
+  /** Barra flutuante: índice do segmento com seleção de texto. */
+  const [selFlutuanteIdx, setSelFlutuanteIdx] = useState<number | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const segmentos = useMemo(() => segmentarPeticao(value), [value])
   const textoRefs = useRef<Map<number, HTMLTextAreaElement>>(new Map())
   const [localSegs, setLocalSegs] = useState<SegmentoPeticao[]>(segmentos)
   const syncingFromProp = useRef(false)
+
+  function atualizarBarraSelecao(idx: number, el: HTMLTextAreaElement | null) {
+    if (!el || el.selectionStart === el.selectionEnd) {
+      setSelFlutuanteIdx((cur) => (cur === idx ? null : cur))
+      return
+    }
+    setSelFlutuanteIdx(idx)
+  }
 
   useEffect(() => {
     syncingFromProp.current = true
@@ -503,11 +517,8 @@ export function PeticaoRichEditor({
   const shellClass = fullscreen
     ? 'fixed inset-0 z-[300] flex flex-col'
     : 'flex flex-col h-full min-h-0'
-  const shellBg = fullscreen
-    ? isLight
-      ? '#E5E7EB'
-      : '#1a1a16'
-    : undefined
+  /** Mesa cinza neutra (não segue tema). Moldura/toolbar acima seguem isLight. */
+  const shellBg = fullscreen ? 'var(--folha-mesa)' : undefined
 
   return (
     <div
@@ -694,6 +705,35 @@ export function PeticaoRichEditor({
           >
             <AlignJustify size={14} />
           </button>
+          {temMarcadores ? (
+            <>
+              <div
+                className="w-px h-5 mx-0.5"
+                style={{ background: isLight ? '#E5E5E5' : 'rgba(255,255,255,0.1)' }}
+              />
+              <button
+                type="button"
+                title={
+                  mostrarEstrutura
+                    ? 'Ocultar marcadores de bloco'
+                    : 'Mostrar estrutura (marcadores de bloco)'
+                }
+                aria-pressed={mostrarEstrutura}
+                onClick={() => setMostrarEstrutura((v) => !v)}
+                className="h-8 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium hover:bg-white/5"
+                style={{
+                  ...btnStyle,
+                  color: mostrarEstrutura ? '#D4AF37' : btnStyle.color,
+                  border: mostrarEstrutura
+                    ? '1px solid rgba(212,175,55,0.55)'
+                    : btnStyle.border,
+                }}
+              >
+                <Layers size={13} />
+                Mostrar estrutura
+              </button>
+            </>
+          ) : null}
           {modoWord && (
             <>
               <div
@@ -738,12 +778,14 @@ export function PeticaoRichEditor({
               />
               <button
                 type="button"
-                title="Ajustar seleção ou bloco ativo com IA"
+                title="Ajustar com IA (painel — ou selecione um trecho)"
                 onClick={() => {
                   const idx = Math.max(0, indiceTextoAtivo())
                   setPromptIdx(idx)
                   setPromptTxt('')
+                  setEscopo('paragrafo')
                   setPending(null)
+                  setSelFlutuanteIdx(null)
                 }}
                 className="h-8 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium hover:bg-white/5"
                 style={{ ...btnStyle, color: '#D4AF37' }}
@@ -757,42 +799,49 @@ export function PeticaoRichEditor({
       )}
 
       <div
-        className={`w-full flex-1 min-h-0 overflow-y-auto ${
+        className={`folha-mesa w-full flex-1 min-h-0 overflow-y-auto ${
           modoWord ? 'p-4 sm:p-6' : 'p-3'
         }`}
         style={{
           minHeight: modoWord ? undefined : minHeight,
           maxHeight: modoWord && !fullscreen ? '70vh' : undefined,
-          background: modoWord
-            ? isLight
-              ? '#D1D5DB'
-              : '#1a1a16'
-            : undefined,
+          background: 'var(--folha-mesa)',
         }}
         aria-label={ariaLabel}
         role="textbox"
         aria-multiline="true"
+        onMouseDown={(e) => {
+          // Clique fora de textarea limpa barra flutuante
+          if ((e.target as HTMLElement).tagName !== 'TEXTAREA') {
+            setSelFlutuanteIdx(null)
+          }
+        }}
       >
         <div
-          className={modoWord ? 'mx-auto shadow-lg' : ''}
-          style={
-            modoWord
-              ? {
-                  width: 'min(210mm, 100%)',
-                  minHeight: '297mm',
-                  background: isLight ? '#FFFEFA' : '#14120E',
-                  padding: '18mm 16mm',
-                  transform: `scale(${zoom})`,
-                  transformOrigin: 'top center',
-                  fontFamily: '"Times New Roman", Times, serif',
-                  fontSize: 12,
-                  lineHeight: 1.5,
-                }
-              : undefined
-          }
+          className="folha-pagina"
+          style={{
+            transform: modoWord ? `scale(${zoom})` : undefined,
+            transformOrigin: 'top center',
+            /* font-size em pt via CSS; evita herança do tema */
+            fontSize: '12pt',
+            lineHeight: 1.5,
+          }}
         >
           {!temMarcadores ? (
-            <div>
+            <div className="relative folha-paragrafo">
+              {!readOnly &&
+                !streaming &&
+                onAjustarTrecho &&
+                selFlutuanteIdx === 0 && (
+                  <BarraFlutuanteIa
+                    onAjustar={() => {
+                      setPromptIdx(0)
+                      setPromptTxt('')
+                      setEscopo('selecao')
+                      setPending(null)
+                    }}
+                  />
+                )}
               <textarea
                 ref={(el) => {
                   if (el) textoRefs.current.set(0, el)
@@ -800,14 +849,18 @@ export function PeticaoRichEditor({
                 }}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
+                onSelect={(e) => atualizarBarraSelecao(0, e.currentTarget)}
+                onKeyUp={(e) => atualizarBarraSelecao(0, e.currentTarget)}
+                onMouseUp={(e) => atualizarBarraSelecao(0, e.currentTarget)}
                 readOnly={readOnly || streaming}
-                className="w-full min-h-[380px] p-1 text-xs leading-relaxed resize-y outline-none bg-transparent"
+                className="w-full min-h-[380px] resize-y outline-none bg-transparent"
                 style={{
-                  color: isLight ? '#374151' : '#ccc',
+                  color: 'var(--folha-texto)',
+                  caretColor: 'var(--folha-caret)',
                   opacity: streaming ? 0.85 : 1,
-                  fontFamily: modoWord
-                    ? '"Times New Roman", Times, serif'
-                    : 'ui-monospace, monospace',
+                  fontFamily: '"Times New Roman", Times, serif',
+                  fontSize: '12pt',
+                  lineHeight: 1.5,
                 }}
                 spellCheck={true}
               />
@@ -839,6 +892,7 @@ export function PeticaoRichEditor({
             localSegs.map((seg, idx) => {
               if (indicesOcultos.has(idx)) return null
               if (seg.tipo === 'marcador') {
+                if (!mostrarEstrutura) return null
                 const lock = isTagLockAdvogado(seg.tag)
                 return (
                   <div
@@ -848,37 +902,25 @@ export function PeticaoRichEditor({
                     role="separator"
                     aria-label={labelMarcador(seg.tag)}
                     data-marcador={seg.tag}
-                    className="select-none pointer-events-none my-2 flex items-center gap-2 user-select-none"
+                    className="select-none pointer-events-none my-1 flex items-center gap-2 user-select-none"
                     style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
                     onMouseDown={(e) => e.preventDefault()}
                   >
                     <span
                       className="flex-1 h-px"
-                      style={{
-                        background: isLight
-                          ? 'rgba(212,175,55,0.35)'
-                          : 'rgba(212,175,55,0.28)',
-                      }}
+                      style={{ background: 'rgba(212,175,55,0.4)' }}
                     />
                     <span
                       className="text-[10px] tracking-wide whitespace-nowrap px-1"
                       style={{
-                        color: lock
-                          ? '#B45309'
-                          : isLight
-                            ? 'rgba(120,90,20,0.75)'
-                            : 'rgba(212,175,55,0.65)',
+                        color: lock ? '#B45309' : 'rgba(120,90,20,0.85)',
                       }}
                     >
                       — {labelMarcador(seg.tag)} —
                     </span>
                     <span
                       className="flex-1 h-px"
-                      style={{
-                        background: isLight
-                          ? 'rgba(212,175,55,0.35)'
-                          : 'rgba(212,175,55,0.28)',
-                      }}
+                      style={{ background: 'rgba(212,175,55,0.4)' }}
                     />
                   </div>
                 )
@@ -891,23 +933,15 @@ export function PeticaoRichEditor({
                 return (
                   <div
                     key={`t-${idx}`}
-                    className="mb-2 rounded-lg p-2"
+                    className="folha-paragrafo"
                     style={{
-                      background: ehAdv
-                        ? isLight
-                          ? 'rgba(245,158,11,0.08)'
-                          : 'rgba(245,158,11,0.1)'
-                        : isLight
-                          ? 'rgba(0,0,0,0.03)'
-                          : 'rgba(255,255,255,0.03)',
-                      border: ehAdv
-                        ? '1px solid rgba(245,158,11,0.35)'
-                        : isLight
-                          ? '1px solid #EDEDED'
-                          : '1px solid rgba(255,255,255,0.06)',
+                      background: ehAdv ? 'rgba(245,158,11,0.08)' : 'transparent',
+                      border: ehAdv ? '1px solid rgba(245,158,11,0.35)' : 'none',
+                      borderRadius: ehAdv ? 6 : 0,
+                      padding: ehAdv ? '6px 8px' : 0,
                     }}
                   >
-                    {ehAdv ? (
+                    {ehAdv && mostrarEstrutura ? (
                       <p
                         className="text-[10px] font-semibold mb-1"
                         style={{ color: '#B45309' }}
@@ -916,12 +950,13 @@ export function PeticaoRichEditor({
                       </p>
                     ) : null}
                     <div
-                      className="text-xs leading-relaxed whitespace-pre-wrap"
+                      className="whitespace-pre-wrap"
                       style={{
-                        color: isLight ? '#374151' : '#ccc',
-                        fontFamily: modoWord
-                          ? '"Times New Roman", Times, serif'
-                          : undefined,
+                        color: 'var(--folha-texto)',
+                        fontFamily: '"Times New Roman", Times, serif',
+                        fontSize: '12pt',
+                        lineHeight: 1.5,
+                        textAlign: 'justify',
                       }}
                     >
                       {seg.texto}
@@ -931,7 +966,21 @@ export function PeticaoRichEditor({
               }
 
               return (
-                <div key={`t-${idx}`} className="relative group/seg mb-1">
+                <div key={`t-${idx}`} className="relative folha-paragrafo">
+                  {!readOnly &&
+                    !streaming &&
+                    onAjustarTrecho &&
+                    selFlutuanteIdx === idx && (
+                      <BarraFlutuanteIa
+                        onAjustar={() => {
+                          setPromptIdx(idx)
+                          setPromptTxt('')
+                          setEscopo('selecao')
+                          setPending(null)
+                          setSelFlutuanteIdx(null)
+                        }}
+                      />
+                    )}
                   <textarea
                     ref={(el) => {
                       if (el) {
@@ -946,43 +995,25 @@ export function PeticaoRichEditor({
                       onTextoChange(idx, e.target.value)
                       autoGrow(e.target)
                     }}
+                    onSelect={(e) => atualizarBarraSelecao(idx, e.currentTarget)}
+                    onKeyUp={(e) => atualizarBarraSelecao(idx, e.currentTarget)}
+                    onMouseUp={(e) => atualizarBarraSelecao(idx, e.currentTarget)}
                     onKeyDown={(e) => onKeyDownTexto(e, idx)}
                     readOnly={readOnly || streaming}
-                    className="w-full text-xs leading-relaxed resize-none outline-none bg-transparent overflow-hidden"
+                    className="w-full resize-none outline-none bg-transparent overflow-hidden"
                     style={{
-                      color: isLight ? '#374151' : '#ccc',
+                      color: 'var(--folha-texto)',
+                      caretColor: 'var(--folha-caret)',
                       opacity: streaming ? 0.85 : 1,
                       minHeight: seg.texto.trim() ? undefined : 8,
                       fontFamily: '"Times New Roman", Times, serif',
-                      lineHeight: modoWord ? 1.5 : undefined,
+                      fontSize: '12pt',
+                      lineHeight: 1.5,
+                      textAlign: 'justify',
                     }}
                     spellCheck={true}
                     rows={1}
                   />
-                  {!readOnly &&
-                    !streaming &&
-                    onAjustarTrecho &&
-                    seg.texto.trim().length > 40 && (
-                      <div className="flex items-center gap-2 mt-0.5 mb-1 opacity-70 group-hover/seg:opacity-100">
-                        <button
-                          type="button"
-                          className="text-[10px] flex items-center gap-1 px-1.5 py-0.5 rounded"
-                          style={{
-                            color: '#D4AF37',
-                            border: '1px solid rgba(212,175,55,0.35)',
-                          }}
-                          disabled={ajustandoIndice === idx}
-                          onClick={() => {
-                            setPromptIdx(idx)
-                            setPromptTxt('')
-                            setPending(null)
-                          }}
-                        >
-                          <Sparkles size={10} />
-                          {ajustandoIndice === idx ? 'Ajustando…' : 'Ajustar com IA'}
-                        </button>
-                      </div>
-                    )}
                   {promptIdx === idx && (
                     <CaixaAjusteIa
                       isLight={isLight}
@@ -1030,6 +1061,32 @@ export function PeticaoRichEditor({
   )
 }
 
+/** Barra flutuante sobre a seleção — único atalho por trecho (não repete entre parágrafos). */
+function BarraFlutuanteIa({ onAjustar }: { onAjustar: () => void }) {
+  return (
+    <div
+      className="absolute z-20 -top-9 right-0 flex items-center"
+      role="toolbar"
+      aria-label="Ações da seleção"
+    >
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onAjustar}
+        className="text-[10px] flex items-center gap-1 px-2 py-1 rounded-md shadow-md font-medium"
+        style={{
+          color: '#18213A',
+          background: '#D4AF37',
+          border: '1px solid rgba(184,150,46,0.8)',
+        }}
+      >
+        <Sparkles size={11} />
+        Ajustar com IA
+      </button>
+    </div>
+  )
+}
+
 function CaixaAjusteIa({
   isLight,
   promptTxt,
@@ -1051,22 +1108,31 @@ function CaixaAjusteIa({
 }) {
   return (
     <div
-      className="mb-2 p-2 rounded-lg space-y-2"
+      className="mt-2 mb-2 p-2 rounded-lg space-y-2"
       style={{
-        background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.04)',
-        border: '1px solid rgba(212,175,55,0.25)',
+        /* Painel lateral/inline: contraste sobre a folha branca */
+        background: '#FAFAFA',
+        border: '1px solid rgba(212,175,55,0.35)',
+        color: '#1a1a1a',
       }}
     >
       <textarea
         value={promptTxt}
         onChange={(e) => setPromptTxt(e.target.value)}
         placeholder='ex.: deixar mais formal, corrigir ortografia'
-        className="w-full text-xs bg-transparent outline-none resize-none"
-        style={{ color: isLight ? '#333' : '#ddd', minHeight: 48 }}
+        className="w-full text-xs outline-none resize-none"
+        style={{
+          color: '#1a1a1a',
+          background: '#fff',
+          minHeight: 48,
+          border: '1px solid #E5E5E5',
+          borderRadius: 6,
+          padding: 6,
+        }}
         rows={2}
       />
       <div className="flex flex-wrap gap-2 items-center">
-        <label className="text-[10px]" style={{ color: '#888' }}>
+        <label className="text-[10px]" style={{ color: '#666' }}>
           Escopo:
         </label>
         {(
@@ -1085,8 +1151,9 @@ function CaixaAjusteIa({
               border:
                 escopo === id
                   ? '1px solid #D4AF37'
-                  : '1px solid rgba(255,255,255,0.12)',
-              color: escopo === id ? '#D4AF37' : '#888',
+                  : '1px solid #E5E5E5',
+              color: escopo === id ? '#B8962E' : '#666',
+              background: '#fff',
             }}
           >
             {label}
@@ -1146,11 +1213,12 @@ function PainelSugestaoAjuste({
     <div
       className="mb-3 p-3 rounded-lg space-y-2"
       style={{
-        background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
-        border: '1px solid rgba(212,175,55,0.35)',
+        background: '#fff',
+        border: '1px solid rgba(212,175,55,0.45)',
+        color: '#1a1a1a',
       }}
     >
-      <p className="text-[11px] font-semibold" style={{ color: '#D4AF37' }}>
+      <p className="text-[11px] font-semibold" style={{ color: '#B8962E' }}>
         {semMudanca ? 'Sem alterações sugeridas' : 'Sugestão da IA (nada aplicado ainda)'}
       </p>
       {!semMudanca ? <DiffHighlight partes={partes} /> : null}
@@ -1168,7 +1236,7 @@ function PainelSugestaoAjuste({
           type="button"
           onClick={onRecusar}
           className="text-[11px] px-3 py-1.5 rounded-lg"
-          style={{ color: '#888', border: '1px solid rgba(255,255,255,0.12)' }}
+          style={{ color: '#666', border: '1px solid #E5E5E5', background: '#FAFAFA' }}
         >
           Recusar
         </button>

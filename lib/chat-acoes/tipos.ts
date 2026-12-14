@@ -28,6 +28,11 @@ export type ChatAcaoHandlerCtx = {
   conversationId?: string | null
   /** true quando o usuário já clicou em Confirmar no cartão. */
   confirmado: boolean
+  /**
+   * true quando a última mensagem é «Gerar» / equivalente
+   * (após a parada única do Seguro-Defeso).
+   */
+  pedidoGerar?: boolean
 }
 
 export type ChatAcaoResultadoOk = {

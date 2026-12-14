@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Expand, Minimize2, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
+import '@/components/editor/folha-documento.css'
 import { LABELS_ESTADO_CIVIL } from '@/lib/validar-form-peticao'
 import {
   AGENT_SEGURO_DEFESO,
@@ -118,8 +119,9 @@ export function PetitionLivePreview({
   const showOab = Boolean(oabUf || oabNum)
   const isSeguroDefeso = agentType === AGENT_SEGURO_DEFESO
   const muted = isLight ? '#6B6457' : '#8E8E8E'
-  const ink = isLight ? '#18213A' : '#F5F3EA'
-  const paper = isLight ? '#FFFEFA' : '#14120E'
+  /* Folha de documento: sempre branco/preto (tokens fixos), independente do tema */
+  const ink = 'var(--folha-texto, #000000)'
+  const paper = 'var(--folha-bg, #ffffff)'
   const border = isLight ? '#EADFC4' : 'rgba(212,175,55,0.22)'
 
   const previewSdText = useMemo(() => {

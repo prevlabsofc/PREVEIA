@@ -29,6 +29,10 @@ import type {
 import { obterConsumoCota } from '@/lib/planos/cota'
 import type { TipoCota } from '@/lib/planos/limites'
 import { textoConfirmacaoConsumo } from '@/lib/planos/cota'
+import {
+  ACOES_GERACAO_SEM_CONFIRMAR_CARTAO,
+  mensagemPedeGerarAgora,
+} from '@/lib/ia/pedido-gerar'
 
 export type ExecutarAcaoOpts = {
   supabase: SupabaseClient
@@ -96,6 +100,26 @@ function precisaConfirmacaoEfetiva(
   if (normalizarCota(consomeCota)) return true
   if (!pedidaPeloUsuario) return true
   return false
+}
+
+/**
+ * Geração de petição/folha: NUNCA usa cartão «Confirmar ação»
+ * (a resposta «Gerar» no chat é a confirmação). Demais ações: regra estrutural.
+ */
+function forcarConfirmacaoAcao(opts: {
+  nome: string
+  precisaBase: boolean
+  consomeCota: ChatAcaoCota
+  pedidaPeloUsuario: boolean
+  confirmado: boolean
+}): boolean {
+  if (opts.confirmado) return false
+  if (ACOES_GERACAO_SEM_CONFIRMAR_CARTAO.has(opts.nome)) return false
+  return precisaConfirmacaoEfetiva(
+    opts.precisaBase,
+    opts.consomeCota,
+    opts.pedidaPeloUsuario,
+  )
 }
 
 async function rodarHandler(
@@ -201,22 +225,26 @@ export async function executarAcaoChat(
     def.nome,
     def.descricao,
   )
-  const forcarConfirmacao = precisaConfirmacaoEfetiva(
-    def.precisaConfirmacao,
-    def.consomeCota,
-    pedida,
-  )
+  const pedidoGerar = mensagemPedeGerarAgora(opts.ultimaMensagemUsuario)
+  const forcarConfirmacao = forcarConfirmacaoAcao({
+    nome: def.nome,
+    precisaBase: def.precisaConfirmacao,
+    consomeCota: def.consomeCota,
+    pedidaPeloUsuario: pedida,
+    confirmado: Boolean(opts.confirmado),
+  })
 
-  if (forcarConfirmacao && !opts.confirmado) {
+  if (forcarConfirmacao) {
+    const parsedPreview = def.schema.safeParse(opts.input)
+    const inputOk = parsedPreview.success
+      ? (parsedPreview.data as Record<string, unknown>)
+      : opts.input
+
     const cotaInfo = await montarCotaInfo(
       opts.userId,
       opts.officeId,
       def.consomeCota,
     )
-    const parsedPreview = def.schema.safeParse(opts.input)
-    const inputOk = parsedPreview.success
-      ? (parsedPreview.data as Record<string, unknown>)
-      : opts.input
 
     let resumo =
       def.resumoConfirmacao && parsedPreview.success
@@ -288,6 +316,7 @@ export async function executarAcaoChat(
     officeId: opts.officeId,
     conversationId: opts.conversationId,
     confirmado: Boolean(opts.confirmado),
+    pedidoGerar,
   }
 
   const { parsed, resultado, reversivel } = await rodarHandler(

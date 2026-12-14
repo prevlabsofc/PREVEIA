@@ -40,6 +40,19 @@
   --font-size-caption: 13px;
   --font-size-base: 14px;
   --font-size-lg: 16px;
+  /*
+   * Folha de documento (papel): FIXA — não muda com tema claro/escuro.
+   * Só a moldura do app herda o tema; editor Texto + prévia usam estes tokens.
+   */
+  --folha-bg: #ffffff;
+  --folha-texto: #000000;
+  --folha-mesa: #d1d5db;
+  --folha-sombra: 0 4px 24px rgba(0, 0, 0, 0.18);
+  --folha-selecao-bg: #b4d5fe;
+  --folha-selecao-texto: #000000;
+  --folha-link: #0645ad;
+  --folha-caret: #000000;
+  --folha-placeholder: rgba(0, 0, 0, 0.35);
 }
 
 html.light {
@@ -64,6 +77,10 @@ html.light {
   --action-primary-text: #1F1F1F;
   --form-input-bg: #FFFFFF;
   --form-text: #18213A;
+  /* Folha permanece branca no tema claro */
+  --folha-bg: #ffffff;
+  --folha-texto: #000000;
+  --folha-mesa: #d1d5db;
 }
 
 /*

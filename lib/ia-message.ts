@@ -171,7 +171,7 @@ export type IaToolCard =
         usado: number
         limite: number
       } | null
-      status?: 'pending' | 'done' | 'cancelled'
+      status?: 'pending' | 'done' | 'cancelled' | 'error'
     }
   | {
       /** Resultado de ação executada (com link e Desfazer opcional). */
@@ -210,6 +210,8 @@ export type IaToolCard =
       kind: 'seguro_defeso_faltando'
       prompt: string
       faltantes: Array<{ campo: string; label: string }>
+      /** Labels dos sim/não que serão assumidos como Não. */
+      assumirNao?: string[]
       rascunho: Record<string, string>
       status?: 'active' | 'done'
     }
@@ -224,6 +226,7 @@ export type IaToolCard =
       resumo?: { nome: string; der: string; valor: string } | null
       avisoTeste?: string | null
       avisoFiguras?: string | null
+      linhaAssumidos?: string | null
       hrefResultado?: string | null
       status?: 'active' | 'done' | 'error'
       erro?: string | null

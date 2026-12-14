@@ -10,7 +10,8 @@ import {
 } from '@/lib/seguro-defeso/auto-preenchimento'
 import { CAMPOS_DATA_SEGURO_DEFESO } from '@/lib/seguro-defeso/validar'
 
-const CAMPOS_SIM_NAO = new Set([
+/** Campos sim/não do Seguro-Defeso (chat + formulário). */
+export const CAMPOS_SIM_NAO_SEGURO_DEFESO = [
   'houve_recurso',
   'tem_notificacao_orcamentaria',
   'perfil_compreensao',
@@ -22,7 +23,24 @@ const CAMPOS_SIM_NAO = new Set([
   'prova_cadunico',
   'prova_eleitoral_territorial',
   'prova_administrativa',
-])
+] as const
+
+const CAMPOS_SIM_NAO = new Set<string>(CAMPOS_SIM_NAO_SEGURO_DEFESO)
+
+/** Labels curtos para o resumo “Assumi Não em: …”. */
+export const LABELS_SIM_NAO_ASSUMIDOS: Record<string, string> = {
+  houve_recurso: 'recurso',
+  tem_notificacao_orcamentaria: 'notificação orçamentária',
+  perfil_compreensao: 'perfil de compreensão',
+  prova_rgp: 'prova RGP',
+  prova_cei: 'prova CEI',
+  prova_reap_daes: 'prova REAP/DAES',
+  prova_historico_sd: 'prova histórico SD',
+  prova_cnis_ctps: 'prova CNIS/CTPS',
+  prova_cadunico: 'prova CadÚnico',
+  prova_eleitoral_territorial: 'prova eleitoral/territorial',
+  prova_administrativa: 'prova administrativa',
+}
 
 const CAMPOS_VARIANTE = new Set(['variante_33', 'variante_34'])
 
@@ -237,23 +255,21 @@ export function mesclarCamposSeguroDefeso(
   return out
 }
 
-/** Heurística de dados de teste — não bloqueia. */
+/** Heurística de dados de teste — não bloqueia e não deve gerar pergunta. */
 export function avisoDadosTesteSeguroDefeso(
   form: Record<string, string>,
 ): string | null {
+  const partes: string[] = []
   const cpf = String(form.cpf || '').replace(/\D/g, '')
-  if (cpf && /^0+$/.test(cpf)) {
-    return 'Aviso: CPF parece de teste (zeros).'
-  }
-  const protocolo = String(form.protocolo || '')
-  if (/0{5,}/.test(protocolo.replace(/\D/g, ''))) {
-    return 'Aviso: protocolo parece de teste.'
-  }
+  if (cpf && /^0+$/.test(cpf)) partes.push('CPF')
+  const rgp = String(form.numero_rgp || '').replace(/\D/g, '')
+  if (rgp && /^0+$/.test(rgp)) partes.push('nº do RGP')
+  const protocolo = String(form.protocolo || '').replace(/\D/g, '')
+  if (protocolo && /0{5,}/.test(protocolo)) partes.push('protocolo')
   const nome = String(form.nome || '').toLowerCase()
-  if (/\b(teste|fictic|exemplo)\b/.test(nome)) {
-    return 'Aviso: nome parece de teste.'
-  }
-  return null
+  if (/\b(teste|fictic|exemplo)\b/.test(nome)) partes.push('nome')
+  if (!partes.length) return null
+  return `Aviso (não bloqueia): ${partes.join(', ')} com cara de teste.`
 }
 
 export function faltamFigurasSeguroDefeso(form: Record<string, string>): boolean {
@@ -262,6 +278,49 @@ export function faltamFigurasSeguroDefeso(form: Record<string, string>): boolean
     !String(form.figura_02_src || '').trim()
   )
 }
+
+/** Sim/não ainda sem valor (nem sim nem não). */
+export function listarSimNaoAusentesSeguroDefeso(
+  form: Record<string, string>,
+): string[] {
+  const out: string[] = []
+  for (const chave of CAMPOS_SIM_NAO_SEGURO_DEFESO) {
+    const atual = normalizarSimNao(String(form[chave] || ''))
+    if (atual === 'sim' || atual === 'nao') continue
+    out.push(chave)
+  }
+  return out
+}
+
+/**
+ * Preenche sim/não ausentes com "nao" (efeito: notificação orçamentária = Não
+ * remove o capítulo X e renumera). Retorna labels curtos para o resumo.
+ */
+export function aplicarDefaultsSimNaoAusentes(
+  form: Record<string, string>,
+): string[] {
+  const assumidos: string[] = []
+  for (const chave of listarSimNaoAusentesSeguroDefeso(form)) {
+    form[chave] = 'nao'
+    assumidos.push(LABELS_SIM_NAO_ASSUMIDOS[chave] || chave.replace(/_/g, ' '))
+  }
+  return assumidos
+}
+
+export function labelsSimNaoAusentes(chaves: string[]): string[] {
+  return chaves.map(
+    (chave) => LABELS_SIM_NAO_ASSUMIDOS[chave] || chave.replace(/_/g, ' '),
+  )
+}
+
+export function linhaAssumidosSimNao(assumidos: string[]): string | null {
+  if (!assumidos.length) return null
+  return `Assumi Não em: ${assumidos.join(', ')}`
+}
+
+/** Meta da parada única (não é campo do formulário da peça). */
+export const META_PARADA_UNICA_SD = 'parada_unica_feita'
+export const META_PARADA_OBRIGATORIOS_SD = 'parada_obrigatorios'
 
 /**
  * Extrai pares rótulo: valor de texto colado (linhas "Campo: valor" ou seções).

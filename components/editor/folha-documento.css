@@ -1,0 +1,127 @@
+/**
+ * Folha de documento (papel): cores FIXAS — não herdam tema claro/escuro nem .dark.
+ * Usar só na área do documento (editor Texto + prévia). Moldura/toolbar seguem o tema.
+ */
+:root {
+  --folha-bg: #ffffff;
+  --folha-texto: #000000;
+  --folha-mesa: #d1d5db;
+  --folha-sombra: 0 4px 24px rgba(0, 0, 0, 0.18);
+  --folha-selecao-bg: #b4d5fe;
+  --folha-selecao-texto: #000000;
+  --folha-link: #0645ad;
+  --folha-caret: #000000;
+  --folha-placeholder: rgba(0, 0, 0, 0.35);
+}
+
+/* Tokens da folha NÃO mudam com tema */
+html.light,
+html.dark,
+.dark {
+  --folha-bg: #ffffff;
+  --folha-texto: #000000;
+  --folha-mesa: #d1d5db;
+  --folha-sombra: 0 4px 24px rgba(0, 0, 0, 0.18);
+  --folha-selecao-bg: #b4d5fe;
+  --folha-selecao-texto: #000000;
+  --folha-link: #0645ad;
+  --folha-caret: #000000;
+  --folha-placeholder: rgba(0, 0, 0, 0.35);
+}
+
+.folha-mesa {
+  background: var(--folha-mesa) !important;
+  color: inherit;
+}
+
+.folha-pagina {
+  background: var(--folha-bg) !important;
+  color: var(--folha-texto) !important;
+  box-shadow: var(--folha-sombra);
+  caret-color: var(--folha-caret);
+  /* A4 + margens ABNT (sup/esq 3cm, dir/inf 2cm) */
+  width: min(210mm, 100%);
+  min-height: 297mm;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 3cm 2cm 2cm 3cm;
+  box-sizing: border-box;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+  line-height: 1.5;
+}
+
+.folha-pagina a,
+.folha-pagina a:visited {
+  color: var(--folha-link) !important;
+  text-decoration: underline;
+}
+
+.folha-pagina ::selection,
+.folha-pagina *::selection {
+  background: var(--folha-selecao-bg) !important;
+  color: var(--folha-selecao-texto) !important;
+}
+
+.folha-pagina textarea,
+.folha-pagina input,
+.folha-pagina [contenteditable='true'] {
+  color: var(--folha-texto) !important;
+  background: transparent !important;
+  caret-color: var(--folha-caret) !important;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.folha-pagina textarea::placeholder,
+.folha-pagina .is-editor-empty:first-child::before {
+  color: var(--folha-placeholder) !important;
+}
+
+/* TipTap / ProseMirror dentro da folha */
+.folha-pagina .marple-editor-surface,
+.folha-pagina .ProseMirror {
+  color: var(--folha-texto) !important;
+  background: transparent !important;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+  line-height: 1.5;
+  min-height: 240px;
+  outline: none;
+}
+
+.folha-pagina .marple-editor-surface p,
+.folha-pagina .ProseMirror p {
+  margin: 0 0 10px;
+  text-align: justify;
+}
+
+.folha-pagina .marple-editor-surface p.is-editor-empty:first-child::before {
+  color: var(--folha-placeholder) !important;
+}
+
+/* Parágrafos do editor segmentado: vão igual ao PDF (10px) */
+.folha-pagina .folha-paragrafo {
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.folha-pagina .folha-paragrafo textarea {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border: none;
+  resize: none;
+  outline: none;
+  overflow: hidden;
+  text-align: justify;
+}
+
+/* Prévia HTML (.pdf-page) — reforça folha branca fixa */
+.folha-mesa .pdf-page,
+.folha-pagina.pdf-page,
+.pdf-page.folha-pagina {
+  background: var(--folha-bg) !important;
+  color: var(--folha-texto) !important;
+}

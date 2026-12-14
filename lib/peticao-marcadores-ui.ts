@@ -1,6 +1,7 @@
 /**
- * Marcadores <<<TAG>>> da petição SM — rótulos para divisores visuais no editor.
- * O valor salvo continua com as tags; só a apresentação muda.
+ * Marcadores <<<TAG>>> da petição — metadado de bloco no valor salvo.
+ * No editor ficam ocultos por padrão; só aparecem com "Mostrar estrutura".
+ * Export PDF/DOCX remove/ignora as tags na renderização final.
  */
 
 export const MARCADOR_RE = /<<<\s*([A-Z0-9_]+)\s*>>>/g
@@ -90,7 +91,24 @@ export function marcadorVisivelNoEditor(tag: string): boolean {
 
 export function labelMarcador(tag: string): string {
   const key = tag.replace(/^\//, '').toUpperCase()
-  return LABEL_MARCADOR[key] || key.replace(/_/g, ' ')
+  if (LABEL_MARCADOR[key]) return LABEL_MARCADOR[key]
+  // SD_SUB_I_2 / SD_P_VI_3 → rótulos curtos só na UI "Mostrar estrutura"
+  const sdBloco = key.match(/^SD_(SUB|P|CIT|SECAO)_([A-Z0-9]+)_(\d+)$/)
+  if (sdBloco) {
+    const tipo =
+      sdBloco[1] === 'SUB'
+        ? 'Subtítulo'
+        : sdBloco[1] === 'CIT'
+          ? 'Citação'
+          : sdBloco[1] === 'SECAO'
+            ? 'Seção'
+            : 'Parágrafo'
+    return `${tipo} ${sdBloco[2]} · ${sdBloco[3]}`
+  }
+  if (key.startsWith('SD_SECAO_')) {
+    return `Seção ${key.slice('SD_SECAO_'.length)}`
+  }
+  return key.replace(/_/g, ' ')
 }
 
 export type SegmentoPeticao =

@@ -23,6 +23,7 @@ import { ChatEdicaoPanel } from '@/components/editor/ChatEdicaoPanel'
 import { VersoesPanel } from '@/components/editor/VersoesPanel'
 import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
 import '@/components/editor/editor-surface.css'
+import '@/components/editor/folha-documento.css'
 
 export type DocumentoEditorProps = {
   /** ID em public.documents — necessário para versões persistidas. */
@@ -83,7 +84,7 @@ export function DocumentoEditor({
     editorProps: {
       attributes: {
         class:
-          'marple-editor-surface min-h-[420px] px-6 py-5 text-[15px] leading-relaxed text-black/90 outline-none dark:text-white/90',
+          'marple-editor-surface outline-none min-h-[240px]',
       },
     },
     onUpdate: ({ editor: ed }) => {
@@ -174,8 +175,8 @@ export function DocumentoEditor({
           <p className="text-xs text-black/50 dark:text-white/45">{saveMsg}</p>
         )}
 
-        <div className="rounded-xl border border-black/10 bg-white/80 shadow-sm dark:border-white/10 dark:bg-[#12141a]">
-          <div className="space-y-3 border-b border-black/5 p-4 dark:border-white/5">
+        <div className="rounded-xl border border-black/10 shadow-sm dark:border-white/10 overflow-hidden">
+          <div className="space-y-3 border-b border-black/5 p-4 dark:border-white/5 bg-white/80 dark:bg-[#12141a]">
             <EditorCabecalho
               titulo={titulo}
               logoUrl={logoUrl}
@@ -186,7 +187,12 @@ export function DocumentoEditor({
             />
             <EditorToolbar editor={editor} />
           </div>
-          <EditorContent editor={editor} />
+          {/* Folha branca fixa: não herda tema / .dark */}
+          <div className="folha-mesa p-4 sm:p-6" style={{ background: 'var(--folha-mesa)' }}>
+            <div className="folha-pagina">
+              <EditorContent editor={editor} />
+            </div>
+          </div>
         </div>
 
         <CitacaoNaoVerificada

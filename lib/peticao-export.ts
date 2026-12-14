@@ -514,9 +514,9 @@ export function cssPeticao(opts: {
   return `
     .pdf-page {
       font-family: 'Times New Roman', Times, serif;
-      color: #1a1a1a;
+      color: #000000;
       ${pad}
-      background: #fff;
+      background: #ffffff;
       box-sizing: border-box;
       width: 100%;
       height: auto;

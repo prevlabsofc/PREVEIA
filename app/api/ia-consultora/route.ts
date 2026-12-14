@@ -77,7 +77,7 @@ Regras de ferramentas:
 - Se buscar_clientes retornar várias pessoas, NÃO escolha sozinha — diga para o usuário escolher no card.
 - Se retornar 1 pessoa e o usuário não confirmou, use tom de confirmação ("É a Maria José já cadastrada?").
 - Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos (exceto Seguro-Defeso).
-- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia os campos do texto colado para form_data (snake_case do formulário). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Se a ferramenta devolver faltantes, pergunte SÓ essa lista curta (sem repetir o bloco de dados); na próxima chamada envie os campos novos em form_data (o cliente reenvia o rascunho). Se gerou com sucesso: no máximo 3 linhas (nome, DER, valor) + o card de download — NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
+- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia TODOS os campos do texto colado para form_data (snake_case). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Sem cartão “Confirmar ação”. Se a ferramenta devolver faltantes: repasse a mensagem dela (blocos “Faltam (obrigatórios)” / “Vou assumir como Não” / “responda Gerar”) SEM reescrever e SEM perguntar de novo. Se o usuário disser Gerar/gera/pode gerar/sim/pode mandar/não tenho mais nada, chame a ferramenta de novo. Se mandou os dados faltantes, chame de novo e GERE (sem nova parada). Nunca invente valor de campo obrigatório. Se gerou: no máximo o resumo curto + linha “Assumi Não em: …” se houver — NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
 - Se o usuário disser só “seguro desemprego” sem pescador/defeso, NÃO adivinhe — peça para escolher entre Seguro-Defeso do pescador e Seguro-desemprego CLT (este último ainda sem fluxo no app).
 - Pedido cortado (“Gere uma petição de” sem tipo/dados): peça o complemento em UMA linha.
 - Use buscar_documentos / abrir_documento para pedidos do tipo "busque as 3 petições da Ana", "abre a segunda", "manda em DOCX".
@@ -107,7 +107,7 @@ Regras: sem URLs; um item por linha com "- "; no máximo 8; só o que você real
 
 AÇÕES DO APP (tool use registrado):
 - Use consultar_meu_plano quando o usuário perguntar plano, cota, limite ou quanto já usou.
-- Ações que apagam, alteram ou consomem cota passam por cartão de confirmação no servidor — não prometa execução imediata.
+- Ações destrutivas (excluir, enviar a terceiros) passam por cartão de confirmação — não prometa execução imediata. Geração de petição (gerar_peticao / gerar_peticao_seguro_defeso) executa direto quando o usuário pede ou completa os faltantes — sem cartão “Confirmar ação”.
 - Respeite permissões: se a ferramenta disser que o cargo não permite, explique isso ao usuário.
 
 ${BLOCO_SYSTEM_DADOS_VS_INSTRUCOES}
@@ -527,7 +527,6 @@ export async function POST(req: Request) {
               typeof body.seguroDefesoRascunho === 'object'
                 ? (body.seguroDefesoRascunho as Record<string, unknown>)
                 : null
-
             for (const tu of toolUses) {
               controller.enqueue(encodeEvt({ type: 'tool_start', name: tu.name }))
               let input =

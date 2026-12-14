@@ -96,7 +96,8 @@ export const gerarPeticao: ChatAcaoDefinicao<typeof schemaGerarPeticao> = {
     'Gera uma petição previdenciária com o mesmo gerador/modelos do app (consome 1 petição). Peça antes: cliente, benefício/agente, fatos, DER/NB e documentos. Se houver anexos/imagens/petições no chat, use os resumos já salvos. Após confirmar, o documento entra no fluxo de revisão/download.',
   schema: schemaGerarPeticao,
   permissao: 'generate_petitions',
-  precisaConfirmacao: true,
+  /** Cartão Confirmar pulado pelo pipeline (ACOES_GERACAO_SEM_CONFIRMAR_CARTAO). */
+  precisaConfirmacao: false,
   consomeCota: { tipo: 'peticao', quantidade: 1 },
   reversivel: false,
   resumoConfirmacao: (input) => {
@@ -466,10 +467,10 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
 > = {
   nome: 'gerar_peticao_seguro_defeso',
   descricao:
-    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data; se faltar algo obrigatório a ferramenta devolve a lista — pergunte SÓ o que falta, mescle no rascunho e chame de novo. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico para este benefício. Consome 1 petição na geração (via o mesmo gerador do app).',
+    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data. Se a ferramenta devolver faltantes: repasse a mensagem (Faltam / Vou assumir Não / responda Gerar) SEM reescrever. Se o usuário disser Gerar/gera/pode gerar/sim/pode mandar/não tenho mais nada, chame de novo. Se mandou os dados faltantes, chame de novo e GERE sem nova parada. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
   schema: schemaGerarPeticaoSeguroDefeso,
   permissao: 'generate_petitions',
-  /** Confirmação desligada: o pedido explícito + cota no handleGerarDocumento. */
+  /** Sem cartão Confirmar — a resposta «Gerar» no chat é a confirmação. */
   precisaConfirmacao: false,
   consomeCota: false,
   reversivel: false,
@@ -477,6 +478,7 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
     const r = await gerarPeticaoSeguroDefesoPeloChat(ctx.supabase, {
       input,
       conversationId: ctx.conversationId,
+      pedidoGerar: ctx.pedidoGerar,
     })
     if (!r.ok) {
       return {
@@ -494,6 +496,7 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
         dados: {
           status: 'faltando',
           faltantes: r.faltantes,
+          assumirNao: r.assumirNao,
           rascunho: r.rascunho,
           ui: 'seguro_defeso_faltando',
         },
@@ -515,6 +518,8 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
         resumo: r.resumo,
         avisoTeste: r.avisoTeste,
         avisoFiguras: r.avisoFiguras,
+        assumidos: r.assumidos,
+        linhaAssumidos: r.linhaAssumidos,
         hrefResultado: r.hrefResultado,
       },
     }

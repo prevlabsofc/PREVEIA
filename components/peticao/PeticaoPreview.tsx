@@ -10,6 +10,7 @@ import {
 } from '@/lib/peticao-export'
 import { montarHtmlPeticao } from '@/lib/montar-html-peticao'
 import { comAssinaturaEscritorio } from '@/lib/assinatura-pdf-cliente'
+import '@/components/editor/folha-documento.css'
 
 type Props = {
   text: string
@@ -346,11 +347,12 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
   return (
     <div
       ref={hostRef}
-      className={`w-full overflow-auto ${className}`}
+      className={`folha-mesa w-full overflow-auto ${className}`}
       style={{
         contain: 'content',
         overflowAnchor: 'none',
         position: 'relative',
+        background: 'var(--folha-mesa)',
       }}
     >
       {streaming && (
@@ -381,16 +383,20 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
       >
         <div
           ref={innerRef}
+          className="folha-pagina"
           style={{
             width: A4_WIDTH_PX,
             minHeight: A4_HEIGHT_PX,
             transform: `scale(${scale})`,
             transformOrigin: 'top left',
-            boxShadow: '0 4px 24px rgba(0,0,0,0.35)',
-            background: '#fff',
+            boxShadow: 'var(--folha-sombra)',
+            background: 'var(--folha-bg)',
+            color: 'var(--folha-texto)',
             position: 'absolute',
             top: 0,
             left: 0,
+            /* Margens já vêm do HTML .pdf-page; evita padding duplo na prévia */
+            padding: 0,
           }}
         >
           {showPlain ? (
@@ -426,12 +432,13 @@ const StreamingPlainPreview = memo(function StreamingPlainPreview({
         boxSizing: 'border-box',
         width: '100%',
         minHeight: A4_HEIGHT_PX,
-        padding: '2cm 2cm 2cm 3cm',
-        color: '#111',
+        padding: '3cm 2cm 2cm 3cm',
+        color: 'var(--folha-texto)',
         fontFamily: '"Times New Roman", Times, serif',
         fontSize: '12pt',
         lineHeight: 1.5,
-        background: '#fff',
+        background: 'var(--folha-bg)',
+        caretColor: 'var(--folha-caret)',
       }}
     >
       {empty ? (
