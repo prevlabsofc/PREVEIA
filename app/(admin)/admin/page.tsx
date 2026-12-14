@@ -77,19 +77,24 @@ import {
   Bar,
 } from 'recharts'
 import type { Database } from '@/lib/supabase/database.types'
+import {
+  PLANOS_ADMIN_PAGOS as PLANOS_ADMIN_UI,
+  labelPlanoAdmin,
+  precoPlanoAdmin,
+} from '@/lib/planos/labels-admin'
+import {
+  fmtBrl,
+  fmtNum,
+  fmtPct,
+  fmtTokensK,
+  labelOuTraco,
+  numSafe,
+} from '@/lib/admin/format'
 
 const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
-
-/** Fonte única de nomes/preços de plano (Financeiro + Assinaturas). */
-const PLANOS_ADMIN_UI = [
-  { plano: 'starter', label: 'Autônomo', preco: 97, cor: '#888' },
-  { plano: 'plus', label: 'Pequeno', preco: 210, cor: '#B8860B' },
-  { plano: 'premium', label: 'Médio', preco: 379, cor: '#D4AF37' },
-  { plano: 'enterprise', label: 'Enterprise', preco: 997, cor: '#9E9E9E' },
-] as const
 
 type IaUsageRow = {
   acao?: string
@@ -422,7 +427,6 @@ export default function AdminPanel() {
     if (tab === 'crons') {
       void carregarCrons()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
 
   useEffect(() => {
@@ -765,6 +769,15 @@ export default function AdminPanel() {
   }
 
   async function rodarCronAgora(tarefa: string | 'todas') {
+    const label =
+      tarefa === 'todas'
+        ? 'todas as tarefas de cron'
+        : `a tarefa "${tarefa}"`
+    const ok = window.confirm(
+      `Rodar ${label} agora? A execução pode levar alguns minutos.`,
+    )
+    if (!ok) return
+
     setCronRodando(tarefa)
     setCronMsg('')
     try {
@@ -775,19 +788,43 @@ export default function AdminPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      const json = await res.json().catch(() => ({}))
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string
+        status?: string
+        duracao_ms?: number
+        duracao_total_ms?: number
+        erro?: string
+        resultados?: { tarefa?: string; status?: string; erro?: string }[]
+      }
       if (!res.ok) {
-        setCronMsg(json.error || 'Falha ao executar')
+        setCronMsg(`Erro: ${json.error || 'Falha ao executar'}`)
         return
       }
-      setCronMsg(
-        tarefa === 'todas'
-          ? `Diário concluído (${json.duracao_total_ms ?? '?'} ms)`
-          : `${tarefa}: ${json.status} (${json.duracao_ms ?? '?'} ms)`,
-      )
+      if (tarefa === 'todas') {
+        const falhas = (json.resultados || []).filter(
+          (r) => r.status && r.status !== 'ok' && r.status !== 'pulado',
+        )
+        setCronMsg(
+          falhas.length
+            ? `Diário com falhas (${json.duracao_total_ms ?? '?'} ms): ${falhas
+                .map((f) => `${f.tarefa}: ${f.erro || f.status}`)
+                .join(' · ')}`
+            : `Diário concluído com sucesso (${json.duracao_total_ms ?? '?'} ms)`,
+        )
+      } else {
+        const status = json.status || 'ok'
+        const err = json.erro || json.error
+        setCronMsg(
+          err
+            ? `${tarefa}: erro — ${err} (${json.duracao_ms ?? '?'} ms)`
+            : `${tarefa}: ${status} (${json.duracao_ms ?? '?'} ms)`,
+        )
+      }
       await carregarCrons()
-    } catch {
-      setCronMsg('Erro de rede ao executar cron')
+    } catch (e) {
+      setCronMsg(
+        `Erro de rede ao executar cron${e instanceof Error ? `: ${e.message}` : ''}`,
+      )
     } finally {
       setCronRodando(null)
     }
@@ -1266,10 +1303,9 @@ export default function AdminPanel() {
                   </thead>
                   <tbody>
                     {filteredUsers.map(l => {
-                      const planPrices: Record<string, number> = { trial: 0, starter: 97, plus: 197, premium: 397, enterprise: 797 }
                       const docs = docsPerUser[l.id] || 0
                       const custoApi = parseFloat((docs * 0.44).toFixed(2))
-                      const receita = planPrices[l.plan] || 0
+                      const receita = precoPlanoAdmin(l.plan)
                       const lucro = receita - custoApi
                       return (
                         <tr key={l.id} className="transition-all duration-200 hover:bg-[rgba(212,175,55,0.05)] hover:[box-shadow:inset_3px_0_0_rgba(212,175,55,0.5)]" style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
@@ -1277,7 +1313,7 @@ export default function AdminPanel() {
                           <td className="px-4 py-3 text-gray-400 text-xs">{l.email}</td>
                           <td className="px-4 py-3">
                             <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: `${planColors[l.plan] || '#888'}18`, color: planColors[l.plan] || '#888' }}>
-                              {l.plan?.toUpperCase()}
+                              {labelPlanoAdmin(l.plan)}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-white text-xs font-bold">{docs}</td>
@@ -1332,7 +1368,9 @@ export default function AdminPanel() {
                           <td className="px-4 py-3">
                             <select value={l.plan} onChange={e => alterarPlanoAdvogado(l.id, e.target.value)}
                               className="text-[10px] px-2 py-1 rounded-lg" style={{ background: '#1A1A1A', color: '#ccc', border: '1px solid rgba(255,255,255,0.1)' }}>
-                              {['trial','starter','plus','premium','enterprise'].map(p => <option key={p} value={p}>{p}</option>)}
+                              {(['trial','starter','plus','premium','enterprise'] as const).map(p => (
+                                <option key={p} value={p}>{labelPlanoAdmin(p)}</option>
+                              ))}
                             </select>
                           </td>
                         </tr>
@@ -1439,15 +1477,19 @@ export default function AdminPanel() {
                 <BarChart
                   data={[
                     {
-                      plano: 'Starter',
+                      plano: 'Teste — 7 dias',
+                      qtd: allLawyers.filter((l) => l.plan === 'trial').length,
+                    },
+                    {
+                      plano: 'Autônomo',
                       qtd: allLawyers.filter((l) => l.plan === 'starter').length,
                     },
                     {
-                      plano: 'Plus',
+                      plano: 'Pequeno',
                       qtd: allLawyers.filter((l) => l.plan === 'plus').length,
                     },
                     {
-                      plano: 'Premium',
+                      plano: 'Médio',
                       qtd: allLawyers.filter((l) => l.plan === 'premium').length,
                     },
                     {
@@ -1642,7 +1684,9 @@ export default function AdminPanel() {
                 <ul className="text-xs text-gray-300 space-y-1 ml-6 list-disc">
                   {iaUsage!.alertas_custo!.map((a) => (
                     <li key={a.user_id}>
-                      {a.nome} ({a.plan}): R$ {a.custo_brl.toFixed(2)} / R$ {a.preco_plano_brl} ({a.percentual}%)
+                      {labelOuTraco(a.nome)} ({labelPlanoAdmin(a.plan)}):{' '}
+                      {fmtBrl(a.custo_brl)} / {fmtBrl(a.preco_plano_brl)} (
+                      {fmtPct(a.percentual)})
                     </li>
                   ))}
                 </ul>
@@ -1669,21 +1713,21 @@ export default function AdminPanel() {
               {[
                 {
                   label: 'Requisições (mês)',
-                  value: String(
-                    iaUsage?.total_requisicoes ??
-                      iaUsage?.total_chamadas ??
-                      0,
-                  ),
+                  value: iaUsage
+                    ? fmtNum(
+                        iaUsage.total_requisicoes ?? iaUsage.total_chamadas,
+                      )
+                    : '—',
                 },
                 {
                   label: 'Tokens in / out',
                   value: iaUsage
-                    ? `${((iaUsage.total_input_tokens ?? 0) / 1000).toFixed(1)}k / ${((iaUsage.total_output_tokens ?? 0) / 1000).toFixed(1)}k`
-                    : '0.0k / 0.0k',
+                    ? `${fmtTokensK(iaUsage.total_input_tokens)} / ${fmtTokensK(iaUsage.total_output_tokens)}`
+                    : '—',
                 },
                 {
                   label: 'Custo estimado (R$)',
-                  value: `R$ ${(iaUsage?.total_custo_brl ?? 0).toFixed(2)}`,
+                  value: iaUsage ? fmtBrl(iaUsage.total_custo_brl) : '—',
                 },
               ].map((s, i) => (
                 <GlassCard key={i} intensity={0.8} style={{ padding: 24 }}>
@@ -1716,25 +1760,33 @@ export default function AdminPanel() {
                         {tbl.rows.map((row, idx) => {
                           const labelRaw =
                             tbl.key === 'plan'
-                              ? row.plan || row.plano || 'Sem plano'
+                              ? row.plan || row.plano
                               : tbl.key === 'nome'
-                                ? row.nome || '—'
-                                : row.acao || '—'
+                                ? row.nome
+                                : row.acao
                           const label =
-                            labelRaw === 'undefined' || labelRaw === 'null' || !labelRaw
-                              ? tbl.key === 'plan'
-                                ? 'Sem plano'
-                                : '—'
-                              : String(labelRaw)
-                          const custoNum = Number(row.custo_brl ?? row.custo ?? 0)
-                          const custoSafe = Number.isFinite(custoNum) ? custoNum : 0
-                          const reqNum = Number(row.requisicoes ?? row.chamadas ?? 0)
-                          const reqSafe = Number.isFinite(reqNum) ? reqNum : 0
+                            tbl.key === 'plan'
+                              ? (() => {
+                                  const raw = labelOuTraco(labelRaw, '')
+                                  if (!raw) return 'Sem plano'
+                                  const nice = labelPlanoAdmin(raw)
+                                  return nice === '—' ? 'Sem plano' : nice
+                                })()
+                              : labelOuTraco(labelRaw)
+                          const custoSafe = numSafe(row.custo_brl ?? row.custo, Number.NaN)
+                          const reqSafe = numSafe(
+                            row.requisicoes ?? row.chamadas,
+                            Number.NaN,
+                          )
                           return (
                             <tr key={idx} className="border-b border-white/[0.03]">
                               <td className="py-1.5 text-gray-300 truncate max-w-[130px]">{label}</td>
-                              <td className="py-1.5 text-right text-amber-400">{custoSafe.toFixed(2)}</td>
-                              <td className="py-1.5 text-right text-gray-400">{reqSafe}</td>
+                              <td className="py-1.5 text-right text-amber-400">
+                                {Number.isFinite(custoSafe) ? custoSafe.toFixed(2) : '—'}
+                              </td>
+                              <td className="py-1.5 text-right text-gray-400">
+                                {Number.isFinite(reqSafe) ? reqSafe : '—'}
+                              </td>
                             </tr>
                           )
                         })}
@@ -2055,21 +2107,28 @@ export default function AdminPanel() {
                 <h3 className="font-bold text-white mb-4">Status dos Serviços</h3>
                 <div className="space-y-2">
                   {[
-                    { name: 'Banco de Dados (Supabase)', ok: true },
-                    { name: 'API Claude', ok: true },
-                    { name: 'Pagamentos (Abacatepay)', ok: true },
-                    { name: 'Email (Resend)', ok: true },
+                    { name: 'Banco de Dados (Supabase)', ok: true as boolean | null },
+                    { name: 'API Claude', ok: true as boolean | null },
+                    {
+                      name: 'Pagamentos: Pix (InfinitePay) e cartão (Asaas) — não ativo',
+                      ok: null as boolean | null,
+                    },
+                    { name: 'Email (Resend)', ok: true as boolean | null },
                   ].map((s, i) => (
                     <div
                       key={i}
-                      className="flex items-center justify-between p-2.5 rounded-lg"
+                      className="flex items-center justify-between p-2.5 rounded-lg gap-3"
                       style={{ background: 'rgba(255,255,255,0.02)' }}
                     >
                       <span className="text-sm text-gray-300">{s.name}</span>
-                      {s.ok ? (
-                        <CheckCircle size={16} color="#22C55E" />
+                      {s.ok === true ? (
+                        <CheckCircle size={16} color="#22C55E" className="flex-shrink-0" />
+                      ) : s.ok === false ? (
+                        <XCircle size={16} color="#EF4444" className="flex-shrink-0" />
                       ) : (
-                        <XCircle size={16} color="#EF4444" />
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0" style={{ background: 'rgba(234,179,8,0.15)', color: '#EAB308' }}>
+                          Não ativo
+                        </span>
                       )}
                     </div>
                   ))}
@@ -2146,12 +2205,12 @@ export default function AdminPanel() {
                   <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#22C55E' }}>Conectado</span>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)' }}>
-                  <span className="text-gray-300">Stripe (Pagamentos)</span>
-                  <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#22C55E' }}>Conectado</span>
+                  <span className="text-gray-300">Pix (InfinitePay)</span>
+                  <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(234,179,8,0.15)', color: '#EAB308' }}>Não ativo</span>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)' }}>
-                  <span className="text-gray-300">Abacatepay (PIX)</span>
-                  <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#22C55E' }}>Conectado</span>
+                  <span className="text-gray-300">Cartão (Asaas)</span>
+                  <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(234,179,8,0.15)', color: '#EAB308' }}>Não ativo</span>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)' }}>
                   <span className="text-gray-300">Supabase (Banco de Dados)</span>
@@ -2165,19 +2224,28 @@ export default function AdminPanel() {
 
         {tab === 'assinaturas' && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-            <div className="grid grid-cols-4 gap-4">
-              {PLANOS_ADMIN_UI.map(({ plano, label, cor, preco }) => {
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+              {[
+                {
+                  plano: 'trial' as const,
+                  label: 'Teste — 7 dias',
+                  preco: 0,
+                  cor: '#EAB308',
+                },
+                ...PLANOS_ADMIN_UI,
+              ].map(({ plano, label, cor, preco }) => {
                 const users = allLawyers.filter((l) => l.plan === plano).length
                 const receita = users * preco
                 const custo = users * preco * 0.03
                 const lucro = receita - custo
                 return (
                   <GlassCard key={plano} intensity={0.8} style={{ padding: 20 }}>
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center justify-between mb-3 gap-2">
                       <span className="text-xs font-bold px-2 py-1 rounded-full" style={{ background: `${cor}18`, color: cor }}>{label}</span>
                       <span className="text-2xl font-black text-white">{users}</span>
                     </div>
                     <div className="space-y-1 text-xs">
+                      <div className="flex justify-between"><span className="text-gray-500">Preço</span><span className="text-gray-300">{preco > 0 ? `R$ ${preco}` : '—'}</span></div>
                       <div className="flex justify-between"><span className="text-gray-500">Receita</span><span style={{ color: '#22C55E' }}>R$ {receita}</span></div>
                       <div className="flex justify-between"><span className="text-gray-500">Custo</span><span style={{ color: '#EF4444' }}>R$ {custo.toFixed(2)}</span></div>
                       <div className="flex justify-between"><span className="text-gray-500">Lucro</span><span style={{ color: '#D4AF37' }}>R$ {lucro.toFixed(2)}</span></div>
@@ -2237,16 +2305,33 @@ export default function AdminPanel() {
                     {consumoAdmin ? 'Nenhum alerta no período.' : 'Carregando consumo…'}
                   </p>
                 )}
-                {(consumoAdmin?.alertas || []).map((u: any) => (
+                {(consumoAdmin?.alertas || []).map((u: {
+                  userId: string
+                  name?: string | null
+                  email?: string | null
+                  planNome?: string
+                  isContaInterna?: boolean
+                  peticoes?: { usado?: number; limite?: number; pct?: number }
+                  mensagens?: { usado?: number; limite?: number }
+                }) => (
                   <div
                     key={u.userId}
                     className="flex items-center justify-between text-xs py-2 border-b border-white/5"
                   >
                     <div>
-                      <div className="text-white font-semibold">{u.name || u.email}</div>
+                      <div className="text-white font-semibold flex items-center gap-2">
+                        {u.name || u.email || '—'}
+                        {u.isContaInterna ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: 'rgba(99,102,241,0.2)', color: '#A5B4FC' }}>
+                            interna
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="text-gray-500">
-                        {u.planNome} · petições {u.peticoes?.usado}/{u.peticoes?.limite} (
-                        {u.peticoes?.pct}%) · msgs {u.mensagens?.usado}/{u.mensagens?.limite}
+                        {labelPlanoAdmin(u.planNome)} · petições{' '}
+                        {fmtNum(u.peticoes?.usado)}/{fmtNum(u.peticoes?.limite)} (
+                        {fmtPct(u.peticoes?.pct)}) · msgs{' '}
+                        {fmtNum(u.mensagens?.usado)}/{fmtNum(u.mensagens?.limite)}
                       </div>
                     </div>
                     <span className="text-[10px] px-2 py-1 rounded-full" style={{ background: 'rgba(245,158,11,0.15)', color: '#F59E0B' }}>

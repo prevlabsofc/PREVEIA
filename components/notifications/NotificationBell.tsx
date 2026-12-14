@@ -483,6 +483,7 @@ export function NotificationBell({
     <>
       <Toaster
         position="bottom-right"
+        containerClassName="marple-notif-toaster"
         containerStyle={{ bottom: 88, right: 20 }}
         toastOptions={{
           className: 'marple-notif-toast',

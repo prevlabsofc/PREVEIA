@@ -25,6 +25,10 @@ const MARCADORES_DEFESO =
 const MARCADORES_SEGURO_DESEMPREGO =
   /seguro[\s-]*desemprego|seguro\s+desemprego/
 
+/** Verbos / pedidos de montar peça. */
+const MARCADORES_GERAR_PETICAO =
+  /\b(gerar|fazer|redigir|montar|escrever|elaborar|preparar|iniciar|abrir)\b.*\b(peti|peca|formulario|fluxo)\b|\b(peti|peca)\b.*\b(gerar|fazer|redigir|montar|escrever|elaborar|preparar)\b|\b(gerar|preparar|montar)\s+(o\s+|a\s+|um\s+|uma\s+)?(seguro|defeso|peti|peca)/
+
 export function detectarIntencaoSeguro(texto: string): IntencaoSeguro {
   const t = norm(texto)
   if (!t) return { tipo: 'nenhuma' }
@@ -43,6 +47,84 @@ export function detectarIntencaoSeguro(texto: string): IntencaoSeguro {
   }
 
   return { tipo: 'nenhuma' }
+}
+
+/**
+ * Perguntas explicativas (o que é, como funciona, requisitos, prazo…)
+ * → resposta normal da IA, sem card de coleta.
+ */
+export function ehPerguntaExplicativaSeguro(texto: string): boolean {
+  const t = norm(texto).trim()
+  if (!t) return false
+  if (MARCADORES_GERAR_PETICAO.test(t)) return false
+
+  if (
+    /^(o\s+que|que\s+e|como\s+funciona|me\s+explica|explique|resuma|descreva|quais?\s+(sao\s+)?(os\s+)?requisitos|qual\s+(e\s+)?(o\s+)?(prazo|efeito|cabimento)|documentos|carencia|prazo|decadencia|prescricao)\b/.test(
+      t,
+    )
+  ) {
+    return true
+  }
+
+  if (
+    /\b(o\s+que\s+(e|significa)|como\s+funciona|me\s+explica|explique|quais?\s+requisitos|requisitos\s+do|prazo\s+(do|de|para)|documentos\s+(do|para|necess)|decadencia|prescricao)\b/.test(
+      t,
+    )
+  ) {
+    return true
+  }
+
+  // "qual a X do seguro-defeso" / "diferença entre" — dúvida, não gerar peça
+  if (
+    /^(qual|quais)\s+/.test(t) ||
+    /\bdiferenca\s+entre\b/.test(t) ||
+    /\b(me\s+)?fala\s+sobre\b/.test(t)
+  ) {
+    return true
+  }
+
+  if (/\?$/.test(t) && !MARCADORES_GERAR_PETICAO.test(t)) {
+    // "seguro-defeso?" solto ainda pode ser atalho; só trata como pergunta se houver verbo explicativo
+    return /\b(o\s+que|como|por\s*que|porque|quando|onde|qual|quais|explique|requisito|prazo|documento|decadencia|prescricao)\b/.test(
+      t,
+    )
+  }
+
+  return false
+}
+
+/**
+ * Card interativo só quando a intenção é GERAR/PREPARAR petição
+ * (ou “seguro desemprego” / “seguro-defeso” soltos).
+ */
+export function deveAbrirCardSeguro(texto: string): boolean {
+  const intencao = detectarIntencaoSeguro(texto)
+  if (intencao.tipo === 'nenhuma') return false
+  if (ehPerguntaExplicativaSeguro(texto)) return false
+
+  const t = norm(texto).trim()
+
+  // “seguro desemprego” solto → desambiguação
+  if (intencao.tipo === 'ambiguo_seguro_desemprego') return true
+
+  // Pedido explícito de gerar/preparar
+  if (MARCADORES_GERAR_PETICAO.test(t)) return true
+  if (/\b(gerar|preparar|montar|elaborar)\b/.test(t)) return true
+  if (/\bpeti(cao)?\b/.test(t)) return true
+
+  // Menção curta / solta do benefício (atalho para o fluxo)
+  if (t.length <= 64) return true
+
+  // Texto com dados de cliente → coleta
+  if (
+    /\bcpf\b/.test(t) ||
+    /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(t) ||
+    /(?:cliente|autora|autor)\s+[a-zà-ü]{2,}/.test(t)
+  ) {
+    return true
+  }
+
+  return false
 }
 
 export const AGENTE_SEGURO_DEFESO_KEY = AGENT_SEGURO_DEFESO
@@ -82,6 +164,17 @@ export function formSeguroDefesoComPendentes(
 ): Record<string, string> {
   const out: Record<string, string> = { ...dados }
   for (const k of CAMPOS_COLETA_SEGURO_DEFESO) {
+    // Select sim/não: vazio permanece '' (value inválido no <select>).
+    // Na peça/folha: parseHouveRecursoForm → null → [PENDENTE: houve recurso?].
+    if (k === 'houve_recurso') {
+      const hr = String(out[k] || '').trim().toLowerCase()
+      if (hr === 'sim' || hr === 'nao' || hr === 'não') {
+        out[k] = hr === 'não' ? 'nao' : hr
+      } else {
+        out[k] = ''
+      }
+      continue
+    }
     const v = String(out[k] || '').trim()
     if (!v) out[k] = '[PENDENTE]'
   }

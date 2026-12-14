@@ -282,7 +282,7 @@ export function UserAvatarMenu({
           style={{ color: itemColor }}
           role="menuitem"
         >
-          <CreditCard size={14} /> Planos e assinatura
+          <CreditCard size={14} /> Meu plano
         </Link>
         <Link
           href="/indique"

@@ -367,6 +367,23 @@ export default function AdminModelosProntosPage() {
           </div>
           {loading ? (
             <Loader2 className="w-5 h-5 animate-spin mx-auto my-8" style={{ color: '#D4AF37' }} />
+          ) : modelos.length === 0 ? (
+            <div className="text-center py-10 px-3">
+              <p className="text-sm" style={{ color: muted }}>
+                Nenhum modelo pronto cadastrado.
+              </p>
+              <p className="text-xs mt-1 mb-4" style={{ color: muted }}>
+                Genéricos em rascunho aguardam validação — não publique sem
+                revisão.
+              </p>
+              <button
+                type="button"
+                className="btn-glass h-8 px-3 text-xs inline-flex items-center gap-1"
+                onClick={novo}
+              >
+                <Plus className="w-3.5 h-3.5" /> Adicionar item
+              </button>
+            </div>
           ) : (
             <ul className="space-y-1 max-h-[70vh] overflow-y-auto">
               {modelos.map((m) => (
@@ -389,7 +406,9 @@ export default function AdminModelosProntosPage() {
                     {m.titulo}
                     <span className="block text-[10px]" style={{ color: muted }}>
                       {rotuloCategoriaModelo(m.categoria)}
-                      {m.publicado ? ' · publicado' : ' · rascunho'}
+                      {m.publicado
+                        ? ' · publicado'
+                        : ' · rascunho — aguardando validação'}
                       {m.arquivo_path ? '' : ' · sem arquivo'}
                     </span>
                   </button>
@@ -484,11 +503,19 @@ export default function AdminModelosProntosPage() {
                 <input
                   type="checkbox"
                   checked={form.publicado}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      const ok = window.confirm(
+                        'Publicar só após validação jurídica. Confirmar publicação?',
+                      )
+                      if (!ok) return
+                    }
                     setForm({ ...form, publicado: e.target.checked })
-                  }
+                  }}
                 />
-                Publicado
+                {form.publicado
+                  ? 'Publicado'
+                  : 'Rascunho — aguardando validação'}
               </label>
             </div>
 

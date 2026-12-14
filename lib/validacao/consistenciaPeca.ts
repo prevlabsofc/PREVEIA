@@ -88,7 +88,9 @@ function str(v: unknown): string {
 function formStr(form: DadosConsistenciaPeca, ...keys: string[]): string {
   for (const k of keys) {
     const v = str(form[k])
-    if (v) return v
+    // Prefill da IA usa [PENDENTE] / [PENDENTE: …] — conta como vazio na consistência.
+    if (!v || /^\[PENDENTE\b/i.test(v)) continue
+    return v
   }
   return ''
 }

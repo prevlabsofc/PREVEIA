@@ -17,6 +17,7 @@ import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoP
 import { useOfficeScopeOptional } from '@/components/office/OfficeProvider'
 import { Briefcase } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { PageTitle } from '@/components/ui/PageTitle'
 import { type Office } from '@/lib/escritorio'
 import { nomeExibicao } from '@/lib/nome-exibicao'
@@ -294,15 +295,15 @@ export default function EquipePage() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    if (loading) return
+    const main = document.querySelector('.marple-dashboard-main')
+    if (main instanceof HTMLElement) main.scrollTop = 0
+    window.scrollTo(0, 0)
+  }, [loading])
+
   if (loading) {
-    return (
-      <div className="min-h-[80vh] flex items-center justify-center">
-        <div
-          className="w-8 h-8 rounded-full border-2 animate-spin"
-          style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
-        />
-      </div>
-    )
+    return <ContentAreaLoading label="Carregando equipe" />
   }
 
   if (!officeId || !meId) {

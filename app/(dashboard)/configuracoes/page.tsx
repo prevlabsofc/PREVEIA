@@ -579,10 +579,7 @@ export default function ConfiguracoesPage() {
             tab={tab}
             onTabChange={setTab}
             isLight={isLight}
-          />
-        </div>
-      </FadeUp>
-
+          >
       <GlassCard intensity={0.3} style={{ padding: 28 }}>
         <TabTransition tabKey={tab}>
         {tab === 'pessoal' && me && (
@@ -1242,6 +1239,9 @@ export default function ConfiguracoesPage() {
         )}
         </TabTransition>
       </GlassCard>
+          </ConfiguracoesNavGrupos>
+        </div>
+      </FadeUp>
       </LoadingGate>
     </PageContainer>
   )

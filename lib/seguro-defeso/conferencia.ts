@@ -145,7 +145,7 @@ export type EntradaRelatorioDeterministico = {
     temCpf: boolean
     protocolo: string
     der: string
-    houveRecurso: boolean
+    houveRecurso: boolean | null
     temEntrevista: boolean
     temTeses: boolean
   }
@@ -215,9 +215,11 @@ export function montarRelatorioDeterministico(
       'Sem avaliação de alterações na matriz pela IA neste relatório.',
     ponto06_conclusao: [
       `Classificação automática: ${classificacao}.`,
-      entrada.resumo.houveRecurso
+      entrada.resumo.houveRecurso === true
         ? 'Caso com recurso administrativo informado.'
-        : 'Caso sem recurso administrativo informado.',
+        : entrada.resumo.houveRecurso === false
+          ? 'Caso sem recurso administrativo informado.'
+          : 'Campo pendente: houve recurso.',
       avisos[avisos.length - 1],
     ].join(' '),
     classificacao,

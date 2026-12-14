@@ -44,7 +44,11 @@ import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteG
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import {
   formSeguroDefesoTemErros,
+  mensagemTextosAdvogadoPendentes,
+  primeiroErroFormSeguroDefeso,
+  textosAdvogadoPendentesSeguroDefeso,
   validarFormularioSeguroDefeso,
+  type ErrosFormSeguroDefeso,
 } from '@/lib/seguro-defeso/validar'
 import {
   LABELS_CAMPOS_SEGURO_DEFESO,
@@ -68,7 +72,13 @@ import { marcarPeticaoAtiva, consumirFilaPeticao, PETICAO_INSERIR_EVENT, PETICAO
 import {
   consumirContextoPeticao,
   consumirIaFormPrefill,
+  salvarIaFormPrefill,
 } from '@/lib/extracao-documento-pdf'
+import {
+  consumirPendingOpenAgent,
+  limparRascunhoFormIa,
+  lerRascunhoFormIa,
+} from '@/lib/ia/rascunho-form'
 import {
   extrairContextoDoCaso,
   validarClienteParaPeticao,
@@ -179,6 +189,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [observacoesCliente, setObservacoesCliente] = useState('')
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [formErrors, setFormErrors] = useState<ErrosFormSm>({})
+  const [alertasAbrirSinal, setAlertasAbrirSinal] = useState(0)
   const [regrasResultado, setRegrasResultado] = useState<ResultadoRegras | null>(
     null,
   )
@@ -402,15 +413,46 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   const agenteUrlAplicadoRef = useRef(false)
 
-  // Abre agente do catálogo via ?agent=<key> (ex.: dashboard → atalho rápido)
+  // Abre agente do catálogo via ?agent=<key> (ex.: IA → Seguro-Defeso / dashboard)
+  // Também consome pending em sessionStorage se a query já foi limpa num remount.
   useEffect(() => {
-    const agentKey = searchParams.get('agent')
-    if (!agentKey || carregandoLista || agenteUrlAplicadoRef.current) return
+    if (carregandoLista || agenteUrlAplicadoRef.current) return
+    const pending = consumirPendingOpenAgent()
+    const agentKey = searchParams.get('agent') || pending?.agentKey || ''
+    if (!agentKey) return
     const found = encontrarAgenteNoCatalogo(agentKey)
     if (!found) return
     agenteUrlAplicadoRef.current = true
-    openAgent({ ...found.agente }, found.grupo)
-    router.replace('/agentes', { scroll: false })
+    const rascunhoId = searchParams.get('rascunho') || pending?.rascunhoId || null
+    const rascunho = rascunhoId ? lerRascunhoFormIa(rascunhoId) : null
+    const dadosMerge = {
+      ...(rascunho?.dados || {}),
+      ...(rascunho?.clienteId ? { clienteId: rascunho.clienteId } : {}),
+    }
+    // Regrava prefill para remount (openAgent consome; agent= permanece na URL).
+    if (Object.keys(dadosMerge).length > 0) {
+      salvarIaFormPrefill(dadosMerge)
+    }
+    openAgent(
+      { ...found.agente },
+      found.grupo,
+      Object.keys(dadosMerge).length > 0
+        ? {
+            formOverride: dadosMerge,
+            clienteId: rascunho?.clienteId || null,
+          }
+        : undefined,
+    )
+    if (rascunho?.clienteId) {
+      pendingClienteIdRef.current = rascunho.clienteId
+      setSelectedClientId(rascunho.clienteId)
+    }
+    if (rascunhoId) limparRascunhoFormIa(rascunhoId)
+    // Mantém agent= na URL (sobrevive a remount). Só remove rascunho (já consumido).
+    const q = new URLSearchParams()
+    q.set('tab', 'fluxos')
+    q.set('agent', agentKey)
+    router.replace(`/gerar-peca?${q.toString()}`, { scroll: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openAgent após carga da lista
   }, [searchParams, carregandoLista, router])
 
@@ -505,17 +547,31 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setOpenGroups(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
 
-  function openAgent(agent: any, grupo: any) {
-    const keepClientId = selectedClientId || pendingClienteIdRef.current
+  function openAgent(
+    agent: { key?: string; name?: string; [k: string]: unknown },
+    grupo: unknown,
+    opts?: {
+      formOverride?: Record<string, string>
+      clienteId?: string | null
+    },
+  ) {
+    // Com rascunho da IA, só reaplica cliente se o card trouxe clienteId explícito
+    // (evita sobrescrever [PENDENTE] com cadastro anterior).
+    const keepClientId =
+      opts?.clienteId ||
+      (opts?.formOverride
+        ? null
+        : selectedClientId || pendingClienteIdRef.current)
     setSelectedAgent({ ...agent, grupo })
     setResult('')
     setContexto('')
     const isSm = String(agent?.key || '').includes('salario-maternidade')
     const prefillIa = consumirIaFormPrefill()
+    const override = opts?.formOverride || {}
     setFormData(
       isSm
-        ? { sexo_parte_autora: 'feminino', ...prefillIa }
-        : { ...prefillIa },
+        ? { sexo_parte_autora: 'feminino', ...prefillIa, ...override }
+        : { ...prefillIa, ...override },
     )
     setFormErrors({})
     setProvas([])
@@ -523,9 +579,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setTab('form')
     marcarPeticaoAtiva(true)
     if (keepClientId) {
-      // Reaplica dados do cliente após limpar o formulário do agente anterior.
       queueMicrotask(() => selecionarCliente(keepClientId))
-    } else {
+    } else if (!opts?.formOverride) {
       setSelectedClientId('')
       setSelectedClient('')
     }
@@ -750,29 +805,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   }
 
   function toastValidacao(msg: string) {
-    const existing = document.getElementById('marple-toast-validacao')
-    existing?.remove()
-    const toast = document.createElement('div')
-    toast.id = 'marple-toast-validacao'
-    toast.textContent = msg
-    Object.assign(toast.style, {
-      position: 'fixed',
-      bottom: '24px',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      zIndex: '9999',
-      background: 'rgba(20,18,12,0.96)',
-      color: '#F5F3EA',
-      border: '1px solid rgba(239,68,68,0.55)',
-      borderRadius: '12px',
-      padding: '10px 16px',
-      fontSize: '13px',
-      fontWeight: '600',
-      boxShadow: '0 8px 28px rgba(0,0,0,0.35)',
-      maxWidth: '90vw',
-    })
-    document.body.appendChild(toast)
-    window.setTimeout(() => toast.remove(), 4500)
+    // z-index alto — motivo visível acima do rodapé sticky / painel de pendências.
+    showToast(msg, 'erro')
+    setAlertasAbrirSinal((n) => n + 1)
   }
 
   const LABELS_ERRO_PETICAO: Record<string, string> = {
@@ -792,15 +827,45 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     data_requerimento: 'Data do requerimento',
     data_indeferimento: 'Data do indeferimento',
     nb: 'NB',
+    ...LABELS_CAMPOS_SEGURO_DEFESO,
   }
 
-  function aplicarErrosEToast(erros: ErrosFormSm) {
-    setFormErrors(erros)
+  function focarCampoForm(campo: string) {
+    requestAnimationFrame(() => {
+      const el =
+        (campo && document.querySelector(`[data-field="${campo}"]`)) ||
+        document.querySelector('.peticao-form-error')
+      if (!(el instanceof HTMLElement)) return
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      const focusable = el.matches('input,select,textarea,button')
+        ? el
+        : el.querySelector('input,select,textarea,button')
+      if (focusable instanceof HTMLElement) focusable.focus()
+    })
+  }
+
+  function aplicarErrosEToast(erros: ErrosFormSm | ErrosFormSeguroDefeso) {
+    setFormErrors(erros as ErrosFormSm)
+    const textosFaltando = textosAdvogadoPendentesSeguroDefeso(erros, {
+      fromErros: true,
+    })
+    const msgTextos = mensagemTextosAdvogadoPendentes(textosFaltando)
+    if (msgTextos) {
+      toastValidacao(msgTextos)
+      focarCampoForm(primeiroErroFormSeguroDefeso(erros as ErrosFormSeguroDefeso))
+      return
+    }
+
     // Mesmo campo do toast e do scroll (ordem do formulário, não Object.keys).
-    let key = primeiroErroFormSm(erros)
+    const isSd =
+      selectedAgent?.key === AGENT_SEGURO_DEFESO ||
+      Object.keys(erros).some((k) => k in LABELS_CAMPOS_SEGURO_DEFESO)
+    let key = isSd
+      ? primeiroErroFormSeguroDefeso(erros as ErrosFormSeguroDefeso)
+      : primeiroErroFormSm(erros as ErrosFormSm)
     const candidatos = [
       key,
-      ...Object.keys(erros).filter((k) => erros[k as keyof ErrosFormSm]),
+      ...Object.keys(erros).filter((k) => erros[k as keyof typeof erros]),
     ]
     for (const k of candidatos) {
       if (k && document.querySelector(`[data-field="${k}"]`)) {
@@ -810,18 +875,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     }
     const nomeCampo = LABELS_ERRO_PETICAO[key] || key || 'campo pendente'
     toastValidacao(`Preencha: ${nomeCampo}`)
-    requestAnimationFrame(() => {
-      const el =
-        document.querySelector(`[data-field="${key}"]`) ||
-        document.querySelector('.peticao-form-error')
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      if (el instanceof HTMLElement) {
-        const focusable = el.matches('input,select,textarea,button')
-          ? el
-          : el.querySelector('input,select,textarea,button')
-        if (focusable instanceof HTMLElement) focusable.focus()
-      }
-    })
+    focarCampoForm(key)
   }
 
   function contextoParaIa(raw: string): string {
@@ -866,6 +920,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       })
     }
     return alertasConsistenciaPeca(formData)
+  }, [formData, selectedAgent?.key])
+
+  /** Soft alerts: "Gerar mesmo assim" só quando a validação dura já passa. */
+  const podeGerarMesmoAssimConsistencia = useMemo(() => {
+    if (selectedAgent?.key !== AGENT_SEGURO_DEFESO) return true
+    return !formSeguroDefesoTemErros(validarFormularioSeguroDefeso(formData))
   }, [formData, selectedAgent?.key])
 
   function checarRegrasElegibilidade(opts?: {
@@ -2194,16 +2254,24 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   </div>
 
                   {tab === 'form' && !resultConcluido && (
-                    <div className="space-y-2">
+                    <div
+                      className="sticky bottom-0 z-[6] space-y-0"
+                      style={{
+                        background: isLight ? 'var(--form-bg, #FBF7EE)' : 'var(--form-bg, #000)',
+                      }}
+                    >
                       <AlertasConsistenciaPeca
                         alertas={alertasConsistencia}
                         isLight={isLight}
                         gerando={streaming}
+                        mostrarGerarMesmoAssim={podeGerarMesmoAssimConsistencia}
                         onGerarMesmoAssim={() =>
                           iniciarGeracao({ ignorarAvisos: true })
                         }
+                        onFocarCampo={focarCampoForm}
+                        abrirSinal={alertasAbrirSinal}
                       />
-                    <div className="peticao-form-footer">
+                    <div className="peticao-form-footer" style={{ position: 'relative' }}>
                       {selectedAgent.key === 'salario-maternidade-rural' ? (
                         <>
                           <button

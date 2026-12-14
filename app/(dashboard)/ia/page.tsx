@@ -33,7 +33,6 @@ import {
   type IaMessage,
   isFormStepMessage,
   isToolCardMessage,
-  marcarConteudoInterrompido,
   messagesParaConsultora,
   memoriaDaConversa,
 } from '@/lib/ia-message'
@@ -79,9 +78,14 @@ import { IA_NOVA_CONVERSA_EVENT, shortcutNovaConversaIa, shortcutNovaConversaIaA
 import { detectarAgenteDeTexto } from '@/lib/ia/detectar-agente'
 import {
   AGENTE_SEGURO_DEFESO_KEY,
+  deveAbrirCardSeguro,
   detectarIntencaoSeguro,
   formSeguroDefesoComPendentes,
 } from '@/lib/ia/detectar-seguro'
+import {
+  marcarPendingOpenAgent,
+  salvarRascunhoFormIa,
+} from '@/lib/ia/rascunho-form'
 import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
 import {
   salvarContextoPeticao,
@@ -109,6 +113,7 @@ import {
   ehTituloProvisorio,
   encurtarTituloAgente,
   inferirTituloDaConversa,
+  tituloDuvidaHeuristico,
   tituloPeticao,
   type ConversationType,
 } from '@/lib/ia/titulo-conversa'
@@ -193,6 +198,38 @@ function primeiroNomeExibicao(nome: string | null | undefined): string | null {
   return formatado || primeiro
 }
 
+/** Conversa ainda não gravada no banco (só após a 1ª mensagem). */
+function idLocalConversa(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `local-${crypto.randomUUID()}`
+    }
+  } catch {
+    /* ignore */
+  }
+  return `local-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+}
+
+function ehIdLocalConversa(id: string | null | undefined): boolean {
+  return Boolean(id && String(id).startsWith('local-'))
+}
+
+function conversaTemMensagens(c: { messages?: unknown }): boolean {
+  return Array.isArray(c.messages) && c.messages.length > 0
+}
+
+function rascunhoConversaLocal(id: string): Conversa {
+  return {
+    id,
+    title: 'Nova conversa',
+    messages: [],
+    updated_at: new Date().toISOString(),
+    title_locked: false,
+    conversation_type: null,
+    document_generated: false,
+  }
+}
+
 function ultimoFluxoAtivo(msgs: IaMessage[]): PeticaoFormStepData | null {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i]
@@ -258,6 +295,8 @@ function IAPageInner() {
   const abortRef = useRef<AbortController | null>(null)
   /** Evita race: saves antigos não sobrescrevem mensagens mais novas no estado local. */
   const saveGenRef = useRef<Record<string, number>>({})
+  /** local-* → uuid real após 1ª persistência */
+  const localToRealRef = useRef<Record<string, string>>({})
   const activeIdRef = useRef<string | null>(null)
   /** Evita double-click em Editar gerando mensagens duplicadas. */
   const editLockRef = useRef(false)
@@ -386,8 +425,12 @@ function IAPageInner() {
   const memoriaChat = useMemo(() => memoriaDaConversa(messages), [messages])
 
   const cancelarGeracao = useCallback(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
+    // Aborta o fetch; loading/petStreaming limpam no finally do fluxo.
+    // Se não houver controller (race), força limpeza da UI.
+    if (abortRef.current) {
+      abortRef.current.abort()
+      return
+    }
     setLoading(false)
     setPetStreaming(false)
     setAwaitingFirstToken(false)
@@ -449,11 +492,19 @@ function IAPageInner() {
   }, [conversas])
 
   const autoResizeComposer = useCallback(() => {
-    const max = 6 * 24
+    const lineH = 24
+    const padY = 24 // padding-top + padding-bottom do .marple-ia-composer-textarea
+    const minH = 48
+    const maxH = padY + 6 * lineH // ~6 linhas úteis
     for (const el of [mobileInputRef.current, desktopInputRef.current]) {
       if (!el) continue
       el.style.height = 'auto'
-      el.style.height = `${Math.min(el.scrollHeight, max)}px`
+      const sh = el.scrollHeight
+      const next = Math.min(Math.max(sh, minH), maxH)
+      el.style.height = `${next}px`
+      const scrollable = sh > maxH
+      el.style.overflowY = scrollable ? 'auto' : 'hidden'
+      el.classList.toggle('is-scrollable', scrollable)
     }
   }, [])
 
@@ -491,7 +542,8 @@ function IAPageInner() {
   }, [])
 
   useEffect(() => {
-    if (atBottom) scrollToBottom()
+    // Streaming: 'auto' evita pulo da rolagem; manual: smooth só no fim.
+    if (atBottom) scrollToBottom(loading || petStreaming ? 'auto' : 'smooth')
   }, [messages, loading, petStreaming, atBottom, scrollToBottom])
 
   // Dados do advogado/OAB vêm do cache de sessão — sem SELECT lawyers/lawyer_oabs aqui.
@@ -565,7 +617,14 @@ function IAPageInner() {
           }
           return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
         })
-        setConversas(lista)
+        // Não manter "Nova conversa" vazias no histórico
+        const vazias = lista.filter((c) => !conversaTemMensagens(c))
+        const comMsgs = lista.filter((c) => conversaTemMensagens(c))
+        if (vazias.length > 0) {
+          const idsVazias = vazias.map((c) => c.id).filter(Boolean)
+          void supabase.from('ia_conversations').delete().in('id', idsVazias)
+        }
+        setConversas(comMsgs)
         setClientes((cli as Cliente[]) || [])
       } catch (e) {
         console.error('[ia] loadConversas:', e)
@@ -580,7 +639,7 @@ function IAPageInner() {
   }, [])
 
   useEffect(() => {
-    if (!activeId) return
+    if (!activeId || ehIdLocalConversa(activeId)) return
     const cur = conversas.find(c => c.id === activeId)
     // Se a lista veio sem messages (coluna grande / cache), recarrega só essa conversa.
     if (cur && (!Array.isArray(cur.messages) || cur.messages.length === 0)) {
@@ -661,12 +720,15 @@ function IAPageInner() {
 
   async function novaConversa() {
     if (!userId) return
-    const { data } = await supabase.from('ia_conversations').insert({ lawyer_id: userId, title: 'Nova conversa', messages: [] }).select().single()
-    if (data) {
-      setConversas(prev => [data as Conversa, ...prev])
-      setActiveId(data.id)
-      resetPeticaoLocal()
-    }
+    // Só rascunho local — persiste no banco na 1ª mensagem
+    const id = idLocalConversa()
+    setConversas((prev) => [
+      rascunhoConversaLocal(id),
+      ...prev.filter((c) => !(ehIdLocalConversa(c.id) && !conversaTemMensagens(c))),
+    ])
+    setActiveId(id)
+    activeIdRef.current = id
+    resetPeticaoLocal()
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
@@ -689,14 +751,20 @@ function IAPageInner() {
   }, [userId])
 
   async function apagarConversa(id: string) {
-    await supabase.from('ia_conversations').delete().eq('id', id)
+    if (!ehIdLocalConversa(id)) {
+      await supabase.from('ia_conversations').delete().eq('id', id)
+    }
     setConversas(prev => prev.filter(c => c.id !== id))
-    if (activeId === id) setActiveId(null)
+    if (activeId === id) {
+      setActiveId(null)
+      activeIdRef.current = null
+    }
   }
 
   async function atualizarConversa(id: string, patch: PatchConversa) {
+    const realId = resolverIdConversa(id)
     setConversas(prev => {
-      const next = prev.map(c => (c.id === id ? { ...c, ...patch } : c))
+      const next = prev.map(c => (c.id === realId || c.id === id ? { ...c, ...patch } : c))
       if ('pinned' in patch) {
         return next.slice().sort((a, b) => {
           const ap = a.pinned ? 1 : 0
@@ -707,7 +775,8 @@ function IAPageInner() {
       }
       return next
     })
-    await supabase.from('ia_conversations').update(patch).eq('id', id)
+    if (ehIdLocalConversa(realId)) return
+    await supabase.from('ia_conversations').update(patch).eq('id', realId)
   }
 
   async function renomearPasta(antiga: string, nova: string) {
@@ -716,15 +785,20 @@ function IAPageInner() {
     await supabase.from('ia_conversations').update({ pasta: nova }).eq('lawyer_id', userId).eq('pasta', antiga)
   }
 
+  function resolverIdConversa(id: string): string {
+    return localToRealRef.current[id] || id
+  }
+
   /** Aplica título automático se a conversa não estiver travada pelo usuário. */
   async function aplicarTituloAuto(
-    convId: string,
+    convIdRaw: string,
     patch: { title: string; conversation_type?: ConversationType; document_generated?: boolean },
   ) {
+    const convId = resolverIdConversa(convIdRaw)
     let aplicarTitulo = false
     let aplicarMeta = false
     setConversas(prev => {
-      const cur = prev.find(c => c.id === convId)
+      const cur = prev.find(c => c.id === convId || c.id === convIdRaw)
       if (!cur) return prev
 
       const podeTitulo =
@@ -748,7 +822,7 @@ function IAPageInner() {
       aplicarMeta = precisaGerada || precisaTipo || podeTitulo
 
       return prev.map(c =>
-        c.id === convId
+        c.id === convId || c.id === convIdRaw
           ? {
               ...c,
               ...(podeTitulo ? { title: patch.title } : {}),
@@ -761,6 +835,8 @@ function IAPageInner() {
       )
     })
     if (!aplicarTitulo && !aplicarMeta) return
+    // Rascunho local: só estado; banco na materialização / próximo save
+    if (ehIdLocalConversa(convId)) return
     const updates: Record<string, unknown> = {}
     if (aplicarTitulo) {
       updates.title = patch.title
@@ -814,6 +890,15 @@ function IAPageInner() {
         }
       }
 
+      // Título imediato a partir da 1ª pergunta (lista atualiza sem reload / sem esperar API)
+      const perguntaTitulo = pergunta.trim()
+      if (perguntaTitulo && (!opts?.type || opts.type === 'duvida')) {
+        const heur = tituloDuvidaHeuristico(perguntaTitulo)
+        if (heur && !ehTituloProvisorio(heur)) {
+          await aplicarTituloAuto(convId, { title: heur, conversation_type: 'duvida' })
+        }
+      }
+
       const res = await fetch('/api/gerar-titulo-conversa', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -862,13 +947,88 @@ function IAPageInner() {
     })
   }
 
+  /** Materializa rascunho local no Supabase (só quando há mensagem para salvar). */
+  async function materializarConversaLocal(
+    localId: string,
+    seed?: {
+      messages: IaMessage[]
+      title?: string
+      conversation_type?: ConversationType
+    },
+  ): Promise<string | null> {
+    if (!userId || !ehIdLocalConversa(localId)) return localId
+    const cur = conversas.find((c) => c.id === localId)
+    const titleSeed =
+      seed?.title ||
+      (cur?.title && !ehTituloProvisorio(cur.title) ? cur.title : 'Nova conversa')
+    const { data, error } = await supabase
+      .from('ia_conversations')
+      .insert({
+        lawyer_id: userId,
+        title: titleSeed,
+        messages: seed?.messages ?? cur?.messages ?? [],
+        ...(seed?.conversation_type || cur?.conversation_type
+          ? { conversation_type: seed?.conversation_type || cur?.conversation_type }
+          : {}),
+      })
+      .select()
+      .single()
+    if (error || !data) {
+      console.error('[ia] materializarConversaLocal:', error?.message)
+      return null
+    }
+    const realId = data.id as string
+    localToRealRef.current[localId] = realId
+    setConversas((prev) =>
+      prev.map((c) =>
+        c.id === localId
+          ? ({
+              ...c,
+              ...data,
+              id: realId,
+              messages: seed?.messages ?? c.messages,
+              title: seed?.title && !c.title_locked ? seed.title : (c.title || data.title),
+            } as Conversa)
+          : c,
+      ),
+    )
+    if (activeIdRef.current === localId) activeIdRef.current = realId
+    setActiveId((prev) => (prev === localId ? realId : prev))
+    saveGenRef.current[realId] = saveGenRef.current[localId] || 0
+    delete saveGenRef.current[localId]
+    return realId
+  }
+
   async function salvarConversa(
     id: string,
     msgs: IaMessage[],
     meta?: string | { title?: string; conversation_type?: ConversationType; document_generated?: boolean },
   ) {
-    const gen = (saveGenRef.current[id] || 0) + 1
-    saveGenRef.current[id] = gen
+    // Não persiste conversa sem mensagem
+    if (!msgs.length) {
+      if (ehIdLocalConversa(id)) {
+        setConversas((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, messages: [] } : c)),
+        )
+      }
+      return
+    }
+
+    let convId = resolverIdConversa(id)
+    if (ehIdLocalConversa(convId)) {
+      const tituloPre = typeof meta === 'string' ? meta : meta?.title
+      const typePre = typeof meta === 'object' ? meta?.conversation_type : undefined
+      const realId = await materializarConversaLocal(convId, {
+        messages: msgs,
+        title: tituloPre,
+        conversation_type: typePre,
+      })
+      if (!realId) return
+      convId = realId
+    }
+
+    const gen = (saveGenRef.current[convId] || 0) + 1
+    saveGenRef.current[convId] = gen
     const updatedAt = new Date().toISOString()
     const titulo = typeof meta === 'string' ? meta : meta?.title
     const conversation_type = typeof meta === 'object' ? meta?.conversation_type : undefined
@@ -877,7 +1037,7 @@ function IAPageInner() {
     // (evita race que apagava o avanço categoria→agente e voltava à tela inicial).
     setConversas(prev =>
       prev.map(c => {
-        if (c.id !== id) return c
+        if (c.id !== convId) return c
         const locked = c.title_locked
         const nextTitle =
           titulo && !locked && (ehTituloProvisorio(c.title) || !c.title)
@@ -895,7 +1055,7 @@ function IAPageInner() {
     )
     const updates: Record<string, unknown> = { messages: msgs, updated_at: updatedAt }
     // Só persiste título se não estiver locked (checado no estado atual via query extra barata no client)
-    const cur = conversas.find(c => c.id === id)
+    const cur = conversas.find(c => c.id === convId || c.id === id)
     if (titulo && !cur?.title_locked && (ehTituloProvisorio(cur?.title) || !cur?.title)) {
       updates.title = titulo
     }
@@ -904,23 +1064,26 @@ function IAPageInner() {
     const { error: saveErr } = await supabase
       .from('ia_conversations')
       .update(updates)
-      .eq('id', id)
+      .eq('id', convId)
     if (saveErr) {
       console.error('[ia] salvarConversa:', saveErr.message)
     }
-    if (saveGenRef.current[id] !== gen) return
+    if (saveGenRef.current[convId] !== gen) return
   }
 
   async function ensureConvId(): Promise<string | null> {
-    if (activeIdRef.current) return activeIdRef.current
-    if (activeId) return activeId
+    const cur = activeIdRef.current || activeId
+    if (cur) return cur
     if (!userId) return null
-    const { data } = await supabase.from('ia_conversations').insert({ lawyer_id: userId, title: 'Nova conversa', messages: [] }).select().single()
-    if (!data) return null
-    setConversas(prev => [data as Conversa, ...prev])
-    setActiveId(data.id)
-    activeIdRef.current = data.id
-    return data.id
+    // Rascunho local — insert só na 1ª mensagem (salvarConversa)
+    const id = idLocalConversa()
+    setConversas((prev) => [
+      rascunhoConversaLocal(id),
+      ...prev.filter((c) => !(ehIdLocalConversa(c.id) && !conversaTemMensagens(c))),
+    ])
+    setActiveId(id)
+    activeIdRef.current = id
+    return id
   }
 
   function snapshotFormStep(partial: PeticaoFormStepData): PeticaoFormStepData {
@@ -2097,8 +2260,8 @@ function IAPageInner() {
       return
     }
 
-    // Seguro-Defeso / “seguro desemprego” ambíguo — card interativo (não lista markdown CLT)
-    if (msg && !temAnexos) {
+    // Seguro-Defeso / “seguro desemprego” — card só se intenção GERAR/PREPARAR (não perguntas)
+    if (msg && !temAnexos && deveAbrirCardSeguro(msg)) {
       const intencaoSeguro = detectarIntencaoSeguro(msg)
       if (intencaoSeguro.tipo === 'ambiguo_seguro_desemprego') {
         const convIdSeg = activeId || (await ensureConvId())
@@ -2190,12 +2353,7 @@ function IAPageInner() {
 
     let convId = activeId
     if (!convId) {
-      if (!userId) return
-      const { data } = await supabase.from('ia_conversations').insert({ lawyer_id: userId, title: 'Nova conversa', messages: [] }).select().single()
-      if (!data) return
-      setConversas(prev => [data as Conversa, ...prev])
-      setActiveId(data.id)
-      convId = data.id
+      convId = await ensureConvId()
     }
     if (!convId) return
 
@@ -2395,13 +2553,110 @@ function IAPageInner() {
       const decoder = new TextDecoder()
       let acc = ''
       let respostaInterrompida = false
+      let streamDoneLimpo = false
       const cardMsgs: IaMessage[] = []
 
       // NDJSON (tool calling) ou texto puro (fallback legado)
       if (contentType.includes('ndjson') || contentType.includes('json')) {
         let buffer = ''
+        let tokensDesdeYield = 0
         const withAssistant: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '' }]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: withAssistant } : c))
+
+        const pintarBolha = (texto: string) => {
+          setConversas((prev) =>
+            prev.map((c) => {
+              if (c.id !== convId) return c
+              const msgs = [...c.messages]
+              for (let i = msgs.length - 1; i >= 0; i--) {
+                if (
+                  msgs[i].role === 'assistant' &&
+                  msgs[i].type !== 'tool_card' &&
+                  msgs[i].type !== 'form_step'
+                ) {
+                  msgs[i] = { role: 'assistant', content: texto, memoria }
+                  break
+                }
+              }
+              return { ...c, messages: msgs }
+            }),
+          )
+        }
+
+        const processarLinha = async (trimmed: string) => {
+          if (!trimmed) return
+          let evt: {
+            type?: string
+            text?: string
+            name?: string
+            result?: unknown
+            message?: string
+            stop_reason?: string | null
+          }
+          try {
+            evt = JSON.parse(trimmed)
+          } catch {
+            acc += trimmed
+            streamAccRef.current = acc
+            if (trimmed) setAwaitingFirstToken(false)
+            pintarBolha(acc)
+            return
+          }
+          if (evt.type === 'start') {
+            return
+          }
+          if (evt.type === 'token' && typeof evt.text === 'string') {
+            if (!evt.text) return
+            acc += evt.text
+            streamAccRef.current = acc
+            setAwaitingFirstToken(false)
+            pintarBolha(acc)
+            // Proxy pode juntar vários tokens no mesmo chunk — cede ao browser
+            // para a bolha crescer em vez de um dump final.
+            tokensDesdeYield += 1
+            if (tokensDesdeYield >= 3) {
+              tokensDesdeYield = 0
+              await new Promise<void>((r) => {
+                requestAnimationFrame(() => r())
+              })
+            }
+          } else if (evt.type === 'tool_start' && evt.name) {
+            const id = `${evt.name}-${Date.now()}`
+            setStreamProgress((prev) => [
+              ...prev,
+              { id, label: labelProgressoTool(String(evt.name)), done: false },
+            ])
+          } else if (evt.type === 'tool_result' && evt.result) {
+            setStreamProgress((prev) => {
+              const lastIdx = [...prev]
+                .map((p, i) => ({ p, i }))
+                .reverse()
+                .find((x) => !x.p.done)?.i
+              if (lastIdx == null) return prev
+              return prev.map((p, i) => (i === lastIdx ? { ...p, done: true } : p))
+            })
+            const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
+            if (card) {
+              const cardMsg: IaMessage = {
+                role: 'assistant',
+                type: 'tool_card',
+                content: 'prompt' in card ? String(card.prompt || evt.name) : String(evt.name),
+                toolCard: card,
+                memoria,
+              }
+              cardMsgs.push(cardMsg)
+              setConversas(prev => prev.map(c => {
+                if (c.id !== convId) return c
+                return { ...c, messages: [...c.messages, cardMsg] }
+              }))
+            }
+          } else if (evt.type === 'done') {
+            streamDoneLimpo = true
+            if (evt.stop_reason === 'max_tokens') respostaInterrompida = true
+          } else if (evt.type === 'error') {
+            throw new Error(evt.message || 'Erro na IA')
+          }
+        }
 
         while (true) {
           const { done, value } = await reader.read()
@@ -2410,76 +2665,20 @@ function IAPageInner() {
           const lines = buffer.split('\n')
           buffer = lines.pop() || ''
           for (const line of lines) {
-            const trimmed = line.trim()
-            if (!trimmed) continue
-            let evt: {
-              type?: string
-              text?: string
-              name?: string
-              result?: unknown
-              message?: string
-              stop_reason?: string | null
-            }
-            try {
-              evt = JSON.parse(trimmed)
-            } catch {
-              acc += trimmed
-              streamAccRef.current = acc
-              if (trimmed) setAwaitingFirstToken(false)
-              continue
-            }
-            if (evt.type === 'token' && typeof evt.text === 'string') {
-              acc += evt.text
-              streamAccRef.current = acc
-              setAwaitingFirstToken(false)
-              setConversas(prev => prev.map(c => {
-                if (c.id !== convId) return c
-                const msgs = [...c.messages]
-                // Atualiza última bolha de texto assistant (não tool_card)
-                for (let i = msgs.length - 1; i >= 0; i--) {
-                  if (msgs[i].role === 'assistant' && msgs[i].type !== 'tool_card' && msgs[i].type !== 'form_step') {
-                    msgs[i] = { role: 'assistant', content: acc, memoria }
-                    break
-                  }
-                }
-                return { ...c, messages: msgs }
-              }))
-            } else if (evt.type === 'tool_start' && evt.name) {
-              const id = `${evt.name}-${Date.now()}`
-              setStreamProgress((prev) => [
-                ...prev,
-                { id, label: labelProgressoTool(String(evt.name)), done: false },
-              ])
-            } else if (evt.type === 'tool_result' && evt.result) {
-              setStreamProgress((prev) => {
-                const lastIdx = [...prev]
-                  .map((p, i) => ({ p, i }))
-                  .reverse()
-                  .find((x) => !x.p.done)?.i
-                if (lastIdx == null) return prev
-                return prev.map((p, i) => (i === lastIdx ? { ...p, done: true } : p))
-              })
-              const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
-              if (card) {
-                const cardMsg: IaMessage = {
-                  role: 'assistant',
-                  type: 'tool_card',
-                  content: 'prompt' in card ? String(card.prompt || evt.name) : String(evt.name),
-                  toolCard: card,
-                  memoria,
-                }
-                cardMsgs.push(cardMsg)
-                setConversas(prev => prev.map(c => {
-                  if (c.id !== convId) return c
-                  return { ...c, messages: [...c.messages, cardMsg] }
-                }))
-              }
-            } else if (evt.type === 'done') {
-              if (evt.stop_reason === 'max_tokens') respostaInterrompida = true
-            } else if (evt.type === 'error') {
-              throw new Error(evt.message || 'Erro na IA')
-            }
+            await processarLinha(line.trim())
           }
+        }
+        // Resto do buffer (última linha sem \n final).
+        const resto = (buffer + decoder.decode()).trim()
+        if (resto) await processarLinha(resto)
+
+        // Stream fechou sem done (timeout Vercel / rede): texto parcial + “Tentar de novo”.
+        if (!streamDoneLimpo) {
+          throw new Error(
+            acc.trim()
+              ? 'A resposta foi interrompida antes de concluir.'
+              : 'A resposta não chegou completa. Tente de novo.',
+          )
         }
       } else {
         const withAssistant: IaMessage[] = [...currentMsgs, { role: 'assistant', content: '' }]
@@ -2501,10 +2700,6 @@ function IAPageInner() {
       }
 
       const textoAssistant = acc.trim()
-        ? respostaInterrompida
-          ? marcarConteudoInterrompido(acc)
-          : acc
-        : ''
       const finalMsgs: IaMessage[] = [
         ...currentMsgs,
         ...(textoAssistant
@@ -2513,18 +2708,39 @@ function IAPageInner() {
                 role: 'assistant' as const,
                 content: textoAssistant,
                 memoria,
-                respostaInterrompida,
+                // Nunca persistir parcial como completa (max_tokens / corte).
+                ...(respostaInterrompida ? { respostaInterrompida: true as const } : {}),
               },
             ]
           : []),
         ...cardMsgs,
         ...cardsAnexo,
       ]
-      // Evita duplicar cards já inseridos no stream — reconstrói a partir do estado atual se cards existirem
+      // Evita duplicar cards já inseridos no stream — aplica flag/conteúdo final na bolha live.
       let liveMsgs: IaMessage[] = finalMsgs
       setConversas(prev => {
         const cur = prev.find(c => c.id === convId)
-        const base = cur?.messages || finalMsgs
+        let base = cur?.messages ? [...cur.messages] : [...finalMsgs]
+        if (textoAssistant) {
+          let patched = false
+          for (let i = base.length - 1; i >= 0; i--) {
+            if (
+              base[i].role === 'assistant' &&
+              base[i].type !== 'tool_card' &&
+              base[i].type !== 'form_step'
+            ) {
+              base[i] = {
+                role: 'assistant',
+                content: textoAssistant,
+                memoria,
+                ...(respostaInterrompida ? { respostaInterrompida: true as const } : {}),
+              }
+              patched = true
+              break
+            }
+          }
+          if (!patched) base = [...finalMsgs]
+        }
         // Anexa cards de importação/análise se ainda não estiverem
         const extras = cardsAnexo.filter(
           (extra) =>
@@ -2549,10 +2765,15 @@ function IAPageInner() {
     } catch (e: unknown) {
       const parcial = streamAccRef.current.trim()
       if ((e as { name?: string })?.name === 'AbortError') {
-        const content = parcial
-          ? marcarConteudoInterrompido(parcial)
-          : '_Geração cancelada (ESC)._'
-        const errMsgs: IaMessage[] = [...currentMsgs, { role: 'assistant', content }]
+        const content = parcial || '_Geração cancelada (ESC)._'
+        const errMsgs: IaMessage[] = [
+          ...currentMsgs,
+          {
+            role: 'assistant',
+            content,
+            ...(parcial ? { respostaInterrompida: true as const } : {}),
+          },
+        ]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
         await salvarConversa(convId, errMsgs)
         if (primeiraTroca) void gerarTitulo(convId, msg, '', { messages: errMsgs })
@@ -2564,17 +2785,22 @@ function IAPageInner() {
         if (/perfil do advogado não encontrado/i.test(msgErro)) {
           msgErro = mensagemErroPerfilAmigavel()
         }
-        // Mantém o texto já recebido e oferece “Tentar de novo”.
+        // Mantém o texto já recebido; parcial → banner Continuar + Tentar de novo.
         const content = parcial
           ? `${parcial}\n\n_Erro: ${msgErro}_`
           : msgErro
         const errMsgs: IaMessage[] = [
           ...currentMsgs,
-          { role: 'assistant', content },
+          {
+            role: 'assistant',
+            content,
+            respostaInterrompida: Boolean(parcial),
+          },
         ]
         setConversas(prev => prev.map(c => c.id === convId ? { ...c, messages: errMsgs } : c))
         await salvarConversa(convId, errMsgs)
-        setRetryPrompt(msg || null)
+        // Sem texto parcial: botão solto abaixo do feed (banner não aparece).
+        if (!parcial) setRetryPrompt(msg || null)
       }
     } finally {
       setLoading(false)
@@ -2586,6 +2812,16 @@ function IAPageInner() {
 
   function fecharSlashMenu() {
     setInput((v) => v.replace(/(^|\s)\/[a-zA-Z0-9\-]*$/, '$1').trimEnd())
+  }
+
+  /** Abre menu "/". No mobile não foca o textarea (teclado cobriria o menu). */
+  function abrirSlashAtalhos() {
+    setInput((v) => (v.endsWith('/') || v.endsWith('/ ') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
+    if (!isMobile) {
+      requestAnimationFrame(() => {
+        ;(desktopInputRef.current || inputRef.current)?.focus()
+      })
+    }
   }
 
   function aplicarAtalho(atalho: ChatAtalho) {
@@ -3152,6 +3388,7 @@ function IAPageInner() {
           }) as typeof card,
       )
       const formPrefill = formSeguroDefesoComPendentes(dados)
+      // Backup local (openAgent consome); URL leva só id curto de rascunho — sem PII.
       salvarIaFormPrefill(formPrefill)
       salvarContextoPeticao({
         extracao: {
@@ -3175,15 +3412,17 @@ function IAPageInner() {
             ? formPrefill.nome
             : null,
       })
+      const rascunhoId = salvarRascunhoFormIa({
+        dados: formPrefill,
+        clienteId: clienteId || null,
+        agentKey: AGENTE_SEGURO_DEFESO_KEY,
+      })
+      // Sobrevive a remount / limpeza de query em /gerar-peca (só id — sem PII).
+      marcarPendingOpenAgent(AGENTE_SEGURO_DEFESO_KEY, rascunhoId)
       const q = new URLSearchParams()
+      q.set('tab', 'fluxos')
       q.set('agent', AGENTE_SEGURO_DEFESO_KEY)
-      if (formPrefill.nome && formPrefill.nome !== '[PENDENTE]') {
-        q.set('clienteNome', formPrefill.nome)
-      }
-      if (formPrefill.cpf && formPrefill.cpf !== '[PENDENTE]') {
-        q.set('clienteCPF', formPrefill.cpf)
-      }
-      if (clienteId) q.set('clienteId', clienteId)
+      if (rascunhoId) q.set('rascunho', rascunhoId)
       router.push(`/gerar-peca?${q.toString()}`)
     },
     onPatchColetaSeguroDefeso: (dados, clienteId) => {
@@ -3484,11 +3723,17 @@ function IAPageInner() {
     checklistItems.length > 0,
   )
 
-  const userBubbleStyle = {
-    background: 'var(--gold-soft, #FFF4D6)',
-    border: '1px solid rgba(212,175,55,0.35)',
-    color: '#18213A',
-  }
+  const userBubbleStyle = isLight
+    ? {
+        background: 'var(--gold-soft, #FFF4D6)',
+        border: '1px solid rgba(212,175,55,0.35)',
+        color: '#18213A',
+      }
+    : {
+        background: 'rgba(255,255,255,0.06)',
+        border: '1px solid var(--border-color)',
+        color: 'var(--text-primary)',
+      }
   const tituloConversa =
     active?.title && !/^nova conversa$/i.test(active.title.trim())
       ? active.title
@@ -3550,6 +3795,7 @@ function IAPageInner() {
               onExcluir={apagarConversa}
               onAtualizar={atualizarConversa}
               onRenomearPasta={renomearPasta}
+              onRecolher={() => setHistoricoRecolhido(true)}
               focarBuscaTick={focarBuscaTick}
             />
           </div>
@@ -3679,7 +3925,7 @@ function IAPageInner() {
                   )}
                   <AttachmentChips items={anexos.pending} onRemove={anexos.remove} isLight={isLight} />
                   <div
-                    className="relative flex items-end gap-2 w-full rounded-[28px] pl-2 pr-2 py-2"
+                    className="relative flex items-center gap-2 w-full rounded-[28px] pl-2 pr-2 py-1.5"
                     style={{
                       background: isLight ? '#FFFFFF' : '#16181D',
                       border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -3691,24 +3937,22 @@ function IAPageInner() {
                     <button
                       type="button"
                       title="Anexar"
+                      aria-label="Anexar"
                       disabled={loading || petStreaming}
                       onClick={() => fileInputRef.current?.click()}
-                      className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                      className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                       style={{ color: isLight ? '#555' : '#aaa' }}
                     >
                       <Paperclip size={18} strokeWidth={1.75} />
                     </button>
-                    <div className="flex items-end flex-1 min-w-0 gap-1.5">
+                    <div className="flex items-center flex-1 min-w-0 gap-2">
                     <button
                       type="button"
-                      title="Comandos"
-                      aria-label="Comandos"
+                      title="Atalhos"
+                      aria-label="Atalhos"
                       disabled={loading || petStreaming}
-                      onClick={() => {
-                        setInput((v) => (v.endsWith('/') || v.endsWith('/ ') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
-                        requestAnimationFrame(() => desktopInputRef.current?.focus())
-                      }}
-                      className="flex items-center justify-center flex-shrink-0 mb-1 h-7 min-w-7 px-2 rounded-full text-xs font-bold leading-none"
+                      onClick={abrirSlashAtalhos}
+                      className="marple-ia-composer-btn flex items-center justify-center flex-shrink-0 h-8 min-w-8 px-2 rounded-full text-xs font-bold leading-none"
                       style={{
                         color: '#D4AF37',
                         background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
@@ -3768,10 +4012,10 @@ function IAPageInner() {
                           }
                         }}
                         placeholder="Pergunte ao Marple…"
-                        className="w-full bg-transparent outline-none resize-none py-2.5 pl-0 pr-1 leading-6 text-sm"
+                        className="marple-ia-composer-textarea w-full bg-transparent outline-none resize-none pl-0 pr-1 text-sm"
                         style={{
                           color: isLight ? '#18213A' : '#F5F0E6',
-                          maxHeight: 144,
+                          maxHeight: 168,
                         }}
                         spellCheck
                       />
@@ -3780,7 +4024,7 @@ function IAPageInner() {
                     <VoiceDictationButton
                       isLight={isLight}
                       size={18}
-                      className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                      className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                       onTexto={(texto) =>
                         setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
                       }
@@ -3792,7 +4036,7 @@ function IAPageInner() {
                         aria-label="Parar"
                         title="Parar"
                         onClick={cancelarGeracao}
-                        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                        className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                         style={{ background: '#D4AF37', color: '#18213A' }}
                       >
                         <Square size={14} fill="currentColor" />
@@ -3806,7 +4050,7 @@ function IAPageInner() {
                           (!input.trim() || mensagemSemConteudoUtil(input)) && !anexos.pending.length
                         }
                         onClick={() => void enviar()}
-                        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 disabled:opacity-40"
+                        className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 disabled:opacity-40"
                         style={{ background: '#D4AF37', color: '#18213A' }}
                       >
                         <Send size={16} />
@@ -3947,6 +4191,32 @@ function IAPageInner() {
                                   }
                                 >
                                   Continuar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="px-3 py-1 rounded-lg text-[11px] font-bold"
+                                  style={{
+                                    border: '1px solid rgba(212,175,55,0.45)',
+                                    color: '#D4AF37',
+                                    background: 'transparent',
+                                  }}
+                                  disabled={loading}
+                                  onClick={() => {
+                                    let prompt = retryPrompt || ''
+                                    if (!prompt) {
+                                      for (let j = i - 1; j >= 0; j--) {
+                                        if (messages[j]?.role === 'user' && messages[j].content.trim()) {
+                                          prompt = messages[j].content
+                                          break
+                                        }
+                                      }
+                                    }
+                                    if (!prompt) return
+                                    setRetryPrompt(null)
+                                    void enviar(prompt)
+                                  }}
+                                >
+                                  Tentar de novo
                                 </button>
                               </div>
                             ) : null}
@@ -4104,7 +4374,7 @@ function IAPageInner() {
                 }}
               />
               <div
-                className="relative flex items-end gap-2 w-full rounded-[28px] pl-2 pr-2 py-2"
+                className="relative flex items-center gap-2 w-full rounded-[28px] pl-2 pr-2 py-1.5"
                 style={{
                   background: isLight ? '#FFFFFF' : '#16181D',
                   border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -4116,9 +4386,10 @@ function IAPageInner() {
                 <button
                   type="button"
                   title="Anexar"
+                  aria-label="Anexar"
                   disabled={loading || petStreaming}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                   style={{ color: isLight ? '#555' : '#aaa' }}
                 >
                   <Paperclip size={18} strokeWidth={1.75} />
@@ -4126,27 +4397,25 @@ function IAPageInner() {
                 <button
                   type="button"
                   title="Meu modelo"
+                  aria-label="Meu modelo"
                   disabled={loading || petStreaming}
                   onClick={() => {
                     setWizardArquivoInicial(null)
                     setWizardModeloOpen(true)
                   }}
-                  className="w-9 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  className="marple-ia-composer-btn w-9 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                   style={{ color: isLight ? '#555' : '#aaa' }}
                 >
                   <Wand2 size={16} strokeWidth={1.75} />
                 </button>
-                <div className="flex items-end flex-1 min-w-0 gap-1.5">
+                <div className="flex items-center flex-1 min-w-0 gap-2">
                 <button
                   type="button"
-                  title="Comandos"
-                  aria-label="Comandos"
+                  title="Atalhos"
+                  aria-label="Atalhos"
                   disabled={loading || petStreaming}
-                  onClick={() => {
-                    setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
-                    requestAnimationFrame(() => desktopInputRef.current?.focus())
-                  }}
-                  className="flex items-center justify-center flex-shrink-0 mb-1 h-7 min-w-7 px-2 rounded-full text-xs font-bold leading-none"
+                  onClick={abrirSlashAtalhos}
+                  className="marple-ia-composer-btn flex items-center justify-center flex-shrink-0 h-8 min-w-8 px-2 rounded-full text-xs font-bold leading-none"
                   style={{
                     color: '#D4AF37',
                     background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
@@ -4210,10 +4479,10 @@ function IAPageInner() {
                         ? 'Continue em texto…'
                         : 'Pergunte ao Marple…'
                     }
-                    className="w-full bg-transparent outline-none resize-none py-2.5 pl-0 pr-1 leading-6 text-sm"
+                    className="marple-ia-composer-textarea w-full bg-transparent outline-none resize-none pl-0 pr-1 text-sm"
                     style={{
                       color: isLight ? '#18213A' : '#F5F0E6',
-                      maxHeight: 144,
+                      maxHeight: 168,
                     }}
                     spellCheck
                   />
@@ -4222,7 +4491,7 @@ function IAPageInner() {
                 <VoiceDictationButton
                   isLight={isLight}
                   size={18}
-                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                   onTexto={(texto) =>
                     setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
                   }
@@ -4234,7 +4503,7 @@ function IAPageInner() {
                     aria-label="Parar"
                     title="Parar"
                     onClick={cancelarGeracao}
-                    className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                    className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
                     style={{ background: '#D4AF37', color: '#18213A' }}
                   >
                     <Square size={14} fill="currentColor" />
@@ -4248,7 +4517,7 @@ function IAPageInner() {
                       (!input.trim() || mensagemSemConteudoUtil(input)) && !anexos.pending.length
                     }
                     onClick={() => void enviar()}
-                    className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 disabled:opacity-40"
+                    className="marple-ia-composer-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 disabled:opacity-40"
                     style={{ background: '#D4AF37', color: '#18213A' }}
                   >
                     <Send size={16} />
@@ -4401,7 +4670,7 @@ function IAPageInner() {
               onChange={(e) => void onAnexoSelecionado(e.target.files)}
             />
             <div
-              className="relative flex items-end gap-2 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
+              className="relative flex items-center gap-2 w-full rounded-[28px] pl-1.5 pr-1.5 py-1.5"
               style={{
                 background: isLight ? '#FFFFFF' : '#16181D',
                 border: `1px solid ${isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
@@ -4412,10 +4681,11 @@ function IAPageInner() {
             >
               <button
                 type="button"
+                title="Anexar"
                 aria-label="Anexar"
                 disabled={loading || petStreaming}
                 onClick={() => setMobileAttachOpen((v) => !v)}
-                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                className="marple-ia-composer-btn w-10 h-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center flex-shrink-0"
                 style={{
                   background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
                   color: isLight ? '#18213A' : '#F5F0E6',
@@ -4423,17 +4693,14 @@ function IAPageInner() {
               >
                 <Plus size={20} />
               </button>
-              <div className="flex items-end flex-1 min-w-0 gap-1.5">
+              <div className="flex items-center flex-1 min-w-0 gap-2">
               <button
                 type="button"
-                aria-label="Comandos"
-                title="Comandos"
+                aria-label="Atalhos"
+                title="Atalhos"
                 disabled={loading || petStreaming}
-                onClick={() => {
-                  setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
-                  requestAnimationFrame(() => mobileInputRef.current?.focus())
-                }}
-                className="flex items-center justify-center flex-shrink-0 mb-1 h-7 min-w-7 px-2 rounded-full text-xs font-bold leading-none"
+                onClick={abrirSlashAtalhos}
+                className="marple-ia-composer-btn flex items-center justify-center flex-shrink-0 h-8 min-h-[32px] min-w-8 px-2 rounded-full text-xs font-bold leading-none"
                 style={{
                   color: '#D4AF37',
                   background: isLight ? 'rgba(212,175,55,0.12)' : 'rgba(212,175,55,0.15)',
@@ -4473,11 +4740,11 @@ function IAPageInner() {
                   }
                 }}
                 placeholder="Pergunte ao Marple…"
-                className="w-full min-w-0 bg-transparent outline-none resize-none py-2.5 pl-0 pr-1 leading-6"
+                className="marple-ia-composer-textarea w-full min-w-0 bg-transparent outline-none resize-none pl-0 pr-1"
                 style={{
                   color: isLight ? '#18213A' : '#F5F0E6',
                   fontSize: 16,
-                  maxHeight: 120,
+                  maxHeight: 168,
                 }}
                 spellCheck
               />
@@ -4486,7 +4753,7 @@ function IAPageInner() {
               <VoiceDictationButton
                 isLight={isLight}
                 size={18}
-                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                className="marple-ia-composer-btn w-10 h-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center flex-shrink-0"
                 onTexto={(texto) =>
                   setInput((prev) => (prev ? `${prev} ${texto}` : texto).trim())
                 }
@@ -4496,7 +4763,7 @@ function IAPageInner() {
                   type="button"
                   aria-label="Parar"
                   onClick={cancelarGeracao}
-                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  className="marple-ia-composer-btn w-10 h-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center flex-shrink-0"
                   style={{ background: '#D4AF37', color: '#18213A' }}
                 >
                   <Square size={14} fill="currentColor" />
@@ -4509,7 +4776,7 @@ function IAPageInner() {
                   type="button"
                   aria-label="Enviar"
                   onClick={() => void enviar()}
-                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                  className="marple-ia-composer-btn w-10 h-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center flex-shrink-0"
                   style={{ background: '#D4AF37', color: '#18213A' }}
                 >
                   <Send size={16} />

@@ -98,10 +98,12 @@ export function FileDropZone({
     return () => window.removeEventListener('paste', onPaste)
   }, [enablePaste, disabled, onFiles])
 
+  // Sem display:flex inline — senão anula `hidden` / `md:flex` do chat mobile.
+  const forceHidden = Boolean(className && /(^|\s)hidden(\s|$)/.test(className))
+
   return (
     <div
-      className={`relative min-h-0 ${className || ''}`}
-      style={{ display: 'flex', flexDirection: 'column' }}
+      className={`relative min-h-0 flex-col ${forceHidden ? '' : 'flex'} ${className || ''}`}
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
       onDragOver={onDragOver}

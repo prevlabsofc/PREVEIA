@@ -17,6 +17,8 @@ export interface FonteJuridica {
   url: string
   /** true = link para busca oficial; false = link direto para o documento */
   busca?: boolean
+  /** Citação listada sem resolução confiável de fonte oficial. */
+  naoVerificada?: boolean
 }
 
 const PLANALTO = 'https://www.planalto.gov.br'
@@ -382,6 +384,20 @@ export function parsearItensFontes(secao: string): FonteJuridica[] {
 
     if (link && urlOficial(link[2])) {
       fontes.push({ id: `link-${fontes.length}`, label: link[1], orgao: new URL(link[2]).hostname.replace(/^www\./, ''), url: link[2] })
+      continue
+    }
+
+    // Item na lista sem fonte resolvível → marcar como não verificada (não inventar link).
+    const labelLimpo = texto.replace(/\s+[—–].*$/, '').trim() || texto
+    if (labelLimpo.length >= 4) {
+      fontes.push({
+        id: `nao-verificada-${fontes.length}-${labelLimpo.slice(0, 24)}`,
+        label: labelLimpo,
+        orgao: 'não verificada',
+        url: '',
+        naoVerificada: true,
+        descricao: 'Citação sem fonte oficial resolvida — confira antes de usar',
+      })
     }
   }
 
@@ -436,8 +452,22 @@ export function extrairFontes(texto: string, opts: ExtrairOpts = {}): { corpo: s
 
   const { corpo, secao } = separarSecaoFontes(texto)
   if (secao !== null) {
-    const fontes = parsearItensFontes(secao)
-    if (fontes.length > 0) return { corpo, fontes: fontes.slice(0, limite) }
+    const daSecao = parsearItensFontes(secao)
+    if (daSecao.length > 0) {
+      if (!varrerCorpo) return { corpo, fontes: daSecao.slice(0, limite) }
+      // Citações no corpo ausentes da lista → "não verificada" (não inventar link).
+      const ids = new Set(daSecao.map((f) => f.id))
+      const extras = varrerCitacoes(corpo, limite)
+        .filter((f) => !ids.has(f.id))
+        .map((f) => ({
+          ...f,
+          url: '',
+          busca: undefined,
+          naoVerificada: true,
+          descricao: 'Citação no texto sem fonte na lista — confira antes de usar',
+        }))
+      return { corpo, fontes: dedup([...daSecao, ...extras]).slice(0, limite) }
+    }
     // Seção presente mas vazia/ilegível: cai para a varredura do corpo.
     return { corpo, fontes: varrerCorpo ? varrerCitacoes(corpo, limite) : [] }
   }

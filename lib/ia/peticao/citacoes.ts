@@ -12,7 +12,7 @@ import type { Database } from '@/lib/supabase/database.types'
 
 /** Espelha `components/AvisoCitacao.TEXTO_AVISO_CITACAO` (Prompt K). */
 export const AVISO_CITACAO_PROMPT_K =
-  '⚠️ Verifique esta citação na fonte oficial antes de usar — IAs podem cometer erros em referências jurídicas específicas.'
+  'Verifique esta citação na fonte oficial antes de usar — IAs podem cometer erros em referências jurídicas específicas.'
 
 type Client = SupabaseClient<Database>
 

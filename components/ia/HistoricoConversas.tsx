@@ -339,7 +339,7 @@ export function HistoricoConversas({
             />
           ) : (
             <div
-              className="text-xs line-clamp-2 break-words"
+              className="text-xs line-clamp-2 break-words [overflow-wrap:anywhere]"
               style={{ color: ativa ? corTitulo : '#999' }}
               title={c.title}
             >
@@ -424,8 +424,8 @@ export function HistoricoConversas({
           {onRecolher && (
             <button
               type="button"
-              aria-label="Recolher histórico"
-              title="Recolher"
+              aria-label="Recolher histórico de conversas"
+              title="Recolher histórico de conversas"
               onClick={onRecolher}
               className="p-1 rounded-md transition-colors hover:bg-[rgba(212,175,55,0.1)]"
               style={{ color: '#777' }}

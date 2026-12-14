@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { temCitacaoJuridica } from '@/lib/detectar-citacoes'
 
 export const TEXTO_AVISO_CITACAO =
-  '⚠️ Verifique esta citação na fonte oficial antes de usar — IAs podem cometer erros em referências jurídicas específicas.'
+  'Verifique esta citação na fonte oficial antes de usar — IAs podem cometer erros em referências jurídicas específicas.'
 
 interface AvisoCitacaoProps {
   /** Conteúdo gerado por IA que será inspecionado em busca de citações jurídicas. */
@@ -13,23 +13,27 @@ interface AvisoCitacaoProps {
   className?: string
 }
 
-export function AvisoCitacao({ text, isLight = false, className = '' }: AvisoCitacaoProps) {
+export function AvisoCitacao({ text, className = '' }: AvisoCitacaoProps) {
   const mostrar = useMemo(() => temCitacaoJuridica(text), [text])
 
   if (!mostrar) return null
 
   return (
-    <div
+    <p
       role="note"
       title={TEXTO_AVISO_CITACAO}
-      className={`rounded-lg px-2.5 py-1.5 text-[10px] leading-snug whitespace-normal ${className}`}
+      className={`leading-snug whitespace-normal ${className}`}
       style={{
-        background: 'rgba(245,158,11,0.08)',
-        border: '1px solid rgba(245,158,11,0.2)',
-        color: isLight ? '#B45309' : '#F59E0B',
+        margin: 0,
+        padding: 0,
+        fontSize: 11,
+        lineHeight: 1.4,
+        color: 'var(--text-muted)',
+        background: 'transparent',
+        border: 'none',
       }}
     >
       {TEXTO_AVISO_CITACAO}
-    </div>
+    </p>
   )
 }

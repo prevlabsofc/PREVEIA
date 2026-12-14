@@ -321,7 +321,11 @@ export type PacoteAvulsoId = keyof typeof PACOTES_AVULSOS
 export const LIMITES_CHAMADA = {
   maxTokensPeticao: 8000,
   maxTokensTrecho: 1500,
-  maxTokensMensagemChat: 1200,
+  /**
+   * Chat Marple IA: 1200 cortava respostas de ~3 parágrafos no meio da frase
+   * (stop_reason=max_tokens). 4096 cobre respostas longas sem parecer/análise.
+   */
+  maxTokensMensagemChat: 4096,
   maxTokensAnalise: 6000,
   maxTokensContratoIa: 8000,
   maxPaginasPdf: 100,

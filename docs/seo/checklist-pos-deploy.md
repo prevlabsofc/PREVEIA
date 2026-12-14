@@ -16,7 +16,8 @@
    Abrir `https://marple.com.br/robots.txt` e `https://marple.com.br/llms.txt`. Confirmar `https://marple.com.br/llms-full.txt`.
 
 6. **Cloudflare**  
-   Não bloquear bots de busca e de IA (Googlebot, Bingbot, GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended). Bot Fight Mode / WAF: permitir esses UAs nas páginas públicas.
+   Não bloquear bots de busca e de IA (Googlebot, Bingbot, GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended). Bot Fight Mode / WAF: permitir esses UAs nas páginas públicas.  
+   **AI Crawl Control / Managed robots.txt:** hoje o CF injeta `Disallow: /` para ClaudeBot, GPTBot, Google-Extended, Applebot-Extended etc. *antes* do `robots.ts` do app. O app tem **uma** regra (`User-agent: *` com Allow `/`). Se o Managed Content continuar bloqueando esses UAs, eles ficam bloqueados na prática — liberar/desligar o bloqueio no painel para a lista acima.
 
 7. **Indexação manual no GSC**  
    Pedir indexação de: `/`, `/sobre`, `/perguntas-frequentes`, `/ia-para-advogados`, `/ia-para-advogado-previdenciario`, `/gerador-de-peticoes-com-ia`, `/gerador-de-peticoes-previdenciarias-com-ia`, `/software-juridico-para-advogados`, `/software-para-advogado-previdenciario`.  

@@ -32,8 +32,7 @@ type Sb = SupabaseClient<Database>
  */
 export async function garantirClienteExemplo(
   // Aceita client tipado ou o client “largo” usado no onboarding.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, 'public', any> | Sb,
+  supabase: SupabaseClient | Sb,
   opts: { lawyerId: string; officeId: string | null },
 ): Promise<{ clientId: string | null; error: string | null }> {
   const db = supabase as Sb
@@ -194,10 +193,27 @@ Observação: Este documento existe apenas para demonstrar a ficha do cliente no
   }
 }
 
+/** True se o cliente (ou título de doc) é claramente de exemplo. */
+export function ehClienteExemplo(row: {
+  is_exemplo?: boolean | null
+  name?: string | null
+}): boolean {
+  if (row.is_exemplo === true) return true
+  const nome = String(row.name || '')
+  return /maria exemplo/i.test(nome) && /fictíc/i.test(nome)
+}
+
+export function ehDocumentoExemplo(row: {
+  is_exemplo?: boolean | null
+  title?: string | null
+}): boolean {
+  if (row.is_exemplo === true) return true
+  return /^\[exemplo\]/i.test(String(row.title || '').trim())
+}
+
 /** Remove cliente de exemplo + documentos associados. */
 export async function apagarClienteExemplo(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, 'public', any> | Sb,
+  supabase: SupabaseClient | Sb,
   opts: { clientId: string; lawyerId: string },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const db = supabase as Sb
@@ -210,13 +226,7 @@ export async function apagarClienteExemplo(
   if (cErr) return { ok: false, error: cErr.message }
   if (!client) return { ok: false, error: 'Cliente não encontrado' }
 
-  const isExemplo =
-    client.is_exemplo === true ||
-    (typeof client.name === 'string' &&
-      /maria exemplo/i.test(client.name) &&
-      /fictíc/i.test(client.name))
-
-  if (!isExemplo) {
+  if (!ehClienteExemplo(client)) {
     return { ok: false, error: 'Só é possível apagar clientes marcados como exemplo.' }
   }
 
@@ -225,4 +235,73 @@ export async function apagarClienteExemplo(
 
   if (delErr) return { ok: false, error: delErr.message }
   return { ok: true }
+}
+
+/**
+ * Remove todos os clientes/documentos de exemplo do escopo do advogado/escritório.
+ */
+export async function limparExemplosDoEscopo(
+  supabase: SupabaseClient | Sb,
+  opts: { lawyerId: string; officeId: string | null },
+): Promise<{ ok: true; clientes: number; documentos: number } | { ok: false; error: string }> {
+  const db = supabase as Sb
+  const { lawyerId, officeId } = opts
+  if (!lawyerId) return { ok: false, error: 'lawyerId ausente' }
+
+  let cliQ = db
+    .from('clients')
+    .select('id, name, is_exemplo, lawyer_id, office_id')
+  if (officeId) cliQ = cliQ.eq('office_id', officeId)
+  else cliQ = cliQ.eq('lawyer_id', lawyerId)
+
+  const { data: clients, error: cErr } = await cliQ
+  if (cErr) return { ok: false, error: cErr.message }
+
+  const exemplos = (clients || []).filter((c) => ehClienteExemplo(c))
+  const ids = exemplos.map((c) => c.id)
+
+  let docsRemovidos = 0
+  if (ids.length > 0) {
+    const { data: docsDel, error: dErr } = await db
+      .from('documents')
+      .delete()
+      .in('client_id', ids)
+      .select('id')
+    if (dErr) return { ok: false, error: dErr.message }
+    docsRemovidos += (docsDel || []).length
+
+    const { error: delCli } = await db.from('clients').delete().in('id', ids)
+    if (delCli) return { ok: false, error: delCli.message }
+  }
+
+  // Documentos órfãos marcados como exemplo (sem cliente ou título [Exemplo])
+  let docsQ = db
+    .from('documents')
+    .select('id, title, is_exemplo, lawyer_id, office_id')
+  if (officeId) docsQ = docsQ.eq('office_id', officeId)
+  else docsQ = docsQ.eq('lawyer_id', lawyerId)
+
+  const { data: docsRestantes, error: docsErr } = await docsQ
+  if (docsErr) {
+    // Coluna ausente: segue só com o que já apagou
+    if (!/is_exemplo|schema cache|Could not find/i.test(docsErr.message)) {
+      return { ok: false, error: docsErr.message }
+    }
+  } else {
+    const orfaos = (docsRestantes || []).filter((d) => ehDocumentoExemplo(d))
+    if (orfaos.length > 0) {
+      const { data: delDocs, error: delDocsErr } = await db
+        .from('documents')
+        .delete()
+        .in(
+          'id',
+          orfaos.map((d) => d.id),
+        )
+        .select('id')
+      if (delDocsErr) return { ok: false, error: delDocsErr.message }
+      docsRemovidos += (delDocs || []).length
+    }
+  }
+
+  return { ok: true, clientes: ids.length, documentos: docsRemovidos }
 }

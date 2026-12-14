@@ -12,6 +12,7 @@ import {
   obterPlanoEfetivo,
   periodoAtualYm,
 } from '@/lib/planos/limites'
+import { ehContaInterna } from '@/lib/admin/conta-interna'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -30,11 +31,14 @@ export async function GET(req: Request) {
   const periodo = periodoAtualYm()
   const officeId = new URL(req.url).searchParams.get('office_id')
 
+  const lawyersSelectComFlag =
+    'id, name, email, plan, office_id, docs_trial_used, docs_used_total, docs_limit, trial_expires_at, status, is_super_admin, is_conta_interna'
+  const lawyersSelectSemFlag =
+    'id, name, email, plan, office_id, docs_trial_used, docs_used_total, docs_limit, trial_expires_at, status, is_super_admin'
+
   let lawyersQuery = admin
     .from('lawyers')
-    .select(
-      'id, name, email, plan, office_id, docs_trial_used, docs_used_total, docs_limit, trial_expires_at, status, is_super_admin',
-    )
+    .select(lawyersSelectComFlag)
     .order('created_at', { ascending: false })
     .limit(500)
 
@@ -42,18 +46,86 @@ export async function GET(req: Request) {
     lawyersQuery = lawyersQuery.eq('office_id', officeId)
   }
 
-  const { data: lawyers, error } = await lawyersQuery
-  if (error) {
-    return Response.json({ error: error.message }, { status: 500 })
+  type LawyerConsumo = {
+    id: string
+    name: string | null
+    email: string | null
+    plan: string | null
+    office_id: string | null
+    docs_trial_used: number | null
+    docs_used_total: number | null
+    docs_limit: number | null
+    trial_expires_at: string | null
+    status: string | null
+    is_super_admin: boolean | null
+    is_conta_interna?: boolean | null
   }
 
-  const ids = (lawyers || []).map((l) => l.id)
+  let lawyers: LawyerConsumo[] = []
+  {
+    const first = await lawyersQuery
+    if (
+      first.error &&
+      /is_conta_interna|schema cache|Could not find/i.test(first.error.message)
+    ) {
+      let retry = admin
+        .from('lawyers')
+        .select(lawyersSelectSemFlag)
+        .order('created_at', { ascending: false })
+        .limit(500)
+      if (officeId) retry = retry.eq('office_id', officeId)
+      const r2 = await retry
+      if (r2.error) {
+        return Response.json({ error: r2.error.message }, { status: 500 })
+      }
+      lawyers = (r2.data || []) as LawyerConsumo[]
+    } else if (first.error) {
+      return Response.json({ error: first.error.message }, { status: 500 })
+    } else {
+      lawyers = (first.data || []) as LawyerConsumo[]
+    }
+  }
+
+  const ids = lawyers.map((l) => l.id)
   const officeIds = Array.from(
     new Set(
-      (lawyers || [])
-        .map((l) => l.office_id as string | null)
+      lawyers
+        .map((l) => l.office_id)
         .filter((id): id is string => Boolean(id)),
     ),
+  )
+
+  type OfficeMetaRow = {
+    id: string
+    nome: string | null
+    team_name: string | null
+    is_conta_interna?: boolean | null
+  }
+  let officesRows: OfficeMetaRow[] = []
+  if (officeIds.length) {
+    const o1 = await admin
+      .from('offices')
+      .select('id, nome, team_name, is_conta_interna')
+      .in('id', officeIds)
+    if (o1.error && /is_conta_interna|schema cache|Could not find/i.test(o1.error.message)) {
+      const o2 = await admin
+        .from('offices')
+        .select('id, nome, team_name')
+        .in('id', officeIds)
+      officesRows = (o2.data || []) as OfficeMetaRow[]
+    } else {
+      officesRows = (o1.data || []) as OfficeMetaRow[]
+    }
+  }
+
+  const officeMeta = new Map(
+    officesRows.map((o) => [
+      o.id,
+      {
+        nome: (o.nome || o.team_name || null) as string | null,
+        is_conta_interna: Boolean(o.is_conta_interna),
+      },
+    ]),
   )
 
   // Plano efetivo por escritório (assinatura do dono); cache por office_id.
@@ -117,7 +189,7 @@ export async function GET(req: Request) {
   }
 
   // Mesma regra de obterResumoCota, em lote (mês atual + limites canônicos).
-  const rows = (lawyers || []).map((l) => {
+  const rows = lawyers.map((l) => {
     const efetivo = l.office_id ? planoPorOffice.get(l.office_id as string) : null
     const plan = efetivo?.planId || normalizarPlano(l.plan)
     const limites = limitesDoPlano(plan)
@@ -135,6 +207,19 @@ export async function GET(req: Request) {
     const anexos = Number(uso?.anexos) || 0
     const contratosIa = Number(uso?.contratos_ia) || 0
     const isSuper = Boolean(l.is_super_admin)
+    const officeInfo = l.office_id
+      ? officeMeta.get(l.office_id as string)
+      : undefined
+    const isInterna = ehContaInterna({
+      is_conta_interna: Boolean(
+        (l as { is_conta_interna?: boolean | null }).is_conta_interna,
+      ),
+      is_super_admin: isSuper,
+      email: l.email as string | null,
+      name: l.name as string | null,
+      office_name: officeInfo?.nome ?? null,
+      office_is_conta_interna: officeInfo?.is_conta_interna ?? null,
+    })
     const ilimitado =
       isSuper ||
       plan === 'enterprise' ||
@@ -148,8 +233,12 @@ export async function GET(req: Request) {
       ilimitado || limites.mensagens <= 0
         ? 0
         : Math.round((mensagens / limites.mensagens) * 100)
-    // Alertas ≥80%: exclui cota ilimitada (Enterprise) e super admin
-    const perto = !ilimitado && !isSuper && (pctPet >= 80 || pctMsg >= 80)
+    // Alertas ≥80%: exclui cota ilimitada, super admin e contas internas
+    const perto =
+      !ilimitado &&
+      !isSuper &&
+      !isInterna &&
+      (pctPet >= 80 || pctMsg >= 80)
 
     return {
       userId: l.id,
@@ -162,6 +251,7 @@ export async function GET(req: Request) {
       status: l.status,
       trialExpiresAt: l.trial_expires_at,
       isSuperAdmin: isSuper,
+      isContaInterna: isInterna,
       ilimitado,
       peticoes: { usado: peticoesUsado, limite: limites.peticoes, pct: pctPet },
       mensagens: { usado: mensagens, limite: limites.mensagens, pct: pctMsg },
@@ -173,7 +263,11 @@ export async function GET(req: Request) {
   })
 
   const pertoDoLimite = rows.filter(
-    (r) => r.pertoDoLimite && !r.ilimitado && !r.isSuperAdmin,
+    (r) =>
+      r.pertoDoLimite &&
+      !r.ilimitado &&
+      !r.isSuperAdmin &&
+      !r.isContaInterna,
   )
   const offices = new Map<
     string,

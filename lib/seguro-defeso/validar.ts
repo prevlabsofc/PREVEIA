@@ -7,6 +7,70 @@ import {
 
 export type ErrosFormSeguroDefeso = Record<string, string>
 
+/** Textos obrigatórios do advogado — bloqueiam geração se vazios. */
+export const CAMPOS_TEXTO_ADVOGADO_SEGURO_DEFESO = [
+  'entrevista_integral',
+  'teses_individualizadas',
+  'sintese_respostas_favoraveis',
+] as const
+
+export type CampoTextoAdvogadoSeguroDefeso =
+  (typeof CAMPOS_TEXTO_ADVOGADO_SEGURO_DEFESO)[number]
+
+export const LABELS_TEXTO_ADVOGADO_SEGURO_DEFESO: Record<
+  CampoTextoAdvogadoSeguroDefeso,
+  string
+> = {
+  entrevista_integral: 'entrevista integral',
+  teses_individualizadas: 'teses individualizadas',
+  sintese_respostas_favoraveis: 'síntese',
+}
+
+/** Ordem de campos para toast/scroll (qualificação → processo → textos). */
+const ORDEM_ERROS_SEGURO_DEFESO: string[] = [
+  'nome',
+  'nacionalidade',
+  'estado_civil',
+  'profissao',
+  'nascimento',
+  'rg',
+  'cpf',
+  'endereco_completo',
+  'subsecao_judiciaria',
+  'protocolo',
+  'der',
+  'houve_recurso',
+  'numero_recurso',
+  'data_recurso',
+  'data_decisao_recursal',
+  'data_indeferimento',
+  'data_extrato_portal',
+  'periodos_beneficios_anteriores',
+  'anos_domicilio_eleitoral',
+  'anos_colonia',
+  'anos_cei',
+  'anos_rgp',
+  'colonia',
+  'data_certificado_mpa',
+  'data_cadunico',
+  'data_cei',
+  'data_rgp',
+  'numero_rgp',
+  'municipio_comunidade',
+  'data_domicilio_eleitoral',
+  'variante_33',
+  'municipio_uf_eleitoral',
+  'nome_comunidade',
+  'justificativa_33',
+  'variante_34',
+  'data_fim_vinculo',
+  'data_retorno',
+  'tem_notificacao_orcamentaria',
+  'data_notificacao_orcamentaria',
+  'percentual_honorarios',
+  ...CAMPOS_TEXTO_ADVOGADO_SEGURO_DEFESO,
+]
+
 /** Chaves de formulário com máscara/validação DD/MM/AAAA. */
 export const CAMPOS_DATA_SEGURO_DEFESO = [
   'nascimento',
@@ -184,4 +248,36 @@ export function validarFormularioSeguroDefeso(
 
 export function formSeguroDefesoTemErros(erros: ErrosFormSeguroDefeso): boolean {
   return Object.keys(erros).length > 0
+}
+
+/** Labels dos textos do advogado ausentes (na ordem do formulário). */
+export function textosAdvogadoPendentesSeguroDefeso(
+  formOrErros: Record<string, string | undefined>,
+  opts?: { fromErros?: boolean },
+): string[] {
+  return CAMPOS_TEXTO_ADVOGADO_SEGURO_DEFESO.filter((k) => {
+    if (opts?.fromErros) return Boolean(formOrErros[k])
+    return !String(formOrErros[k] || '').trim()
+  }).map((k) => LABELS_TEXTO_ADVOGADO_SEGURO_DEFESO[k])
+}
+
+/** Primeira chave com erro; prioriza textos do advogado quando faltam. */
+export function primeiroErroFormSeguroDefeso(
+  erros: ErrosFormSeguroDefeso,
+): string {
+  for (const k of CAMPOS_TEXTO_ADVOGADO_SEGURO_DEFESO) {
+    if (erros[k]) return k
+  }
+  for (const k of ORDEM_ERROS_SEGURO_DEFESO) {
+    if (erros[k]) return k
+  }
+  const keys = Object.keys(erros).filter((k) => erros[k])
+  return keys[0] || ''
+}
+
+export function mensagemTextosAdvogadoPendentes(
+  labels: string[],
+): string | null {
+  if (!labels.length) return null
+  return `Faltam os textos do advogado: ${labels.join(', ')}`
 }

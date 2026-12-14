@@ -95,7 +95,7 @@ export const MODULOS_CATALOGO: DefinicaoModulo[] = [
   {
     id: 'assinatura',
     href: '/assinatura',
-    label: 'Planos & Preços',
+    label: 'Meu plano',
     locked: true,
     motivoLocked: 'Cobrança e upgrade do plano',
     secao: 'SISTEMA',

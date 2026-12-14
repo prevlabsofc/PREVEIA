@@ -1982,7 +1982,8 @@ export function ChatInternoApp() {
       className={[
         'flex flex-col min-h-0 h-full',
         'w-full md:w-[380px] md:flex-shrink-0 md:border-r',
-        mobileShowChat ? 'hidden md:flex' : 'flex max-md:absolute max-md:inset-0 max-md:z-0',
+        // Mobile: lista em fluxo normal (sem absolute) para não sumir atrás do painel vazio.
+        mobileShowChat ? 'hidden md:flex' : 'flex',
       ].join(' ')}
       style={{ background: panelBg, borderColor: border }}
     >
@@ -2626,7 +2627,7 @@ export function ChatInternoApp() {
         'flex-1 min-w-0 min-h-0 flex-col relative',
         mobileShowChat
           ? 'flex max-md:absolute max-md:inset-0 max-md:z-10 max-md:flex-1'
-          : 'hidden md:flex',
+          : 'hidden md:flex', // FileDropZone respeita `hidden` (sem display:flex inline)
       ].join(' ')}
       disabled={!active || enviando}
       enablePaste={Boolean(active)}

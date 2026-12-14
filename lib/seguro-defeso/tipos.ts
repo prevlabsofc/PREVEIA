@@ -48,7 +48,8 @@ export type DadosSeguroDefeso = {
   subsecaoJudiciariaUf: string
   protocolo: string
   der: string
-  houveRecurso: boolean
+  /** true=sim, false=não, null=não informado (pendente). */
+  houveRecurso: boolean | null
   numeroRecurso?: string
   dataRecurso?: string
   dataIndeferimento: string

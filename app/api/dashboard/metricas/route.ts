@@ -100,8 +100,10 @@ export async function GET(req: Request) {
 
   const out: DashboardMetricas = metricasVazias()
 
-  // —— Documentos / petições ——
-  let docsQ = sessao.supabase.from('documents').select('id, created_at, lawyer_id, office_id')
+  // —— Documentos / petições (exclui is_exemplo) ——
+  let docsQ = sessao.supabase
+    .from('documents')
+    .select('id, created_at, lawyer_id, office_id, is_exemplo, title')
   if (officeIds.length === 1) docsQ = docsQ.eq('office_id', officeIds[0])
   else if (officeIds.length > 1) docsQ = docsQ.in('office_id', officeIds)
   else docsQ = docsQ.eq('lawyer_id', uid)
@@ -111,12 +113,19 @@ export async function GET(req: Request) {
   }
 
   const { data: docs } = await docsQ
-  let docsRows = (docs || []) as { id: string; created_at: string; lawyer_id: string; office_id?: string | null }[]
+  let docsRows = (docs || []) as {
+    id: string
+    created_at: string
+    lawyer_id: string
+    office_id?: string | null
+    is_exemplo?: boolean | null
+    title?: string | null
+  }[]
 
   if (includePersonal && officeIds.length > 0) {
     const { data: pessoais } = await sessao.supabase
       .from('documents')
-      .select('id, created_at, lawyer_id, office_id')
+      .select('id, created_at, lawyer_id, office_id, is_exemplo, title')
       .is('office_id', null)
       .eq('lawyer_id', uid)
     const ids = new Set(docsRows.map((d) => d.id))
@@ -125,14 +134,20 @@ export async function GET(req: Request) {
     }
   }
 
+  docsRows = docsRows.filter(
+    (d) =>
+      d.is_exemplo !== true &&
+      !/^\[exemplo\]/i.test(String(d.title || '').trim()),
+  )
+
   out.peticoes.total = docsRows.length
   out.peticoes.esteMes = docsRows.filter((d) => d.created_at >= mesIni).length
   out.tempoEconomizadoHoras = calcularTempoEconomizado(out.peticoes.total)
 
-  // —— Clientes ——
+  // —— Clientes (exclui is_exemplo) ——
   let cliQ = sessao.supabase
     .from('clients')
-    .select('id, created_at, lawyer_id, office_id, status')
+    .select('id, created_at, lawyer_id, office_id, status, is_exemplo, name')
   if (officeIds.length === 1) cliQ = cliQ.eq('office_id', officeIds[0])
   else if (officeIds.length > 1) cliQ = cliQ.in('office_id', officeIds)
   else cliQ = cliQ.eq('lawyer_id', uid)
@@ -146,12 +161,14 @@ export async function GET(req: Request) {
     lawyer_id: string
     office_id?: string | null
     status?: string | null
+    is_exemplo?: boolean | null
+    name?: string | null
   }[]
 
   if (includePersonal && officeIds.length > 0) {
     const { data: pessoais } = await sessao.supabase
       .from('clients')
-      .select('id, created_at, lawyer_id, office_id, status')
+      .select('id, created_at, lawyer_id, office_id, status, is_exemplo, name')
       .is('office_id', null)
       .eq('lawyer_id', uid)
     const ids = new Set(cliRows.map((c) => c.id))
@@ -159,6 +176,13 @@ export async function GET(req: Request) {
       if (!ids.has(c.id)) cliRows.push(c as typeof cliRows[0])
     }
   }
+
+  cliRows = cliRows.filter((c) => {
+    if (c.is_exemplo === true) return false
+    const nome = String(c.name || '')
+    if (/maria exemplo/i.test(nome) && /fictíc/i.test(nome)) return false
+    return true
+  })
 
   const ativos = cliRows.filter((c) => {
     const s = String(c.status || 'active').toLowerCase()

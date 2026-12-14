@@ -9,7 +9,8 @@ const FILL_HEIGHT_PATHS = new Set(['/chat', '/ia'])
 /**
  * Wrapper do template do dashboard.
  * Em /chat e /ia: flex-1/min-h-0 para a cadeia de altura chegar ao painel.
- * Nas demais rotas: preserva minHeight 40vh (sem forçar fill).
+ * Nas demais: min-h-full preenche a área visível do main (evita faixa preta),
+ * sem forçar altura cheia/overflow hidden como nas rotas app.
  */
 export function DashboardPageShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -20,12 +21,9 @@ export function DashboardPageShell({ children }: { children: React.ReactNode }) 
       className={
         fillHeight
           ? 'flex flex-col flex-1 min-h-0 h-full max-h-full self-stretch'
-          : undefined
+          : 'min-h-full flex-1 w-full self-stretch'
       }
-      style={{
-        background: 'var(--bg-primary)',
-        ...(fillHeight ? {} : { minHeight: '40vh' }),
-      }}
+      style={{ background: 'var(--bg-primary)' }}
     >
       <PageTransition
         className={

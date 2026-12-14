@@ -69,7 +69,7 @@ export function PageHeader({
         )}
         {title != null && (
           <h1
-            className="flex-1 min-w-0 text-xl md:text-3xl font-black leading-tight truncate md:overflow-visible md:whitespace-normal"
+            className="flex-1 min-w-0 text-xl md:text-3xl font-black leading-tight overflow-visible whitespace-normal"
             style={{ color: titleColor }}
             title={typeof title === 'string' ? title : undefined}
           >

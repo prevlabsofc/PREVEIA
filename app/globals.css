@@ -277,6 +277,11 @@ body.marple-menu-open .marple-sidebar {
 body.marple-menu-open .marple-mobile-bottom-nav {
   z-index: 45 !important;
 }
+/* Modal/drawer aberto: barra inferior abaixo do overlay (nunca cobre botões do modal) */
+body:has([data-modal-open="true"]) .marple-mobile-bottom-nav,
+body.marple-drawer-open .marple-mobile-bottom-nav {
+  z-index: 45 !important;
+}
 @media (max-width: 767px) {
   body.marple-menu-open .marple-sidebar-nav {
     padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
@@ -587,12 +592,34 @@ html.light .marple-dashboard-header {
   margin-bottom: 4.5rem !important;
   margin-right: 0.5rem !important;
 }
+/* Toast do sistema: acima da barra mobile + safe-area (nunca por cima dela) */
+#marple-toast-sistema {
+  bottom: 24px;
+}
+@media (max-width: 767px) {
+  #marple-toast-sistema {
+    bottom: calc(
+      var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px) + 8px
+    ) !important;
+  }
+  .marple-notif-toast,
+  [class*='go395'] > div {
+    margin-bottom: calc(
+      var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px)
+    ) !important;
+  }
+  .marple-notif-toaster {
+    bottom: calc(
+      var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px) + 8px
+    ) !important;
+  }
+}
 
 /* Modais padronizados — acima da sidebar, cabem em ~640px de altura */
 .marple-modal-overlay {
   position: fixed;
   inset: 0;
-  /* Acima do header (40), sidebar (50) e FAB (70) */
+  /* Acima do header (40), sidebar (50), bottom nav (55) e FAB (70) */
   z-index: 200;
   display: flex;
   align-items: center;
@@ -609,6 +636,16 @@ html.light .marple-dashboard-header {
   flex-direction: column;
   overflow: hidden;
   border-radius: 1rem;
+}
+@media (max-width: 767px) {
+  .marple-modal-overlay {
+    padding: 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    align-items: flex-end;
+  }
+  .marple-modal-shell {
+    max-height: calc(100dvh - 24px - env(safe-area-inset-bottom, 0px));
+  }
 }
 .marple-modal-header {
   flex-shrink: 0;
@@ -640,15 +677,28 @@ body::before {
   pointer-events: none;
 }
 
-/* ===== SCROLLBARS VISÍVEIS =====
-   Barras discretas demais escondiam conteúdo: o usuário não percebia que havia
-   mais para rolar. Trilho sempre visível + polegar dourado com contraste alto. */
+/* ===== SCROLLBARS DISCRETAS (paleta) =====
+   Firefox: thin + cores. Chromium: webkit (sem setas ▲▼).
+   scrollbar-width/color ≠ auto sobrescreve ::-webkit-scrollbar-* — por isso
+   resetamos no WebKit para poder esconder os botões. */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar { width: 12px; height: 12px; }
+@supports (-webkit-appearance: none) {
+  * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
 ::-webkit-scrollbar-track {
   background: var(--scrollbar-track);
   border-radius: 8px;
@@ -658,13 +708,40 @@ body::before {
   border-radius: 8px;
   border: 2px solid transparent;
   background-clip: padding-box;
-  min-height: 44px;
+  min-height: 32px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+/* Composer IA: 1 linha sem scrollbar; multi-linha com barra fina.
+   min 48px (padding 12 + line 24) evita cortar o placeholder no topo. */
+.marple-ia-composer-textarea {
+  min-height: 48px;
+  line-height: 24px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.marple-ia-composer-textarea.is-scrollable {
+  overflow-y: auto;
+}
+.marple-ia-composer-textarea::-webkit-scrollbar {
+  width: 6px;
+}
+.marple-ia-composer-textarea::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.marple-ia-composer-btn:focus-visible {
+  outline: 2px solid var(--gold, #D4AF37);
+  outline-offset: 2px;
+}
 
 /* Containers internos: reserva a calha para o conteúdo não “pular” ao rolar */
 .scroll-area { scrollbar-gutter: stable; }
@@ -726,18 +803,21 @@ body::before {
   background: var(--action-primary);
   color: var(--action-primary-text);
 }
+/* Desabilitado legível (WCAG AA ≈ 4.5:1 no fundo escuro/claro do dashboard). */
 .btn-gold:disabled {
-  opacity: 0.38;
+  opacity: 1;
   cursor: not-allowed;
-  filter: grayscale(0.45) saturate(0.35);
-  background: rgba(212, 175, 55, 0.22);
-  color: rgba(0, 0, 0, 0.45);
+  filter: none;
+  background: rgba(212, 175, 55, 0.28);
+  color: rgba(255, 245, 220, 0.92);
+  border: 1px solid rgba(212, 175, 55, 0.45);
   box-shadow: none;
   transform: none;
 }
 html.light .btn-gold:disabled {
-  background: rgba(184, 134, 11, 0.18);
-  color: rgba(0, 0, 0, 0.35);
+  background: rgba(184, 134, 11, 0.22);
+  color: rgba(60, 45, 10, 0.88);
+  border: 1px solid rgba(184, 134, 11, 0.4);
 }
 .btn-gold:disabled::after { content: none; }
 

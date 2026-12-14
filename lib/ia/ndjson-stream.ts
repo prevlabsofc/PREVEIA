@@ -4,6 +4,7 @@
  */
 
 export type NdjsonStreamEvent =
+  | { type: 'start' }
   | { type: 'token'; text: string }
   | { type: 'done'; stop_reason?: string | null }
   | { type: 'error'; message?: string }
@@ -61,7 +62,9 @@ export async function lerNdjsonStream(
         onTexto?.(acc)
         continue
       }
-      if (evt.type === 'token' && typeof (evt as { text?: unknown }).text === 'string') {
+      if (evt.type === 'start') {
+        continue
+      } else if (evt.type === 'token' && typeof (evt as { text?: unknown }).text === 'string') {
         acc += (evt as { text: string }).text
         onTexto?.(acc)
       } else if (evt.type === 'done') {
@@ -79,7 +82,9 @@ export async function lerNdjsonStream(
   if (rest) {
     try {
       const evt = JSON.parse(rest) as NdjsonStreamEvent
-      if (evt.type === 'token' && typeof (evt as { text?: unknown }).text === 'string') {
+      if (evt.type === 'start') {
+        /* ignore */
+      } else if (evt.type === 'token' && typeof (evt as { text?: unknown }).text === 'string') {
         acc += (evt as { text: string }).text
         onTexto?.(acc)
       } else if (evt.type === 'done') {

@@ -120,6 +120,13 @@ export function AdminSegurancaJuridica({ isLight = false }: Props) {
                     <p className="text-xs mt-1 leading-relaxed" style={{ color: sub }}>
                       {t.detalhe}
                     </p>
+                    {!t.ativa && t.causas && t.causas.length > 0 ? (
+                      <ul className="mt-2 space-y-1 text-[11px] list-disc pl-4" style={{ color: '#FCA5A5' }}>
+                        {t.causas.map((c, i) => (
+                          <li key={`${t.id}-causa-${i}`}>{c}</li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </div>
                 </div>
               </GlassCard>

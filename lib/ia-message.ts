@@ -237,11 +237,11 @@ export type IaMessage = {
 }
 
 const MARCA_RESPOSTA_INTERROMPIDA =
-  '\n\n---\n_Resposta interrompida por limite de tokens. Use “Continuar” para seguir._'
+  '\n\n---\n_Resposta interrompida. Use “Continuar” para seguir ou “Tentar de novo”._'
 
 export function marcarConteudoInterrompido(content: string): string {
   const base = String(content || '')
-  if (base.includes('Resposta interrompida por limite')) return base
+  if (base.includes('Resposta interrompida')) return base
   return base + MARCA_RESPOSTA_INTERROMPIDA
 }
 

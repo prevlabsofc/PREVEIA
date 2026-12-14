@@ -50,8 +50,11 @@ function fmtDataBr(iso: string): string {
 function formSdComPendentes(form: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = { ...form }
   for (const k of camposFormPendenciaSeguroDefeso(form)) {
+    // Select sim/não: vazio permanece vazio → montar-conteudo usa [PENDENTE: houve recurso?].
+    if (k === 'houve_recurso') continue
     const label = LABELS_CAMPOS_SEGURO_DEFESO[k] || k
-    if (!String(out[k] || '').trim()) out[k] = `[PENDENTE: ${label}]`
+    const cur = String(out[k] || '').trim()
+    if (!cur || /^\[PENDENTE\b/i.test(cur)) out[k] = `[PENDENTE: ${label}]`
   }
   return out
 }

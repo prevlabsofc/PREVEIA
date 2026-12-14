@@ -57,17 +57,16 @@ type CacheEntry = {
 
 let controladoriaCache: CacheEntry | null = null
 
-/** Mantém rótulos compostos (ex.: Atendimento/Triagem) alinhados às barras. */
+/** Rótulos curtos para eixo Y (barras horizontais — sem rotação). */
 function abreviarEtapa(label: string): string {
-  if (label.length <= 18) return label
-  // Preferir forma curta com as duas partes quando houver "/".
+  if (label.length <= 14) return label
   const parts = label.split('/')
   if (parts.length === 2) {
-    const a = parts[0]!.trim().slice(0, 8)
-    const b = parts[1]!.trim().slice(0, 6)
+    const a = parts[0]!.trim().slice(0, 7)
+    const b = parts[1]!.trim().slice(0, 5)
     return `${a}/${b}`
   }
-  return `${label.slice(0, 16)}…`
+  return `${label.slice(0, 12)}…`
 }
 
 function useIsLight() {
@@ -259,11 +258,11 @@ export function ControladoriaDashboard() {
         const [clientesRes, documentosRes, tasksRes] = await Promise.all([
           supabase
             .from('clients')
-            .select('id, name, created_at, lawyer_id, zone, status, ultimo_contato')
+            .select('id, name, created_at, updated_at, lawyer_id, zone, status, is_exemplo')
             .in('lawyer_id', memberIds),
           supabase
             .from('documents')
-            .select('id, lawyer_id, client_id, created_at')
+            .select('id, lawyer_id, client_id, created_at, is_exemplo, title')
             .in('lawyer_id', memberIds),
           supabase
             .from('tasks')
@@ -274,17 +273,48 @@ export function ControladoriaDashboard() {
             .in('responsavel_id', memberIds),
         ])
 
-        let clientes = (clientesRes.data as any[]) || []
+        type CliRow = {
+          id: string
+          name?: string | null
+          created_at?: string | null
+          updated_at?: string | null
+          lawyer_id?: string | null
+          zone?: string | null
+          status?: string | null
+          is_exemplo?: boolean | null
+        }
+        let clientes: CliRow[] = []
         if (clientesRes.error) {
           console.error('[controladoria] clients:', clientesRes.error.message)
-          clientes = []
+        } else {
+          clientes = (clientesRes.data || []) as CliRow[]
         }
+        clientes = clientes.filter((c) => {
+          if (c.is_exemplo === true) return false
+          const nome = String(c.name || '')
+          if (/maria exemplo/i.test(nome) && /fictíc/i.test(nome)) return false
+          return true
+        })
 
-        let documentos = (documentosRes.data as any[]) || []
+        type DocRow = {
+          id: string
+          lawyer_id?: string | null
+          client_id?: string | null
+          created_at?: string | null
+          is_exemplo?: boolean | null
+          title?: string | null
+        }
+        let documentos: DocRow[] = []
         if (documentosRes.error) {
           console.error('[controladoria] documents:', documentosRes.error.message)
-          documentos = []
+        } else {
+          documentos = (documentosRes.data || []) as DocRow[]
         }
+        documentos = documentos.filter(
+          (d) =>
+            d.is_exemplo !== true &&
+            !/^\[exemplo\]/i.test(String(d.title || '').trim()),
+        )
 
         let taskRows = (tasksRes.data as { responsavel_id: string }[]) || []
         if (tasksRes.error) {
@@ -309,7 +339,7 @@ export function ControladoriaDashboard() {
           clientes.map((c) => ({
             ...c,
             nome: c.name,
-            last_contact_at: c.ultimo_contato ?? null,
+            last_contact_at: c.updated_at ?? null,
             // Funil: coluna stage pode não estar em todas as bases; default no cálculo
             etapa_funil: null,
             stage: null,
@@ -386,6 +416,7 @@ export function ControladoriaDashboard() {
     value: string | number
     growth: string
     growthColor?: string
+    tooltip?: string
   }[] = [
     {
       icon: Users,
@@ -408,9 +439,19 @@ export function ControladoriaDashboard() {
     {
       icon: RefreshCw,
       label: 'Retrabalho geral',
-      value: formatarPct(resumo.taxaRetrabalhoGeralPct ?? 0),
-      growth: 'Clientes com 2+ petições',
+      value:
+        resumo.totalClientes < 5
+          ? '—'
+          : formatarPct(resumo.taxaRetrabalhoGeralPct ?? 0),
+      growth:
+        resumo.totalClientes < 5
+          ? 'Amostra insuficiente (< 5 clientes)'
+          : 'Clientes com 2+ petições',
       growthColor: '#F59E0B',
+      tooltip:
+        resumo.totalClientes < 5
+          ? 'Retrabalho geral só é exibido com 5 ou mais clientes no funil — amostras menores distorcem o percentual.'
+          : undefined,
     },
   ]
 
@@ -421,16 +462,20 @@ export function ControladoriaDashboard() {
     ['--tooltip-fg' as string]: isLight ? '#1E1E1E' : '#fff',
   } as CSSProperties
 
-  const xAxisProps = {
+  const yAxisCategoryProps = {
+    type: 'category' as const,
     dataKey: 'short' as const,
-    interval: 0 as const,
-    angle: -25,
-    textAnchor: 'end' as const,
-    height: 64,
+    width: 96,
     tick: { fontSize: 10, fill: tickFill },
     axisLine: false as const,
     tickLine: false as const,
   }
+
+  const eixoRetrabalhoMax = Math.ceil(Math.max(maxRetrabalho, 10) / 10) * 10
+  const eixoPermanenciaMax = Math.max(
+    1,
+    Math.ceil(Math.max(...chartPermanencia.map((r) => r.valor), 1)),
+  )
 
   return (
     <PageContainer
@@ -475,6 +520,7 @@ export function ControladoriaDashboard() {
             value={s.value}
             detail={s.growth}
             detailColor={s.growthColor}
+            tooltip={s.tooltip}
             index={i}
             isLight={isLight}
           />
@@ -489,27 +535,31 @@ export function ControladoriaDashboard() {
               titulo="Retrabalho por etapa"
               subtitulo="Clientes da etapa com 2 ou mais petições geradas."
             />
-            <div className="h-[240px] w-full">
+            <div className="h-[280px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
+                  layout="vertical"
                   data={chartRetrabalho}
-                  margin={{ top: 8, right: 8, left: -8, bottom: 8 }}
+                  margin={{ top: 8, right: 16, left: 4, bottom: 8 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                  <XAxis {...xAxisProps} />
-                  <YAxis
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                  <XAxis
+                    type="number"
+                    domain={[0, eixoRetrabalhoMax]}
                     tick={{ fontSize: 10, fill: tickFill }}
                     axisLine={false}
                     tickLine={false}
                     unit="%"
-                    domain={[0, Math.max(maxRetrabalho, 10)]}
                     allowDecimals={false}
+                    tickCount={5}
+                    tickFormatter={(v: number) => String(Math.round(Number(v)))}
                   />
+                  <YAxis {...yAxisCategoryProps} />
                   <Tooltip
                     cursor={{ fill: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.08)' }}
                     content={<ChartTooltip unidade="pct" />}
                   />
-                  <Bar dataKey="valor" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+                  <Bar dataKey="valor" radius={[0, 6, 6, 0]} maxBarSize={22} isAnimationActive={false}>
                     {chartRetrabalho.map((e) => (
                       <Cell key={e.stage} fill={e.fill} />
                     ))}
@@ -552,26 +602,31 @@ export function ControladoriaDashboard() {
               titulo="Permanência média por etapa"
               subtitulo="Tempo médio que os clientes estão na etapa atual."
             />
-            <div className="h-[240px] w-full">
+            <div className="h-[280px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
+                  layout="vertical"
                   data={chartPermanencia}
-                  margin={{ top: 8, right: 8, left: -8, bottom: 8 }}
+                  margin={{ top: 8, right: 16, left: 4, bottom: 8 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                  <XAxis {...xAxisProps} />
-                  <YAxis
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                  <XAxis
+                    type="number"
+                    domain={[0, eixoPermanenciaMax]}
                     tick={{ fontSize: 10, fill: tickFill }}
                     axisLine={false}
                     tickLine={false}
                     unit=" d"
-                    allowDecimals
+                    allowDecimals={false}
+                    tickCount={5}
+                    tickFormatter={(v: number) => String(Math.round(Number(v)))}
                   />
+                  <YAxis {...yAxisCategoryProps} />
                   <Tooltip
                     cursor={{ fill: isLight ? 'rgba(212,175,55,0.06)' : 'rgba(212,175,55,0.08)' }}
                     content={<ChartTooltip unidade="permanencia" />}
                   />
-                  <Bar dataKey="valor" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+                  <Bar dataKey="valor" radius={[0, 6, 6, 0]} maxBarSize={22} isAnimationActive={false}>
                     {chartPermanencia.map((e) => (
                       <Cell key={e.stage} fill={e.fill} />
                     ))}
@@ -588,9 +643,7 @@ export function ControladoriaDashboard() {
                       className="font-semibold tabular-nums"
                       style={{ color: CHART_FILLS[i % CHART_FILLS.length] }}
                     >
-                      {e.permanenciaMediaHoras == null
-                        ? '0 h'
-                        : formatarHoras(e.permanenciaMediaHoras)}
+                      {formatarHoras(e.permanenciaMediaHoras ?? 0)}
                     </span>
                   </div>
                   <BarraHorizontal
@@ -739,9 +792,7 @@ export function ControladoriaDashboard() {
                         className="py-3 text-right tabular-nums pr-1"
                         style={{ color: isLight ? '#4F4F4F' : '#bbb' }}
                       >
-                        {m.permanenciaMediaHoras == null
-                          ? '0 h'
-                          : formatarHoras(m.permanenciaMediaHoras)}
+                        {formatarHoras(m.permanenciaMediaHoras ?? 0)}
                       </td>
                     </tr>
                   ))}

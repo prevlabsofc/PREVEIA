@@ -33,6 +33,7 @@ const TITULO_AGENTE: Record<string, string> = {
   'bpc-loas-idoso': 'BPC/LOAS Idoso',
   'pensao-morte-rural': 'Pensão por Morte Rural',
   'pensao-morte-urbano': 'Pensão por Morte Urbana',
+  'seguro-defeso-pescador-ribeirinho': 'Seguro-Defeso',
 }
 
 const MAX_TITULO = 72
@@ -52,7 +53,8 @@ export function encurtarTituloAgente(agentKey?: string | null, agentNome?: strin
   const nome = (agentNome || '').trim()
   if (!nome) return 'Petição'
   return nome
-    .replace(/\s*[—–-]\s*.*$/, '')
+    // Só corta subtítulo após travessão tipográfico — hífen ASCII (Seguro-Defeso) fica.
+    .replace(/\s*[—–]\s*.*$/, '')
     .replace(/\s*\([^)]*\)\s*$/, '')
     .replace(/\s+Segurada Especial Rural$/i, ' Rural')
     .replace(/\s+Segurada Facultativa$/i, ' Facultativa')
@@ -85,12 +87,26 @@ export function limitarTitulo(s: string, max = MAX_TITULO): string {
 /** Heurística local para dúvida (sem chamar a API). */
 export function tituloDuvidaHeuristico(pergunta: string): string {
   let t = pergunta.trim().replace(/\?+$/, '').replace(/\s+/g, ' ')
-  // Remove imperativos genéricos
-  t = t.replace(/^(qual|quais|como|quando|onde|o que|me diga|explique|fale sobre)\s+/i, '')
+  // Atalho só quando a pergunta é curta e centrada no benefício (evita “Seguro” genérico).
+  const palavrasOriginais = t.split(/\s+/).filter(Boolean)
+  if (
+    palavrasOriginais.length <= 6 &&
+    /^(o\s+que\s+(é|e)\s+)?(o\s+)?seguro[\s-]*defeso\b/i.test(t)
+  ) {
+    return limitarTitulo('Seguro-Defeso', 56)
+  }
+  // Remove imperativos / pedidos de formato
+  t = t.replace(
+    /^(qual|quais|como|quando|onde|o que|me diga|explique|fale sobre|resuma|descreva|defina)\s+/i,
+    '',
+  )
+  t = t.replace(/^(em\s+)?(\d+|dois|tres|três|quatro|cinco)\s+par[aá]grafos?\s+/i, '')
+  t = t.replace(/^(de\s+forma\s+)?(resumida|simples|objetiva|clara)\s+/i, '')
+  t = t.replace(/^(sobre|acerca\s+de|quanto\s+a[os]?)\s+/i, '')
   t = t.replace(/^(a|o|as|os|um|uma)\s+/i, '')
   // Capitaliza primeira letra
   if (t) t = t.charAt(0).toUpperCase() + t.slice(1)
-  const palavras = t.split(/\s+/).slice(0, 8).join(' ')
+  const palavras = t.split(/\s+/).filter(Boolean).slice(0, 8).join(' ')
   return limitarTitulo(palavras || 'Dúvida jurídica', 56)
 }
 
@@ -134,6 +150,15 @@ export function inferirTituloDaConversa(
         if (c.agente?.agentKey) agentKey = c.agente.agentKey
         if (c.agente?.agentNome) agentNome = c.agente.agentNome
         if (c.dados?.nome) clienteNome = c.dados.nome
+      }
+      if (c.kind === 'coleta_seguro_defeso' || c.kind === 'desambiguar_seguro') {
+        isPeticao = true
+        agentKey = agentKey || 'seguro-defeso-pescador-ribeirinho'
+        agentNome = agentNome || 'Seguro-Defeso'
+        if (c.kind === 'coleta_seguro_defeso' && c.dados?.nome) {
+          const n = String(c.dados.nome).trim()
+          if (n && !/^\[PENDENTE/i.test(n)) clienteNome = n
+        }
       }
       if (c.kind === 'listar_documentos') {
         isBusca = true
@@ -227,7 +252,10 @@ export function deveAtualizarTituloAutomatico(opts: {
   if (opts.typeNovo === 'busca' && opts.typeAtual !== 'busca') return true
   if (opts.typeNovo === 'busca' && /^Petições da /i.test(novo) && !/^Petições da /i.test(atual)) return true
 
-  // Dúvida: só na primeira vez (título provisório já coberto)
+  // Dúvida: provisório → primeiro título; depois permite refinar (heurística → API)
+  if (opts.typeNovo === 'duvida') {
+    if (novo !== atual && novo.split(/\s+/).filter(Boolean).length >= 2) return true
+  }
   return false
 }
 

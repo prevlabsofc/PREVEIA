@@ -149,12 +149,10 @@ export default function JurisprudenciaPage() {
 
   useEffect(() => { load() }, [])
 
-  // TODO-INTEGRACAO: UI de admin (+ Nova / Importação) visível a qualquer usuário;
-  // insert direto em public.jurisprudencias (base GLOBAL) sem checagem is_super_admin
-  // no client. Sem policy RLS restritiva nas migrations do repo → risco de escrita
-  // aberta. Fix proposto: gate UI por is_super_admin + RLS INSERT/UPDATE/DELETE
-  // só super admin; SELECT autenticado; rota API admin se precisar.
+  // TODO-INTEGRACAO: UI de admin já gated por is_super_admin no client; falta RLS
+  // INSERT/UPDATE/DELETE só super admin nas migrations (SELECT autenticado ok).
   async function handleSave() {
+    if (!podeAdministrarBase) return
     if (!form.assunto || !form.ementa) return
     setSaving(true)
     await supabase.from('jurisprudencias').insert({
@@ -176,6 +174,7 @@ export default function JurisprudenciaPage() {
   }
 
   async function handleImportCSV(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!podeAdministrarBase) return
     const file = e.target.files?.[0]
     if (!file) return
     setImporting(true)
@@ -276,9 +275,17 @@ export default function JurisprudenciaPage() {
   return (
     <PageContainer
       title={
-        <PageTitle icon={BookOpen} lead="Administração de" accent="Jurisprudência" />
+        podeAdministrarBase ? (
+          <PageTitle icon={BookOpen} lead="Administração de" accent="Jurisprudência" />
+        ) : (
+          <PageTitle icon={BookOpen} accent="Jurisprudência" />
+        )
       }
-      subtitle="Cadastre e gerencie decisões judiciais para a base de conhecimento."
+      subtitle={
+        podeAdministrarBase
+          ? 'Cadastre e gerencie decisões judiciais para a base de conhecimento.'
+          : 'Consulte decisões judiciais da base de conhecimento.'
+      }
       actions={
         podeAdministrarBase ? (
           <button
@@ -330,11 +337,13 @@ export default function JurisprudenciaPage() {
           >
             {apenasNaoLidas ? 'Mostrando não lidas' : `Não lidas (${totalNaoLidas})`}
           </button>
-          <ExportarPdfSelecionados
-            itens={items}
-            selecionados={selecionados}
-            onFeedback={(texto, tipo) => toast(texto, tipo === 'erro' ? 'erro' : 'sucesso')}
-          />
+          {podeAdministrarBase ? (
+            <ExportarPdfSelecionados
+              itens={items}
+              selecionados={selecionados}
+              onFeedback={(texto, tipo) => toast(texto, tipo === 'erro' ? 'erro' : 'sucesso')}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -453,6 +462,7 @@ export default function JurisprudenciaPage() {
               selecionados={selecionados}
               isLight={isLight}
               leiturasDisponiveis={leiturasDisponiveis}
+              permitirSelecao={podeAdministrarBase}
               onToggleSelecionado={toggleSelecionado}
               onAbrir={abrirEmenta}
             />

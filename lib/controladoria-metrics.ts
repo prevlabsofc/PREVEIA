@@ -116,7 +116,9 @@ export function horasParaDias(horas: number | null | undefined): number {
 
 export function formatarPct(valor: number | null): string {
   if (valor === null) return "—";
-  return `${valor.toFixed(1).replace(".", ",")}%`;
+  const arred = Math.round(valor * 10) / 10;
+  if (Number.isInteger(arred)) return `${arred}%`;
+  return `${arred.toFixed(1).replace(".", ",")}%`;
 }
 
 /**

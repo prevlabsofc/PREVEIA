@@ -57,6 +57,8 @@ export function JurisprudenciaLista({
   onAbrir,
   /** Se false (tabela ausente), não destaca itens como não lidos. */
   leiturasDisponiveis = true,
+  /** Checkboxes / seleção em massa — só admin. */
+  permitirSelecao = true,
 }: {
   secoes: SecaoRender[]
   lidas: Set<string>
@@ -65,6 +67,7 @@ export function JurisprudenciaLista({
   onToggleSelecionado: (id: string) => void
   onAbrir: (item: Item) => void
   leiturasDisponiveis?: boolean
+  permitirSelecao?: boolean
 }) {
   return (
     <div className="space-y-6">
@@ -108,13 +111,15 @@ export function JurisprudenciaLista({
                   }}
                 >
                   <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={sel}
-                      onChange={() => onToggleSelecionado(item.id)}
-                      className="mt-2 flex-shrink-0"
-                      aria-label={`Selecionar ${item.assunto}`}
-                    />
+                    {permitirSelecao ? (
+                      <input
+                        type="checkbox"
+                        checked={sel}
+                        onChange={() => onToggleSelecionado(item.id)}
+                        className="mt-2 flex-shrink-0"
+                        aria-label={`Selecionar ${item.assunto}`}
+                      />
+                    ) : null}
                     <div
                       className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
                       style={{ background: tc.bg }}

@@ -142,8 +142,6 @@ export function ParecerAccordion({ text, isLight = false, streaming = false }: P
         </div>
       )}
 
-      <AvisoCitacao text={text} isLight={isLight} />
-
       <div className="space-y-2">
         <p className="text-[10px] font-bold tracking-widest px-1" style={{ color: mutedColor }}>
           SEÇÕES DETALHADAS — CLIQUE PARA EXPANDIR
@@ -203,6 +201,7 @@ export function ParecerAccordion({ text, isLight = false, streaming = false }: P
       </div>
 
       <FontesReferencias fontes={fontes} isLight={isLight} />
+      <AvisoCitacao text={text} isLight={isLight} className="mt-2" />
     </div>
   )
 }

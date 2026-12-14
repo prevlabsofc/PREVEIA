@@ -18,5 +18,17 @@ export type CategoriaDocSensivel = (typeof CATEGORIAS_DOC_SENSIVEL)[number]
 export const RASCUNHO_LGPD_BANNER =
   'Minuta — validar com advogado antes de cobrar clientes'
 
+/**
+ * Faixa pública de aviso de minuta em /termos e /privacidade.
+ * Desligar em produção após validação jurídica: NEXT_PUBLIC_MOSTRAR_AVISO_MINUTA=0
+ * (ausente ou "1"/"true" → mostra; "0"/"false" → oculta).
+ */
+export function mostrarAvisoMinutaLgpd(): boolean {
+  const raw = process.env.NEXT_PUBLIC_MOSTRAR_AVISO_MINUTA
+  if (raw == null || raw === '') return true
+  const v = raw.trim().toLowerCase()
+  return v !== '0' && v !== 'false' && v !== 'no' && v !== 'off'
+}
+
 export const ACOES_ACESSO_DOC = ['visualizacao', 'download'] as const
 export type AcaoAcessoDoc = (typeof ACOES_ACESSO_DOC)[number]

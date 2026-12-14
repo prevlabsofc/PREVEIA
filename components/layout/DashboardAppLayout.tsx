@@ -150,7 +150,7 @@ const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: '/financeiro', icon: Wallet, label: 'Financeiro' },
   { href: '/jurisdicao', icon: MapPin, label: 'Jurisdição' },
   { href: '/configuracoes', icon: Settings, label: 'Configurações' },
-  { href: '/assinatura', icon: CreditCard, label: 'Planos & Preços' },
+  { href: '/assinatura', icon: CreditCard, label: 'Meu plano' },
   { href: '/suporte', icon: LifeBuoy, label: 'Suporte' },
   { href: '/admin', icon: ShieldCheck, label: 'Painel Admin' },
 ]
@@ -685,6 +685,13 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
   }, [])
 
+  /* Evita abrir páginas (ex.: /equipe) já roladas — main guarda scroll entre rotas. */
+  useEffect(() => {
+    const main = document.querySelector('.marple-dashboard-main')
+    if (main instanceof HTMLElement) main.scrollTop = 0
+    if (typeof window !== 'undefined') window.scrollTo(0, 0)
+  }, [pathname])
+
   useEffect(() => {
     if (!supportOpen) return
     const t = window.setTimeout(() => setSupportOpen(false), 400)
@@ -1213,7 +1220,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           'transition-[margin] duration-300',
         ].join(' ')}
         style={{
-          background: isLight ? '#F8F8F8' : 'transparent',
+          background: 'var(--bg-primary)',
           ['--marple-sidebar-w' as string]: `${sidebarWidth + 24}px`,
           // Main já tem padding-top do header; PageContainer app usa max-h-full no flex.
           ['--marple-header-offset' as string]: 'calc(5rem + env(safe-area-inset-top, 0px))',
@@ -1242,7 +1249,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             <div className="flex-1 min-w-0" aria-hidden={pageTitle ? undefined : true}>
               {pageTitle ? (
                 <span
-                  className="hidden md:block text-sm font-medium truncate"
+                  className="block text-sm font-medium truncate"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   {pageTitle}
@@ -1414,7 +1421,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
               ? 'overflow-y-hidden pb-0'
               : 'overflow-y-auto pb-2',
           ].join(' ')}
-          style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
+          style={{ background: 'var(--bg-primary)' }}
         >
           {children}
         </main>

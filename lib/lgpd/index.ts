@@ -3,6 +3,7 @@ export {
   RETENCAO_MESES_PADRAO,
   RETENCAO_AVISO_DIAS,
   RASCUNHO_LGPD_BANNER,
+  mostrarAvisoMinutaLgpd,
   CATEGORIAS_DOC_SENSIVEL,
   ACOES_ACESSO_DOC,
   type CategoriaDocSensivel,

@@ -25,8 +25,14 @@ export {
   formatarReaisDefeso,
 } from '@/lib/seguro-defeso/valor-causa'
 export {
+  CAMPOS_TEXTO_ADVOGADO_SEGURO_DEFESO,
   formSeguroDefesoTemErros,
+  LABELS_TEXTO_ADVOGADO_SEGURO_DEFESO,
+  mensagemTextosAdvogadoPendentes,
+  primeiroErroFormSeguroDefeso,
+  textosAdvogadoPendentesSeguroDefeso,
   validarFormularioSeguroDefeso,
+  type CampoTextoAdvogadoSeguroDefeso,
   type ErrosFormSeguroDefeso,
 } from '@/lib/seguro-defeso/validar'
 export {
@@ -37,6 +43,7 @@ export {
   marcadorPendente,
   montarConteudoSeguroDefeso,
   parseConteudoSeguroDefeso,
+  parseHouveRecursoForm,
   sanitizarTextoPeca,
   serializarConteudoSeguroDefeso,
 } from '@/lib/seguro-defeso/montar-conteudo'

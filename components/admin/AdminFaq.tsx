@@ -358,8 +358,22 @@ export function AdminFaq({ isLight = false }: Props) {
             ) : (
               <div className="space-y-2 max-h-[640px] overflow-y-auto">
                 {itens.length === 0 ? (
-                  <div className="text-sm" style={{ color: muted }}>
-                    Nenhuma FAQ cadastrada.
+                  <div className="text-center py-10 px-2">
+                    <p className="text-sm" style={{ color: muted }}>
+                      Nenhuma FAQ cadastrada ainda.
+                    </p>
+                    <p className="text-xs mt-1 mb-4" style={{ color: muted }}>
+                      Cadastre perguntas revisadas manualmente — não inventamos
+                      respostas jurídicas.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={novo}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold"
+                      style={{ background: '#D4AF37', color: '#111' }}
+                    >
+                      <Plus size={14} /> Adicionar item
+                    </button>
                   </div>
                 ) : (
                   itens.map((it) => (

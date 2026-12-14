@@ -186,8 +186,11 @@ export default function ProcessosPage() {
   }, [numero])
 
   function abrirNoTribunal() {
-    const tribunal = TRIBUNAIS.find(t => t.nome === (tribunalSel || tribunalDetectado))
+    if (!numero.trim()) return
+    const nomeTribunal = tribunalSel || tribunalDetectado || detectarTribunal(numero)
+    const tribunal = TRIBUNAIS.find(t => t.nome === nomeTribunal)
     if (!tribunal) return
+    if (!tribunalSel && nomeTribunal) setTribunalSel(nomeTribunal)
     const url = tribunal.url + encodeURIComponent(numero.trim())
     window.open(url, '_blank')
   }
@@ -438,8 +441,13 @@ Forneça:
                   </p>
                 )}
               </div>
-              <button onClick={abrirNoTribunal} disabled={!numero || !tribunalSel}
-                className="btn-gold w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold">
+              <button
+                type="button"
+                onClick={abrirNoTribunal}
+                disabled={!numero.trim()}
+                className="btn-gold w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold"
+                title={!numero.trim() ? 'Informe o número do processo' : undefined}
+              >
                 <ExternalLink size={16}/> Abrir no Tribunal
               </button>
 

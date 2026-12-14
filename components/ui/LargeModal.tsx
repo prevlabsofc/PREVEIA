@@ -67,7 +67,7 @@ export function LargeModal({
 
   return createPortal(
     <div
-      className="marple-modal-overlay z-[100] p-4 sm:p-8"
+      className="marple-modal-overlay p-4 sm:p-8"
       style={{
         background: 'rgba(0,0,0,0.6)',
         backdropFilter: 'blur(6px)',

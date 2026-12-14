@@ -165,9 +165,10 @@ export default function ClientesKanban({
                 setArrastando(null)
                 if (id) mover(id, etapa.id)
               }}
-              className="flex-shrink-0 rounded-2xl p-3 transition-colors duration-200"
+              className="flex-shrink-0 rounded-2xl p-3 transition-colors duration-200 overflow-hidden"
               style={{
-                width: 288,
+                width: 300,
+                minWidth: 280,
                 minHeight: 320,
                 scrollSnapAlign: 'start',
                 background: alvo
@@ -243,7 +244,7 @@ export default function ClientesKanban({
                           moverPorTeclado(cliente, -1)
                         }
                       }}
-                      className="rounded-xl p-3 transition-colors duration-200 focus:outline-none"
+                      className="rounded-xl p-3 transition-colors duration-200 focus:outline-none overflow-hidden min-w-0"
                       style={{
                         background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.04)',
                         border: `1px solid ${isLight ? '#E8E8E8' : 'rgba(255,255,255,0.08)'}`,
@@ -273,9 +274,13 @@ export default function ClientesKanban({
                         >
                           {iniciais(cliente.name)}
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <div className="text-xs font-bold truncate" style={{ color: corTexto }}>
+                        <div className="min-w-0 flex-1 overflow-hidden">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <div
+                              className="text-xs font-bold leading-snug truncate"
+                              style={{ color: corTexto }}
+                              title={formatarNome(cliente.name) || cliente.name}
+                            >
                               {formatarNome(cliente.name) || cliente.name}
                             </div>
                             {isClienteArquivado(cliente) && (
@@ -311,17 +316,21 @@ export default function ClientesKanban({
                         </div>
                       )}
 
-                      <div className="flex flex-col gap-2 mt-3">
-                        <div className="flex items-center gap-2">
-                          <label className="sr-only" htmlFor={`mover-${cliente.id}`}>
-                            Mover {cliente.name} para outra etapa
+                      <div className="flex flex-col gap-2 mt-3 min-w-0">
+                        <div className="flex flex-col gap-1 min-w-0 w-full">
+                          <label
+                            htmlFor={`mover-${cliente.id}`}
+                            className="text-[9px] font-semibold uppercase tracking-wide"
+                            style={{ color: '#888' }}
+                          >
+                            Mover para
                           </label>
                           <select
                             id={`mover-${cliente.id}`}
                             value={etapa.id}
                             disabled={!podeMover || emMovimento}
                             onChange={(e) => mover(cliente.id, e.target.value as ClientStage)}
-                            className="flex-1 h-7 px-2 rounded-lg text-[10px] outline-none transition-colors duration-200"
+                            className="w-full min-w-0 max-w-full h-7 px-2 rounded-lg text-[10px] outline-none transition-colors duration-200"
                             style={{
                               background: isLight ? '#FFF' : 'rgba(0,0,0,0.35)',
                               border: `1px solid ${isLight ? '#E4E4E4' : 'rgba(255,255,255,0.1)'}`,
@@ -331,13 +340,13 @@ export default function ClientesKanban({
                           >
                             {STAGES.map((s) => (
                               <option key={s.id} value={s.id} style={{ background: isLight ? '#FFF' : '#111' }}>
-                                Mover para: {s.label}
+                                {s.label}
                               </option>
                             ))}
                           </select>
                           <Link
                             href={`/clientes/${cliente.id}`}
-                            className="text-[10px] font-bold whitespace-nowrap transition-colors duration-200"
+                            className="text-[10px] font-bold self-start transition-colors duration-200"
                             style={{ color: '#D4AF37' }}
                           >
                             Detalhes →

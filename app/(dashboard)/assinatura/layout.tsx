@@ -3,7 +3,7 @@ import { privateRobotsMetadata } from '@/lib/seo/private-metadata'
 
 export const metadata: Metadata = {
   ...privateRobotsMetadata,
-  title: 'Assinatura',
+  title: 'Meu plano',
 }
 
 export default function AssinaturaLayout({ children }: { children: React.ReactNode }) {

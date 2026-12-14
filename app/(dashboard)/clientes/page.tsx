@@ -46,7 +46,12 @@ import { mascaraTelefone } from '@/lib/mascaras-documento'
 import { showToast } from '@/lib/ui/toast'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
-import { opcoesEstadoCivilComLegado } from '@/lib/validar-form-peticao'
+import {
+  mascaraDataBR,
+  opcoesEstadoCivilComLegado,
+  validarDataPeticao,
+} from '@/lib/validar-form-peticao'
+import { toDateInputValue } from '@/lib/to-date-input'
 import {
   listScopeOfficeIds,
   readListScope,
@@ -277,6 +282,10 @@ export default function ClientesPage() {
     if (!form.sexo || (form.sexo !== 'masculino' && form.sexo !== 'feminino')) {
       e.sexo = 'Informe o sexo da parte autora'
     }
+    if (form.birth_date.trim()) {
+      const errNasc = validarDataPeticao(form.birth_date, false)
+      if (errNasc) e.birth_date = errNasc
+    }
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -293,6 +302,10 @@ export default function ClientesPage() {
       if (!form.zone) e.zone = 'Zona obrigatória'
       if (!form.sexo || (form.sexo !== 'masculino' && form.sexo !== 'feminino')) {
         e.sexo = 'Informe o sexo da parte autora'
+      }
+      if (form.birth_date.trim()) {
+        const errNasc = validarDataPeticao(form.birth_date, false)
+        if (errNasc) e.birth_date = errNasc
       }
       const key = ordem.find((k) => e[k]) || Object.keys(e)[0] || ''
       showToast(e[key] || 'Preencha os campos obrigatórios', 'erro')
@@ -347,7 +360,9 @@ export default function ClientesPage() {
       name: form.name,
       cpf: cpfNorm,
       rg: form.rg || null,
-      birth_date: form.birth_date || null,
+      birth_date: form.birth_date.trim()
+        ? toDateInputValue(form.birth_date) || null
+        : null,
       phone: form.phone,
       whatsapp: form.whatsapp,
       email: form.email,
@@ -1023,13 +1038,14 @@ export default function ClientesPage() {
       <AnimatePresence>
         {showModal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            className="marple-modal-overlay"
+            data-modal-open="true"
             style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
             <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl"
+              className="marple-modal-shell w-full max-w-xl overflow-y-auto rounded-2xl"
               style={{ background: '#0A0800', border: '1px solid rgba(212,175,55,0.2)',
-                       boxShadow: '0 0 60px rgba(180,120,10,0.12)' }}>
+                       boxShadow: '0 0 60px rgba(180,120,10,0.12)', maxHeight: 'min(90vh, calc(100dvh - 24px - env(safe-area-inset-bottom, 0px)))' }}>
 
               <div className="flex items-center justify-between p-6 border-b"
                 style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
@@ -1114,9 +1130,38 @@ export default function ClientesPage() {
                   <div>
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5"
                       style={{ color: 'rgba(212,175,55,0.7)' }}>DATA DE NASCIMENTO</label>
-                    <input type="date" value={form.birth_date}
-                      style={inputStyle}
-                      onChange={e => setForm(p => ({ ...p, birth_date: e.target.value }))} />
+                    <input
+                      type="text"
+                      data-field="birth_date"
+                      inputMode="numeric"
+                      placeholder="DD/MM/AAAA"
+                      maxLength={10}
+                      value={form.birth_date}
+                      style={{
+                        ...inputStyle,
+                        borderColor: errors.birth_date ? '#EF4444' : 'rgba(212,175,55,0.2)',
+                      }}
+                      onChange={e => {
+                        setForm(p => ({ ...p, birth_date: mascaraDataBR(e.target.value) }))
+                        if (errors.birth_date) {
+                          setErrors(prev => {
+                            const next = { ...prev }
+                            delete next.birth_date
+                            return next
+                          })
+                        }
+                      }}
+                      onBlur={() => {
+                        if (!form.birth_date.trim()) return
+                        const errNasc = validarDataPeticao(form.birth_date, false)
+                        if (errNasc) setErrors(prev => ({ ...prev, birth_date: errNasc }))
+                      }}
+                    />
+                    {errors.birth_date && (
+                      <p className="cliente-form-error text-xs mt-1 flex items-center gap-1" style={{ color: '#EF4444' }}>
+                        <AlertCircle size={11} /> {errors.birth_date}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold tracking-widest mb-1.5"

@@ -42,7 +42,7 @@ function Chip({
     <button
       type="button"
       disabled={disabled}
-      className="flex items-center gap-2 text-xs h-10 px-3 rounded-[var(--radius-md,12px)] text-left transition-colors disabled:opacity-50 min-w-0"
+      className="flex items-center gap-2 text-xs min-h-[44px] h-11 px-3 rounded-[var(--radius-md,12px)] text-left transition-colors disabled:opacity-50 min-w-0"
       style={{
         background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
         border: isLight ? '1px solid rgba(0,0,0,0.08)' : '1px solid rgba(255,255,255,0.1)',
@@ -173,7 +173,7 @@ export function ChatAtalhosPainel({
               e.preventDefault()
               e.stopPropagation()
             }}
-            className="text-[12px] font-medium px-3 py-1.5 rounded-[var(--radius-sm,8px)] transition-colors"
+            className="text-[12px] font-medium min-h-[44px] px-3 py-2 rounded-[var(--radius-sm,8px)] transition-colors"
             style={{ color: '#D4AF37' }}
           >
             Ver mais

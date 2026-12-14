@@ -184,16 +184,16 @@ export function FormularioSeguroDefeso({
         <FormField label="Nome" error={err('nome')} fieldKey="nome">
           <input className={inputCls} value={formData.nome || ''} onChange={onChange('nome')} />
         </FormField>
-        <FormField label="Nacionalidade" error={err('nacionalidade')}>
+        <FormField label="Nacionalidade" error={err('nacionalidade')} fieldKey="nacionalidade">
           <input className={inputCls} value={formData.nacionalidade || ''} onChange={onChange('nacionalidade')} />
         </FormField>
-        <FormField label="Estado civil" error={err('estado_civil')}>
+        <FormField label="Estado civil" error={err('estado_civil')} fieldKey="estado_civil">
           <input className={inputCls} value={formData.estado_civil || ''} onChange={onChange('estado_civil')} />
         </FormField>
-        <FormField label="Profissão" error={err('profissao')}>
+        <FormField label="Profissão" error={err('profissao')} fieldKey="profissao">
           <input className={inputCls} value={formData.profissao || ''} onChange={onChange('profissao')} />
         </FormField>
-        <FormField label="Nascido/a" error={err('nascido_a')}>
+        <FormField label="Nascido/a" error={err('nascido_a')} fieldKey="nascido_a">
           <select
             className={inputCls}
             style={optionStyle}
@@ -205,19 +205,19 @@ export function FormularioSeguroDefeso({
             <option value="nascida">nascida</option>
           </select>
         </FormField>
-        <FormField label="Nascimento" error={err('nascimento')}>
+        <FormField label="Nascimento" error={err('nascimento')} fieldKey="nascimento">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.nascimento || ''} onChange={onChange('nascimento')} onBlur={onBlurData('nascimento')} />
         </FormField>
-        <FormField label="RG" error={err('rg')}>
+        <FormField label="RG" error={err('rg')} fieldKey="rg">
           <input className={inputCls} value={formData.rg || ''} onChange={onChange('rg')} />
         </FormField>
         <FormField label="CPF" error={err('cpf')} fieldKey="cpf">
           <input className={inputCls} value={formData.cpf || ''} onChange={onChange('cpf')} />
         </FormField>
-        <FormField label="Endereço completo" error={err('endereco_completo')}>
+        <FormField label="Endereço completo" error={err('endereco_completo')} fieldKey="endereco_completo">
           <textarea className={inputCls} rows={2} value={formData.endereco_completo || ''} onChange={onChange('endereco_completo')} />
         </FormField>
-        <FormField label="Subseção judiciária / UF" error={err('subsecao_judiciaria')}>
+        <FormField label="Subseção judiciária / UF" error={err('subsecao_judiciaria')} fieldKey="subsecao_judiciaria">
           <input className={inputCls} value={formData.subsecao_judiciaria || ''} onChange={onChange('subsecao_judiciaria')} />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Identificação e representação (opcionais):</p>
@@ -246,39 +246,47 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       <FormSection title="Administrativo">
-        <FormField label="Protocolo" error={err('protocolo')}>
+        <FormField label="Protocolo" error={err('protocolo')} fieldKey="protocolo">
           <input className={inputCls} value={formData.protocolo || ''} onChange={onChange('protocolo')} />
         </FormField>
-        <FormField label="DER" error={err('der')}>
+        <FormField label="DER" error={err('der')} fieldKey="der">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.der || ''} onChange={onChange('der')} onBlur={onBlurData('der')} />
         </FormField>
-        <FormField label="Houve recurso?" error={err('houve_recurso')}>
+        <FormField
+          label={
+            !String(formData.houve_recurso || '').trim()
+              ? 'Houve recurso? [PENDENTE]'
+              : 'Houve recurso?'
+          }
+          error={err('houve_recurso')}
+          fieldKey="houve_recurso"
+        >
           <select className={inputCls} style={optionStyle} value={formData.houve_recurso || ''} onChange={onChange('houve_recurso')}>
-            <option value="">Selecione</option>
+            <option value="">[PENDENTE] — Selecione</option>
             <option value="sim">Sim</option>
             <option value="nao">Não</option>
           </select>
         </FormField>
         {formData.houve_recurso === 'sim' ? (
           <>
-            <FormField label="Nº do recurso" error={err('numero_recurso')}>
+            <FormField label="Nº do recurso" error={err('numero_recurso')} fieldKey="numero_recurso">
               <input className={inputCls} value={formData.numero_recurso || ''} onChange={onChange('numero_recurso')} />
             </FormField>
-            <FormField label="Data do recurso" error={err('data_recurso')}>
+            <FormField label="Data do recurso" error={err('data_recurso')} fieldKey="data_recurso">
               <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_recurso || ''} onChange={onChange('data_recurso')} onBlur={onBlurData('data_recurso')} />
             </FormField>
-            <FormField label="Data da decisão recursal" error={err('data_decisao_recursal')}>
+            <FormField label="Data da decisão recursal" error={err('data_decisao_recursal')} fieldKey="data_decisao_recursal">
               <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_decisao_recursal || ''} onChange={onChange('data_decisao_recursal')} onBlur={onBlurData('data_decisao_recursal')} />
             </FormField>
           </>
         ) : null}
-        <FormField label="Data do indeferimento" error={err('data_indeferimento')}>
+        <FormField label="Data do indeferimento" error={err('data_indeferimento')} fieldKey="data_indeferimento">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_indeferimento || ''} onChange={onChange('data_indeferimento')} onBlur={onBlurData('data_indeferimento')} />
         </FormField>
-        <FormField label="Data extrato Portal da Transparência" error={err('data_extrato_portal')}>
+        <FormField label="Data extrato Portal da Transparência" error={err('data_extrato_portal')} fieldKey="data_extrato_portal">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_extrato_portal || ''} onChange={onChange('data_extrato_portal')} onBlur={onBlurData('data_extrato_portal')} />
         </FormField>
-        <FormField label="Períodos de benefícios anteriores" error={err('periodos_beneficios_anteriores')}>
+        <FormField label="Períodos de benefícios anteriores" error={err('periodos_beneficios_anteriores')} fieldKey="periodos_beneficios_anteriores">
           <input className={inputCls} value={formData.periodos_beneficios_anteriores || ''} onChange={onChange('periodos_beneficios_anteriores')} />
         </FormField>
         <p className={labelMuted}>Ciclo anterior (opcional):</p>
@@ -304,40 +312,40 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       <FormSection title="Registros profissionais / territoriais">
-        <FormField label="Ano domicílio eleitoral" error={err('anos_domicilio_eleitoral')}>
+        <FormField label="Ano domicílio eleitoral" error={err('anos_domicilio_eleitoral')} fieldKey="anos_domicilio_eleitoral">
           <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_domicilio_eleitoral || ''} onChange={onChange('anos_domicilio_eleitoral')} onBlur={onBlurAno('anos_domicilio_eleitoral')} />
         </FormField>
-        <FormField label="Ano colônia" error={err('anos_colonia')}>
+        <FormField label="Ano colônia" error={err('anos_colonia')} fieldKey="anos_colonia">
           <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_colonia || ''} onChange={onChange('anos_colonia')} onBlur={onBlurAno('anos_colonia')} />
         </FormField>
-        <FormField label="Ano CEI" error={err('anos_cei')}>
+        <FormField label="Ano CEI" error={err('anos_cei')} fieldKey="anos_cei">
           <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_cei || ''} onChange={onChange('anos_cei')} onBlur={onBlurAno('anos_cei')} />
         </FormField>
-        <FormField label="Ano RGP" error={err('anos_rgp')}>
+        <FormField label="Ano RGP" error={err('anos_rgp')} fieldKey="anos_rgp">
           <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_rgp || ''} onChange={onChange('anos_rgp')} onBlur={onBlurAno('anos_rgp')} />
         </FormField>
-        <FormField label="Colônia" error={err('colonia')}>
+        <FormField label="Colônia" error={err('colonia')} fieldKey="colonia">
           <input className={inputCls} value={formData.colonia || ''} onChange={onChange('colonia')} />
         </FormField>
-        <FormField label="Data certificado MPA" error={err('data_certificado_mpa')}>
+        <FormField label="Data certificado MPA" error={err('data_certificado_mpa')} fieldKey="data_certificado_mpa">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_certificado_mpa || ''} onChange={onChange('data_certificado_mpa')} onBlur={onBlurData('data_certificado_mpa')} />
         </FormField>
-        <FormField label="Data CadÚnico" error={err('data_cadunico')}>
+        <FormField label="Data CadÚnico" error={err('data_cadunico')} fieldKey="data_cadunico">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_cadunico || ''} onChange={onChange('data_cadunico')} onBlur={onBlurData('data_cadunico')} />
         </FormField>
-        <FormField label="Data CEI" error={err('data_cei')}>
+        <FormField label="Data CEI" error={err('data_cei')} fieldKey="data_cei">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_cei || ''} onChange={onChange('data_cei')} onBlur={onBlurData('data_cei')} />
         </FormField>
-        <FormField label="Data RGP" error={err('data_rgp')}>
+        <FormField label="Data RGP" error={err('data_rgp')} fieldKey="data_rgp">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_rgp || ''} onChange={onChange('data_rgp')} onBlur={onBlurData('data_rgp')} />
         </FormField>
-        <FormField label="Nº RGP" error={err('numero_rgp')}>
+        <FormField label="Nº RGP" error={err('numero_rgp')} fieldKey="numero_rgp">
           <input className={inputCls} value={formData.numero_rgp || ''} onChange={onChange('numero_rgp')} />
         </FormField>
-        <FormField label="Município / comunidade" error={err('municipio_comunidade')}>
+        <FormField label="Município / comunidade" error={err('municipio_comunidade')} fieldKey="municipio_comunidade">
           <input className={inputCls} value={formData.municipio_comunidade || ''} onChange={onChange('municipio_comunidade')} />
         </FormField>
-        <FormField label="Data domicílio eleitoral" error={err('data_domicilio_eleitoral')}>
+        <FormField label="Data domicílio eleitoral" error={err('data_domicilio_eleitoral')} fieldKey="data_domicilio_eleitoral">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_domicilio_eleitoral || ''} onChange={onChange('data_domicilio_eleitoral')} onBlur={onBlurData('data_domicilio_eleitoral')} />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Registros e provas (opcionais):</p>
@@ -408,7 +416,7 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       <FormSection title="Variantes 3.3 / 3.4">
-        <FormField label="3.3 Vínculo territorial" error={err('variante_33')}>
+        <FormField label="3.3 Vínculo territorial" error={err('variante_33')} fieldKey="variante_33">
           <select className={inputCls} style={optionStyle} value={formData.variante_33 || ''} onChange={onChange('variante_33')}>
             <option value="">Selecione</option>
             <option value="A">A — Mora e vota na comunidade rural</option>
@@ -417,13 +425,13 @@ export function FormularioSeguroDefeso({
         </FormField>
         {formData.variante_33 === 'B' ? (
           <>
-            <FormField label="Município/UF eleitoral" error={err('municipio_uf_eleitoral')}>
+            <FormField label="Município/UF eleitoral" error={err('municipio_uf_eleitoral')} fieldKey="municipio_uf_eleitoral">
               <input className={inputCls} value={formData.municipio_uf_eleitoral || ''} onChange={onChange('municipio_uf_eleitoral')} />
             </FormField>
-            <FormField label="Nome da comunidade" error={err('nome_comunidade')}>
+            <FormField label="Nome da comunidade" error={err('nome_comunidade')} fieldKey="nome_comunidade">
               <input className={inputCls} value={formData.nome_comunidade || ''} onChange={onChange('nome_comunidade')} />
             </FormField>
-            <FormField label="Justificativa do questionário" error={err('justificativa_33')}>
+            <FormField label="Justificativa do questionário" error={err('justificativa_33')} fieldKey="justificativa_33">
               <textarea className={inputCls} rows={2} value={formData.justificativa_33 || ''} onChange={onChange('justificativa_33')} />
             </FormField>
           </>
@@ -434,7 +442,7 @@ export function FormularioSeguroDefeso({
         <FormField label="outras atividades ou rendas relevantes">
           <textarea className={inputCls} rows={2} value={formData.outras_atividades_rendas || ''} onChange={onChange('outras_atividades_rendas')} />
         </FormField>
-        <FormField label="3.4 Histórico laboral" error={err('variante_34')}>
+        <FormField label="3.4 Histórico laboral" error={err('variante_34')} fieldKey="variante_34">
           <select className={inputCls} style={optionStyle} value={formData.variante_34 || ''} onChange={onChange('variante_34')}>
             <option value="">Selecione</option>
             <option value="A">A — Sem vínculos registrados</option>
@@ -443,10 +451,10 @@ export function FormularioSeguroDefeso({
         </FormField>
         {formData.variante_34 === 'B' ? (
           <>
-            <FormField label="Data fim do vínculo" error={err('data_fim_vinculo')}>
+            <FormField label="Data fim do vínculo" error={err('data_fim_vinculo')} fieldKey="data_fim_vinculo">
               <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_fim_vinculo || ''} onChange={onChange('data_fim_vinculo')} onBlur={onBlurData('data_fim_vinculo')} />
             </FormField>
-            <FormField label="Data de retorno à pesca" error={err('data_retorno')}>
+            <FormField label="Data de retorno à pesca" error={err('data_retorno')} fieldKey="data_retorno">
               <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_retorno || ''} onChange={onChange('data_retorno')} onBlur={onBlurData('data_retorno')} />
             </FormField>
           </>
@@ -454,7 +462,7 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       <FormSection title="Notificação orçamentária / perfil">
-        <FormField label="Tem notificação orçamentária?" error={err('tem_notificacao_orcamentaria')}>
+        <FormField label="Tem notificação orçamentária?" error={err('tem_notificacao_orcamentaria')} fieldKey="tem_notificacao_orcamentaria">
           <select className={inputCls} style={optionStyle} value={formData.tem_notificacao_orcamentaria || ''} onChange={onChange('tem_notificacao_orcamentaria')}>
             <option value="">Selecione</option>
             <option value="sim">Sim (mantém capítulo X)</option>
@@ -462,7 +470,7 @@ export function FormularioSeguroDefeso({
           </select>
         </FormField>
         {formData.tem_notificacao_orcamentaria === 'sim' ? (
-          <FormField label="Data da notificação" error={err('data_notificacao_orcamentaria')}>
+          <FormField label="Data da notificação" error={err('data_notificacao_orcamentaria')} fieldKey="data_notificacao_orcamentaria">
             <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_notificacao_orcamentaria || ''} onChange={onChange('data_notificacao_orcamentaria')} onBlur={onBlurData('data_notificacao_orcamentaria')} />
           </FormField>
         ) : null}
@@ -472,7 +480,7 @@ export function FormularioSeguroDefeso({
             <option value="nao">Não</option>
           </select>
         </FormField>
-        <FormField label="Percentual honorários (pedido p) — opcional; padrão V3: 30%" error={err('percentual_honorarios')}>
+        <FormField label="Percentual honorários (pedido p) — opcional; padrão V3: 30%" error={err('percentual_honorarios')} fieldKey="percentual_honorarios">
           <input className={inputCls} value={formData.percentual_honorarios || ''} onChange={onChange('percentual_honorarios')} placeholder="Em branco = 30% (padrão V3)" />
         </FormField>
       </FormSection>
@@ -491,10 +499,18 @@ export function FormularioSeguroDefeso({
             onChange={onChange('entrevista_integral')}
           />
         </FormField>
-        <FormField label="Teses individualizadas" error={err('teses_individualizadas')}>
+        <FormField
+          label="Teses individualizadas"
+          error={err('teses_individualizadas')}
+          fieldKey="teses_individualizadas"
+        >
           <textarea className={inputCls} rows={5} value={formData.teses_individualizadas || ''} onChange={onChange('teses_individualizadas')} />
         </FormField>
-        <FormField label="Síntese das respostas favoráveis" error={err('sintese_respostas_favoraveis')}>
+        <FormField
+          label="Síntese das respostas favoráveis"
+          error={err('sintese_respostas_favoraveis')}
+          fieldKey="sintese_respostas_favoraveis"
+        >
           <textarea className={inputCls} rows={5} value={formData.sintese_respostas_favoraveis || ''} onChange={onChange('sintese_respostas_favoraveis')} />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Entrevista (opcionais, quando conhecidos):</p>

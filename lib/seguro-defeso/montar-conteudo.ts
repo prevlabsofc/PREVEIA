@@ -30,6 +30,28 @@ export function marcadorPendente(label: string): string {
   return `[PENDENTE: ${label}]`
 }
 
+/** Interpreta select houve_recurso do formulário. */
+export function parseHouveRecursoForm(
+  raw: string | undefined | null,
+): boolean | null {
+  const s = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+  if (s === 'sim') return true
+  if (s === 'nao') return false
+  return null
+}
+
+function statusHouveRecurso(
+  d: Pick<DadosSeguroDefeso, 'houveRecurso'>,
+): 'sim' | 'nao' | 'pendente' {
+  if (d.houveRecurso === true) return 'sim'
+  if (d.houveRecurso === false) return 'nao'
+  return 'pendente'
+}
+
 function temCicloAnterior(d: DadosSeguroDefeso): boolean {
   return Boolean(
     t(d.numeroParcelasCicloAnterior) &&
@@ -72,6 +94,7 @@ export const LABELS_CAMPOS_SEGURO_DEFESO: Record<string, string> = {
   subsecao_judiciaria: 'subseção judiciária',
   protocolo: 'nº do requerimento',
   der: 'DER',
+  houve_recurso: 'houve recurso',
   data_indeferimento: 'data do indeferimento',
   numero_recurso: 'nº do recurso',
   data_recurso: 'data do recurso',
@@ -120,6 +143,7 @@ export function camposFormPendenciaSeguroDefeso(
     'subsecao_judiciaria',
     'protocolo',
     'der',
+    'houve_recurso',
     'data_indeferimento',
     'data_extrato_portal',
     'periodos_beneficios_anteriores',
@@ -229,12 +253,18 @@ export function montarConteudoSeguroDefeso(
     'em face da UNIÃO FEDERAL (Ministério do Trabalho e Emprego – MTE), inscrita no CNPJ sob o nº 23.612.685/0001-22, com sede na Esplanada dos Ministérios, Bloco F, Brasília/DF, CEP 70059-900, representada pela Advocacia-Geral da União, pelos fundamentos a seguir expostos.'
 
   /* —— 1.3 Interesse de agir —— */
+  const statusRecurso = statusHouveRecurso(d)
+  if (statusRecurso === 'pendente' && !pendencias.includes('houve recurso')) {
+    pendencias.push('houve recurso')
+  }
   let p13: string
-  if (d.houveRecurso) {
+  if (statusRecurso === 'sim') {
     p13 = `O requerimento nº ${campo(d.protocolo, 'nº do requerimento')} foi apresentado em ${campoData(d.der, 'DER')}, dentro do período de defeso, e o recurso nº ${campo(d.numeroRecurso, 'nº do recurso')} foi cadastrado em ${campoData(d.dataRecurso, 'data do recurso')}. O indeferimento originário de ${campoData(d.dataIndeferimento, 'data do indeferimento')} e o indeferimento recursal de ${campoData(d.dataDecisaoRecursal, 'data da decisão recursal')} configuram resistência administrativa e interesse processual.`
-  } else {
+  } else if (statusRecurso === 'nao') {
     // Adaptação prevista na matriz: omitir cláusulas recursais do parágrafo existente.
     p13 = `O requerimento nº ${campo(d.protocolo, 'nº do requerimento')} foi apresentado em ${campoData(d.der, 'DER')}, dentro do período de defeso. O indeferimento de ${campoData(d.dataIndeferimento, 'data do indeferimento')} configura resistência administrativa e interesse processual.`
+  } else {
+    p13 = `O requerimento nº ${campo(d.protocolo, 'nº do requerimento')} foi apresentado em ${campoData(d.der, 'DER')}, dentro do período de defeso. ${marcadorPendente('houve recurso?')} O indeferimento de ${campoData(d.dataIndeferimento, 'data do indeferimento')} configura resistência administrativa e interesse processual.`
   }
   const p13stf =
     'Ressalte-se que o acesso à jurisdição independe do esgotamento da via administrativa (CF, art. 5º, XXXV), conforme orientação do STF no Tema 350 (RE 631.240/MG), aplicável por analogia ao caso. A negativa administrativa já caracteriza a pretensão resistida.'
@@ -250,9 +280,12 @@ export function montarConteudoSeguroDefeso(
   }
 
   // Adaptação prevista na matriz: omitir "no recurso" quando não houve recurso.
-  const pImpedimento = d.houveRecurso
-    ? 'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona, no recurso, certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
-    : 'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
+  const pImpedimento =
+    statusRecurso === 'sim'
+      ? 'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona, no recurso, certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
+      : statusRecurso === 'nao'
+        ? 'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
+        : `Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. ${marcadorPendente('houve recurso?')} O Portal Emprega Brasil relaciona certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.`
 
   const pResidencia =
     'Residente em comunidade rural às margens de rios e lagos da região amazônica, a parte autora tem na pesca artesanal sua principal fonte de sustento, exercendo-a em regime de economia familiar. Destina parte do pescado ao consumo familiar e comercializa o excedente para adquirir bens essenciais, como gás de cozinha, vestimentas e materiais de pesca. O núcleo familiar também mantém pequenas práticas de subsistência, a exemplo do cultivo de macaxeira e jerimum e da criação doméstica de pequenos animais, como galinhas, predominantemente para consumo próprio. Nas circunstâncias demonstradas, tais práticas não configuram fonte autônoma de renda incompatível com a atividade pesqueira artesanal.'
@@ -293,7 +326,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
       'Figura 01 (print do indeferimento) não anexada — a peça sairá sem a imagem. Anexe o print da decisão do cliente.',
     )
   }
-  if (!fig2Src && d.houveRecurso) {
+  if (!fig2Src && statusRecurso === 'sim') {
     avisos.push(
       'Figura 02 (print da decisão recursal) não anexada — a peça sairá sem a imagem. Anexe o print da decisão recursal do cliente.',
     )
@@ -308,7 +341,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
         ? 'Print da decisão de indeferimento não juntado nesta geração.'
         : undefined,
     },
-    ...(d.houveRecurso
+    ...(statusRecurso === 'sim'
       ? [
           {
             titulo: 'FIGURA 02 – DECISÃO RECURSAL',
@@ -339,12 +372,12 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     { data: '15/11/25', titulo: 'Início do defeso' },
     { data: campoData(d.der, 'DER'), titulo: 'DER' },
   ]
-  if (d.houveRecurso) {
+  if (statusRecurso === 'sim') {
     eventosT2.push({ data: campoData(d.dataRecurso, 'data do recurso'), titulo: 'Recurso' })
   }
   eventosT2.push({ data: '15/03/26', titulo: 'Fim do defeso' })
   eventosT2.push({ data: campoData(d.dataIndeferimento, 'data do indeferimento'), titulo: 'Indeferimento' })
-  if (d.houveRecurso) {
+  if (statusRecurso === 'sim') {
     eventosT2.push({
       data: campoData(d.dataDecisaoRecursal, 'data da decisão recursal'),
       titulo: 'Decisão recursal',
@@ -468,13 +501,18 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     },
     { tipo: 'figura', index: 0 },
   ]
-  if (d.houveRecurso) {
+  if (statusRecurso === 'sim') {
     blocosV.push({
       tipo: 'paragrafo',
       texto:
         'A decisão recursal remete à entrevista confirmada digitalmente, novamente sem individualizar a resposta impeditiva:',
     })
     blocosV.push({ tipo: 'figura', index: 1 })
+  } else if (statusRecurso === 'pendente') {
+    blocosV.push({
+      tipo: 'paragrafo',
+      texto: marcadorPendente('houve recurso?'),
+    })
   }
   blocosV.push({
     tipo: 'paragrafo',
@@ -587,9 +625,12 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
   push('VI', 'VI – DA ENTREVISTA ADMINISTRATIVA', blocosVi)
 
   // Cap. VII: adaptação por omissão de "recorreu" (mesmo padrão do §1.3) quando sem recurso.
-  const textoViiProvas = d.houveRecurso
-    ? 'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu, recorreu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.'
-    : 'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.'
+  const textoViiProvas =
+    statusRecurso === 'sim'
+      ? 'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu, recorreu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.'
+      : statusRecurso === 'nao'
+        ? 'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.'
+        : `${marcadorPendente('houve recurso?')} Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.`
 
   push('VII', 'VII – DA VERDADE MATERIAL, ACESSIBILIDADE E APRECIAÇÃO DAS PROVAS', [
     {
@@ -609,9 +650,12 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
   ])
 
   // Cap. VIII: adaptação por omissão de "e do recurso" quando sem recurso.
-  const textoViiiExibicao = d.houveRecurso
-    ? 'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento e do recurso apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.'
-    : 'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.'
+  const textoViiiExibicao =
+    statusRecurso === 'sim'
+      ? 'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento e do recurso apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.'
+      : statusRecurso === 'nao'
+        ? 'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.'
+        : `${marcadorPendente('houve recurso?')} O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.`
 
   push('VIII', 'VIII – DA EXIBIÇÃO DO PROCEDIMENTO ADMINISTRATIVO', [
     {
@@ -862,7 +906,7 @@ export function dadosSeguroDefesoDoForm(
     subsecaoJudiciariaUf: t(form.subsecao_judiciaria),
     protocolo: t(form.protocolo),
     der: t(form.der),
-    houveRecurso: String(form.houve_recurso || '').toLowerCase() === 'sim',
+    houveRecurso: parseHouveRecursoForm(form.houve_recurso),
     numeroRecurso: t(form.numero_recurso),
     dataRecurso: t(form.data_recurso),
     dataIndeferimento: t(form.data_indeferimento),

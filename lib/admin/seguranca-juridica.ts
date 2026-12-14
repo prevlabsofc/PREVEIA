@@ -6,7 +6,11 @@
  */
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { DIAS_ALERTA_REVISAO, itemPrecisaAtencao } from '@/lib/base-juridica'
+import {
+  DIAS_ALERTA_REVISAO,
+  itemPrecisaAtencao,
+  type TipoBaseJuridica,
+} from '@/lib/base-juridica'
 import { downloadBloqueadoPorRevisao } from '@/lib/documento-revisao'
 import { CHAVES_CALCULO } from '@/lib/calculos-previdenciarios'
 import { parseTempoContribuicaoDias } from '@/lib/ia/analise/calculos-caso'
@@ -22,6 +26,8 @@ export type TravaStatus = {
   label: string
   ativa: boolean
   detalhe: string
+  /** Causas listáveis (qual regra / qual item) — só em falhas. */
+  causas?: string[]
 }
 
 export type ChecklistSegurancaJuridica = {
@@ -57,7 +63,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
   try {
     const { data, error } = await admin
       .from('base_juridica_itens')
-      .select('id, status, revisado_em, updated_at, created_at, vigencia_fim')
+      .select(
+        'id, status, revisado_em, updated_at, created_at, vigencia_fim, identificador, tipo',
+      )
       .eq('status', 'vigente')
       .limit(2000)
 
@@ -67,14 +75,16 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
         label: 'Base com itens vigentes e revisados',
         ativa: false,
         detalhe: error.message,
+        causas: [`Consulta base_juridica_itens: ${error.message}`],
       })
     } else {
       const itens = data || []
+      const causas: string[] = []
       const precisam = itens.filter((row) => {
         const { vencido, semRevisao } = itemPrecisaAtencao({
           id: String(row.id),
-          tipo: 'lei',
-          identificador: '',
+          tipo: (String(row.tipo || 'lei') as TipoBaseJuridica) || 'lei',
+          identificador: String(row.identificador || ''),
           identificador_norm: '',
           ementa: null,
           fonte_url: null,
@@ -87,7 +97,20 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
           created_at: String(row.created_at || ''),
           updated_at: String(row.updated_at || ''),
         })
-        return vencido || semRevisao
+        if (vencido || semRevisao) {
+          const idLabel =
+            String(row.identificador || '').trim() ||
+            `id ${String(row.id).slice(0, 8)}…`
+          const motivos: string[] = []
+          if (vencido) motivos.push('vigência encerrada')
+          if (semRevisao)
+            motivos.push(`sem revisão > ${DIAS_ALERTA_REVISAO} dias`)
+          causas.push(
+            `Regra: vigentes revisados · item ${idLabel} (${motivos.join('; ')})`,
+          )
+          return true
+        }
+        return false
       })
       const ok = itens.length > 0 && precisam.length === 0
       travas.push({
@@ -99,6 +122,11 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
           : itens.length === 0
             ? 'Nenhum item vigente na base'
             : `${precisam.length}/${itens.length} vigente(s) vencido(s) ou sem revisão > ${DIAS_ALERTA_REVISAO} dias`,
+        causas: ok
+          ? undefined
+          : itens.length === 0
+            ? ['Regra: base vigente · nenhum item com status=vigente']
+            : causas.slice(0, 40),
       })
     }
   } catch (e) {
@@ -197,6 +225,7 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
         label: 'Teste de regressão rodado recentemente',
         ativa: false,
         detalhe: error.message,
+        causas: [`Regra: regressão ≤ ${DIAS_REGRESSAO_RECENTE}d · ${error.message}`],
       })
     } else if (!data) {
       travas.push({
@@ -204,6 +233,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
         label: 'Teste de regressão rodado recentemente',
         ativa: false,
         detalhe: 'Nenhum run de regressão registrado',
+        causas: [
+          `Regra: regressão ≤ ${DIAS_REGRESSAO_RECENTE}d · nenhum registro em peticao_regressao_runs`,
+        ],
       })
     } else {
       const criado = new Date(String(data.created_at))
@@ -212,6 +244,17 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
       const recente = dias <= DIAS_REGRESSAO_RECENTE
       const passou = Boolean(data.passou)
       const ok = recente && passou
+      const causas: string[] = []
+      if (!recente) {
+        causas.push(
+          `Regra: regressão recente · último run há ${Math.floor(dias)} dia(s) (limite ${DIAS_REGRESSAO_RECENTE}d)`,
+        )
+      }
+      if (!passou) {
+        causas.push(
+          `Regra: regressão passou=true · run ${String(data.id).slice(0, 8)}… falhou (acerto ${(Number(data.taxa_acerto) * 100).toFixed(0)}%)`,
+        )
+      }
       travas.push({
         id: 'regressao_recente',
         label: 'Teste de regressão rodado recentemente',
@@ -221,6 +264,7 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
           : !recente
             ? `Último run há ${Math.floor(dias)} dia(s) (> ${DIAS_REGRESSAO_RECENTE}d)`
             : `Último run falhou (acerto ${(Number(data.taxa_acerto) * 100).toFixed(0)}%)`,
+        causas: ok ? undefined : causas,
       })
     }
   } catch (e) {
@@ -229,6 +273,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
       label: 'Teste de regressão rodado recentemente',
       ativa: false,
       detalhe: e instanceof Error ? e.message : 'erro ao consultar regressão',
+      causas: [
+        `Regra: regressão recente · ${e instanceof Error ? e.message : 'erro'}`,
+      ],
     })
   }
 
@@ -236,7 +283,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
   try {
     const { data, error } = await admin
       .from('base_juridica_itens')
-      .select('id, status, revisado_em, updated_at, created_at, vigencia_fim')
+      .select(
+        'id, status, revisado_em, updated_at, created_at, vigencia_fim, identificador, tipo',
+      )
       .eq('status', 'vigente')
       .limit(2000)
 
@@ -246,14 +295,16 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
         label: 'Revisão mensal em dia',
         ativa: false,
         detalhe: error.message,
+        causas: [`Regra: revisão mensal · ${error.message}`],
       })
     } else {
       const itens = data || []
+      const causas: string[] = []
       const atrasados = itens.filter((row) => {
         const { semRevisao } = itemPrecisaAtencao({
           id: String(row.id),
-          tipo: 'lei',
-          identificador: '',
+          tipo: (String(row.tipo || 'lei') as TipoBaseJuridica) || 'lei',
+          identificador: String(row.identificador || ''),
           identificador_norm: '',
           ementa: null,
           fonte_url: null,
@@ -266,7 +317,16 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
           created_at: String(row.created_at || ''),
           updated_at: String(row.updated_at || ''),
         })
-        return semRevisao
+        if (semRevisao) {
+          const idLabel =
+            String(row.identificador || '').trim() ||
+            `id ${String(row.id).slice(0, 8)}…`
+          causas.push(
+            `Regra: revisão ≤ ${DIAS_ALERTA_REVISAO}d · item ${idLabel} sem revisão mensal`,
+          )
+          return true
+        }
+        return false
       })
       const ok = itens.length > 0 && atrasados.length === 0
       travas.push({
@@ -278,6 +338,11 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
           : itens.length === 0
             ? 'Sem itens vigentes para revisar'
             : `${atrasados.length} item(ns) sem revisão mensal`,
+        causas: ok
+          ? undefined
+          : itens.length === 0
+            ? ['Regra: revisão mensal · nenhum item vigente']
+            : causas.slice(0, 40),
       })
     }
   } catch (e) {
@@ -286,6 +351,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
       label: 'Revisão mensal em dia',
       ativa: false,
       detalhe: e instanceof Error ? e.message : 'erro',
+      causas: [
+        `Regra: revisão mensal · ${e instanceof Error ? e.message : 'erro'}`,
+      ],
     })
   }
 

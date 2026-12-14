@@ -1,6 +1,7 @@
 'use client'
 
 import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { ScrollPills } from '@/components/layout/ScrollPills'
 
 export type ConfigTabDef = {
@@ -46,6 +47,8 @@ type Props = {
   tab: string
   onTabChange: (id: string) => void
   isLight: boolean
+  /** Conteúdo da aba (formulário) — fica à direita do menu em >= 768px. */
+  children?: ReactNode
 }
 
 function grupoAtivo(tab: string): string {
@@ -55,7 +58,7 @@ function grupoAtivo(tab: string): string {
   return CONFIG_TAB_GRUPOS[0]!.id
 }
 
-export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight }: Props) {
+export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight, children }: Props) {
   const grupoId = grupoAtivo(tab)
   const grupo = CONFIG_TAB_GRUPOS.find((g) => g.id === grupoId) ?? CONFIG_TAB_GRUPOS[0]!
   const pillsDoGrupo = grupo.tabIds
@@ -67,9 +70,9 @@ export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight }: Prop
   const activeColor = '#D4AF37'
 
   return (
-    <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 mb-6">
+    <div className="flex flex-col md:flex-row gap-4 md:gap-6 items-stretch">
       <nav
-        className="flex lg:flex-col gap-1 lg:w-52 flex-shrink-0 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0"
+        className="flex md:flex-col gap-1 md:w-52 flex-shrink-0 overflow-x-auto md:overflow-visible pb-1 md:pb-0 md:sticky md:top-2 md:self-start"
         aria-label="Grupos de configurações"
       >
         {CONFIG_TAB_GRUPOS.map((g) => {
@@ -83,7 +86,7 @@ export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight }: Prop
                 if (g.tabIds.includes(tab)) return
                 if (primeiraAba) onTabChange(primeiraAba)
               }}
-              className="text-left px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap lg:whitespace-normal transition-colors"
+              className="text-left px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap md:whitespace-normal transition-colors"
               style={{
                 background: ativo ? activeBg : 'transparent',
                 color: ativo ? activeColor : muted,
@@ -95,7 +98,7 @@ export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight }: Prop
           )
         })}
       </nav>
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 flex flex-col gap-4 md:gap-6">
         <ScrollPills
           aria-label={`Abas: ${grupo.label}`}
           isLight={isLight}
@@ -110,6 +113,7 @@ export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight }: Prop
             }
           })}
         />
+        {children}
       </div>
     </div>
   )

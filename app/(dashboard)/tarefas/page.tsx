@@ -16,7 +16,6 @@ import {
   Filter,
   FolderPlus,
   List,
-  Loader2,
   Phone,
   Plus,
   Scale,
@@ -25,6 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { PageTitle } from '@/components/ui/PageTitle'
+import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { GlassCard } from '@/components/GlassCard'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
@@ -276,13 +276,7 @@ function PrazoBadge({ prazo, isLight }: { prazo: string | null; isLight: boolean
 
 export default function TarefasPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <Loader2 className="animate-spin" size={28} color="#D4AF37" />
-        </div>
-      }
-    >
+    <Suspense fallback={<ContentAreaLoading label="Carregando tarefas" />}>
       <TarefasPageInner />
     </Suspense>
   )
@@ -428,13 +422,6 @@ function TarefasPageInner() {
     setMembros(membrosUI)
 
     const memberIds = membrosUI.map((m) => m.id)
-    const { data: cli } = await supabase
-      .from('clients')
-      .select('id, name')
-      .in('lawyer_id', memberIds.length ? memberIds : [user.id])
-      .order('name')
-    setClientes((cli as ClienteOpt[]) || [])
-
     const qs = new URLSearchParams()
     qs.set('visao', scopeOfficeIds.length && visao === 'equipe' ? 'equipe' : 'minhas')
     if (scope.isAllMode && scopeOfficeIds.length > 1) {
@@ -448,7 +435,15 @@ function TarefasPageInner() {
     if (filtroPrazoAte) qs.set('prazo_ate', filtroPrazoAte)
     if (filtroTipo) qs.set('tipo', filtroTipo)
 
-    const res = await fetch(`/api/tarefas?${qs.toString()}`)
+    const [cliRes, res] = await Promise.all([
+      supabase
+        .from('clients')
+        .select('id, name')
+        .in('lawyer_id', memberIds.length ? memberIds : [user.id])
+        .order('name'),
+      fetch(`/api/tarefas?${qs.toString()}`),
+    ])
+    setClientes((cliRes.data as ClienteOpt[]) || [])
     const json = await res.json()
     if (!res.ok) {
       setErro(
@@ -802,11 +797,7 @@ function TarefasPageInner() {
   }
 
   if (loading || officeLoading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="animate-spin" size={28} color="#D4AF37" />
-      </div>
-    )
+    return <ContentAreaLoading label="Carregando tarefas" />
   }
 
   return (

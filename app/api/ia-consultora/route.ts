@@ -128,6 +128,7 @@ ANTES de seguir:
 Seja clara, objetiva e técnica, em português brasileiro.`
 
 type StreamEvt =
+  | { type: 'start' }
   | { type: 'token'; text: string }
   | { type: 'tool_start'; name: string }
   | { type: 'tool_result'; name: string; result: unknown }
@@ -342,8 +343,6 @@ export async function POST(req: Request) {
 
     const adminDb = tryCreateAdminClient()
 
-    // FAQ antes do modelo: só se similaridade muito alta e sem cliente específico.
-    let faqMatch: FaqMatch | null = null
     const sobreCliente = perguntaSobreClienteEspecifico(ultimaPergunta, {
       clienteId: typeof memoria.clienteId === 'string' ? memoria.clienteId : null,
       clienteNome:
@@ -354,69 +353,6 @@ export async function POST(req: Request) {
       nb: fatosFixos.nb || null,
       documentoIds: Array.isArray(memoria.documentoIds) ? memoria.documentoIds : null,
     })
-    if (!sobreCliente && adminDb && ultimaPergunta.trim()) {
-      try {
-        faqMatch = await buscarFaqParaPergunta({
-          pergunta: ultimaPergunta,
-          client: adminDb,
-        })
-      } catch (e) {
-        console.error('[ia-consultora] faq:', e instanceof Error ? e.message : e)
-        faqMatch = null
-      }
-    }
-
-    // Conhecimento fixo (carências/idades/valores) no bloco cacheável.
-    let conhecimentoFixo = ''
-    if (adminDb) {
-      try {
-        const fixo = await carregarConhecimentoFixoCacheavel({ client: adminDb })
-        conhecimentoFixo = fixo.texto
-      } catch (e) {
-        console.error(
-          '[ia-consultora] conhecimento-fixo:',
-          e instanceof Error ? e.message : e,
-        )
-      }
-    }
-
-    const systemCacheavel = [SYSTEM, conhecimentoFixo].filter(Boolean).join('\n\n')
-
-    const compactado = await compactarHistoricoChat({
-      messages: chatInput,
-      anthropic,
-      userId,
-      officeId,
-      fatosFixos,
-      resumoExistente,
-      conversationId,
-      systemPrompt: systemCacheavel,
-    })
-
-    const msgsEnvio = [...compactado.messages]
-    if (trechosAntigos.length && compactado.resumiu) {
-      msgsEnvio.splice(
-        Math.max(0, msgsEnvio.length - 1),
-        0,
-        {
-          role: 'user',
-          content:
-            'TRECHOS DO HISTÓRICO COMPLETO relevantes à pergunta atual:\n' +
-            trechosAntigos
-              .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content}`)
-              .join('\n'),
-        },
-        {
-          role: 'assistant',
-          content: 'Recebi os trechos antigos. Vou usá-los só se forem pertinentes.',
-        },
-      )
-    }
-
-    const messages: Anthropic.MessageParam[] = msgsEnvio.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }))
 
     const toolCtx: ToolCtx = {
       supabase: contexto.sessao.supabase,
@@ -431,30 +367,102 @@ export async function POST(req: Request) {
       },
     }
 
-    const casoFixo = blocoDadosCasoFixos(compactado.fatosFixos)
-
-    const memoriaHint = [
-      toolCtx.memoria?.clienteId || toolCtx.memoria?.clienteNome || (toolCtx.memoria?.documentoIds?.length ?? 0)
-        ? `MEMÓRIA DESTA CONVERSA (use para resolver referências como "a segunda", "essa da Ana"):\n${JSON.stringify(toolCtx.memoria)}`
-        : '',
-      casoFixo,
-      compactado.resumiu
-        ? `(Contexto compactado: ~${compactado.tokensEstimados} tokens estimados; histórico completo permanece salvo na conversa.)`
-        : '',
-      faqMatch ? blocoFaqParaPrompt(faqMatch, ultimaPergunta) : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-
-    // Instruções fixas + conhecimento do ano no início (cache); FAQ/memória no fim.
-    const systemBlocks = montarSystemComCache1h({
-      cacheable: systemCacheavel,
-      dynamic: memoriaHint,
-    })
-
+    // Resposta NDJSON começa já — FAQ/compactação/modelo rodam dentro do stream
+    // para o client receber o 1º byte sem esperar o prep (evita “escrevendo…” + dump final).
     const readable = new ReadableStream({
       async start(controller) {
         try {
+          controller.enqueue(encodeEvt({ type: 'start' }))
+
+          // FAQ antes do modelo: só se similaridade muito alta e sem cliente específico.
+          let faqMatch: FaqMatch | null = null
+          if (!sobreCliente && adminDb && ultimaPergunta.trim()) {
+            try {
+              faqMatch = await buscarFaqParaPergunta({
+                pergunta: ultimaPergunta,
+                client: adminDb,
+              })
+            } catch (e) {
+              console.error('[ia-consultora] faq:', e instanceof Error ? e.message : e)
+              faqMatch = null
+            }
+          }
+
+          // Conhecimento fixo (carências/idades/valores) no bloco cacheável.
+          let conhecimentoFixo = ''
+          if (adminDb) {
+            try {
+              const fixo = await carregarConhecimentoFixoCacheavel({ client: adminDb })
+              conhecimentoFixo = fixo.texto
+            } catch (e) {
+              console.error(
+                '[ia-consultora] conhecimento-fixo:',
+                e instanceof Error ? e.message : e,
+              )
+            }
+          }
+
+          const systemCacheavel = [SYSTEM, conhecimentoFixo].filter(Boolean).join('\n\n')
+
+          const compactado = await compactarHistoricoChat({
+            messages: chatInput,
+            anthropic,
+            userId,
+            officeId,
+            fatosFixos,
+            resumoExistente,
+            conversationId,
+            systemPrompt: systemCacheavel,
+          })
+
+          const msgsEnvio = [...compactado.messages]
+          if (trechosAntigos.length && compactado.resumiu) {
+            msgsEnvio.splice(
+              Math.max(0, msgsEnvio.length - 1),
+              0,
+              {
+                role: 'user',
+                content:
+                  'TRECHOS DO HISTÓRICO COMPLETO relevantes à pergunta atual:\n' +
+                  trechosAntigos
+                    .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content}`)
+                    .join('\n'),
+              },
+              {
+                role: 'assistant',
+                content: 'Recebi os trechos antigos. Vou usá-los só se forem pertinentes.',
+              },
+            )
+          }
+
+          const messages: Anthropic.MessageParam[] = msgsEnvio.map((m) => ({
+            role: m.role,
+            content: m.content,
+          }))
+
+          const casoFixo = blocoDadosCasoFixos(compactado.fatosFixos)
+
+          const memoriaHint = [
+            toolCtx.memoria?.clienteId ||
+              toolCtx.memoria?.clienteNome ||
+              (toolCtx.memoria?.documentoIds?.length ?? 0)
+              ? `MEMÓRIA DESTA CONVERSA (use para resolver referências como "a segunda", "essa da Ana"):\n${JSON.stringify(toolCtx.memoria)}`
+              : '',
+            casoFixo,
+            compactado.resumiu
+              ? `(Contexto compactado: ~${compactado.tokensEstimados} tokens estimados; histórico completo permanece salvo na conversa.)`
+              : '',
+            faqMatch ? blocoFaqParaPrompt(faqMatch, ultimaPergunta) : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n')
+
+          // Instruções fixas + conhecimento do ano no início (cache); FAQ/memória no fim.
+          const systemBlocks = montarSystemComCache1h({
+            cacheable: systemCacheavel,
+            dynamic: memoriaHint,
+          })
+
           const working: Anthropic.MessageParam[] = [...messages]
           let rounds = 0
           const maxRounds = 5
@@ -595,7 +603,9 @@ export async function POST(req: Request) {
     return new Response(readable, {
       headers: {
         'Content-Type': 'application/x-ndjson; charset=utf-8',
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'no-store, no-transform',
+        // Evita buffering em proxies (Nginx/Vercel) que juntava todos os tokens num dump final.
+        'X-Accel-Buffering': 'no',
       },
     })
   } catch (e: unknown) {

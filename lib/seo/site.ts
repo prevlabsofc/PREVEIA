@@ -245,6 +245,7 @@ export const ROBOTS_DISALLOW: readonly string[] = [
   '/editor',
   '/tarefas',
   '/equipe',
+  // /blog = Blog Jurídico privado do dashboard (não é blog público de marketing)
   '/blog',
   '/newsletter',
   '/processos',
@@ -258,6 +259,11 @@ export const ROBOTS_DISALLOW: readonly string[] = [
   '/usuarios',
 ]
 
+/**
+ * UAs de busca/IA que devem permanecer permitidos (via `User-agent: *` no
+ * `app/robots.ts` + liberação no Cloudflare AI Crawl Control). Não duplicar
+ * regras por UA no robots do app — evita ClaudeBot bloqueado e liberado juntos.
+ */
 export const SEARCH_AND_AI_USER_AGENTS: readonly string[] = [
   'Googlebot',
   'Bingbot',

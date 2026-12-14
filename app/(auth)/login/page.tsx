@@ -220,7 +220,7 @@ export default function LoginPage() {
                   type={showPwd ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Sua senha"
                   required
                   className="input-glass w-full pl-12 pr-12"
                   style={{ height: 52 }}

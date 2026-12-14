@@ -12,6 +12,7 @@ import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { PageTitle } from '@/components/ui/PageTitle'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
@@ -48,6 +49,9 @@ import {
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
+/** Página inicial / “carregar mais” — evita payload pesado no mobile. */
+const DOCS_PAGE_SIZE = 20
+
 interface Client {
   id: string
   name: string
@@ -71,6 +75,7 @@ interface Doc {
   extracao_json?: ExtracaoDocumentoPdf | null
   office_id?: string | null
   lawyer_id?: string | null
+  is_exemplo?: boolean | null
 }
 
 function docTypeLabel(d: Doc) {
@@ -94,9 +99,13 @@ export default function DocumentosPage() {
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMoreDocs, setHasMoreDocs] = useState(false)
+  const [docsOffset, setDocsOffset] = useState(0)
   const [listScope, setListScope] = useState<ListScopeMode>('current')
   const [officeFilterIds, setOfficeFilterIds] = useState<string[]>([])
   const [scopeReady, setScopeReady] = useState(false)
+  const loadTimingRef = useRef<{ t0: number } | null>(null)
 
   useEffect(() => {
     setListScope(readListScope())
@@ -133,86 +142,156 @@ export default function DocumentosPage() {
     return () => observer.disconnect()
   }, [])
 
-  const load = useCallback(async () => {
+  // Sem form_data na listagem (JSON pesado) — carrega só ao abrir o doc.
+  const DOCS_LIST_COLS =
+    'id, title, agent_type, client_id, client_name, created_at, processo_id, numero_processo, protocolo, extracao_json, office_id, lawyer_id, status, is_exemplo' as const
+  const DOCS_LIST_COLS_SAFE =
+    'id, title, agent_type, client_id, client_name, created_at, office_id, lawyer_id, status, is_exemplo' as const
+
+  function applyOfficeLawyerFilters<
+    Q extends {
+      eq: (col: string, val: string) => Q
+      in: (col: string, val: string[]) => Q
+    },
+  >(
+    q: Q,
+    opts: {
+      officeIds: string[]
+      lawyerIds: string[]
+      onlyOwn: boolean
+      uid: string
+    },
+  ): Q {
+    let next = q
+    if (opts.officeIds.length === 1) next = next.eq('office_id', opts.officeIds[0])
+    else if (opts.officeIds.length > 1) next = next.in('office_id', opts.officeIds)
+    else next = next.in('lawyer_id', opts.lawyerIds)
+    if (opts.onlyOwn) next = next.eq('lawyer_id', opts.uid)
+    return next
+  }
+
+  const load = useCallback(async (opts?: { append?: boolean; offset?: number }) => {
+    const append = Boolean(opts?.append)
+    const offset = opts?.offset ?? 0
+    const t0 = performance.now()
+    loadTimingRef.current = { t0 }
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
       const scope = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
-      const officeForPerms = scope.officeIds[0] || currentOffice?.id || null
-      const perms = await carregarPermissoesUsuario(supabase, user.id, officeForPerms)
+      // Filtro multi-escritório no servidor (não só no client).
+      const officeIdsForQuery =
+        officeFilterIds.length > 0 ? officeFilterIds : scope.officeIds
+      const officeForPerms = officeIdsForQuery[0] || currentOffice?.id || null
+
+      const [perms, membros] = await Promise.all([
+        carregarPermissoesUsuario(supabase, user.id, officeForPerms),
+        carregarMembrosEscritorio(
+          supabase,
+          user.id,
+          officeIdsForQuery.length ? officeIdsForQuery : undefined,
+        ),
+      ])
       const onlyOwn = !usuarioPode(perms, 'view_all_clients')
-
-      const membros = await carregarMembrosEscritorio(
-        supabase,
-        user.id,
-        scope.officeIds.length ? scope.officeIds : undefined,
-      )
       const memberIds = membros.map((m) => m.id)
-
-      let clientList: any[] = []
-      try {
-        let cq = supabase.from('clients').select('id, name, cpf, status, office_id')
-        if (scope.officeIds.length === 1) cq = cq.eq('office_id', scope.officeIds[0])
-        else if (scope.officeIds.length > 1) cq = cq.in('office_id', scope.officeIds)
-        else cq = cq.in('lawyer_id', memberIds.length ? memberIds : [user.id])
-        if (onlyOwn) cq = cq.eq('lawyer_id', user.id)
-        const r1 = await cq.order('name')
-        clientList = ((r1.data as any[]) || []).map((c) => ({ ...c, name: c.name || c.nome }))
-        if (scope.includePersonal) {
-          const { data: pessoais } = await supabase
-            .from('clients')
-            .select('id, name, cpf, status, office_id')
-            .is('office_id', null)
-            .eq('lawyer_id', user.id)
-          const ids = new Set(clientList.map((c) => c.id))
-          for (const c of pessoais || []) {
-            if (!ids.has(c.id)) clientList.push({ ...c, name: c.name || '' })
-          }
-        }
-      } catch {
-        clientList = []
-      }
+      const uid = user.id
+      const lawyerIds = memberIds.length ? memberIds : [uid]
+      const scopeOpts = { officeIds: officeIdsForQuery, lawyerIds, onlyOwn, uid }
 
       // Causa do descompasso com o dashboard: dashboard_resumo (SECURITY DEFINER)
       // conta docs do escritório E pessoais (office_id null); a listagem filtrava só
       // por office_id no escopo "current" (includePersonal=false) e, se o SELECT
       // quebrava por coluna opcional, ficava vazio sem fallback — daí "Nenhum
       // documento" com o card mostrando 2 petições (ex.: rascunhos do cliente exemplo).
-      // Sem type/file_url/mime_type/qualidade_pendente/content (content sob demanda).
-      const uid = user.id
-      const DOCS_LIST_COLS =
-        'id, title, agent_type, client_id, client_name, created_at, form_data, processo_id, numero_processo, protocolo, extracao_json, office_id, lawyer_id, status' as const
-      const DOCS_LIST_COLS_SAFE =
-        'id, title, agent_type, client_id, client_name, created_at, form_data, office_id, lawyer_id, status' as const
+      // Sem type/file_url/mime_type/qualidade_pendente/content/form_data (sob demanda).
+
+      let clientsQuery = supabase.from('clients').select('id, name, cpf, status, office_id')
+      clientsQuery = applyOfficeLawyerFilters(clientsQuery, scopeOpts)
 
       let docsQuery = supabase
         .from('documents')
         .select(DOCS_LIST_COLS)
         .order('created_at', { ascending: false })
-        .limit(200)
-      if (scope.officeIds.length === 1) docsQuery = docsQuery.eq('office_id', scope.officeIds[0])
-      else if (scope.officeIds.length > 1) docsQuery = docsQuery.in('office_id', scope.officeIds)
-      else docsQuery = docsQuery.in('lawyer_id', memberIds.length ? memberIds : [uid])
-      if (onlyOwn) docsQuery = docsQuery.eq('lawyer_id', uid)
+        .range(offset, offset + DOCS_PAGE_SIZE - 1)
+      docsQuery = applyOfficeLawyerFilters(docsQuery, scopeOpts)
+
+      let procsQuery = supabase
+        .from('processos')
+        .select('id, numero, tribunal, cliente_id, office_id')
+        .limit(DOCS_PAGE_SIZE * 2)
+      procsQuery = applyOfficeLawyerFilters(procsQuery, scopeOpts)
+
+      const pessoaisPromise =
+        !append && officeIdsForQuery.length > 0
+          ? supabase
+              .from('documents')
+              .select(DOCS_LIST_COLS)
+              .is('office_id', null)
+              .eq('lawyer_id', uid)
+              .order('created_at', { ascending: false })
+              .limit(DOCS_PAGE_SIZE)
+          : Promise.resolve({ data: null as unknown, error: null })
+
+      // Clientes + docs + processos + pessoais + cor em paralelo (antes: waterfall).
+      const [clientsRes, docsFirst, procsRes, pessoaisRes, lawyerRes] = await Promise.all([
+        append ? Promise.resolve({ data: null }) : clientsQuery.order('name').limit(300),
+        docsQuery,
+        append ? Promise.resolve({ data: null }) : procsQuery,
+        pessoaisPromise,
+        append
+          ? Promise.resolve({ data: null })
+          : supabase.from('lawyers').select('cor_peticao').eq('id', uid).maybeSingle(),
+      ])
+
+      let clientList: Client[] = []
+      if (!append) {
+        try {
+          clientList = ((clientsRes.data as Array<{ id: string; name?: string | null; nome?: string | null; cpf?: string | null; status?: string | null }>) || []).map((c) => ({
+            id: c.id,
+            name: c.name || c.nome || '',
+            cpf: c.cpf ?? undefined,
+            status: c.status ?? null,
+          }))
+          if (scope.includePersonal) {
+            const { data: pessoais } = await supabase
+              .from('clients')
+              .select('id, name, cpf, status, office_id')
+              .is('office_id', null)
+              .eq('lawyer_id', user.id)
+              .limit(100)
+            const ids = new Set(clientList.map((c) => c.id))
+            for (const c of pessoais || []) {
+              if (!ids.has(c.id)) {
+                clientList.push({
+                  id: c.id,
+                  name: c.name || '',
+                  cpf: c.cpf ?? undefined,
+                  status: c.status ?? null,
+                })
+              }
+            }
+          }
+        } catch {
+          clientList = []
+        }
+      }
 
       let docsData: Doc[] = []
-      let docsCols: typeof DOCS_LIST_COLS | typeof DOCS_LIST_COLS_SAFE = DOCS_LIST_COLS
       {
-        const first = await docsQuery
+        const first = docsFirst as { data: unknown; error?: { message?: string } | null }
         if (first.error) {
           if (isUndefinedColumnError(first.error)) {
             logUndefinedColumnOnce('documentos.documents', first.error)
-            docsCols = DOCS_LIST_COLS_SAFE
             let retryQ = supabase
               .from('documents')
               .select(DOCS_LIST_COLS_SAFE)
               .order('created_at', { ascending: false })
-              .limit(200)
-            if (scope.officeIds.length === 1) retryQ = retryQ.eq('office_id', scope.officeIds[0])
-            else if (scope.officeIds.length > 1) retryQ = retryQ.in('office_id', scope.officeIds)
-            else retryQ = retryQ.in('lawyer_id', memberIds.length ? memberIds : [uid])
-            if (onlyOwn) retryQ = retryQ.eq('lawyer_id', uid)
+              .range(offset, offset + DOCS_PAGE_SIZE - 1)
+            retryQ = applyOfficeLawyerFilters(retryQ, {
+              ...scopeOpts,
+              lawyerIds: memberIds.length ? memberIds : [uid],
+            })
             const retry = await retryQ
             if (retry.error) {
               console.error('[documentos] documents fallback:', retry.error.message)
@@ -227,61 +306,71 @@ export default function DocumentosPage() {
         }
       }
 
-      const [{ data: procs }, { data: lawyer }] = await Promise.all([
-        (() => {
-          let pq = supabase
-            .from('processos')
-            .select('id, numero, tribunal, cliente_id, office_id')
-            .limit(200)
-          if (scope.officeIds.length === 1) pq = pq.eq('office_id', scope.officeIds[0])
-          else if (scope.officeIds.length > 1) pq = pq.in('office_id', scope.officeIds)
-          else pq = pq.in('lawyer_id', memberIds.length ? memberIds : [uid])
-          return pq
-        })(),
-        // estilo_peticao só após migration — até lá default 'moderno'
-        supabase.from('lawyers').select('cor_peticao').eq('id', uid).maybeSingle(),
-      ])
+      const pageLen = docsData.length
+      setHasMoreDocs(pageLen >= DOCS_PAGE_SIZE)
+      setDocsOffset(offset + pageLen)
 
-      // Alinha com dashboard_resumo: sempre inclui pessoais (office_id null) do advogado
-      // quando há filtro por escritório — rascunhos/exemplo sem office_id não somem.
-      if (scope.officeIds.length > 0) {
-        const { data: pessoais } = await supabase
-          .from('documents')
-          .select(docsCols)
-          .is('office_id', null)
-          .eq('lawyer_id', uid)
-          .limit(100)
-        const ids = new Set(docsData.map((d) => d.id))
-        for (const d of (pessoais as unknown as Doc[]) || []) {
-          if (!ids.has(d.id)) docsData.push(d)
+      if (!append) {
+        const pessoaisDocs = (pessoaisRes as { data?: unknown }).data
+        if (pessoaisDocs) {
+          const ids = new Set(docsData.map((d) => d.id))
+          for (const d of (pessoaisDocs as Doc[]) || []) {
+            if (!ids.has(d.id)) docsData.push(d)
+          }
         }
+        docsData.sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        )
+        setDocs(docsData)
+        setClients(clientList)
+        setProcessos(((procsRes as { data?: ProcessoParaPasta[] | null }).data) || [])
+        const lawyer = (lawyerRes as { data?: { cor_peticao?: string } | null }).data
+        if (lawyer) {
+          setEstiloPeticao('moderno')
+          setCorPeticao(lawyer.cor_peticao || '#1d4ed8')
+        }
+      } else {
+        setDocs((prev) => {
+          const ids = new Set(prev.map((d) => d.id))
+          const merged = [...prev]
+          for (const d of docsData) {
+            if (!ids.has(d.id)) merged.push(d)
+          }
+          return merged
+        })
       }
 
-      setDocs(docsData)
-      setClients(clientList)
-      setProcessos((procs as ProcessoParaPasta[]) || [])
-      if (lawyer) {
-        setEstiloPeticao('moderno')
-        setCorPeticao((lawyer as { cor_peticao?: string }).cor_peticao || '#1d4ed8')
-      }
+      const ms = Math.round(performance.now() - t0)
+      console.info(
+        `[documentos] load ${append ? 'append' : 'initial'}: ${ms}ms · ${docsData.length} docs · offset=${offset}`,
+      )
     } catch (err) {
       console.error('[documentos] load:', err)
-      setDocs([])
+      if (!append) setDocs([])
     } finally {
       setLoading(false)
+      setLoadingMore(false)
       const termoBusca = localStorage.getItem('marple_search')
       if (termoBusca) {
         setSearch(termoBusca)
         localStorage.removeItem('marple_search')
       }
     }
-  }, [accessible, currentOffice?.id, listScope, selectedOfficeId])
+  }, [accessible, currentOffice?.id, listScope, officeFilterIds, selectedOfficeId])
 
   useEffect(() => {
     if (!scopeReady) return
     setLoading(true)
-    void load()
+    setDocsOffset(0)
+    setHasMoreDocs(false)
+    void load({ append: false, offset: 0 })
   }, [load, scopeReady])
+
+  const carregarMaisDocs = useCallback(() => {
+    if (loadingMore || !hasMoreDocs) return
+    setLoadingMore(true)
+    void load({ append: true, offset: docsOffset })
+  }, [docsOffset, hasMoreDocs, load, loadingMore])
 
   const docAbrirId = searchParams.get('doc')
   const docAbertoPorUrl = useRef<string | null>(null)
@@ -317,7 +406,7 @@ export default function DocumentosPage() {
     // Garante conteúdo completo (listagens às vezes vêm só com metadados).
     const { data, error } = await supabase
       .from('documents')
-      .select('content, title, agent_type, client_id, client_name')
+      .select('content, title, agent_type, client_id, client_name, form_data')
       .eq('id', doc.id)
       .maybeSingle()
     setLoadingDocContent(false)
@@ -460,11 +549,7 @@ export default function DocumentosPage() {
     [docs]
   )
 
-  if (loading) return (
-    <div className="min-h-[80vh] flex items-center justify-center">
-      <div className="w-8 h-8 rounded-full border-2 animate-spin" style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}/>
-    </div>
-  )
+  if (loading) return <ContentAreaLoading label="Carregando documentos" />
 
   return (
     <PageContainer
@@ -666,6 +751,9 @@ export default function DocumentosPage() {
                 ? 'Cliente'
                 : null
             const arquivado = Boolean(d.client_id && archivedClientIds.has(d.client_id))
+            const ehExemplo =
+              Boolean((d as Doc).is_exemplo) ||
+              /^\[exemplo\]/i.test(String(d.title || '').trim())
             return (
               <GlassCard intensity={0.6} style={{ padding: 16 }}>
                 <div className="flex items-center gap-3">
@@ -681,6 +769,18 @@ export default function DocumentosPage() {
                           {clientLabel}
                         </span>
                       ) : null}
+                      {ehExemplo && (
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded-full font-bold tracking-wide uppercase"
+                          style={{
+                            background: isLight ? 'rgba(168,119,15,0.12)' : 'rgba(212,175,55,0.15)',
+                            color: '#D4AF37',
+                            border: '1px solid rgba(212,175,55,0.35)',
+                          }}
+                        >
+                          Exemplo
+                        </span>
+                      )}
                       {arquivado && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(136,136,136,0.15)', color: '#888' }}>
                           Arquivado
@@ -720,9 +820,24 @@ export default function DocumentosPage() {
       )}
       </TabTransition>
 
+      {hasMoreDocs && !isEmptyLibrary && !isEmptySearch && (
+        <div className="mt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={carregarMaisDocs}
+            disabled={loadingMore}
+            className="px-5 py-2.5 rounded-xl text-sm font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)] disabled:opacity-50"
+            style={{ border: '1px solid rgba(212,175,55,0.35)', color: '#D4AF37' }}
+          >
+            {loadingMore ? 'Carregando…' : 'Carregar mais'}
+          </button>
+        </div>
+      )}
+
       {selected && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+          className="marple-modal-overlay !p-3 sm:!p-4"
+          data-modal-open="true"
           style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }}
           onClick={() => setSelected(null)}
         >
@@ -810,8 +925,13 @@ export default function DocumentosPage() {
       )}
 
       {linkingDoc && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.85)' }} onClick={() => setLinkingDoc(null)}>
-          <div className="w-full max-w-md rounded-2xl p-6" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.25)' }} onClick={e => e.stopPropagation()}>
+        <div
+          className="marple-modal-overlay"
+          data-modal-open="true"
+          style={{ background: 'rgba(0,0,0,0.85)' }}
+          onClick={() => setLinkingDoc(null)}
+        >
+          <div className="marple-modal-shell w-full max-w-md rounded-2xl p-6" style={{ background: '#0A0A0A', border: '1px solid rgba(212,175,55,0.25)', maxHeight: 'min(90vh, calc(100dvh - 24px))' }} onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-bold mb-1" style={{ color: '#fff' }}>Vincular cliente</h3>
             <p className="text-xs mb-4" style={{ color: '#888' }}>{docTypeLabel(linkingDoc)}</p>
             <div className="space-y-4">

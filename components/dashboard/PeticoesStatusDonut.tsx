@@ -82,21 +82,21 @@ export function PeticoesStatusDonut({ data, isLight, className }: Props) {
               </span>
             </div>
           </div>
-          <ul className="flex-1 min-w-0 space-y-1.5">
+          <ul className="flex-1 min-w-[5.5rem] space-y-1.5">
             {data.map((s, i) => (
-              <li key={s.nome} className="flex items-center gap-2 text-[11px]">
+              <li key={s.nome} className="flex items-center gap-2 text-[11px] min-w-0">
                 <span
                   className="w-2 h-2 rounded-full flex-shrink-0"
                   style={{ background: COLORS[i % COLORS.length] }}
                 />
                 <span
-                  className="flex-1 min-w-0 break-words leading-tight"
-                  style={{ color: muted }}
+                  className="flex-1 min-w-0 whitespace-nowrap truncate leading-tight"
+                  style={{ color: muted, wordBreak: 'keep-all', overflowWrap: 'normal' }}
                   title={s.nome}
                 >
                   {s.nome}
                 </span>
-                <span className="font-bold tabular-nums" style={{ color: title }}>
+                <span className="font-bold tabular-nums flex-shrink-0" style={{ color: title }}>
                   {s.qtd}
                 </span>
               </li>

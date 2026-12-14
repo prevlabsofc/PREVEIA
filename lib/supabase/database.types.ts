@@ -83,6 +83,8 @@ export type Database = {
         nps_ultimo_em: string | null
         nps_dispensado_em: string | null
         nps_apos_3_peticoes: boolean | null
+        /** Prompt B — conta interna; migration 20270348 */
+        is_conta_interna: boolean | null
         /** Tarefa D — card Sobre (autônomo); migration 20270108_D */
         sobre_slogan: string | null
         sobre_texto: string | null
@@ -149,6 +151,7 @@ export type Database = {
         nps_ultimo_em?: string | null
         nps_dispensado_em?: string | null
         nps_apos_3_peticoes?: boolean | null
+        is_conta_interna?: boolean | null
         sobre_slogan?: string | null
         sobre_texto?: string | null
         sobre_areas?: string[]
@@ -213,6 +216,7 @@ export type Database = {
         nps_ultimo_em?: string | null
         nps_dispensado_em?: string | null
         nps_apos_3_peticoes?: boolean | null
+        is_conta_interna?: boolean | null
         sobre_slogan?: string | null
         sobre_texto?: string | null
         sobre_areas?: string[]
@@ -814,6 +818,8 @@ export type Database = {
         sobre_exibir: boolean
         /** left | center — migration 20270325 */
         logo_align: string | null
+        /** Prompt B — conta interna (Prev Labs); migration 20270348 */
+        is_conta_interna: boolean | null
       }
       Insert: {
         id?: string
@@ -849,6 +855,7 @@ export type Database = {
         sobre_areas?: string[]
         sobre_exibir?: boolean
         logo_align?: string | null
+        is_conta_interna?: boolean | null
       }
       Update: {
         id?: string
@@ -884,6 +891,7 @@ export type Database = {
         sobre_areas?: string[]
         sobre_exibir?: boolean
         logo_align?: string | null
+        is_conta_interna?: boolean | null
       }
       Relationships: []
     }

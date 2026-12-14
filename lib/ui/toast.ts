@@ -37,9 +37,17 @@ export function showToast(msg: string, tipo: ToastTipo = 'aviso'): void {
         ? 'rgba(239,68,68,0.5)'
         : 'rgba(212,175,55,0.45)'
 
+  // Posição base; em mobile globals.css sobe o toast acima da bottom nav + safe-area.
+  const mobile =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(max-width: 767px)').matches
+  const bottom = mobile
+    ? 'calc(var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px) + 8px)'
+    : '24px'
+
   toast.style.cssText = [
     'position:fixed',
-    'bottom:24px',
+    `bottom:${bottom}`,
     'left:50%',
     'transform:translateX(-50%)',
     'z-index:99999',

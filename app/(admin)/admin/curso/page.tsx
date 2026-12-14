@@ -345,9 +345,18 @@ export default function AdminCursoPage() {
               <p className="text-sm" style={{ color: muted }}>
                 Nenhum módulo cadastrado ainda.
               </p>
-              <p className="text-xs mt-1" style={{ color: '#666' }}>
-                Clique em “+ Módulo” para criar o primeiro.
+              <p className="text-xs mt-1 mb-4" style={{ color: '#666' }}>
+                O curso fica vazio até você adicionar conteúdo — não inventamos
+                aulas automaticamente.
               </p>
+              <button
+                type="button"
+                className="btn-glass h-9 px-3 text-xs inline-flex items-center gap-1.5 font-semibold"
+                onClick={novoModulo}
+                style={{ background: 'rgba(212,175,55,0.15)', color: '#D4AF37' }}
+              >
+                <Plus className="w-3.5 h-3.5" /> Adicionar item
+              </button>
             </div>
           ) : (
             <div className="space-y-3 max-h-[70vh] overflow-y-auto">

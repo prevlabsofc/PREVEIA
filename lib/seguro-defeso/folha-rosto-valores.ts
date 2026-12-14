@@ -177,20 +177,30 @@ export function montarValoresFolhaRosto(
   const vc = calcularValorCausaDefeso({ valorJaRecebido: d.valorJaRecebido })
   const idade = calcularIdadeAnos(d.nascimento)
 
-  const semRecurso = !d.houveRecurso
-  const recurso = semRecurso
-    ? TEXTO_SEM_RECURSO
-    : valorOuPendente(d.numeroRecurso || '', 'RECURSO', pendencias)
-  const dataRecurso = semRecurso
-    ? TEXTO_SEM_RECURSO
-    : valorDataOuPendente(d.dataRecurso || '', 'DATA RECURSO', pendencias)
-  const dataDecisao = semRecurso
-    ? TEXTO_SEM_RECURSO
-    : valorDataOuPendente(
-        d.dataDecisaoRecursal || '',
-        'DATA DECISÃO RECURSAL',
-        pendencias,
-      )
+  const statusRecurso =
+    d.houveRecurso === true ? 'sim' : d.houveRecurso === false ? 'nao' : 'pendente'
+  const recurso =
+    statusRecurso === 'nao'
+      ? TEXTO_SEM_RECURSO
+      : statusRecurso === 'pendente'
+        ? valorOuPendente('', 'houve recurso?', pendencias)
+        : valorOuPendente(d.numeroRecurso || '', 'RECURSO', pendencias)
+  const dataRecurso =
+    statusRecurso === 'nao'
+      ? TEXTO_SEM_RECURSO
+      : statusRecurso === 'pendente'
+        ? valorOuPendente('', 'houve recurso?', pendencias)
+        : valorDataOuPendente(d.dataRecurso || '', 'DATA RECURSO', pendencias)
+  const dataDecisao =
+    statusRecurso === 'nao'
+      ? TEXTO_SEM_RECURSO
+      : statusRecurso === 'pendente'
+        ? valorOuPendente('', 'houve recurso?', pendencias)
+        : valorDataOuPendente(
+            d.dataDecisaoRecursal || '',
+            'DATA DECISÃO RECURSAL',
+            pendencias,
+          )
 
   const pctRaw = d.percentualHonorariosContratuais
   const pct =

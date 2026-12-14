@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Shield, Eye, Save, Download, Package } from 'lucide-react'
+import { Loader2, Shield, Eye, Save, Download, Package, Trash2 } from 'lucide-react'
 import { showToast } from '@/lib/ui/toast'
 import { RETENCAO_MESES_PADRAO } from '@/lib/lgpd/constantes'
 import {
@@ -43,6 +43,7 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
   const [exports, setExports] = useState<ExportItem[]>([])
   const [exportando, setExportando] = useState(false)
   const [baixandoId, setBaixandoId] = useState<string | null>(null)
+  const [limpandoExemplos, setLimpandoExemplos] = useState(false)
 
   const title = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#888'
@@ -210,6 +211,43 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
       showToast('Falha ao obter o link', 'erro')
     } finally {
       setBaixandoId(null)
+    }
+  }
+
+  async function limparExemplos() {
+    const ok = window.confirm(
+      'Remover todos os dados de exemplo (Maria Exemplo e petições [Exemplo]) deste escritório? Esta ação não pode ser desfeita.',
+    )
+    if (!ok) return
+    setLimpandoExemplos(true)
+    try {
+      const res = await fetch('/api/feedback/cliente-exemplo', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ todos: true }),
+      })
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        clientes?: number
+        documentos?: number
+      }
+      if (!res.ok || !json.ok) {
+        showToast(json.error || 'Não foi possível limpar os exemplos.', 'erro')
+        return
+      }
+      const c = json.clientes ?? 0
+      const d = json.documentos ?? 0
+      showToast(
+        c + d === 0
+          ? 'Nenhum dado de exemplo encontrado.'
+          : `Exemplos removidos: ${c} cliente(s), ${d} documento(s).`,
+        'ok',
+      )
+    } catch {
+      showToast('Falha de rede ao limpar exemplos.', 'erro')
+    } finally {
+      setLimpandoExemplos(false)
     }
   }
 
@@ -445,6 +483,38 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
           )}
         </div>
       )}
+
+      <div className="rounded-2xl p-5" style={{ background: cardBg, border }}>
+        <h3
+          className="font-bold flex items-center gap-2 mb-2"
+          style={{ color: title }}
+        >
+          <Trash2 size={18} color="#D4AF37" /> Dados de exemplo
+        </h3>
+        <p className="text-sm mb-4" style={{ color: muted }}>
+          Remove o cliente fictício &quot;Maria Exemplo&quot; e petições marcadas
+          como exemplo. Eles não contam nas métricas do dashboard após a
+          migration de exclusão; use este botão para limpar de vez.
+        </p>
+        <button
+          type="button"
+          onClick={() => void limparExemplos()}
+          disabled={limpandoExemplos}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50"
+          style={{
+            border: '1px solid rgba(239,68,68,0.35)',
+            color: '#EF4444',
+            background: 'rgba(239,68,68,0.08)',
+          }}
+        >
+          {limpandoExemplos ? (
+            <Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Trash2 size={15} />
+          )}
+          Limpar exemplos
+        </button>
+      </div>
 
       <div className="rounded-2xl p-5" style={{ background: cardBg, border }}>
         <h3 className="font-bold mb-2" style={{ color: title }}>

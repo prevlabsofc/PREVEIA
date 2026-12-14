@@ -148,9 +148,27 @@ export function AdminOabTabelas({ isLight = false }: Props) {
               <Loader2 className="animate-spin" color="#D4AF37" />
             </div>
           ) : tabelas.length === 0 ? (
-            <p className="text-sm" style={{ color: muted }}>
-              Nenhuma tabela em cache. Aplique a migration e consulte por UF.
-            </p>
+            <div className="text-center py-10 px-3">
+              <p className="text-sm" style={{ color: muted }}>
+                Nenhuma tabela OAB cadastrada ainda.
+              </p>
+              <p className="text-xs mt-1 mb-4" style={{ color: muted }}>
+                Escolha a UF ao lado e salve o primeiro item — não inventamos
+                conteúdo jurídico automaticamente.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setNome(`Tabela de Honorários OAB/${ufEdit}`)
+                  setJsonItens('[]')
+                  setMsg('Preencha os itens (JSON) e clique em Salvar correção.')
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold"
+                style={{ background: '#D4AF37', color: '#111' }}
+              >
+                Adicionar item
+              </button>
+            </div>
           ) : (
             <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
               {tabelas.map((t) => (
