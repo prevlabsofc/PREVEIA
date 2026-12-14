@@ -117,6 +117,7 @@ import {
   writeStoredThemePreference,
   type ThemePreference,
 } from '@/lib/theme-preference'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 
 type Lawyer = SessionLawyer
 
@@ -438,18 +439,45 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   // (pathname mudava a cada rota e reexecutava o boot).
   useEffect(() => {
     if (!profileReady) return
-    if (!lawyer) {
-      setBootDone(true)
-      router.push('/login')
-      return
-    }
 
     let cancelled = false
+
     async function boot() {
+      // Sem perfil: só redireciona a /login após confirmar que não há sessão válida
+      // (evita falso positivo em refresh de token / race de auth).
+      if (!lawyer) {
+        try {
+          const {
+            data: { session },
+          } = await supabase.auth.getSession()
+          if (cancelled) return
+          if (session?.user) {
+            void refreshLawyer(true)
+            setBootDone(true)
+            return
+          }
+          const {
+            data: { user: authUser },
+          } = await supabase.auth.getUser()
+          if (cancelled) return
+          if (authUser) {
+            void refreshLawyer(true)
+            setBootDone(true)
+            return
+          }
+        } catch {
+          /* fall through → login */
+        }
+        if (cancelled) return
+        setBootDone(true)
+        router.push('/login')
+        return
+      }
+
       const fromProfile = normalizeThemePreference(
-        lawyer!.theme_preference ?? readStoredThemePreference(),
+        lawyer.theme_preference ?? readStoredThemePreference(),
       )
-      if (lawyer!.theme_preference) {
+      if (lawyer.theme_preference) {
         setThemePref(fromProfile)
         writeStoredThemePreference(fromProfile)
         applyThemePreference(fromProfile)
@@ -460,12 +488,12 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
         // Só Google recém-criado nesta sessão. Convidado (member) e quem já
         // escolheu não voltam para /onboarding. onboarding_done não bloqueia.
-        const papel = String(lawyer!.office_role || '')
+        const papel = String(lawyer.office_role || '')
         const convidado = papel === 'member'
         if (
           !convidado &&
           !atuacaoEscolhidaNestaSessao() &&
-          (Boolean(lawyer!._needs_onboarding_atuacao) || temPendenteOnboardingAtuacao())
+          (Boolean(lawyer._needs_onboarding_atuacao) || temPendenteOnboardingAtuacao())
         ) {
           router.replace('/onboarding')
           return
@@ -488,7 +516,15 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [profileReady, lawyer?.id, lawyer?.office_id, lawyer?.office_role, router])
+  }, [
+    profileReady,
+    lawyer?.id,
+    lawyer?.office_id,
+    lawyer?.office_role,
+    router,
+    supabase,
+    refreshLawyer,
+  ])
 
   // Notices do sininho — podem mudar com a rota (no /dashboard o aviso vai no banner).
   useEffect(() => {
@@ -1143,7 +1179,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             initials={initials}
             name={lawyer?.name}
             email={lawyer?.email}
-            logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
+            logoUrl={urlFotoPerfil(lawyer?.selfie_url, lawyer?.logo_url)}
             showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
             themePref={themePref}
             onThemeChange={(pref) => void persistThemePreference(pref)}
@@ -1163,7 +1199,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         style={{
           background: isLight ? '#F8F8F8' : 'transparent',
           ['--marple-sidebar-w' as string]: `${sidebarWidth + 24}px`,
-          ['--marple-header-offset' as string]: 'calc(4.5rem + env(safe-area-inset-top, 0px))',
+          // Main já tem padding-top do header; PageContainer app usa max-h-full no flex.
+          ['--marple-header-offset' as string]: 'calc(5rem + env(safe-area-inset-top, 0px))',
         }}
       >
         {/* TOP NAV fixo + safe-area — sem espaço vazio acima; fundo sólido */}
@@ -1334,7 +1371,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                 initials={initials}
                 name={lawyer?.name}
                 email={lawyer?.email}
-                logoUrl={lawyer?.selfie_url || lawyer?.logo_url}
+                logoUrl={urlFotoPerfil(lawyer?.selfie_url, lawyer?.logo_url)}
                 showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
                 themePref={themePref}
                 onThemeChange={(pref) => void persistThemePreference(pref)}
@@ -1355,7 +1392,12 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         <AvisoPlano isLight={isLight} />
 
         <main
-          className="marple-dashboard-main flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto pb-2"
+          className={[
+            'marple-dashboard-main flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden pb-2',
+            pathname === '/chat' || pathname === '/ia'
+              ? 'overflow-y-hidden'
+              : 'overflow-y-auto',
+          ].join(' ')}
           style={{ background: isLight ? '#F8F8F8' : 'transparent' }}
         >
           {children}

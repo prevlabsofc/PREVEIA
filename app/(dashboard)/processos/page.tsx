@@ -392,8 +392,8 @@ Forneça:
       subtitle="Acesse processos nos tribunais e monitore seus casos"
     >
 
-      <div className="grid grid-cols-5 gap-6">
-        <div className="col-span-2 space-y-4">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+        <div className="md:col-span-2 space-y-4 min-w-0">
           <FadeUp index={0}>
           <GlassCard intensity={0.4} style={{ padding: 24 }}>
             <h3 className="font-bold mb-4" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>Buscar Processo</h3>
@@ -512,7 +512,7 @@ Forneça:
           </FadeUp>
         </div>
 
-        <div className="col-span-3">
+        <div className="md:col-span-3 min-w-0">
           <FadeUp index={2}>
           <GlassCard intensity={0.3} style={{ padding: 24 }}>
             <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">

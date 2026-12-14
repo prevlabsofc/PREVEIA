@@ -6,6 +6,7 @@ import { slugifyNomeAdvogado } from '@/lib/slug-advogado'
 import type { Database } from '@/lib/supabase/database.types'
 import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import { resolverSelfieUrlParaExibicao } from '@/lib/selfie/upload'
+import { SelfieImg } from '@/components/selfie/SelfieImg'
 
 const supabase = createClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -54,9 +55,13 @@ export default async function PerfilAdvogadoPage({
   if (!lawyer) notFound()
 
   const admin = tryCreateAdminClient()
-  if (lawyer.selfie_url && admin) {
-    const signed = await resolverSelfieUrlParaExibicao(admin, lawyer.selfie_url)
-    if (signed) lawyer = { ...lawyer, selfie_url: signed }
+  if (lawyer.selfie_url) {
+    if (admin) {
+      const signed = await resolverSelfieUrlParaExibicao(admin, lawyer.selfie_url)
+      lawyer = { ...lawyer, selfie_url: signed }
+    } else {
+      lawyer = { ...lawyer, selfie_url: null }
+    }
   }
 
   const { count: totalDocs } = await supabase
@@ -106,24 +111,16 @@ export default async function PerfilAdvogadoPage({
           <div className="flex items-start gap-6 mb-6">
             <div
               className="w-24 h-24 rounded-2xl flex items-center justify-center flex-shrink-0 overflow-hidden"
-              style={{
-                background: lawyer.selfie_url || lawyer.logo_url
-                  ? '#fff'
-                  : 'linear-gradient(135deg, #D4AF37, #B8941F)',
-              }}
+              style={{ background: 'linear-gradient(135deg, #D4AF37, #B8941F)' }}
             >
-              {lawyer.selfie_url || lawyer.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={lawyer.selfie_url || lawyer.logo_url || ''}
-                  alt={lawyer.name || ''}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              ) : (
-                <span className="text-3xl font-black text-black">
-                  {lawyer.name?.split(' ').map((w: string) => w[0]).slice(0, 2).join('')}
-                </span>
-              )}
+              <SelfieImg
+                selfieUrl={lawyer.selfie_url}
+                logoUrl={lawyer.logo_url}
+                name={lawyer.name}
+                alt={lawyer.name || ''}
+                style={{ width: '100%', height: '100%', objectFit: 'cover', background: '#fff' }}
+                fallbackClassName="text-3xl font-black text-black"
+              />
             </div>
             <div className="flex-1">
               <h1 className="text-2xl font-black text-white mb-1">{lawyer.name}</h1>

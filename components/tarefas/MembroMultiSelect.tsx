@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { rotuloCargo } from '@/lib/permissions/cargos'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 
 export type MembroOpt = {
   id: string
@@ -31,7 +32,7 @@ function AvatarMembro({
   return (
     <PersonAvatar
       name={membro.name}
-      src={membro.selfie_url || membro.logo_url}
+      src={urlFotoPerfil(membro.selfie_url, membro.logo_url)}
       size={size}
       roleCor={membro.roleCor || cor}
       roleNome={membro.roleNome || (membro.cargo ? rotuloCargo(membro.cargo) : null)}

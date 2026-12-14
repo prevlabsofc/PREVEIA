@@ -8,8 +8,12 @@ import { isDispositivoMovel } from '@/lib/selfie/dispositivo'
 import {
   removerSelfieAdvogado,
   salvarSelfieAdvogado,
-  urlSelfieAssinada,
 } from '@/lib/selfie/upload'
+import {
+  precisaAssinarSelfieSrc,
+  resolverSelfieSrc,
+  srcSelfieSeguroSincrono,
+} from '@/lib/selfie/resolve-src'
 import { comprimirSelfie } from '@/lib/selfie/comprimir'
 import {
   isImageFile,
@@ -50,7 +54,9 @@ export function SelfieField({
   const [error, setError] = useState<string | null>(null)
   const [cropSrc, setCropSrc] = useState<string | null>(null)
   const [webcamOpen, setWebcamOpen] = useState(false)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(value || null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(() =>
+    srcSelfieSeguroSincrono(value),
+  )
   const sourceForRecropRef = useRef<string | null>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
 
@@ -61,11 +67,13 @@ export function SelfieField({
       setPreviewUrl(null)
       return
     }
-    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('blob:')) {
-      setPreviewUrl(raw)
+    if (!precisaAssinarSelfieSrc(raw)) {
+      setPreviewUrl(srcSelfieSeguroSincrono(raw))
       return
     }
-    void urlSelfieAssinada(supabase, raw).then((signed) => {
+    // Nunca usar path cru como preview (evita GET no domínio → 404).
+    setPreviewUrl(null)
+    void resolverSelfieSrc(supabase, raw).then((signed) => {
       if (!cancelled) setPreviewUrl(signed)
     })
     return () => {

@@ -66,7 +66,52 @@ function ensureWired() {
 
   const {
     data: { subscription },
-  } = supabase.auth.onAuthStateChange((_event, s) => {
+  } = supabase.auth.onAuthStateChange((event, s) => {
+    // Evita apagar a sessão em null transitório (ex.: refresh concorrente).
+    // Só limpa em SIGNED_OUT; nos demais casos, revalida com getSession.
+    if (!s && event !== 'SIGNED_OUT') {
+      void (async () => {
+        try {
+          const {
+            data: { session: again },
+          } = await supabase.auth.getSession()
+          if (again?.user) {
+            session = again
+            user = again.user
+            ready = true
+            emit()
+            return
+          }
+          const {
+            data: { user: u },
+          } = await supabase.auth.getUser()
+          if (u) {
+            const {
+              data: { session: s2 },
+            } = await supabase.auth.getSession()
+            session = s2
+            user = s2?.user ?? u
+            ready = true
+            emit()
+            return
+          }
+        } catch {
+          /* rede: mantém snapshot anterior — não derruba sessão por falha transitória */
+          if (user) {
+            ready = true
+            emit()
+            return
+          }
+        }
+        // getSession + getUser confirmaram ausência de sessão.
+        session = null
+        user = null
+        ready = true
+        emit()
+      })()
+      return
+    }
+
     session = s
     user = s?.user ?? null
     ready = true

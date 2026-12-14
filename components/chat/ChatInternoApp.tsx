@@ -35,7 +35,6 @@ import {
   Users,
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { GlassCard } from '@/components/GlassCard'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
@@ -94,6 +93,7 @@ import {
 } from '@/components/chat/ContactCard'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { resolverCorCargo } from '@/lib/role-color'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 
 type OfficeMemberUI = {
   id: string
@@ -242,7 +242,7 @@ export function ChatInternoApp() {
     ready: profileReady,
     loading: profileLoading,
   } = useLawyerProfile()
-  const { currentOffice, officeIds, refreshOffices } = useOfficeScope()
+  const { currentOffice, officeIds, accessible, refreshOffices } = useOfficeScope()
   const {
     progresso: progressoCadastro,
     atuarSemEscritorio,
@@ -305,6 +305,36 @@ export function ChatInternoApp() {
   const grupoFotoRef = useRef<HTMLInputElement>(null)
 
   const { isMobile, composerSafePad } = useChatLayoutMobile()
+
+  /** Matriz + filiais no mesmo grupo → canal "Geral — Todas as unidades" faz sentido. */
+  const temMultiplasUnidades = useMemo(() => {
+    const oid = currentOffice?.id
+    if (!oid) return false
+    const raiz = currentOffice.parent_office_id || oid
+    return accessible.filter((o) => o.id === raiz || o.parent_office_id === raiz).length > 1
+  }, [accessible, currentOffice?.id, currentOffice?.parent_office_id])
+
+  const isCanalTodasUnidades = useCallback((c: { type?: string | null; name?: string | null }) => {
+    const nome = String(c.name || '').toLocaleLowerCase('pt-BR')
+    return c.type === 'group' && nome.includes('todas as unidades')
+  }, [])
+
+  /** Conversas visíveis na UI (sem apagar dados): esconde cross-unit se não há filiais. */
+  const conversasVisiveis = useMemo(
+    () =>
+      temMultiplasUnidades
+        ? conversas
+        : conversas.filter((c) => !isCanalTodasUnidades(c)),
+    [conversas, temMultiplasUnidades, isCanalTodasUnidades],
+  )
+
+  useEffect(() => {
+    if (!activeId) return
+    if (conversasVisiveis.some((c) => c.id === activeId)) return
+    if (!conversas.some((c) => c.id === activeId && isCanalTodasUnidades(c))) return
+    const geral = conversasVisiveis.find((c) => c.type === 'general')
+    setActiveId(geral?.id || conversasVisiveis[0]?.id || null)
+  }, [activeId, conversas, conversasVisiveis, isCanalTodasUnidades])
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -438,7 +468,10 @@ export function ChatInternoApp() {
                 isDono,
               }) || null,
             roleCor: null,
-            logo_url: (l.selfie_url as string) || (l.logo_url as string) || null,
+            logo_url: urlFotoPerfil(
+              l.selfie_url as string | null,
+              l.logo_url as string | null,
+            ),
             email: (l.email as string) || null,
             display_name: null,
           })
@@ -1001,7 +1034,7 @@ export function ChatInternoApp() {
             roleCor: role?.cor || m.role_cor || null,
           }),
           isOwner: isDono,
-          logo_url: extra?.selfie_url || extra?.logo_url || null,
+          logo_url: urlFotoPerfil(extra?.selfie_url, extra?.logo_url),
           email: extra?.email || null,
           display_name: mem?.display_name || m.display_name || null,
         }
@@ -1226,7 +1259,7 @@ export function ChatInternoApp() {
         cargo: m.office_role || null,
         roleNome: m.role_nome || null,
         roleCor: m.role_cor || null,
-        logo_url: extra?.selfie_url || extra?.logo_url || null,
+        logo_url: urlFotoPerfil(extra?.selfie_url, extra?.logo_url),
         email: extra?.email || null,
         display_name: m.display_name || null,
       }
@@ -1712,7 +1745,7 @@ export function ChatInternoApp() {
       return [...com.map((x) => x.item), ...sem.map((x) => x.item)]
     }
 
-    const base = conversas.filter((c) => {
+    const base = conversasVisiveis.filter((c) => {
       if (filtro === 'nao_lidas' && c.unreadCount <= 0) return false
       if (filtro === 'grupos' && c.type !== 'group' && c.type !== 'general') return false
       // Tudo: pessoas sem mensagem não entram (só na aba Pessoais / busca)
@@ -1733,7 +1766,7 @@ export function ChatInternoApp() {
     }
 
     return items
-  }, [filtro, conversas, membrosNova, dmPorUserId, meId, buscaNorm, matchBuscaTexto])
+  }, [filtro, conversasVisiveis, membrosNova, dmPorUserId, meId, buscaNorm, matchBuscaTexto])
 
   const msgsVisiveis = buscaNaConversa.trim()
     ? msgs.filter((m) => m.content.toLowerCase().includes(buscaNaConversa.trim().toLowerCase()))
@@ -2307,11 +2340,16 @@ export function ChatInternoApp() {
             !!c.last_message_sender &&
             (c.last_message_sender === meName ||
               team.find((t) => t.id === meId)?.name === c.last_message_sender)
-          const temMensagem = Boolean(c.last_message_content)
+          // Prévia = last_message_* desta conversa (nunca de outro canal)
+          const temMensagem = Boolean(c.last_message_content?.trim())
           const previewSemMsg =
             c.type === 'private'
               ? cargoDe(outro?.user_id || '', membroOutro?.roleNome || outro?.cargo) || 'Sem conversa'
-              : 'Sem mensagens'
+              : isCanalTodasUnidades(c)
+                ? c.description?.trim() || 'Canal entre matriz e filiais'
+                : c.type === 'general'
+                  ? 'Canal da unidade'
+                  : 'Sem mensagens'
 
           return (
             <button
@@ -3023,10 +3061,11 @@ export function ChatInternoApp() {
     <PageContainer
       variant="app"
       hideBack
-      contentClassName="flex flex-row min-h-0 overflow-hidden"
+      className="marple-chat-page !px-0 md:!px-2 flex-1 min-h-0"
+      contentClassName="flex flex-row min-h-0 overflow-hidden flex-1"
     >
       <div
-        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden md:rounded-2xl max-md:min-h-[calc(100dvh-7.5rem)]"
+        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden md:rounded-xl max-md:min-h-[calc(100dvh-7.5rem)]"
         style={{ background: surfaceAlt }}
       >
         {listaColuna}

@@ -37,7 +37,11 @@ export async function emitChatOfficeBroadcast(
   payload: Record<string, unknown>,
 ) {
   if (!officeId) return
-  await sendBroadcast(chatOfficeChannelName(officeId), event, payload)
+  try {
+    await sendBroadcast(chatOfficeChannelName(officeId), event, payload)
+  } catch {
+    // Realtime é best-effort; não quebra envio/UI do chat
+  }
 }
 
 export async function emitChatDigitando(

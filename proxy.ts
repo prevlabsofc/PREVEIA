@@ -18,9 +18,9 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Exclui: _next/static, _next/image, favicon.ico, /api/health,
+     * Exclui: _next/static, _next/image, favicon.ico, /api/health, /api/manifest,
      * e arquivos com extensão (inclui txt: /llms.txt, /llms-full.txt, /robots.txt).
      */
-    '/((?!_next/static|_next/image|favicon.ico|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?|txt)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/health|api/manifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?|txt)$).*)',
   ],
 }

@@ -17,6 +17,7 @@ import {
 import { RoleTag } from '@/components/institucional/RoleTag'
 import { MembroApresentacaoView } from '@/components/institucional/MembroApresentacaoView'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 import {
   PERMISSAO_KEYS,
   PERMISSOES,
@@ -170,7 +171,7 @@ export function MembroPerfilPanel({
     email: membro.email,
     office_name: officeName,
   })
-  const foto = membro.selfie_url || membro.logo_url
+  const foto = urlFotoPerfil(membro.selfie_url, membro.logo_url)
   const cargo = roles.find((r) => r.id === (roleId || membro.role_id))
   const isSelf = membro.lawyer_id === meId
   const podeVerContato = podeVerContatoProp ?? (isSelf || isDono)

@@ -21,7 +21,7 @@ function ChatFallback() {
 
 export default function ChatPage() {
   return (
-    <FadeUp index={0} className="h-full">
+    <FadeUp index={0} className="flex flex-col flex-1 min-h-0 w-full h-full">
       <MiniTourOnMount id="chat" delayMs={1100} />
       <Suspense fallback={<ChatFallback />}>
         <ChatInternoApp />

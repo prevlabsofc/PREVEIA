@@ -27,6 +27,7 @@ import { RoleTag } from '@/components/institucional/RoleTag'
 import { LargeModal } from '@/components/ui/LargeModal'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { RoleColorLegend } from '@/components/avatar/RoleColorLegend'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 import type { OfficeRoleRow } from '@/lib/permissions/can'
 import { can, type CanContext } from '@/lib/permissions/can'
 import {
@@ -863,7 +864,7 @@ export function EquipeTab({
             >
               <PersonAvatar
                 name={m.name}
-                src={m.selfie_url}
+                src={urlFotoPerfil(m.selfie_url, null)}
                 size={44}
                 roleCor={m.role_cor}
                 roleNome={m.role_nome}

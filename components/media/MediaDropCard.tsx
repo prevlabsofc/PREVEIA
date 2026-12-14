@@ -72,6 +72,7 @@ export function MediaDropCard({
   const fileRef = useRef<HTMLInputElement>(null)
   const [pageDrag, setPageDrag] = useState(false)
   const [hover, setHover] = useState(false)
+  const [previewBroken, setPreviewBroken] = useState(false)
   const busy = Boolean(uploading || disabled)
 
   useEffect(() => {
@@ -88,6 +89,10 @@ export function MediaDropCard({
       },
     })
   }, [id, disabled, acceptFile, onFile])
+
+  useEffect(() => {
+    setPreviewBroken(false)
+  }, [previewUrl])
 
   const highlighted = pageDrag && hover
   const muted = isLight ? '#6B7280' : '#888'
@@ -152,7 +157,7 @@ export function MediaDropCard({
         >
           {preview ? (
             preview
-          ) : previewUrl ? (
+          ) : previewUrl && !previewBroken ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={previewUrl}
@@ -168,6 +173,7 @@ export function MediaDropCard({
                       height: 'auto',
                     }
               }
+              onError={() => setPreviewBroken(true)}
             />
           ) : (
             emptyIcon || (

@@ -9,6 +9,7 @@ import { RoleTag } from '@/components/institucional/RoleTag'
 import { EntrarEmEquipePanel } from '@/components/equipe/EntrarEmEquipePanel'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { RoleColorLegend } from '@/components/avatar/RoleColorLegend'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 import {
   ContactCard,
   type ContactCardMember,
@@ -62,7 +63,7 @@ function membroParaContactCard(
     name: m.name || m.email || 'Sem nome',
     cargo: m.role_nome || null,
     email: m.email || null,
-    logo_url: m.selfie_url || null,
+    logo_url: urlFotoPerfil(m.selfie_url, null),
     roleCor: resolverCorCargo({
       isOwner,
       roleCor: m.role_cor,
@@ -238,7 +239,7 @@ export function EquipeResumoTab({
                     <div className="flex items-center gap-3">
                       <PersonAvatar
                         name={m.name}
-                        src={m.selfie_url}
+                        src={urlFotoPerfil(m.selfie_url, null)}
                         size={48}
                         roleCor={roleCor}
                         roleNome={m.role_nome}
@@ -279,7 +280,7 @@ export function EquipeResumoTab({
                   >
                     <PersonAvatar
                       name={m.name}
-                      src={m.selfie_url}
+                      src={urlFotoPerfil(m.selfie_url, null)}
                       size={40}
                       roleCor={roleCor}
                       roleNome={m.role_nome}

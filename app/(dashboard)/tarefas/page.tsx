@@ -34,6 +34,7 @@ import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { resolverCorCargo } from '@/lib/role-color'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 import {
   NovaTarefaModal,
   emptyTarefaForm,
@@ -139,7 +140,7 @@ function AvatarCargo({
     (membro?.cargo ? rotuloCargo(membro.cargo) : null) ||
     'Membro'
   const nomeExibir = comoEu ? 'Eu' : membro?.name || '—'
-  const foto = membro?.selfie_url || membro?.logo_url
+  const foto = urlFotoPerfil(membro?.selfie_url, membro?.logo_url)
   const inner = (
     <>
       <PersonAvatar
@@ -228,7 +229,7 @@ function AvataresResponsaveis({
           >
             <PersonAvatar
               name={m?.name}
-              src={m?.selfie_url || m?.logo_url}
+              src={urlFotoPerfil(m?.selfie_url, m?.logo_url)}
               size={28}
               roleCor={m?.roleCor}
               roleNome={m?.roleNome}

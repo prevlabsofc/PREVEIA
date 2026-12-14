@@ -35,7 +35,11 @@ export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
 
   const path = request.nextUrl.pathname
-  if (path === '/api/health' || path.startsWith('/api/health/')) {
+  if (
+    path === '/api/health' ||
+    path.startsWith('/api/health/') ||
+    path === '/api/manifest'
+  ) {
     return supabaseResponse
   }
 

@@ -1,10 +1,14 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { MapPin } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
 import { MOTION_STAGGER_MAX } from '@/lib/motion'
 import { pathPerfilAdvogado } from '@/lib/slug-advogado'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
+import { useSelfieSrc } from '@/lib/selfie/useSelfieSrc'
+import { iniciaisNome } from '@/lib/nome-exibicao'
 
 type Adv = {
   id: string
@@ -19,11 +23,40 @@ type Adv = {
   selfie_url?: string | null
 }
 
+function AdvogadoFoto({ adv }: { adv: Adv }) {
+  const raw = urlFotoPerfil(adv.selfie_url, adv.logo_url)
+  const src = useSelfieSrc(raw)
+  const [failed, setFailed] = useState(false)
+  const showImg = Boolean(src) && !failed
+  const initials = iniciaisNome(adv.name || '') || '?'
+
+  return (
+    <div
+      className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden relative"
+      style={{
+        background: showImg ? '#fff' : 'linear-gradient(135deg, #D4AF37, #B8941F)',
+      }}
+    >
+      <span aria-hidden className="absolute inset-0 flex items-center justify-center text-black font-black text-sm">
+        {initials}
+      </span>
+      {showImg ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src!}
+          alt={adv.name || ''}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'relative', zIndex: 1 }}
+          onError={() => setFailed(true)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {advogados.map((adv, i) => {
-        const foto = adv.selfie_url || adv.logo_url
         return (
         <FadeUp key={adv.id} index={Math.min(i, MOTION_STAGGER_MAX - 1)}>
           <Link
@@ -36,31 +69,7 @@ export function AdvogadosGrid({ advogados }: { advogados: Adv[] }) {
             }}
           >
             <div className="flex items-start gap-3 mb-3">
-              <div
-                className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden"
-                style={{
-                  background: foto
-                    ? '#fff'
-                    : 'linear-gradient(135deg, #D4AF37, #B8941F)',
-                }}
-              >
-                {foto ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={foto}
-                    alt={adv.name || ''}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
-                ) : (
-                  <span className="text-black font-black text-sm">
-                    {(adv.name || '')
-                      .split(' ')
-                      .map((w: string) => w[0])
-                      .slice(0, 2)
-                      .join('')}
-                  </span>
-                )}
-              </div>
+              <AdvogadoFoto adv={adv} />
               <div className="flex-1 min-w-0">
                 <h3 className="text-sm font-bold text-white truncate">{adv.name}</h3>
                 <span

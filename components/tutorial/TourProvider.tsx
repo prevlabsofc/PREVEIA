@@ -20,12 +20,16 @@ import { emitProfileUpdated } from '@/lib/perfil/profile-events'
 import { writeTutorialChatLocal } from '@/lib/perfil/fetch-tutorial-chat'
 import {
   filtrarPassos,
+  mergeMinisWithLocal,
   MINI_TOURS,
   parseTutorialMinis,
+  readMainTutorialDoneLocal,
   TUTORIAL_EVENT,
   TUTORIAL_GUIA_EVENT,
   TUTORIAL_MINI_EVENT,
   TUTORIAL_STEPS,
+  writeMainTutorialDoneLocal,
+  writeMiniLocal,
   type MiniTourId,
   type TourProfile,
   type TutorialMinisMap,
@@ -200,8 +204,9 @@ export function TourProvider({
   }, [lawyer?.id])
 
   useEffect(() => {
-    if (!lawyer) return
-    setMinis(parseTutorialMinis(lawyer.tutorial_minis))
+    if (!lawyer?.id) return
+    const fromProfile = parseTutorialMinis(lawyer.tutorial_minis)
+    setMinis(mergeMinisWithLocal(lawyer.id, fromProfile))
   }, [lawyer?.id, lawyer?.tutorial_minis])
 
   const membersReady = Boolean(officeScope && !officeScope.membersLoading)
@@ -467,11 +472,12 @@ export function TourProvider({
 
   const markMiniSeen = useCallback(
     async (id: MiniTourId) => {
+      if (lawyer?.id) writeMiniLocal(lawyer.id, id, true)
       const next = { ...minis, [id]: true }
       setMinis(next)
       await persist({ tutorial_minis: next })
     },
-    [minis, persist],
+    [minis, persist, lawyer?.id],
   )
 
   const markChatTutorialDone = useCallback(async () => {
@@ -505,7 +511,7 @@ export function TourProvider({
     if (autoStarted.current) return
     if (!lawyer?.id || loading || cadastro.loading) return
 
-    if (lawyer.tutorial_concluido === true) {
+    if (lawyer.tutorial_concluido === true || readMainTutorialDoneLocal(lawyer.id)) {
       autoStarted.current = true
       return
     }
@@ -586,6 +592,7 @@ export function TourProvider({
           writePassoLocal(lawyer.id, skipped ? lastIndex : lastIndex)
           markShownThisSession(lawyer.id)
           shownSessionRef.current = true
+          writeMainTutorialDoneLocal(lawyer.id, true)
         }
         setLocalPasso(skipped ? lastIndex : lastIndex)
         // 1 gravação: só tutorial_concluido (nunca tutorial_passo).

@@ -35,6 +35,7 @@ import {
 } from 'recharts'
 import { RoleTag } from '@/components/institucional/RoleTag'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 import { COR_CARGO_DONO } from '@/lib/role-color'
 
 type Dados = {
@@ -223,7 +224,7 @@ export function MembroApresentacaoView({ open, onClose, lawyerId, isLight }: Pro
     dados?.perfil.display_name ||
     dados?.perfil.name ||
     '…'
-  const foto = dados?.perfil.selfie_url || dados?.perfil.logo_url || null
+  const foto = urlFotoPerfil(dados?.perfil.selfie_url, dados?.perfil.logo_url)
 
   const producaoData =
     dados?.graficos.producaoPorPeriodo ||

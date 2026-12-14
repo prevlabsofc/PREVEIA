@@ -160,10 +160,11 @@ export const ClienteCombobox = forwardRef<ClienteComboboxHandle, ClienteCombobox
     const muted = isLight ? '#5E5E5E' : '#9ca3af'
     const panelBg = isLight ? '#FFFFFF' : 'rgba(24,22,16,0.98)'
     const panelBorder = isLight ? '1px solid #E8E8E8' : '1px solid rgba(212,175,55,0.25)'
-    const triggerBg = isLight ? '#F8F8F8' : 'rgba(255,255,255,0.04)'
+    // Alinha com selects/inputs (tema claro força #FFFFFF; dark = fieldStyle).
+    const triggerBg = isLight ? '#FFFFFF' : '#1a1a16'
     const triggerBorder = isLight
-      ? '1px solid #E0E0E0'
-      : '1px solid rgba(212,175,55,0.2)'
+      ? '1px solid #EDEDED'
+      : '1px solid rgba(255,255,255,0.12)'
     const highlightBg = 'rgba(212,175,55,0.18)'
     const selectedBg = 'rgba(212,175,55,0.12)'
 
@@ -586,20 +587,16 @@ export const ClienteCombobox = forwardRef<ClienteComboboxHandle, ClienteCombobox
       background: triggerBg,
       border: triggerBorder,
       color: value ? text : muted,
-      ...(style || {}),
     }
-    // Uma única borda: ignore border* vindo do style do caller.
-    delete triggerStyle.border
-    delete triggerStyle.borderColor
-    delete triggerStyle.borderWidth
-    delete triggerStyle.borderStyle
-    triggerStyle.border = triggerBorder
+    // Uma única borda/fundo: ignora border* e background cinza do caller
+    // (ex.: fieldStyle #F8F8F8) para ficar igual aos demais selects/inputs.
     if (style?.height != null) triggerStyle.height = style.height
     if (style?.minWidth != null) triggerStyle.minWidth = style.minWidth
     if (style?.fontSize != null) triggerStyle.fontSize = style.fontSize
     if (style?.borderRadius != null) triggerStyle.borderRadius = style.borderRadius
-    if (style?.background != null) triggerStyle.background = style.background
     if (style?.color != null && value) triggerStyle.color = style.color
+    triggerStyle.background = triggerBg
+    triggerStyle.border = triggerBorder
 
     return (
       <div ref={rootRef} className={wrapperClass}>

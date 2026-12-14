@@ -22,9 +22,11 @@ export default async function DiretorioAdvogadosPage() {
   const admin = tryCreateAdminClient()
   const lista = await Promise.all(
     (advogados || []).map(async (a) => {
-      if (!a.selfie_url || !admin) return a
+      if (!a.selfie_url) return a
+      if (!admin) return { ...a, selfie_url: null }
       const signed = await resolverSelfieUrlParaExibicao(admin, a.selfie_url)
-      return signed ? { ...a, selfie_url: signed } : a
+      // Sem URL assinada: não deixar path cru no src (404 no domínio).
+      return { ...a, selfie_url: signed }
     }),
   )
 

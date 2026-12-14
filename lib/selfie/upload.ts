@@ -6,19 +6,6 @@ export const SELFIES_BUCKET = 'selfies'
 /** TTL padrão da URL assinada (7 dias). */
 export const SELFIE_SIGNED_TTL_SEC = 60 * 60 * 24 * 7
 
-/** Preferência de foto de perfil: selfie pessoal > logo legado. */
-export function urlFotoPerfil(
-  selfieUrl?: string | null,
-  logoUrl?: string | null,
-): string | null {
-  const s = String(selfieUrl || '').trim()
-  if (s && (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('blob:'))) {
-    return s
-  }
-  const l = String(logoUrl || '').trim()
-  return l || null
-}
-
 /** Extrai o path no bucket a partir de URL pública/assinada ou path puro. */
 export function pathSelfieNoBucket(raw?: string | null): string | null {
   const v = String(raw || '').trim()
@@ -29,6 +16,23 @@ export function pathSelfieNoBucket(raw?: string | null): string | null {
   const m2 = v.match(/\/object\/(?:public|sign|authenticated)\/selfies\/([^?]+)/)
   if (m2?.[1]) return decodeURIComponent(m2[1])
   return null
+}
+
+/** Preferência de foto de perfil: selfie pessoal > logo legado.
+ * Pode retornar path do bucket (PersonAvatar/useSelfieSrc assinam). */
+export function urlFotoPerfil(
+  selfieUrl?: string | null,
+  logoUrl?: string | null,
+): string | null {
+  const s = String(selfieUrl || '').trim()
+  if (s) {
+    if (s.startsWith('blob:') || s.startsWith('data:')) return s
+    if (s.startsWith('http://') || s.startsWith('https://')) return s
+    // Path no bucket privado selfies (ex.: <uuid>/selfie.jpg)
+    if (pathSelfieNoBucket(s) || (!s.includes('://') && s.includes('/'))) return s
+  }
+  const l = String(logoUrl || '').trim()
+  return l || null
 }
 
 /** Gera URL assinada para exibir selfie (bucket privado). */

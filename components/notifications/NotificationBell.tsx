@@ -20,6 +20,8 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
+import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { urlFotoPerfil } from '@/lib/selfie/upload'
 import {
   NOTIF_PAGE_SIZE,
   categoriaDeTipo,
@@ -152,7 +154,7 @@ export function NotificationBell({
         for (const a of data) {
           next[a.id] = {
             name: a.name,
-            logo_url: a.selfie_url || a.logo_url,
+            logo_url: a.logo_url,
             selfie_url: a.selfie_url,
           }
         }
@@ -685,24 +687,21 @@ export function NotificationBell({
                       }`}
                     >
                       <div className="relative flex-shrink-0 mt-0.5">
-                        {ator?.logo_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={ator.logo_url}
-                            alt=""
-                            className="w-8 h-8 rounded-full object-cover"
-                            style={{ border: '1px solid rgba(212,175,55,0.25)' }}
+                        {n.ator_id || n.type === 'chat_message' || ator?.logo_url || ator?.selfie_url ? (
+                          <PersonAvatar
+                            name={
+                              ator?.name ||
+                              n.ator?.name ||
+                              (typeof n.meta?.sender_name === 'string' ? n.meta.sender_name : null) ||
+                              n.title?.split(':')[0] ||
+                              '?'
+                            }
+                            src={urlFotoPerfil(ator?.selfie_url, ator?.logo_url)}
+                            size={32}
+                            showRoleDot={false}
+                            surfaceColor={isLight ? '#FFFFFF' : '#14120C'}
+                            initialsFallback={avatarIniciais({ ...n, ator: ator || n.ator })}
                           />
-                        ) : n.ator_id || n.type === 'chat_message' ? (
-                          <div
-                            className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold"
-                            style={{
-                              background: 'linear-gradient(135deg, #D4AF37, #B8941F)',
-                              color: '#000',
-                            }}
-                          >
-                            {avatarIniciais({ ...n, ator: ator || n.ator })}
-                          </div>
                         ) : (
                           <div
                             className="w-8 h-8 rounded-full flex items-center justify-center"

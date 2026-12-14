@@ -446,6 +446,69 @@ export function parseTutorialMinis(raw: unknown): TutorialMinisMap {
   return out
 }
 
+const MINIS_LS_PREFIX = 'marple:tutorial_minis:'
+const MAIN_DONE_LS_PREFIX = 'marple:tutorial_concluido:'
+
+function minisLocalKey(lawyerId: string) {
+  return `${MINIS_LS_PREFIX}${lawyerId}`
+}
+
+function mainDoneLocalKey(lawyerId: string) {
+  return `${MAIN_DONE_LS_PREFIX}${lawyerId}`
+}
+
+/** Lê mini-tours dispensados no localStorage (por usuário). */
+export function readMinisLocal(lawyerId: string): TutorialMinisMap {
+  try {
+    const raw = localStorage.getItem(minisLocalKey(lawyerId))
+    if (!raw) return {}
+    return parseTutorialMinis(JSON.parse(raw) as unknown)
+  } catch {
+    return {}
+  }
+}
+
+/** Persiste mini-tour dispensado (Pular / concluir) no localStorage. */
+export function writeMiniLocal(lawyerId: string, id: MiniTourId, seen = true) {
+  try {
+    const cur = readMinisLocal(lawyerId)
+    const next = { ...cur, [id]: seen }
+    if (!seen) delete next[id]
+    localStorage.setItem(minisLocalKey(lawyerId), JSON.stringify(next))
+  } catch {
+    /* localStorage indisponível */
+  }
+}
+
+export function mergeMinisWithLocal(
+  lawyerId: string,
+  fromProfile: TutorialMinisMap,
+): TutorialMinisMap {
+  const local = readMinisLocal(lawyerId)
+  const out: TutorialMinisMap = { ...fromProfile }
+  for (const [k, v] of Object.entries(local)) {
+    if (v === true) out[k as MiniTourId] = true
+  }
+  return out
+}
+
+export function readMainTutorialDoneLocal(lawyerId: string): boolean {
+  try {
+    return localStorage.getItem(mainDoneLocalKey(lawyerId)) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function writeMainTutorialDoneLocal(lawyerId: string, done = true) {
+  try {
+    if (done) localStorage.setItem(mainDoneLocalKey(lawyerId), '1')
+    else localStorage.removeItem(mainDoneLocalKey(lawyerId))
+  } catch {
+    /* localStorage indisponível */
+  }
+}
+
 export function tourHrefForStep(step: TutorialStep | undefined): string | null {
   if (!step?.target) return null
   const map: Record<string, string> = {

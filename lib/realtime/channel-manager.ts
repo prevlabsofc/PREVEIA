@@ -170,27 +170,72 @@ export function getManagedChannel(name: string): RealtimeChannel | null {
   return entry.channel
 }
 
-/** Envia broadcast em um canal já adquirido (por nome). */
+function isChannelJoined(channel: RealtimeChannel) {
+  return channel.state === 'joined'
+}
+
+async function broadcastViaHttp(
+  channel: RealtimeChannel,
+  event: string,
+  payload: Record<string, unknown>,
+) {
+  return channel.httpSend(event, payload)
+}
+
+async function broadcastViaSocket(
+  channel: RealtimeChannel,
+  event: string,
+  payload: Record<string, unknown>,
+) {
+  return channel.send({
+    type: 'broadcast',
+    event,
+    payload,
+  })
+}
+
+/**
+ * Envia broadcast em um canal já adquirido (por nome).
+ * - Canal SUBSCRIBED (joined): usa send() via WebSocket.
+ * - Caso contrário: httpSend() explícito (evita fallback REST implícito).
+ * Falhas de conexão fazem 1 retry; erros não propagam para não quebrar o chat.
+ */
 export async function sendBroadcast(
   channelName: string,
   event: string,
   payload: Record<string, unknown>,
   supabase: SupabaseClient = getBrowserSupabase(),
 ) {
-  const entry = entries.get(channelName)
-  const channel =
-    entry && !entry.paused
-      ? entry.channel
-      : supabase.channel(channelName)
+  const attempt = async () => {
+    const entry = entries.get(channelName)
+    const managed = entry && !entry.paused ? entry.channel : null
 
-  const result = await channel.send({
-    type: 'broadcast',
-    event,
-    payload,
-  })
+    if (managed && isChannelJoined(managed)) {
+      const result = await broadcastViaSocket(managed, event, payload)
+      if (result === 'ok') return result
+      // Socket falhou (timeout/error): REST explícito, sem warning de fallback
+      return broadcastViaHttp(managed, event, payload)
+    }
 
-  if (!entry || entry.paused) {
-    void supabase.removeChannel(channel)
+    const channel = managed ?? supabase.channel(channelName)
+    const ephemeral = !managed
+    try {
+      return await broadcastViaHttp(channel, event, payload)
+    } finally {
+      if (ephemeral) {
+        void supabase.removeChannel(channel)
+      }
+    }
   }
-  return result
+
+  try {
+    return await attempt()
+  } catch {
+    try {
+      return await attempt()
+    } catch {
+      // best-effort: chat segue com persistência no banco
+      return 'error' as const
+    }
+  }
 }

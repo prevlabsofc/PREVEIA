@@ -6,6 +6,7 @@ import {
   resolverAparenciaCargo,
   tamanhoBolinhaCargo,
 } from '@/lib/role-color'
+import { useSelfieSrc } from '@/lib/selfie/useSelfieSrc'
 
 type Props = {
   name?: string | null
@@ -89,12 +90,14 @@ export function PersonAvatar({
     }
   }, [tipOpen])
 
+  // Path de storage (ex. uuid/selfie.jpg) → URL assinada; nunca usa path cru como src.
+  const resolvedSrc = useSelfieSrc(src)
   const [imgFailed, setImgFailed] = useState(false)
-  const srcOk = Boolean(src) && !imgFailed
+  const srcOk = Boolean(resolvedSrc) && !imgFailed
 
   useEffect(() => {
     setImgFailed(false)
-  }, [src])
+  }, [resolvedSrc])
 
   const initials =
     initialsFallback ||
@@ -129,7 +132,7 @@ export function PersonAvatar({
         {srcOk ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={src!}
+            src={resolvedSrc!}
             alt={alt === undefined ? '' : alt}
             style={{
               width: '100%',
