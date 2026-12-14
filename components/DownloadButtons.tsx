@@ -40,6 +40,10 @@ import {
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
 import {
+  AGENT_SEGURO_DEFESO,
+  isSeguroDefesoStructured,
+} from '@/lib/peticao-seguro-defeso'
+import {
   AVISO_RESPONSABILIDADE_IA,
   downloadBloqueadoPorRevisao,
   downloadLiberado,
@@ -335,6 +339,14 @@ export async function gerarPdfBlob(
     const v = validarCompletudeSmRural(text)
     if (!v.ok) {
       throw new Error(v.motivo || ERRO_GERACAO_INTERROMPIDA)
+    }
+  }
+  if (
+    agentType === AGENT_SEGURO_DEFESO ||
+    isSeguroDefesoStructured(text)
+  ) {
+    if (!isSeguroDefesoStructured(text)) {
+      throw new Error('Conteúdo do Seguro-Defeso incompleto. Gere novamente.')
     }
   }
 

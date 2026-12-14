@@ -365,6 +365,26 @@ body.marple-keyboard-open .marple-support-fab {
   }
 }
 
+/* Chat interno: preencher altura útil do main (viewport − header) */
+.marple-chat-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+}
+.marple-dashboard-main:has(.marple-chat-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+@media (min-width: 768px) {
+  .marple-dashboard-main:has(.marple-chat-page) {
+    /* Menos folga à direita: o FAB de suporte pode sobrepor a borda do chat */
+    padding-right: 1.25rem;
+    padding-bottom: 0.5rem;
+  }
+}
+
 /* Sidebar drawer — mobile full-height sem “vazamento” de borda; desktop flutuante */
 .marple-sidebar {
   top: 0;

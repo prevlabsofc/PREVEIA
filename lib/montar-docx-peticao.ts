@@ -292,6 +292,23 @@ export async function montarDocxPeticao(opts: {
     if (dedicated) return dedicated
   }
 
+  const { AGENT_SEGURO_DEFESO, isSeguroDefesoStructured } = await import(
+    '@/lib/peticao-seguro-defeso'
+  )
+  const useDefeso =
+    opts.agentType === AGENT_SEGURO_DEFESO ||
+    isSeguroDefesoStructured(opts.text)
+  if (useDefeso) {
+    const { montarDocxSeguroDefeso } = await import(
+      '@/lib/peticao-seguro-defeso-docx'
+    )
+    const dedicated = await montarDocxSeguroDefeso({
+      text: opts.text,
+      adv: opts.adv,
+    })
+    if (dedicated) return dedicated
+  }
+
   return montarDocxGenerico({
     text: opts.text,
     adv: opts.adv,

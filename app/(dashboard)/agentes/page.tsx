@@ -2,7 +2,16 @@
 import { showToast } from '@/lib/ui/toast'
 import type { Database } from '@/lib/supabase/database.types'
 
-import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react'
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  Suspense,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -29,7 +38,13 @@ import { MeusAgentesCard, type AgenteCardItem } from '@/components/agentes/MeusA
 import { AgenteCatalogCard } from '@/components/agentes/AgenteCatalogCard'
 import { AgentesEstado } from '@/components/agentes/AgentesEstado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
+import { FormularioSeguroDefeso } from '@/components/agentes/FormularioSeguroDefeso'
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import {
+  formSeguroDefesoTemErros,
+  validarFormularioSeguroDefeso,
+} from '@/lib/seguro-defeso/validar'
 import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
@@ -294,6 +309,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         setAdvPeticao({
           name: lawyer?.nome_completo || lawyer?.name || '',
           office_name: office?.nome || lawyer?.office_name,
+          office_id: lawyer?.office_id || null,
           oab_number: oabInicial?.numero || lawyer?.oab_number || lawyer?.oab || '',
           oab_uf: oabInicial?.uf || lawyer?.oab_uf,
           oab_sociedade: office?.oab_sociedade || null,
@@ -881,6 +897,13 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       }
       if (!confirmarPrescricaoSeNecessario()) return
     }
+    if (selectedAgent.key === AGENT_SEGURO_DEFESO) {
+      const errosSd = validarFormularioSeguroDefeso(formData)
+      if (formSeguroDefesoTemErros(errosSd)) {
+        aplicarErrosEToast(errosSd)
+        return
+      }
+    }
     const ignorar = Boolean(opts?.ignorarAvisos || ignorarAvisosRegras)
     if (!checarRegrasElegibilidade({ ignorarAvisos: ignorar })) return
     if (ignorar) setIgnorarAvisosRegras(true)
@@ -913,6 +936,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       }
       if (!confirmarPrescricaoSeNecessario()) {
         setShowTimelineConfig(false)
+        return
+      }
+    }
+    if (selectedAgent.key === AGENT_SEGURO_DEFESO) {
+      const errosSd = validarFormularioSeguroDefeso(formData)
+      if (formSeguroDefesoTemErros(errosSd)) {
+        setShowTimelineConfig(false)
+        aplicarErrosEToast(errosSd)
         return
       }
     }
@@ -2022,6 +2053,31 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                                   ? 'Montando PDF…'
                                   : 'Redigindo…'
                             }
+                          />
+                        ) : selectedAgent.key === AGENT_SEGURO_DEFESO ? (
+                          <FormularioSeguroDefeso
+                            isLight={isLight}
+                            formData={formData}
+                            setFormData={setFormData}
+                            formErrors={formErrors as Record<string, string | undefined>}
+                            setFormErrors={
+                              setFormErrors as Dispatch<
+                                SetStateAction<Record<string, string | undefined>>
+                              >
+                            }
+                            selectedClientId={selectedClientId}
+                            clientes={clientes}
+                            onSelecionarCliente={selecionarCliente}
+                            optionStyle={
+                              isLight
+                                ? { background: '#FFFFFF', color: '#18213A' }
+                                : { background: '#121212', color: '#FFFFFF' }
+                            }
+                            showFooter={false}
+                            officeId={advPeticao.office_id || null}
+                            clientIdParaAnexo={selectedClientId || null}
+                            onGerar={() => iniciarGeracao()}
+                            gerando={streaming}
                           />
                         ) : (
                           <FormularioAgenteGenerico

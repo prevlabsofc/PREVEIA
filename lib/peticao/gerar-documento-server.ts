@@ -16,6 +16,16 @@ import {
   posProcessarPeticaoSmRural,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import {
+  dadosSeguroDefesoDoForm,
+  montarConteudoSeguroDefeso,
+  serializarConteudoSeguroDefeso,
+} from '@/lib/seguro-defeso/montar-conteudo'
+import {
+  formSeguroDefesoTemErros,
+  validarFormularioSeguroDefeso,
+} from '@/lib/seguro-defeso/validar'
 import { isAgenteSalarioMaternidade } from '@/lib/agentes/catalogo'
 import {
   sexoBeneficiariaSmDeForm,
@@ -386,8 +396,29 @@ export async function handleGerarDocumento(request: Request) {
       }
     }
 
+    if (agentType === AGENT_SEGURO_DEFESO) {
+      const formStr: Record<string, string> = {}
+      for (const [k, v] of Object.entries(normalizedFormData || {})) {
+        formStr[k] = v == null ? '' : String(v)
+      }
+      const errosSd = validarFormularioSeguroDefeso(formStr)
+      if (formSeguroDefesoTemErros(errosSd)) {
+        const primeiro = Object.values(errosSd)[0] || 'Formulário incompleto'
+        return Response.json({ error: primeiro, erros: errosSd }, { status: 400 })
+      }
+    }
+
+    const modeloFixoSemIaApi =
+      agentType === AGENT_SEGURO_DEFESO ||
+      ((ehContratoDocumento(agentType) || ehProcuracaoDocumento(agentType)) &&
+        !temInstrucoesPersonalizacaoIa(
+          (normalizedFormData && typeof normalizedFormData === 'object'
+            ? (normalizedFormData as Record<string, unknown>)
+            : {}) as Record<string, unknown>,
+        ))
+
     const apiKey = process.env.ANTHROPIC_API_KEY
-    if (!apiKey) {
+    if (!apiKey && !modeloFixoSemIaApi) {
       return Response.json(
         { error: 'ANTHROPIC_API_KEY não configurada' },
         { status: 500 },
@@ -395,7 +426,7 @@ export async function handleGerarDocumento(request: Request) {
     }
 
     const encoder = new TextEncoder()
-    const anthropic = new Anthropic({ apiKey })
+    const anthropic = apiKey ? new Anthropic({ apiKey }) : null
     const userId = user.id
 
     const readable = new ReadableStream({
@@ -760,9 +791,10 @@ ${JSON.stringify(formComSexo ?? {})}`
           }
 
           const gerarPorModeloFixo =
-            (ehContratoDocumento(agentType) ||
+            agentType === AGENT_SEGURO_DEFESO ||
+            ((ehContratoDocumento(agentType) ||
               ehProcuracaoDocumento(agentType)) &&
-            !temInstrucoesPersonalizacaoIa(formComSexo)
+              !temInstrucoesPersonalizacaoIa(formComSexo))
           const peticaoModo: PeticaoModo =
             await resolverPeticaoModo(officeId)
           /** Prompt L: pipeline extrair→plano→redação (só se flag hibrido). */
@@ -808,21 +840,30 @@ ${JSON.stringify(formComSexo ?? {})}`
           console.timeEnd('[GERAR_DOCUMENTO] prompt')
           timings.prompt_ms = Math.round(nowMs() - tPrompt0)
 
-          const tituloPromise = gerarTituloPeticaoHaiku(anthropic, {
-            agentType,
-            nomeCliente: resolvedClientName,
-            motivo: String(
-              formComSexo.motivo_inss ||
-                formComSexo.motivo_indeferimento ||
-                formComSexo.contexto ||
-                '',
-            ),
-          })
+          const tituloPromise = anthropic
+            ? gerarTituloPeticaoHaiku(anthropic, {
+                agentType,
+                nomeCliente: resolvedClientName,
+                motivo: String(
+                  formComSexo.motivo_inss ||
+                    formComSexo.motivo_indeferimento ||
+                    formComSexo.contexto ||
+                    '',
+                ),
+              })
+            : Promise.resolve(
+                agentType === AGENT_SEGURO_DEFESO
+                  ? `Seguro-Defeso — ${resolvedClientName}`
+                  : resolvedClientName,
+              )
 
           emit({
             type: 'progress',
             stage: 'redigindo',
-            label: 'Redigindo',
+            label:
+              agentType === AGENT_SEGURO_DEFESO
+                ? 'Montando modelo fixo'
+                : 'Redigindo',
           })
 
           let fullText = ''
@@ -832,27 +873,82 @@ ${JSON.stringify(formComSexo ?? {})}`
             emit({ type: 'token', text: t })
           }
 
+          if (agentType === AGENT_SEGURO_DEFESO) {
+            // Modelo fixo: texto da matriz + dados do formulário (sem IA jurídica).
+            // TODO-INTEGRACAO: se a regra de consumo de cota for diferente das demais petições.
+            const formStr: Record<string, string> = {}
+            for (const [k, v] of Object.entries(formComSexo)) {
+              formStr[k] = v == null ? '' : String(v)
+            }
+            const localEscritorio = [
+              String(merged.cidade || lawyer?.cidade || '').trim(),
+              String(merged.estado || lawyer?.estado || '').trim().toUpperCase(),
+            ]
+              .filter(Boolean)
+              .join('/')
+            const advogadosAssinatura: { nome: string; oab: string }[] = []
+            if (officeId) {
+              const { data: membros } = await supabaseAdmin
+                .from('lawyers')
+                .select('name, oab_number, oab_uf')
+                .eq('office_id', officeId)
+                .limit(20)
+              for (const m of membros || []) {
+                const nome = String(m.name || '').trim()
+                if (!nome) continue
+                const uf = String(m.oab_uf || '').trim().toUpperCase()
+                const num = String(m.oab_number || '').trim()
+                advogadosAssinatura.push({
+                  nome,
+                  oab: uf
+                    ? `OAB/${uf}${num ? ` nº ${num}` : ''}`
+                    : num
+                      ? `OAB nº ${num}`
+                      : 'OAB',
+                })
+              }
+            }
+            if (!advogadosAssinatura.length) {
+              const nome = String(lawyerName || merged.name || '').trim() || 'Advogado(a)'
+              const uf = String(oabUf || '').trim().toUpperCase()
+              const num = String(oabNumber || '').trim()
+              advogadosAssinatura.push({
+                nome,
+                oab: uf
+                  ? `OAB/${uf}${num ? ` nº ${num}` : ''}`
+                  : num
+                    ? `OAB nº ${num}`
+                    : 'OAB',
+              })
+            }
+            const pctLawyer =
+              typeof honorariosPct === 'number' && Number.isFinite(honorariosPct)
+                ? honorariosPct
+                : null
+            const dadosSd = dadosSeguroDefesoDoForm(formStr, {
+              nomeEscritorio: String(
+                merged.office_name || lawyer?.office_name || '',
+              ).trim(),
+              localEscritorio:
+                localEscritorio ||
+                String(formStr.local_escritorio || '').trim(),
+              advogadosAssinatura,
+              percentualHonorarios: pctLawyer,
+            })
+            const conteudoSd = montarConteudoSeguroDefeso(dadosSd)
+            fullText = serializarConteudoSeguroDefeso(conteudoSd)
+            emitirTextoEmFatias(fullText, onDelta)
+          }
+
           const hibridaFlag = await peticaoHibridaSmRuralAtiva()
           const usarHibrida =
             agentType === AGENT_SM_RURAL &&
             (pedirHibrida || hibridaFlag) &&
             !pedirComparacao
 
-          if (agentType === AGENT_SM_RURAL && usarHibrida) {
-            geracaoModo = 'hibrida'
-            const vars = varsHibridaDeForm(
-              formComSexo,
-              lawyerForPrompt as Record<string, unknown>,
-            )
-            const result = await gerarPeticaoHibridaSmRural(
-              anthropic,
-              vars,
-              formJson,
-              onDelta,
-            )
-            fullText = result.text
-            iaTiming = result.timing
-          } else           if (gerarPorModeloFixo) {
+          if (agentType === AGENT_SEGURO_DEFESO) {
+            /* já montado acima */
+          } else if (gerarPorModeloFixo) {
             const dadosContrato = dadosGeracaoContratoFromOrigem({
               form: formComSexo,
               lawyer: lawyerForPrompt,
@@ -874,6 +970,26 @@ ${JSON.stringify(formComSexo ?? {})}`
               cacheReadTokens: 0,
               continuacoes: 0,
             }
+          } else if (!anthropic) {
+            emit({
+              type: 'error',
+              message: 'ANTHROPIC_API_KEY não configurada',
+            })
+            return
+          } else if (agentType === AGENT_SM_RURAL && usarHibrida) {
+            geracaoModo = 'hibrida'
+            const vars = varsHibridaDeForm(
+              formComSexo,
+              lawyerForPrompt as Record<string, unknown>,
+            )
+            const result = await gerarPeticaoHibridaSmRural(
+              anthropic,
+              vars,
+              formJson,
+              onDelta,
+            )
+            fullText = result.text
+            iaTiming = result.timing
           } else if (usarPipelineHibridoL) {
             geracaoModo = 'hibrida'
             const result = await gerarPeticaoPipelineHibrido({
@@ -1094,7 +1210,9 @@ ${JSON.stringify(formComSexo ?? {})}`
           }
 
           const ehPeticaoRevisavel =
-            !ehContratoDocumento(agentType) && !ehProcuracaoDocumento(agentType)
+            !ehContratoDocumento(agentType) &&
+            !ehProcuracaoDocumento(agentType) &&
+            agentType !== AGENT_SEGURO_DEFESO
 
           // Nunca persistir corpo de erro / vazio como petição gerada.
           const textoPersistir = (fullText || '').trim()
@@ -1326,7 +1444,15 @@ ${JSON.stringify(formComSexo ?? {})}`
           }
 
           // Prompt M: revisão Haiku+Sonnet em segundo plano (sem cota).
-          if (novoDoc?.id && ehPeticaoRevisavel && fullText.trim()) {
+          if (
+            novoDoc?.id &&
+            ehPeticaoRevisavel &&
+            fullText.trim() &&
+            anthropic &&
+            agentType !== AGENT_SEGURO_DEFESO
+          ) {
+            // Modelo fixo Seguro-Defeso: sem revisão IA (texto vem da matriz).
+            // TODO-INTEGRACAO: revisão superficial de preenchimento de campos, se desejado.
             const revisaoOpts = {
               documentId: novoDoc.id,
               texto: fullText,

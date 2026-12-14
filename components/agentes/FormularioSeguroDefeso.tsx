@@ -1,0 +1,408 @@
+﻿'use client'
+
+/**
+ * Formulário modelo fixo Seguro-Defeso (Pescador Ribeirinho Rural V3).
+ * Campos de entrevista/teses/síntese: preenchidos pelo advogado (IA não escreve).
+ */
+
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
+import { FormSection, FormField } from '@/components/ia/peticao/form'
+import {
+  ClienteCombobox,
+  type ClienteComboboxHandle,
+} from '@/components/clientes/ClienteCombobox'
+import { mascaraCPF } from '@/lib/validar-form-peticao'
+import { uploadAnexo } from '@/lib/anexos/upload'
+import { createClientComponentClient } from '@/lib/supabase/client'
+
+type ErrosFormulario = Record<string, string | undefined>
+
+export type FormularioSeguroDefesoProps = {
+  isLight: boolean
+  formData: Record<string, string>
+  setFormData: Dispatch<SetStateAction<Record<string, string>>>
+  formErrors: ErrosFormulario
+  setFormErrors: Dispatch<SetStateAction<ErrosFormulario>>
+  selectedClientId: string
+  clientes: { id: string; name: string; cpf?: string | null }[]
+  onSelecionarCliente: (clienteId: string) => void
+  optionStyle?: CSSProperties
+  onGerar?: () => void
+  gerando?: boolean
+  showFooter?: boolean
+  /** Office id para path de anexo privado. */
+  officeId?: string | null
+  clientIdParaAnexo?: string | null
+}
+
+function setField(
+  setFormData: Dispatch<SetStateAction<Record<string, string>>>,
+  setFormErrors: Dispatch<SetStateAction<ErrosFormulario>>,
+  key: string,
+  value: string,
+) {
+  setFormData((prev) => ({ ...prev, [key]: value }))
+  setFormErrors((prev) => {
+    if (!prev[key]) return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+}
+
+export function FormularioSeguroDefeso({
+  isLight,
+  formData,
+  setFormData,
+  formErrors,
+  setFormErrors,
+  selectedClientId,
+  clientes: _clientes,
+  onSelecionarCliente,
+  optionStyle,
+  onGerar,
+  gerando = false,
+  showFooter = true,
+  officeId,
+  clientIdParaAnexo,
+}: FormularioSeguroDefesoProps) {
+  const clienteRef = useRef<ClienteComboboxHandle>(null)
+  const [uploadingFig, setUploadingFig] = useState<'01' | '02' | null>(null)
+  const [figErro, setFigErro] = useState<string | null>(null)
+
+  // TODO-INTEGRACAO: sugestão por IA para entrevista/teses/síntese — desligada por padrão.
+  const sugestaoIaHabilitada = false
+
+  const inputCls = isLight
+    ? 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900'
+    : 'w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white'
+
+  const labelMuted = isLight ? 'text-gray-500 text-xs' : 'text-gray-400 text-xs'
+
+  const onChange =
+    (key: string) =>
+    (
+      e: React.ChangeEvent<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      >,
+    ) => {
+      let v = e.target.value
+      if (key === 'cpf') v = mascaraCPF(v)
+      setField(setFormData, setFormErrors, key, v)
+    }
+
+  async function uploadFigura(which: '01' | '02', file: File | null) {
+    if (!file) return
+    if (!officeId || !clientIdParaAnexo) {
+      setFigErro('Selecione um cliente e confirme o escritório antes de anexar.')
+      return
+    }
+    setFigErro(null)
+    setUploadingFig(which)
+    try {
+      const meta = await uploadAnexo({
+        supabase: createClientComponentClient(),
+        officeId,
+        refId: clientIdParaAnexo,
+        file,
+        contexto: 'peticao',
+      })
+      const key = which === '01' ? 'figura_01_src' : 'figura_02_src'
+      const pathKey = which === '01' ? 'figura_01_path' : 'figura_02_path'
+      setField(setFormData, setFormErrors, key, meta.url || '')
+      setField(setFormData, setFormErrors, pathKey, meta.path)
+    } catch (err) {
+      setFigErro(err instanceof Error ? err.message : 'Falha no upload da figura')
+    } finally {
+      setUploadingFig(null)
+    }
+  }
+
+  const err = (k: string) => formErrors[k]
+
+  return (
+    <div className="space-y-4">
+      <FormSection title="Cliente">
+        <ClienteCombobox
+          ref={clienteRef}
+          value={selectedClientId}
+          onChange={(id) => onSelecionarCliente(id)}
+          isLight={isLight}
+          allowNone
+          noneLabel="Sem cliente cadastrado — usar nome manual"
+          allowCreate
+        />
+      </FormSection>
+
+      <FormSection title="Qualificação">
+        <FormField label="Nome" error={err('nome')} fieldKey="nome">
+          <input className={inputCls} value={formData.nome || ''} onChange={onChange('nome')} />
+        </FormField>
+        <FormField label="Nacionalidade" error={err('nacionalidade')}>
+          <input className={inputCls} value={formData.nacionalidade || ''} onChange={onChange('nacionalidade')} />
+        </FormField>
+        <FormField label="Estado civil" error={err('estado_civil')}>
+          <input className={inputCls} value={formData.estado_civil || ''} onChange={onChange('estado_civil')} />
+        </FormField>
+        <FormField label="Profissão" error={err('profissao')}>
+          <input className={inputCls} value={formData.profissao || ''} onChange={onChange('profissao')} />
+        </FormField>
+        <FormField label="Nascido/a" error={err('nascido_a')}>
+          <select
+            className={inputCls}
+            style={optionStyle}
+            value={formData.nascido_a || 'nascido'}
+            onChange={onChange('nascido_a')}
+          >
+            <option value="nascido">nascido</option>
+            <option value="nascida">nascida</option>
+          </select>
+        </FormField>
+        <FormField label="Nascimento" error={err('nascimento')}>
+          <input className={inputCls} placeholder="DD/MM/AAAA" value={formData.nascimento || ''} onChange={onChange('nascimento')} />
+        </FormField>
+        <FormField label="RG" error={err('rg')}>
+          <input className={inputCls} value={formData.rg || ''} onChange={onChange('rg')} />
+        </FormField>
+        <FormField label="CPF" error={err('cpf')} fieldKey="cpf">
+          <input className={inputCls} value={formData.cpf || ''} onChange={onChange('cpf')} />
+        </FormField>
+        <FormField label="Endereço completo" error={err('endereco_completo')}>
+          <textarea className={inputCls} rows={2} value={formData.endereco_completo || ''} onChange={onChange('endereco_completo')} />
+        </FormField>
+        <FormField label="Subseção judiciária / UF" error={err('subsecao_judiciaria')}>
+          <input className={inputCls} value={formData.subsecao_judiciaria || ''} onChange={onChange('subsecao_judiciaria')} />
+        </FormField>
+      </FormSection>
+
+      <FormSection title="Administrativo">
+        <FormField label="Protocolo" error={err('protocolo')}>
+          <input className={inputCls} value={formData.protocolo || ''} onChange={onChange('protocolo')} />
+        </FormField>
+        <FormField label="DER" error={err('der')}>
+          <input className={inputCls} placeholder="DD/MM/AAAA" value={formData.der || ''} onChange={onChange('der')} />
+        </FormField>
+        <FormField label="Houve recurso?" error={err('houve_recurso')}>
+          <select className={inputCls} style={optionStyle} value={formData.houve_recurso || ''} onChange={onChange('houve_recurso')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        {formData.houve_recurso === 'sim' ? (
+          <>
+            <FormField label="Nº do recurso" error={err('numero_recurso')}>
+              <input className={inputCls} value={formData.numero_recurso || ''} onChange={onChange('numero_recurso')} />
+            </FormField>
+            <FormField label="Data do recurso" error={err('data_recurso')}>
+              <input className={inputCls} value={formData.data_recurso || ''} onChange={onChange('data_recurso')} />
+            </FormField>
+            <FormField label="Data da decisão recursal" error={err('data_decisao_recursal')}>
+              <input className={inputCls} value={formData.data_decisao_recursal || ''} onChange={onChange('data_decisao_recursal')} />
+            </FormField>
+          </>
+        ) : null}
+        <FormField label="Data do indeferimento" error={err('data_indeferimento')}>
+          <input className={inputCls} value={formData.data_indeferimento || ''} onChange={onChange('data_indeferimento')} />
+        </FormField>
+        <FormField label="Data extrato Portal da Transparência" error={err('data_extrato_portal')}>
+          <input className={inputCls} value={formData.data_extrato_portal || ''} onChange={onChange('data_extrato_portal')} />
+        </FormField>
+        <FormField label="Períodos de benefícios anteriores" error={err('periodos_beneficios_anteriores')}>
+          <input className={inputCls} value={formData.periodos_beneficios_anteriores || ''} onChange={onChange('periodos_beneficios_anteriores')} />
+        </FormField>
+        <p className={labelMuted}>Ciclo anterior (opcional):</p>
+        <FormField label="Nº de parcelas (ciclo anterior)">
+          <input className={inputCls} value={formData.numero_parcelas_ciclo_anterior || ''} onChange={onChange('numero_parcelas_ciclo_anterior')} />
+        </FormField>
+        <FormField label="Valor unitário (ciclo anterior)">
+          <input className={inputCls} value={formData.valor_unitario_ciclo_anterior || ''} onChange={onChange('valor_unitario_ciclo_anterior')} />
+        </FormField>
+        <FormField label="Valor total (ciclo anterior)">
+          <input className={inputCls} value={formData.valor_total_ciclo_anterior || ''} onChange={onChange('valor_total_ciclo_anterior')} />
+        </FormField>
+        <FormField label="Valor já recebido no ciclo atual (abatimento)">
+          <input className={inputCls} value={formData.valor_ja_recebido || ''} onChange={onChange('valor_ja_recebido')} placeholder="0,00" />
+        </FormField>
+      </FormSection>
+
+      <FormSection title="Registros profissionais / territoriais">
+        <FormField label="Ano domicílio eleitoral" error={err('anos_domicilio_eleitoral')}>
+          <input className={inputCls} value={formData.anos_domicilio_eleitoral || ''} onChange={onChange('anos_domicilio_eleitoral')} />
+        </FormField>
+        <FormField label="Ano colônia" error={err('anos_colonia')}>
+          <input className={inputCls} value={formData.anos_colonia || ''} onChange={onChange('anos_colonia')} />
+        </FormField>
+        <FormField label="Ano CEI" error={err('anos_cei')}>
+          <input className={inputCls} value={formData.anos_cei || ''} onChange={onChange('anos_cei')} />
+        </FormField>
+        <FormField label="Ano RGP" error={err('anos_rgp')}>
+          <input className={inputCls} value={formData.anos_rgp || ''} onChange={onChange('anos_rgp')} />
+        </FormField>
+        <FormField label="Colônia" error={err('colonia')}>
+          <input className={inputCls} value={formData.colonia || ''} onChange={onChange('colonia')} />
+        </FormField>
+        <FormField label="Data certificado MPA" error={err('data_certificado_mpa')}>
+          <input className={inputCls} value={formData.data_certificado_mpa || ''} onChange={onChange('data_certificado_mpa')} />
+        </FormField>
+        <FormField label="Data CadÚnico" error={err('data_cadunico')}>
+          <input className={inputCls} value={formData.data_cadunico || ''} onChange={onChange('data_cadunico')} />
+        </FormField>
+        <FormField label="Data CEI" error={err('data_cei')}>
+          <input className={inputCls} value={formData.data_cei || ''} onChange={onChange('data_cei')} />
+        </FormField>
+        <FormField label="Data RGP" error={err('data_rgp')}>
+          <input className={inputCls} value={formData.data_rgp || ''} onChange={onChange('data_rgp')} />
+        </FormField>
+        <FormField label="Nº RGP" error={err('numero_rgp')}>
+          <input className={inputCls} value={formData.numero_rgp || ''} onChange={onChange('numero_rgp')} />
+        </FormField>
+        <FormField label="Município / comunidade" error={err('municipio_comunidade')}>
+          <input className={inputCls} value={formData.municipio_comunidade || ''} onChange={onChange('municipio_comunidade')} />
+        </FormField>
+        <FormField label="Data domicílio eleitoral" error={err('data_domicilio_eleitoral')}>
+          <input className={inputCls} value={formData.data_domicilio_eleitoral || ''} onChange={onChange('data_domicilio_eleitoral')} />
+        </FormField>
+      </FormSection>
+
+      <FormSection title="Variantes 3.3 / 3.4">
+        <FormField label="3.3 Vínculo territorial" error={err('variante_33')}>
+          <select className={inputCls} style={optionStyle} value={formData.variante_33 || ''} onChange={onChange('variante_33')}>
+            <option value="">Selecione</option>
+            <option value="A">A — Mora e vota na comunidade rural</option>
+            <option value="B">B — Mora na comunidade e vota na cidade</option>
+          </select>
+        </FormField>
+        {formData.variante_33 === 'B' ? (
+          <>
+            <FormField label="Município/UF eleitoral" error={err('municipio_uf_eleitoral')}>
+              <input className={inputCls} value={formData.municipio_uf_eleitoral || ''} onChange={onChange('municipio_uf_eleitoral')} />
+            </FormField>
+            <FormField label="Nome da comunidade" error={err('nome_comunidade')}>
+              <input className={inputCls} value={formData.nome_comunidade || ''} onChange={onChange('nome_comunidade')} />
+            </FormField>
+            <FormField label="Justificativa do questionário" error={err('justificativa_33')}>
+              <textarea className={inputCls} rows={2} value={formData.justificativa_33 || ''} onChange={onChange('justificativa_33')} />
+            </FormField>
+          </>
+        ) : null}
+        <FormField label="Complemento territorial (advogado)">
+          <textarea className={inputCls} rows={2} value={formData.complemento_territorial || ''} onChange={onChange('complemento_territorial')} />
+        </FormField>
+        <FormField label="3.4 Histórico laboral" error={err('variante_34')}>
+          <select className={inputCls} style={optionStyle} value={formData.variante_34 || ''} onChange={onChange('variante_34')}>
+            <option value="">Selecione</option>
+            <option value="A">A — Sem vínculos registrados</option>
+            <option value="B">B — Vínculos pretéritos encerrados</option>
+          </select>
+        </FormField>
+        {formData.variante_34 === 'B' ? (
+          <>
+            <FormField label="Data fim do vínculo" error={err('data_fim_vinculo')}>
+              <input className={inputCls} value={formData.data_fim_vinculo || ''} onChange={onChange('data_fim_vinculo')} />
+            </FormField>
+            <FormField label="Data de retorno à pesca" error={err('data_retorno')}>
+              <input className={inputCls} value={formData.data_retorno || ''} onChange={onChange('data_retorno')} />
+            </FormField>
+          </>
+        ) : null}
+      </FormSection>
+
+      <FormSection title="Notificação orçamentária / perfil">
+        <FormField label="Tem notificação orçamentária?" error={err('tem_notificacao_orcamentaria')}>
+          <select className={inputCls} style={optionStyle} value={formData.tem_notificacao_orcamentaria || ''} onChange={onChange('tem_notificacao_orcamentaria')}>
+            <option value="">Selecione</option>
+            <option value="sim">Sim (mantém capítulo X)</option>
+            <option value="nao">Não (remove capítulo X e renumerar)</option>
+          </select>
+        </FormField>
+        {formData.tem_notificacao_orcamentaria === 'sim' ? (
+          <FormField label="Data da notificação" error={err('data_notificacao_orcamentaria')}>
+            <input className={inputCls} value={formData.data_notificacao_orcamentaria || ''} onChange={onChange('data_notificacao_orcamentaria')} />
+          </FormField>
+        ) : null}
+        <FormField label="Perfil de compreensão (liga 6.3 e trecho de 6.4)">
+          <select className={inputCls} style={optionStyle} value={formData.perfil_compreensao || 'nao'} onChange={onChange('perfil_compreensao')}>
+            <option value="sim">Sim</option>
+            <option value="nao">Não</option>
+          </select>
+        </FormField>
+        <FormField label="Percentual honorários contratuais (pedido p) — opcional" error={err('percentual_honorarios')}>
+          <input className={inputCls} value={formData.percentual_honorarios || ''} onChange={onChange('percentual_honorarios')} placeholder="Ex.: 30 — em branco omite o item p)" />
+        </FormField>
+      </FormSection>
+
+      <FormSection title="Textos do advogado (obrigatórios)">
+        <p className={labelMuted}>
+          A IA não escreve nem altera estes campos. Se vazios, a geração é bloqueada.
+          {sugestaoIaHabilitada ? null : ' Sugestão por IA desligada.'}
+        </p>
+        <FormField label="Entrevista integral" error={err('entrevista_integral')} fieldKey="entrevista_integral">
+          <textarea
+            className={inputCls}
+            rows={8}
+            placeholder="Uma pergunta/resposta por parágrafo, na ordem original."
+            value={formData.entrevista_integral || ''}
+            onChange={onChange('entrevista_integral')}
+          />
+        </FormField>
+        <FormField label="Teses individualizadas" error={err('teses_individualizadas')}>
+          <textarea className={inputCls} rows={5} value={formData.teses_individualizadas || ''} onChange={onChange('teses_individualizadas')} />
+        </FormField>
+        <FormField label="Síntese das respostas favoráveis" error={err('sintese_respostas_favoraveis')}>
+          <textarea className={inputCls} rows={5} value={formData.sintese_respostas_favoraveis || ''} onChange={onChange('sintese_respostas_favoraveis')} />
+        </FormField>
+      </FormSection>
+
+      <FormSection title="Figuras (prints do cliente)">
+        <p className={labelMuted}>
+          Anexe os prints da decisão de indeferimento e da decisão recursal do próprio cliente.
+          Armazenamento privado (URL assinada). Sem anexo, a peça sai sem a figura e com aviso.
+        </p>
+        {figErro ? <p className="text-sm text-red-500">{figErro}</p> : null}
+        <FormField label="Figura 01 — indeferimento">
+          <input
+            type="file"
+            accept="image/*"
+            disabled={uploadingFig === '01'}
+            onChange={(e) => void uploadFigura('01', e.target.files?.[0] || null)}
+          />
+          {formData.figura_01_src ? (
+            <p className={labelMuted}>Anexada.</p>
+          ) : null}
+        </FormField>
+        <FormField label="Figura 02 — decisão recursal">
+          <input
+            type="file"
+            accept="image/*"
+            disabled={uploadingFig === '02'}
+            onChange={(e) => void uploadFigura('02', e.target.files?.[0] || null)}
+          />
+          {formData.figura_02_src ? (
+            <p className={labelMuted}>Anexada.</p>
+          ) : null}
+        </FormField>
+      </FormSection>
+
+      {showFooter && onGerar ? (
+        <div className="pt-2">
+          <button
+            type="button"
+            disabled={gerando}
+            onClick={onGerar}
+            className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {gerando ? 'Gerando…' : 'Gerar petição Seguro-Defeso'}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+

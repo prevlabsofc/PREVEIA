@@ -1031,7 +1031,13 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     >
     <PeticaoGateProvider>
     <MembroPerfilProvider>
-    <div className="flex min-h-[100dvh] min-w-0 overflow-x-hidden" style={{ background: isLight ? '#F8F8F8' : '#000' }}>
+    <div
+      className={[
+        'flex min-h-[100dvh] min-w-0 overflow-x-hidden',
+        pathname === '/chat' || pathname === '/ia' ? 'h-[100dvh] max-h-[100dvh]' : '',
+      ].join(' ')}
+      style={{ background: isLight ? '#F8F8F8' : '#000' }}
+    >
       {/* SIDEBAR — mobile: 100% fora da tela sem borda/sombra; desktop: painel flutuante */}
       <aside
         className={`marple-sidebar fixed z-50 flex flex-col transition-transform duration-300 ease-out ${
@@ -1195,7 +1201,12 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
       {/* MAIN */}
       <div
-        className={`flex-1 flex flex-col min-w-0 ${mainMarginLg} transition-[margin] duration-300`}
+        className={[
+          'flex-1 flex flex-col min-w-0 min-h-0',
+          pathname === '/chat' || pathname === '/ia' ? 'h-full overflow-hidden' : '',
+          mainMarginLg,
+          'transition-[margin] duration-300',
+        ].join(' ')}
         style={{
           background: isLight ? '#F8F8F8' : 'transparent',
           ['--marple-sidebar-w' as string]: `${sidebarWidth + 24}px`,

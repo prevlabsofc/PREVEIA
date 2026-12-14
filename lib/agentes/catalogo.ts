@@ -165,6 +165,12 @@ export const GRUPOS_AGENTES: GrupoAgentesDef[] = [
         desc: 'Cônjuge / Filho / Dependente urbano — JEF',
         tags: ['Petição Inicial'],
       },
+      {
+        key: 'seguro-defeso-pescador-ribeirinho',
+        nome: 'Seguro-Defeso — Pescador Ribeirinho Rural',
+        desc: 'Modelo fixo V3 — JEF (União/MTE)',
+        tags: ['Petição Inicial', 'Modelo fixo'],
+      },
     ],
   },
   {
@@ -313,6 +319,10 @@ export function encontrarAgenteNoCatalogo(key: string): {
 
 export function isAgenteSmRural(key: string): boolean {
   return key === 'salario-maternidade-rural'
+}
+
+export function isAgenteSeguroDefeso(key: string): boolean {
+  return key === 'seguro-defeso-pescador-ribeirinho'
 }
 
 export function isAgenteSalarioMaternidade(key: string): boolean {

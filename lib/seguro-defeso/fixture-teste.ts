@@ -1,0 +1,145 @@
+/**
+ * Fixtures fictícias para variantes A/B do Seguro-Defeso.
+ * Dados de teste — não usar em produção.
+ */
+
+import {
+  montarConteudoSeguroDefeso,
+  sanitizarTextoPeca,
+  serializarConteudoSeguroDefeso,
+} from '@/lib/seguro-defeso/montar-conteudo'
+import type { DadosSeguroDefeso, VarianteAB } from '@/lib/seguro-defeso/tipos'
+
+const BASE: DadosSeguroDefeso = {
+  nome: 'João Teste',
+  nacionalidade: 'brasileiro',
+  estadoCivil: 'solteiro',
+  profissao: 'pescador artesanal',
+  nascidoA: 'nascido',
+  nascimento: '01/01/1980',
+  rg: '1234567 SSP/PA',
+  // CPF fictício com dígitos válidos (não usar 000.000.000-00 — falha validação).
+  cpf: '529.982.247-25',
+  enderecoCompleto:
+    'Comunidade Ribeirinha Teste, zona rural, Santarém/PA, CEP 68000-000',
+  subsecaoJudiciariaUf: 'SANTARÉM – PA',
+  protocolo: '2025.999999.99',
+  der: '20/11/2025',
+  houveRecurso: true,
+  numeroRecurso: 'REC-2026-001',
+  dataRecurso: '10/01/2026',
+  dataIndeferimento: '05/01/2026',
+  dataDecisaoRecursal: '01/03/2026',
+  dataExtratoPortal: '01/12/2026',
+  periodosBeneficiosAnteriores: '2022/2023, 2023/2024 e 2024/2025',
+  numeroParcelasCicloAnterior: '4',
+  valorUnitarioCicloAnterior: 'R$ 1.412,00',
+  valorTotalCicloAnterior: 'R$ 5.648,00',
+  anosDomicilioEleitoral: '2005',
+  anosColonia: '2008',
+  anosCei: '2010',
+  anosRgp: '2012',
+  colonia: 'Z-20',
+  dataCertificadoMpa: '15/10/2025',
+  dataCadUnico: '2015',
+  dataCei: '10/03/2010',
+  dataRgp: '20/05/2012',
+  numeroRgp: 'PA-123456',
+  municipioComunidade: 'Santarém/PA, Comunidade Teste',
+  municipioUfEleitoral: 'Santarém/PA',
+  nomeComunidade: 'Comunidade Teste',
+  dataDomicilioEleitoral: '2005',
+  variante33: 'A',
+  justificativaQuestionario33: 'ausência de local de votação na comunidade',
+  variante34: 'A',
+  dataFimVinculo: '15/06/2018',
+  dataRetorno: '01/08/2018',
+  temNotificacaoOrcamentaria: true,
+  dataNotificacaoOrcamentaria: '20/11/2025',
+  perfilCompreensao: true,
+  entrevistaIntegral:
+    'Pergunta 1: Qual sua atividade?\nResposta: Pesca artesanal.\n\nPergunta 2: Comercializa o pescado?\nResposta: Sim, o excedente.',
+  tesesIndividualizadas:
+    'As respostas, lidas em conjunto com o REAP e o histórico de concessões, confirmam a habitualidade da pesca artesanal.',
+  sinteseRespostasFavoraveis:
+    'Respostas afirmativas quanto a contribuições previdenciárias e captura direta convergem com DAEs e REAP 2025.',
+  complementoTerritorial:
+    'Declaração de residência na comunidade e registros escolares dos filhos reforçam o vínculo territorial.',
+  percentualHonorariosContratuais: 30,
+  figura01Src: null,
+  figura02Src: null,
+  nomeEscritorio: 'Escritório Teste Advogados',
+  localEscritorio: 'Santarém/PA',
+  advogadosAssinatura: [
+    { nome: 'Advogado Teste', oab: 'OAB/PA nº 00.000' },
+  ],
+  valorJaRecebido: 0,
+}
+
+export function fixtureSeguroDefeso(opts: {
+  variante33?: VarianteAB
+  variante34?: VarianteAB
+  houveRecurso?: boolean
+  temNotificacaoOrcamentaria?: boolean
+  perfilCompreensao?: boolean
+}): DadosSeguroDefeso {
+  return {
+    ...BASE,
+    variante33: opts.variante33 ?? 'A',
+    variante34: opts.variante34 ?? 'A',
+    houveRecurso: opts.houveRecurso ?? true,
+    temNotificacaoOrcamentaria: opts.temNotificacaoOrcamentaria ?? true,
+    perfilCompreensao: opts.perfilCompreensao ?? true,
+  }
+}
+
+/** Gera todas as combinações pedidas no item 9 e valida ausência de marcadores. */
+export function rodarFixturesSeguroDefeso(): {
+  ok: boolean
+  casos: { nome: string; avisos: number; vazouMarcador: boolean; temCapX: boolean; tem63: boolean }[]
+} {
+  const combos: {
+    nome: string
+    variante33: VarianteAB
+    variante34: VarianteAB
+    houveRecurso: boolean
+    temNotificacaoOrcamentaria: boolean
+  }[] = [
+    { nome: 'A/A com recurso com X', variante33: 'A', variante34: 'A', houveRecurso: true, temNotificacaoOrcamentaria: true },
+    { nome: 'B/B sem recurso sem X', variante33: 'B', variante34: 'B', houveRecurso: false, temNotificacaoOrcamentaria: false },
+    { nome: 'A/B com recurso sem X', variante33: 'A', variante34: 'B', houveRecurso: true, temNotificacaoOrcamentaria: false },
+    { nome: 'B/A sem recurso com X', variante33: 'B', variante34: 'A', houveRecurso: false, temNotificacaoOrcamentaria: true },
+  ]
+
+  const casos = combos.map((c) => {
+    const dados = fixtureSeguroDefeso(c)
+    const conteudo = montarConteudoSeguroDefeso(dados)
+    const serial = serializarConteudoSeguroDefeso(conteudo)
+    const texto = JSON.stringify(conteudo)
+    const vazou =
+      /\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][^\]]{2,}\]/.test(texto) ||
+      /COMPLEMENTO COMUM|exemplo do caso-piloto|CUSTÓDIO ADVOGADOS/i.test(texto)
+    const temCapX = conteudo.secoes.some((s) =>
+      /NOTIFICAÇÃO SOBRE LIMITAÇÃO/i.test(s.titulo),
+    )
+    const tem63 = conteudo.secoes.some((s) =>
+      s.blocos.some(
+        (b) => b.tipo === 'subtitulo' && /6\.3/.test(b.texto),
+      ),
+    )
+    // Sanidade: serialização parseável e sem instruções de matriz
+    void sanitizarTextoPeca(serial)
+    return {
+      nome: c.nome,
+      avisos: conteudo.avisos.length,
+      vazouMarcador: vazou,
+      temCapX,
+      tem63,
+    }
+  })
+
+  return {
+    ok: casos.every((c) => !c.vazouMarcador),
+    casos,
+  }
+}

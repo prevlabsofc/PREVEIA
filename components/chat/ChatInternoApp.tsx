@@ -75,6 +75,7 @@ import {
 } from '@/lib/chat-grupos'
 import { chatResult, erroChatAmigavel, logChatRls } from '@/lib/chat-rls'
 import { ConversaInfoPainel } from '@/components/chat/ConversaInfoPainel'
+import { EmojiPicker } from '@/components/chat/EmojiPicker'
 import { useMembroPerfil } from '@/components/equipe/MembroPerfilProvider'
 import {
   iniciarPresencaConversa,
@@ -302,6 +303,7 @@ export function ChatInternoApp() {
   const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [menuConversaAberto, setMenuConversaAberto] = useState(false)
   const [fundoResolvido, setFundoResolvido] = useState<string | null>(null)
+  const [emojiAberto, setEmojiAberto] = useState(false)
   const grupoFotoRef = useRef<HTMLInputElement>(null)
 
   const { isMobile, composerSafePad } = useChatLayoutMobile()
@@ -1340,6 +1342,21 @@ export function ChatInternoApp() {
     typingTimerRef.current = setTimeout(() => emitirDigitando(false), 2500)
   }
 
+  function inserirEmoji(emoji: string) {
+    const ta = inputRef.current
+    const start = ta?.selectionStart ?? input.length
+    const end = ta?.selectionEnd ?? input.length
+    const next = `${input.slice(0, start)}${emoji}${input.slice(end)}`
+    onInputChange(next)
+    requestAnimationFrame(() => {
+      const el = inputRef.current
+      if (!el) return
+      const pos = start + emoji.length
+      el.focus()
+      el.setSelectionRange(pos, pos)
+    })
+  }
+
   const scopeOfficeKey = scopeOfficeIds.join(',')
 
   useEffect(() => {
@@ -1387,6 +1404,10 @@ export function ChatInternoApp() {
     ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`
   }, [input])
 
+  useEffect(() => {
+    setEmojiAberto(false)
+  }, [activeId])
+
   async function enviar(e?: React.FormEvent) {
     e?.preventDefault()
     const texto = input.trim()
@@ -1397,6 +1418,7 @@ export function ChatInternoApp() {
       setErro('Complete seu cadastro para enviar anexos.')
       return
     }
+    setEmojiAberto(false)
     setEnviando(true)
     setErro(null)
     setInput('')
@@ -2963,9 +2985,24 @@ export function ChatInternoApp() {
               <IconBtn label="Anexar" muted={muted} onClick={() => anexos.openPicker()}>
                 <Paperclip size={20} />
               </IconBtn>
-              <IconBtn label="Emoji" muted={muted} onClick={() => setErro('Seletor de emoji em breve.')}>
-                <Smile size={20} />
-              </IconBtn>
+              <div className="relative">
+                <IconBtn
+                  label="Emoji"
+                  muted={muted}
+                  onClick={() => setEmojiAberto((v) => !v)}
+                >
+                  <Smile size={20} />
+                </IconBtn>
+                <EmojiPicker
+                  open={emojiAberto}
+                  onClose={() => setEmojiAberto(false)}
+                  onPick={inserirEmoji}
+                  isLight={isLight}
+                  border={border}
+                  surface={surface}
+                  text={text}
+                />
+              </div>
               <textarea
                 ref={inputRef}
                 data-tour="chat-input"
@@ -3061,11 +3098,11 @@ export function ChatInternoApp() {
     <PageContainer
       variant="app"
       hideBack
-      className="marple-chat-page !px-0 md:!px-2 flex-1 min-h-0"
-      contentClassName="flex flex-row min-h-0 overflow-hidden flex-1"
+      className="marple-chat-page !px-0 md:!px-2 flex-1 min-h-0 h-full"
+      contentClassName="flex flex-row min-h-0 overflow-hidden flex-1 h-full"
     >
       <div
-        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden md:rounded-xl max-md:min-h-[calc(100dvh-7.5rem)]"
+        className="relative flex flex-row w-full flex-1 min-h-0 h-full overflow-hidden md:rounded-xl"
         style={{ background: surfaceAlt }}
       >
         {listaColuna}

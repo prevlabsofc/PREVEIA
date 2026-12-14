@@ -16,6 +16,11 @@ import {
   montarHtmlSmRural,
   stripMarcadoresSm,
 } from '@/lib/peticao-sm-rural'
+import {
+  AGENT_SEGURO_DEFESO,
+  isSeguroDefesoStructured,
+  montarHtmlSeguroDefeso,
+} from '@/lib/peticao-seguro-defeso'
 
 export function montarHtmlPeticao(opts: {
   text: string
@@ -34,6 +39,18 @@ export function montarHtmlPeticao(opts: {
    */
   estabilizarPreview?: boolean
 }): string {
+  const useSeguroDefeso =
+    !opts.estabilizarPreview &&
+    (opts.agentType === AGENT_SEGURO_DEFESO ||
+      isSeguroDefesoStructured(opts.text))
+  if (useSeguroDefeso) {
+    const dedicated = montarHtmlSeguroDefeso({
+      text: opts.text,
+      adv: opts.adv,
+      comMargens: opts.comMargens,
+    })
+    if (dedicated) return dedicated
+  }
   const useSmRural =
     !opts.estabilizarPreview &&
     (opts.agentType === AGENT_SM_RURAL || isSmRuralStructured(opts.text))

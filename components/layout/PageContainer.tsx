@@ -66,8 +66,8 @@ export function PageContainer({
         'w-full max-w-none min-w-0',
         'px-4 md:px-6 marple-page-pad',
         isApp
-          ? // Altura = área útil do main (viewport − header); max-h-full evita bloco “flutuando”
-            'flex flex-col flex-1 min-h-0 max-h-full overflow-hidden pt-2 pb-2 md:pt-3'
+          ? // Altura = área útil do main (viewport − header)
+            'flex flex-col flex-1 min-h-0 h-full max-h-full overflow-hidden pt-2 pb-2 md:pt-3'
           : 'pt-2 pb-6',
         className,
       ]

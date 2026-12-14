@@ -13,6 +13,8 @@ export type { LogoAlign }
 export type DadosAdvogadoPeticao = {
   name?: string | null
   office_name?: string | null
+  /** Id do escritório (anexos privados / contexto). */
+  office_id?: string | null
   oab_number?: string | null
   oab_uf?: string | null
   /** OAB da sociedade (cabeçalho do escritório); OAB individual fica no rodapé. */
