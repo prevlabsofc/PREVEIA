@@ -25,6 +25,7 @@ export {
   formatarReaisDefeso,
 } from '@/lib/seguro-defeso/valor-causa'
 export {
+  camposConsistenciaSeguroDefeso,
   formSeguroDefesoTemErros,
   validarFormularioSeguroDefeso,
   type ErrosFormSeguroDefeso,

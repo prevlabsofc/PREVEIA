@@ -42,27 +42,6 @@ function fmtDataBr(iso: string): string {
   return s
 }
 
-/** Preenche vazios com [PENDENTE: campo] só na prévia (mesmo padrão da folha). */
-function formSdComPendentes(form: Record<string, string>): Record<string, string> {
-  const labels: Record<string, string> = {
-    nome: 'nome',
-    nacionalidade: 'nacionalidade',
-    estado_civil: 'estado civil',
-    profissao: 'profissão',
-    nascido_a: 'nascido/a',
-    nascimento: 'nascimento',
-    rg: 'RG',
-    cpf: 'CPF',
-    endereco_completo: 'endereço',
-    subsecao_judiciaria: 'subseção judiciária',
-  }
-  const out: Record<string, string> = { ...form }
-  for (const [k, label] of Object.entries(labels)) {
-    if (!String(out[k] || '').trim()) out[k] = `[PENDENTE: ${label}]`
-  }
-  return out
-}
-
 /** Concordância: só flexiona com gênero explícito; vazio → neutro/PENDENTE. */
 function flexaoGenero(
   sexo: string | null | undefined,
@@ -128,16 +107,20 @@ export function PetitionLivePreview({
 
   const previewSdText = useMemo(() => {
     if (!isSeguroDefeso || hasStream) return ''
-    const form = formSdComPendentes(formData)
-    const dados = dadosSeguroDefesoDoForm(form, {
-      nomeEscritorio: String(adv?.office_name || adv?.name || '').trim() || '[PENDENTE: escritório]',
+    // Pendências de campos azuis são injetadas em montarConteudoSeguroDefeso ([PENDENTE: …]).
+    const dados = dadosSeguroDefesoDoForm(formData, {
+      nomeEscritorio: String(adv?.office_name || adv?.name || '').trim(),
       localEscritorio: String(adv?.cidade || adv?.estado || '').trim(),
       advogadosAssinatura:
         adv?.name && (adv.oab_number || adv.oab_sociedade)
           ? [
               {
                 nome: String(adv.name),
-                oab: `OAB/${String(adv.oab_uf || '').trim()} ${String(adv.oab_number || adv.oab_sociedade || '').trim()}`.trim(),
+                oab: `OAB/${String(adv.oab_uf || '').trim()}${
+                  adv.oab_number || adv.oab_sociedade
+                    ? ` nº ${String(adv.oab_number || adv.oab_sociedade || '').trim()}`
+                    : ''
+                }`.trim(),
               },
             ]
           : adv?.name

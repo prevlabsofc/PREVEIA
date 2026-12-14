@@ -452,14 +452,29 @@ export function ChatInternoApp() {
         )
       )
       if (missingIds.length > 0) {
-        const { data: laws } = await supabase
-          .from('lawyers')
-          .select('id, name, email, logo_url, selfie_url, office_name, office_role')
-          .in('id', missingIds)
+        const [{ data: laws }, { data: memRows }] = await Promise.all([
+          supabase
+            .from('lawyers')
+            .select('id, name, email, logo_url, selfie_url, office_name, office_role')
+            .in('id', missingIds),
+          supabase
+            .from('office_members')
+            .select('lawyer_id, display_name')
+            .in('lawyer_id', missingIds),
+        ])
+        const displayById = new Map<string, string | null>()
+        for (const m of memRows || []) {
+          const lid = m.lawyer_id as string
+          if (!displayById.has(lid)) {
+            displayById.set(lid, (m.display_name as string | null) || null)
+          }
+        }
         for (const l of laws || []) {
           const lid = l.id as string
           const isDono = ownerIds.has(lid)
+          const displayName = displayById.get(lid) || null
           const nome = nomeExibicao({
+            display_name: displayName,
             name: l.name,
             email: l.email,
             office_name: l.office_name,
@@ -479,7 +494,7 @@ export function ChatInternoApp() {
               l.logo_url as string | null,
             ),
             email: (l.email as string) || null,
-            display_name: null,
+            display_name: displayName,
           })
         }
       }
@@ -1654,7 +1669,14 @@ export function ChatInternoApp() {
 
   function nomeRemetente(senderId: string, senderName: string | null, isMe: boolean): string {
     const membro = team.find((t) => t.id === senderId)
+    const doConv = active?.members.find((m) => m.user_id === senderId)
     const officeNome = currentOffice?.nome || null
+    const nomeUtil = (n: string | null | undefined) => {
+      const v = String(n || '').trim()
+      if (!v || v === 'Membro' || v.includes('@')) return ''
+      if (pareceNomeEscritorioLocal(v, officeNome)) return ''
+      return v
+    }
     if (isMe) {
       // Próprio usuário: nunca "Membro" — meName / lawyers.name / perfil
       if (meName && !pareceNomeEscritorioLocal(meName, officeNome) && meName !== 'Membro') {
@@ -1662,39 +1684,26 @@ export function ChatInternoApp() {
       }
       const nomeLawyer = profileLawyer?.name
       if (nomeLawyer && !pareceNomeEscritorioLocal(nomeLawyer, officeNome)) return nomeLawyer
-      if (
-        membro?.name &&
-        membro.name !== 'Membro' &&
-        !pareceNomeEscritorioLocal(membro.name, officeNome)
-      ) {
-        return membro.name
-      }
-      if (
-        senderName &&
-        !senderName.includes('@') &&
-        senderName !== 'Membro' &&
-        !pareceNomeEscritorioLocal(senderName, officeNome)
-      ) {
-        return senderName
-      }
+      const doMembro = nomeUtil(membro?.display_name) || nomeUtil(membro?.name)
+      if (doMembro) return doMembro
+      const doSender = nomeUtil(senderName)
+      if (doSender) return doSender
       return meName && meName !== 'Membro' ? meName : nomeLawyer || 'Você'
     }
-    if (membro?.name && !pareceNomeEscritorioLocal(membro.name, officeNome)) return membro.name
-    // sender_name pode ter sido gravado como e-mail — nunca mostrar e-mail completo.
-    if (
-      senderName &&
-      !senderName.includes('@') &&
-      !pareceNomeEscritorioLocal(senderName, officeNome)
-    ) {
-      return senderName
-    }
+    // Terceiros: display_name / lawyers.name / membro da conversa / sender_name; "Membro" só no fim
+    const real =
+      nomeUtil(membro?.display_name) ||
+      nomeUtil(membro?.name) ||
+      nomeUtil(doConv?.name) ||
+      nomeUtil(senderName)
+    if (real) return real
     const rotulo = nomeExibicao({
-      name: membro?.name || (!senderName?.includes('@') ? senderName : null),
+      display_name: membro?.display_name,
+      name: membro?.name && membro.name !== 'Membro' ? membro.name : null,
       email: membro?.email,
       office_name: officeNome,
     })
-    // "Membro" só como fallback para terceiros sem nome cadastrado
-    return rotulo === 'Sem nome' || !rotulo ? 'Membro' : rotulo
+    return !rotulo || rotulo === 'Sem nome' || rotulo === 'Membro' ? 'Membro' : rotulo
   }
 
   function voltarListaMobile() {
@@ -2812,10 +2821,10 @@ export function ChatInternoApp() {
                 const membro = team.find((t) => t.id === g.senderId)
                 const nome = nomeRemetente(g.senderId, g.senderName, isMe)
                 const authorColor = corAutor(g.senderId)
-                // Outros à esquerda com nome em grupo/geral; próprio usuário à direita com o nome dele
+                // Só outros em grupo/geral: próprio usuário à direita sem rótulo de autor
                 const showAuthor =
-                  (active.type === 'group' || active.type === 'general') &&
-                  Boolean(nome)
+                  !isMe &&
+                  (active.type === 'group' || active.type === 'general')
                 const sistema = isMensagemSistema(g.items[0])
 
                 return (

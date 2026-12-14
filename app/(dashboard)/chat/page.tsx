@@ -3,7 +3,6 @@
 import { Suspense } from 'react'
 import { ChatInternoApp } from '@/components/chat/ChatInternoApp'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { FadeUp } from '@/components/motion/Stagger'
 import { MiniTourOnMount } from '@/components/tutorial/MiniTourOnMount'
 
 function ChatFallback() {
@@ -20,16 +19,13 @@ function ChatFallback() {
 }
 
 export default function ChatPage() {
+  // Sem FadeUp: motion.div quebra a cadeia flex/h-full (painel ficava ~metade da tela).
   return (
-    <FadeUp
-      index={0}
-      className="flex flex-col flex-1 min-h-0 w-full h-full max-h-full self-stretch"
-      style={{ minHeight: 0 }}
-    >
+    <div className="flex flex-col flex-1 min-h-0 w-full h-full max-h-full self-stretch">
       <MiniTourOnMount id="chat" delayMs={1100} />
       <Suspense fallback={<ChatFallback />}>
         <ChatInternoApp />
       </Suspense>
-    </FadeUp>
+    </div>
   )
 }

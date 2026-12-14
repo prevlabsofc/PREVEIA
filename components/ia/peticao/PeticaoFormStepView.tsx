@@ -40,6 +40,8 @@ import {
 } from '@/components/ia/peticao/form'
 import { toDateInputValue } from '@/lib/to-date-input'
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import { camposConsistenciaSeguroDefeso } from '@/lib/seguro-defeso/validar'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 
 type ClienteOpt = { id: string; name: string; cpf?: string | null }
@@ -289,7 +291,12 @@ export function PeticaoFormStepView({
       .filter(s => s.id !== 'resumo')
       .map(s => ({ id: s.id, label: s.label, valor: valorDaSecao(s.id) }))
     const avisos = handlers.avisosResumo || []
-    const alertasConsistencia = alertasConsistenciaPeca(liveForm)
+    const alertasConsistencia = alertasConsistenciaPeca(
+      liveForm,
+      data.agentKey === AGENT_SEGURO_DEFESO
+        ? { camposObrigatorios: camposConsistenciaSeguroDefeso(liveForm) }
+        : undefined,
+    )
     return (
       <div className="peticao-form w-full">
         <FormSection title="Resumo — conferir antes de gerar">
