@@ -21,6 +21,15 @@ export const ETAPAS_GERAR_PETICAO = [
   'Gerando o .docx',
 ] as const
 
+/** Etapas do fluxo Seguro-Defeso no chat Marple IA. */
+export const ETAPAS_SEGURO_DEFESO_CHAT = [
+  'Lendo os dados',
+  'Validando',
+  'Preenchendo a matriz',
+  'Montando a folha de rosto',
+  'Gerando o .docx',
+] as const
+
 export const ETAPAS_AVALIACAO_PECA = [
   'Lendo a peça',
   'Identificando problemas',

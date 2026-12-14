@@ -26,6 +26,12 @@ export {
 } from './types'
 export { extrairCitacoes, reconhecerCitacoesNoTexto } from './deteccao'
 export { chaveIdentificador, normalizarIdentificador } from './normalizar'
+export {
+  parseCsvCarga,
+  simularImportacao,
+  prepararLinha,
+  COLUNAS_CANONICAS,
+} from './importar-csv'
 
 type Client = SupabaseClient<Database>
 

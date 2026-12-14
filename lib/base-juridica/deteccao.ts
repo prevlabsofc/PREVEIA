@@ -1,6 +1,7 @@
 /**
  * Detecção e normalização de citações jurídicas no texto.
- * Reconhece: Lei/Decreto (+ art./inciso/§), Súmula, Tema, IN/Portaria INSS.
+ * Reconhece: Lei/Decreto (+ art./inciso/§), Súmula, Tema, IN/Portaria INSS,
+ * enunciado, ADI, resolução, orientação, IRDR, medida provisória.
  */
 
 import { chaveIdentificador } from './normalizar'
@@ -13,6 +14,13 @@ export type TipoBaseJuridica =
   | 'instrucao_normativa'
   | 'portaria'
   | 'valor'
+  | 'decreto'
+  | 'enunciado'
+  | 'adi'
+  | 'resolucao'
+  | 'orientacao'
+  | 'irdr'
+  | 'medida_provisoria'
 
 export type CitacaoEncontrada = {
   /** Trecho original no texto. */
@@ -74,6 +82,70 @@ const PADROES: {
       return trib ? `Tema ${fmt} ${trib}` : `Tema ${fmt}`
     },
   },
+  // IRDR
+  {
+    tipo: 'irdr',
+    regex: new RegExp(
+      `\\birdr\\s+n?[º°o]?\\.?\\s*(\\d{1,4}(?:\\.\\d{3})*)(?:\\s+(?:do\\s+|da\\s+)?(${TRIBUNAIS}))?`,
+      'gi',
+    ),
+    montar: (m) => {
+      const trib = (m[2] || '').replace(/\s+/g, '').toUpperCase()
+      return trib ? `IRDR ${m[1]} ${trib}` : `IRDR ${m[1]}`
+    },
+  },
+  // ADI
+  {
+    tipo: 'adi',
+    regex:
+      /\badi\s+n?[º°o]?\.?\s*(\d{1,4}(?:\.\d{3})*)(?:\s*(?:\/|-)\s*(\d{2,4}))?/gi,
+    montar: (m) => {
+      const ano = m[2] ? `/${expandAno(m[2])}` : ''
+      return `ADI ${m[1]}${ano}`
+    },
+  },
+  // Enunciado
+  {
+    tipo: 'enunciado',
+    regex: new RegExp(
+      `\\benunciado\\s+n?[º°o]?\\.?\\s*(\\d{1,4})(?:\\s+(?:do\\s+|da\\s+|da\\s+turma\\s+)?(${TRIBUNAIS}|FONAJET|FONAJUC))?`,
+      'gi',
+    ),
+    montar: (m) => {
+      const trib = (m[2] || '').replace(/\s+/g, '').toUpperCase()
+      return trib ? `Enunciado ${m[1]} ${trib}` : `Enunciado ${m[1]}`
+    },
+  },
+  // Medida Provisória
+  {
+    tipo: 'medida_provisoria',
+    regex:
+      /\bmedida\s+provis[óo]ria\s+n?[º°o]?\.?\s*(\d{1,4}(?:\.\d{3})*)(?:\s*[\/\-]\s*(\d{2,4}))?/gi,
+    montar: (m) => {
+      const ano = m[2] ? `/${expandAno(m[2])}` : ''
+      return `Medida Provisória ${m[1]}${ano}`
+    },
+  },
+  // Resolução
+  {
+    tipo: 'resolucao',
+    regex:
+      /\bresolu[çc][ãa]o\s+(?:n?[º°o]?\.?\s*)?(\d{1,4}(?:\.\d{3})*)(?:\s*[\/\-]\s*(\d{2,4}))?/gi,
+    montar: (m) => {
+      const ano = m[2] ? `/${expandAno(m[2])}` : ''
+      return `Resolução ${m[1]}${ano}`
+    },
+  },
+  // Orientação
+  {
+    tipo: 'orientacao',
+    regex:
+      /\borienta[çc][ãa]o\s+(?:normativa\s+)?n?[º°o]?\.?\s*(\d{1,4}(?:\.\d{3})*)(?:\s*[\/\-]\s*(\d{2,4}))?/gi,
+    montar: (m) => {
+      const ano = m[2] ? `/${expandAno(m[2])}` : ''
+      return `Orientação ${m[1]}${ano}`
+    },
+  },
   // IN / Instrução Normativa INSS
   {
     tipo: 'instrucao_normativa',
@@ -94,25 +166,38 @@ const PADROES: {
       return `Portaria INSS ${m[1]}${ano}`
     },
   },
-  // Lei / Decreto (+ art., inciso, parágrafo opcionais no mesmo trecho próximo)
+  // Decreto (tipo próprio; Decreto-Lei permanece sob lei)
+  {
+    tipo: 'decreto',
+    regex:
+      /\bdecreto(?![-\s]lei)\s+n?[º°o]?\.?\s*\d{1,3}(?:\.\d{3})*(?:\s*\/\s*\d{2,4})?/gi,
+    montar: (m) => {
+      let s = m[0]
+        .replace(/\s+/g, ' ')
+        .replace(/n[º°o]\.?\s*/gi, '')
+        .replace(/\bdecreto\b/i, 'Decreto')
+        .trim()
+      s = s.replace(/\/(\d{2})\b/g, (_x, yy: string) => `/${expandAno(yy)}`)
+      return s
+    },
+  },
+  // Lei / Decreto-Lei (+ art., inciso, parágrafo opcionais)
   {
     tipo: 'lei',
     regex:
-      /\b((?:lei\s+complementar|lei|decreto[-\s]lei|decreto)\s+n?[º°o]?\.?\s*\d{1,3}(?:\.\d{3})*(?:\s*\/\s*\d{2,4})?)(?:\s*,?\s*(?:art(?:s?\.|igo)?\s*\d{1,4}[º°]?(?:\s*,?\s*(?:§|par[áa]grafo)\s*\d+[º°]?)?(?:\s*,?\s*(?:inciso\s+)?[IVXLC]{1,6})?)?)?/gi,
+      /\b((?:lei\s+complementar|lei|decreto[-\s]lei)\s+n?[º°o]?\.?\s*\d{1,3}(?:\.\d{3})*(?:\s*\/\s*\d{2,4})?)(?:\s*,?\s*(?:art(?:s?\.|igo)?\s*\d{1,4}[º°]?(?:\s*,?\s*(?:§|par[áa]grafo)\s*\d+[º°]?)?(?:\s*,?\s*(?:inciso\s+)?[IVXLC]{1,6})?)?)?/gi,
     montar: (m) => {
       let s = m[0]
         .replace(/\s+/g, ' ')
         .replace(/n[º°o]\.?\s*/gi, '')
         .replace(/\blei\b/i, 'Lei')
         .replace(/\bdecreto[-\s]lei\b/i, 'Decreto-Lei')
-        .replace(/\bdecreto\b/i, 'Decreto')
         .replace(/\blei\s+complementar\b/i, 'Lei Complementar')
         .replace(/\bartigo\s+/gi, 'art. ')
         .replace(/\barts?\.\s*/gi, 'art. ')
         .replace(/par[áa]grafo\s+/gi, '§ ')
         .replace(/inciso\s+/gi, '')
         .trim()
-      // Ano curto
       s = s.replace(/\/(\d{2})\b/g, (_x, yy: string) => `/${expandAno(yy)}`)
       return s
     },

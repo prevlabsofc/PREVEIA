@@ -11,6 +11,7 @@ import { analisarPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/analisar'
 import { avaliarPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/avaliar'
 import { corrigirPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/corrigir'
 import { gerarPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/gerar'
+import { gerarPeticaoSeguroDefesoPeloChat } from '@/lib/chat-acoes/peticoes/gerar-seguro-defeso'
 import { clonarPeticaoEmModeloPeloChat } from '@/lib/chat-acoes/peticoes/clonar-modelo'
 import { criarModeloPeloChat } from '@/lib/chat-acoes/peticoes/criar-modelo'
 import type { PontoAnalisePeticao } from '@/lib/chat-acoes/peticoes/analisar'
@@ -441,8 +442,88 @@ export const criarModelo: ChatAcaoDefinicao<typeof schemaCriarModelo> = {
   },
 }
 
+const schemaGerarPeticaoSeguroDefeso = z.object({
+  form_data: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+    .optional()
+    .nullable()
+    .describe(
+      'Campos snake_case do formulário Seguro-Defeso (nome, cpf, der, houve_recurso, entrevista_integral, teses_individualizadas, sintese_respostas_favoraveis, variante_33, variante_34, …). Mapear rótulos colados (CLIENTE, REQUERIMENTO ADMINISTRATIVO, REGISTROS, VARIANTES, TEXTOS DO ADVOGADO, FOLHA DE ROSTO). Datas DD/MM/AAAA; sim/não; percentual 30 ou 30%; valores R$ 1.621,00. Usar exatamente os textos do advogado colados — nunca inventar.',
+    ),
+  rascunho: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+    .optional()
+    .nullable()
+    .describe(
+      'Rascunho já extraído nesta conversa (mesclar com form_data quando o usuário completar faltantes). O cliente também reenvia o rascunho no body.',
+    ),
+  cliente_id: z.string().optional().nullable(),
+  cliente_nome: z.string().optional().nullable(),
+})
+
+export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
+  typeof schemaGerarPeticaoSeguroDefeso
+> = {
+  nome: 'gerar_peticao_seguro_defeso',
+  descricao:
+    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data; se faltar algo obrigatório a ferramenta devolve a lista — pergunte SÓ o que falta, mescle no rascunho e chame de novo. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico para este benefício. Consome 1 petição na geração (via o mesmo gerador do app).',
+  schema: schemaGerarPeticaoSeguroDefeso,
+  permissao: 'generate_petitions',
+  /** Confirmação desligada: o pedido explícito + cota no handleGerarDocumento. */
+  precisaConfirmacao: false,
+  consomeCota: false,
+  reversivel: false,
+  async handler(ctx, input) {
+    const r = await gerarPeticaoSeguroDefesoPeloChat(ctx.supabase, {
+      input,
+      conversationId: ctx.conversationId,
+    })
+    if (!r.ok) {
+      return {
+        ok: false,
+        codigo: r.codigo === 'validacao' ? 'validacao' : 'erro',
+        mensagem: r.mensagem,
+      }
+    }
+    if (r.status === 'faltando') {
+      return {
+        ok: true,
+        mensagem: r.mensagem,
+        href: null,
+        hrefLabel: null,
+        dados: {
+          status: 'faltando',
+          faltantes: r.faltantes,
+          rascunho: r.rascunho,
+          ui: 'seguro_defeso_faltando',
+        },
+      }
+    }
+    return {
+      ok: true,
+      mensagem: r.mensagem,
+      href: r.hrefResultado,
+      hrefLabel: 'Abrir tela de resultado',
+      dados: {
+        status: 'gerado',
+        ui: 'seguro_defeso_gerado',
+        documentId: r.documentId,
+        title: r.title,
+        agentType: r.agentType,
+        formData: r.formData,
+        texto: r.texto,
+        resumo: r.resumo,
+        avisoTeste: r.avisoTeste,
+        avisoFiguras: r.avisoFiguras,
+        hrefResultado: r.hrefResultado,
+      },
+    }
+  },
+}
+
 export const ACOES_PETICOES: ChatAcaoDefinicao[] = [
   gerarPeticao,
+  gerarPeticaoSeguroDefeso,
   analisarPeticao,
   corrigirPeticao,
   avaliarPeticao,

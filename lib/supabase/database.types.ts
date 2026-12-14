@@ -339,6 +339,20 @@ export type Database = {
           revisado_em: string | null
           revisado_por: string | null
           observacoes: string | null
+          beneficio: string | null
+          aplicacao_tipo: string | null
+          data_referencia: string | null
+          aplicar_de: string | null
+          aplicar_ate: string | null
+          filiado_de: string | null
+          filiado_ate: string | null
+          ano_requisitos: number | null
+          condicao_alternativa: string | null
+          aplicar_quando: string | null
+          nao_aplicar: string | null
+          autorizacao_citacao: string | null
+          vigencia_vazia_motivo: string | null
+          resultado_auditoria: string | null
           created_at: string
           updated_at: string
         }
@@ -355,6 +369,20 @@ export type Database = {
           revisado_em?: string | null
           revisado_por?: string | null
           observacoes?: string | null
+          beneficio?: string | null
+          aplicacao_tipo?: string | null
+          data_referencia?: string | null
+          aplicar_de?: string | null
+          aplicar_ate?: string | null
+          filiado_de?: string | null
+          filiado_ate?: string | null
+          ano_requisitos?: number | null
+          condicao_alternativa?: string | null
+          aplicar_quando?: string | null
+          nao_aplicar?: string | null
+          autorizacao_citacao?: string | null
+          vigencia_vazia_motivo?: string | null
+          resultado_auditoria?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -371,6 +399,77 @@ export type Database = {
           revisado_em?: string | null
           revisado_por?: string | null
           observacoes?: string | null
+          beneficio?: string | null
+          aplicacao_tipo?: string | null
+          data_referencia?: string | null
+          aplicar_de?: string | null
+          aplicar_ate?: string | null
+          filiado_de?: string | null
+          filiado_ate?: string | null
+          ano_requisitos?: number | null
+          condicao_alternativa?: string | null
+          aplicar_quando?: string | null
+          nao_aplicar?: string | null
+          autorizacao_citacao?: string | null
+          vigencia_vazia_motivo?: string | null
+          resultado_auditoria?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      base_juridica_parametros: {
+        Row: {
+          id: string
+          item_id: string | null
+          chave: string
+          beneficio: string | null
+          sexo: string | null
+          valor_numerico: number
+          unidade: string | null
+          vigencia_inicio: string | null
+          vigencia_fim: string | null
+          filiado_de: string | null
+          filiado_ate: string | null
+          ano_requisitos: number | null
+          vigencia_vazia_motivo: string | null
+          status: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          item_id?: string | null
+          chave: string
+          beneficio?: string | null
+          sexo?: string | null
+          valor_numerico: number
+          unidade?: string | null
+          vigencia_inicio?: string | null
+          vigencia_fim?: string | null
+          filiado_de?: string | null
+          filiado_ate?: string | null
+          ano_requisitos?: number | null
+          vigencia_vazia_motivo?: string | null
+          status?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          item_id?: string | null
+          chave?: string
+          beneficio?: string | null
+          sexo?: string | null
+          valor_numerico?: number
+          unidade?: string | null
+          vigencia_inicio?: string | null
+          vigencia_fim?: string | null
+          filiado_de?: string | null
+          filiado_ate?: string | null
+          ano_requisitos?: number | null
+          vigencia_vazia_motivo?: string | null
+          status?: string
           created_at?: string
           updated_at?: string
         }

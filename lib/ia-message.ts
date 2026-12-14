@@ -205,6 +205,29 @@ export type IaToolCard =
       clienteId?: string | null
       status?: 'active' | 'done'
     }
+  | {
+      /** Faltam campos obrigatórios — aguardar complemento do advogado. */
+      kind: 'seguro_defeso_faltando'
+      prompt: string
+      faltantes: Array<{ campo: string; label: string }>
+      rascunho: Record<string, string>
+      status?: 'active' | 'done'
+    }
+  | {
+      /** Petição + folha geradas no chat (mesmo motor do formulário). */
+      kind: 'seguro_defeso_gerado'
+      prompt: string
+      documentId: string | null
+      title: string
+      formData: Record<string, string>
+      texto?: string | null
+      resumo?: { nome: string; der: string; valor: string } | null
+      avisoTeste?: string | null
+      avisoFiguras?: string | null
+      hrefResultado?: string | null
+      status?: 'active' | 'done' | 'error'
+      erro?: string | null
+    }
 
 export type IaMessage = {
   role: 'user' | 'assistant'
@@ -371,6 +394,20 @@ function resumoCard(card: IaToolCard): unknown {
       }
     case 'aviso_documento':
       return { prompt: card.prompt, status: card.status }
+    case 'seguro_defeso_faltando':
+      return {
+        prompt: card.prompt,
+        faltantes: card.faltantes.map((f) => f.label),
+        status: card.status,
+      }
+    case 'seguro_defeso_gerado':
+      return {
+        prompt: card.prompt,
+        documentId: card.documentId,
+        title: card.title,
+        resumo: card.resumo,
+        status: card.status,
+      }
     default:
       return { kind: card.kind }
   }

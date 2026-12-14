@@ -9,7 +9,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import {
   DIAS_ALERTA_REVISAO,
   itemPrecisaAtencao,
-  type TipoBaseJuridica,
+  rowParaItem,
 } from '@/lib/base-juridica'
 import { downloadBloqueadoPorRevisao } from '@/lib/documento-revisao'
 import { CHAVES_CALCULO } from '@/lib/calculos-previdenciarios'
@@ -81,22 +81,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
       const itens = data || []
       const causas: string[] = []
       const precisam = itens.filter((row) => {
-        const { vencido, semRevisao } = itemPrecisaAtencao({
-          id: String(row.id),
-          tipo: (String(row.tipo || 'lei') as TipoBaseJuridica) || 'lei',
-          identificador: String(row.identificador || ''),
-          identificador_norm: '',
-          ementa: null,
-          fonte_url: null,
-          vigencia_inicio: null,
-          vigencia_fim: row.vigencia_fim != null ? String(row.vigencia_fim) : null,
-          status: 'vigente',
-          revisado_em: row.revisado_em != null ? String(row.revisado_em) : null,
-          revisado_por: null,
-          observacoes: null,
-          created_at: String(row.created_at || ''),
-          updated_at: String(row.updated_at || ''),
-        })
+        const { vencido, semRevisao } = itemPrecisaAtencao(
+          rowParaItem(row as Record<string, unknown>),
+        )
         if (vencido || semRevisao) {
           const idLabel =
             String(row.identificador || '').trim() ||
@@ -301,22 +288,9 @@ export async function montarChecklistSegurancaJuridica(): Promise<ChecklistSegur
       const itens = data || []
       const causas: string[] = []
       const atrasados = itens.filter((row) => {
-        const { semRevisao } = itemPrecisaAtencao({
-          id: String(row.id),
-          tipo: (String(row.tipo || 'lei') as TipoBaseJuridica) || 'lei',
-          identificador: String(row.identificador || ''),
-          identificador_norm: '',
-          ementa: null,
-          fonte_url: null,
-          vigencia_inicio: null,
-          vigencia_fim: row.vigencia_fim != null ? String(row.vigencia_fim) : null,
-          status: 'vigente',
-          revisado_em: row.revisado_em != null ? String(row.revisado_em) : null,
-          revisado_por: null,
-          observacoes: null,
-          created_at: String(row.created_at || ''),
-          updated_at: String(row.updated_at || ''),
-        })
+        const { semRevisao } = itemPrecisaAtencao(
+          rowParaItem(row as Record<string, unknown>),
+        )
         if (semRevisao) {
           const idLabel =
             String(row.identificador || '').trim() ||

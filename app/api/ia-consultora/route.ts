@@ -76,9 +76,10 @@ Regras de ferramentas:
 - Sempre use buscar_clientes antes de atribuir petições a uma pessoa se o nome for ambíguo ou se o usuário pedir documentos/petições de alguém.
 - Se buscar_clientes retornar várias pessoas, NÃO escolha sozinha — diga para o usuário escolher no card.
 - Se retornar 1 pessoa e o usuário não confirmou, use tom de confirmação ("É a Maria José já cadastrada?").
-- Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos.
-- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use criar_peticao com agente=seguro-defeso-pescador-ribeirinho. NÃO trate como seguro-desemprego CLT nem peça lista genérica de vínculo/parcelas CLT em markdown.
+- Use criar_peticao quando o usuário quiser gerar/montar petição e você já souber o agente + dados soltos (exceto Seguro-Defeso).
+- SEGURO-DEFESO / pescador / defeso / “seguro do pescador”: use SEMPRE a ferramenta gerar_peticao_seguro_defeso. Extraia os campos do texto colado para form_data (snake_case do formulário). NÃO escreva a petição em markdown. NÃO use criar_peticao nem gerar_peticao genérico. Se a ferramenta devolver faltantes, pergunte SÓ essa lista curta (sem repetir o bloco de dados); na próxima chamada envie os campos novos em form_data (o cliente reenvia o rascunho). Se gerou com sucesso: no máximo 3 linhas (nome, DER, valor) + o card de download — NÃO avalie a peça e NÃO repita os dados colados. NÃO trate como seguro-desemprego CLT.
 - Se o usuário disser só “seguro desemprego” sem pescador/defeso, NÃO adivinhe — peça para escolher entre Seguro-Defeso do pescador e Seguro-desemprego CLT (este último ainda sem fluxo no app).
+- Pedido cortado (“Gere uma petição de” sem tipo/dados): peça o complemento em UMA linha.
 - Use buscar_documentos / abrir_documento para pedidos do tipo "busque as 3 petições da Ana", "abre a segunda", "manda em DOCX".
 - MODELOS PESSOAIS (obrigatório usar ferramenta — NÃO responda só em texto):
   - “quais modelos eu já clonei?”, “meus modelos clonados”, “o que eu tenho em Meus modelos” → listar_modelos_clonados.
@@ -89,7 +90,7 @@ Regras de ferramentas:
   - PDF: avise que a cópia fiel é só a partir de DOCX; a ferramenta já oferece converter o conteúdo num modelo novo aproximado.
 - Respeite a memória da conversa: se o usuário disser "a segunda", "essa da Ana", "manda em DOCX", use o contexto já listado (inclui anexos.path).
 - Nunca invente IDs de cliente/documento/modelo. Só use o que as ferramentas devolverem.
-- Não gere o texto integral da petição aqui — criar_peticao e o card de modelo pessoal abrem o fluxo de formulário/geração.
+- Não gere o texto integral da petição aqui — criar_peticao / gerar_peticao_seguro_defeso e o card de modelo pessoal abrem o fluxo de formulário/geração.
 - AVALIAÇÃO / JULGAMENTO (obrigatório usar ferramenta — NÃO invente nota sozinha em texto):
   - Gatilhos: “avalie”, “julgue”, “dá uma nota”, “isso passa?”, “o que o juiz diria?”, “analise a petição”, “visão do INSS/procurador”, chip “Avaliar”.
   - Chame avaliar_peticao com documento_id da memória (ou o que o usuário indicar) e modo=avaliar|juiz|inss.
@@ -521,12 +522,26 @@ export async function POST(req: Request) {
             working.push({ role: 'assistant', content: response.content })
 
             const toolResults: Anthropic.ToolResultBlockParam[] = []
+            const rascunhoSdBody =
+              body.seguroDefesoRascunho &&
+              typeof body.seguroDefesoRascunho === 'object'
+                ? (body.seguroDefesoRascunho as Record<string, unknown>)
+                : null
+
             for (const tu of toolUses) {
               controller.enqueue(encodeEvt({ type: 'tool_start', name: tu.name }))
-              const input =
+              let input =
                 tu.input && typeof tu.input === 'object'
                   ? (tu.input as Record<string, unknown>)
                   : {}
+              // Rascunho SD fica no cliente (LGPD); mescla no servidor sem reenviar PII ao modelo.
+              if (tu.name === 'gerar_peticao_seguro_defeso' && rascunhoSdBody) {
+                const prev =
+                  input.rascunho && typeof input.rascunho === 'object'
+                    ? (input.rascunho as Record<string, unknown>)
+                    : {}
+                input = { ...input, rascunho: { ...rascunhoSdBody, ...prev } }
+              }
               let result: unknown
               try {
                 if (ehAcaoRegistrada(tu.name)) {
@@ -550,8 +565,9 @@ export async function POST(req: Request) {
                 result = { error: e instanceof Error ? e.message : 'Erro na ferramenta' }
               }
               const enxuto = enxugarToolResult(tu.name, result)
+              // UI recebe o resultado completo (downloads); o modelo só vê o resumo sem PII.
               controller.enqueue(
-                encodeEvt({ type: 'tool_result', name: tu.name, result: enxuto }),
+                encodeEvt({ type: 'tool_result', name: tu.name, result }),
               )
               toolResults.push({
                 type: 'tool_result',

@@ -19,7 +19,11 @@ import { ChatAtalhosPainel } from '@/components/ia/ChatAtalhosPainel'
 import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
 import { IaMobileDrawer } from '@/components/ia/IaMobileDrawer'
 import { IaAssistantActions } from '@/components/ia/IaAssistantActions'
-import { StatusAnimado, ETAPAS_CHAT_MARPLE } from '@/components/ui/StatusAnimado'
+import {
+  StatusAnimado,
+  ETAPAS_CHAT_MARPLE,
+  ETAPAS_SEGURO_DEFESO_CHAT,
+} from '@/components/ui/StatusAnimado'
 import { ConversaContextMenu } from '@/components/ia/ConversaContextMenu'
 import { useChatLayoutMobile } from '@/lib/chat'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
@@ -82,7 +86,9 @@ import {
   deveAbrirCardSeguro,
   detectarIntencaoSeguro,
   formSeguroDefesoComPendentes,
+  pedidoPeticaoIncompleto,
 } from '@/lib/ia/detectar-seguro'
+import { extrairCamposColadosSeguroDefeso } from '@/lib/seguro-defeso/normalizar-campos-chat'
 import {
   marcarPendingOpenAgent,
   salvarRascunhoFormIa,
@@ -197,6 +203,8 @@ function labelProgressoTool(name: string): string {
       return 'Buscando cliente…'
     case 'criar_peticao':
       return 'Montando a petição…'
+    case 'gerar_peticao_seguro_defeso':
+      return 'Gerando Seguro-Defeso…'
     case 'buscar_documentos':
     case 'abrir_documento':
       return 'Buscando documentos…'
@@ -397,6 +405,9 @@ function IAPageInner() {
   const [retryPrompt, setRetryPrompt] = useState<string | null>(null)
   const streamAccRef = useRef('')
   const streamDemoraTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Rascunho Seguro-Defeso na conversa (PII só no cliente; reenviado no body). */
+  const seguroDefesoRascunhoRef = useRef<Record<string, string> | null>(null)
+  const [gerandoSeguroDefeso, setGerandoSeguroDefeso] = useState(false)
   const mobileInputRef = useRef<HTMLTextAreaElement>(null)
   const desktopInputRef = useRef<HTMLTextAreaElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -2298,8 +2309,23 @@ function IAPageInner() {
       }
     }
 
-    // Seguro-Defeso / “seguro desemprego” — ANTES de avaliação (textos longos citam JEF/juiz).
-    // Card só se intenção GERAR/PREPARAR (não perguntas).
+    // Pedido cortado (“Gere uma petição de”) — uma linha pedindo complemento.
+    if (msg && !temAnexos && pedidoPeticaoIncompleto(msg)) {
+      const convIdInc = activeId || (await ensureConvId())
+      if (!convIdInc) return
+      const userMsgInc: IaMessage = { role: 'user', content: msg }
+      const guiaInc: IaMessage = {
+        role: 'assistant',
+        content:
+          'Petição de qual benefício? (ex.: Seguro-Defeso) — cole os dados do caso ou diga o tipo.',
+      }
+      setInput('')
+      setRetryPrompt(null)
+      await appendMessages(convIdInc, [...messages, userMsgInc, guiaInc])
+      return
+    }
+
+    // “seguro desemprego” ambíguo — desambiguação. Seguro-Defeso vai para tool-calling na API.
     if (msg && !temAnexos && deveAbrirCardSeguro(msg)) {
       const intencaoSeguro = detectarIntencaoSeguro(msg)
       if (intencaoSeguro.tipo === 'ambiguo_seguro_desemprego') {
@@ -2320,43 +2346,6 @@ function IAPageInner() {
         setInput('')
         setRetryPrompt(null)
         await appendMessages(convIdSeg, [...messages, userMsgSeg, cardSeg])
-        return
-      }
-      if (intencaoSeguro.tipo === 'seguro_defeso') {
-        const convIdSd = activeId || (await ensureConvId())
-        if (!convIdSd) return
-        const prefillSd = extrairDadosPeticaoDeTexto(msg)
-        const userMsgSd: IaMessage = { role: 'user', content: msg }
-        const guiaSd: IaMessage = {
-          role: 'assistant',
-          content:
-            'Para gerar a petição de Seguro-Defeso, use **Gerar peça > Seguro-Defeso**. Confira os dados abaixo e abra o formulário — o que você colou já vai preenchido.',
-        }
-        const cardSd: IaMessage = {
-          role: 'assistant',
-          type: 'tool_card',
-          content: 'Gerar peça › Seguro-Defeso',
-          toolCard: {
-            kind: 'coleta_seguro_defeso',
-            prompt:
-              'Dados essenciais (pré-preenchidos do texto). Abra Gerar peça › Seguro-Defeso para concluir.',
-            dados: prefillSd,
-            clienteId: null,
-            status: 'active',
-          },
-        }
-        setInput('')
-        setRetryPrompt(null)
-        await appendMessages(convIdSd, [...messages, userMsgSd, guiaSd, cardSd], {
-          conversation_type: 'peticao',
-        })
-        void gerarTitulo(convIdSd, msg, '', {
-          type: 'peticao',
-          agentKey: AGENTE_SEGURO_DEFESO_KEY,
-          agentNome: 'Seguro-Defeso — Pescador Ribeirinho Rural',
-          clienteNome: prefillSd.nome,
-          messages: [...messages, userMsgSd, guiaSd, cardSd],
-        })
         return
       }
     }
@@ -2384,7 +2373,15 @@ function IAPageInner() {
       return
     }
 
-    if (msg && (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) && !temAnexos) {
+    // Seguro-Defeso: não abrir fluxo genérico de petição — segue para a API (tool).
+    const intencaoSdApi =
+      msg && !temAnexos ? detectarIntencaoSeguro(msg) : { tipo: 'nenhuma' as const }
+    if (
+      msg &&
+      (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) &&
+      !temAnexos &&
+      intencaoSdApi.tipo !== 'seguro_defeso'
+    ) {
       setInput('')
       await iniciarFluxoPeticao(msg === CHIP_GERAR_PETICAO ? CHIP_GERAR_PETICAO : msg)
       return
@@ -2424,11 +2421,55 @@ function IAPageInner() {
     }
     if (!convId) return
 
+    // Mescla complemento do usuário no rascunho SD (faltantes da tool).
+    if (msg && seguroDefesoRascunhoRef.current) {
+      const extra = extrairCamposColadosSeguroDefeso(msg)
+      if (Object.keys(extra).length) {
+        seguroDefesoRascunhoRef.current = {
+          ...seguroDefesoRascunhoRef.current,
+          ...extra,
+        }
+      } else if (
+        messages.some(
+          (m) =>
+            isToolCardMessage(m) &&
+            m.toolCard.kind === 'seguro_defeso_faltando' &&
+            m.toolCard.status === 'active',
+        )
+      ) {
+        // Resposta livre (ex.: só os 3 textos): guarda em entrevista se parecer bloco longo.
+        const t = msg.trim()
+        if (t.length > 80 && !seguroDefesoRascunhoRef.current.entrevista_integral) {
+          seguroDefesoRascunhoRef.current = {
+            ...seguroDefesoRascunhoRef.current,
+            entrevista_integral: t,
+          }
+        }
+      }
+    } else if (msg) {
+      // Recupera rascunho de card ativo na conversa (reload / outra aba).
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i]
+        if (
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'seguro_defeso_faltando' &&
+          m.toolCard.status !== 'done'
+        ) {
+          seguroDefesoRascunhoRef.current = {
+            ...m.toolCard.rascunho,
+            ...extrairCamposColadosSeguroDefeso(msg),
+          }
+          break
+        }
+      }
+    }
+
     setInput('')
     setLoading(true)
     setAwaitingFirstToken(true)
     setStreamDemorando(false)
     setStreamProgress([])
+    setGerandoSeguroDefeso(false)
     setRetryPrompt(null)
     streamAccRef.current = ''
     limparTimerDemoraStream()
@@ -2580,6 +2621,9 @@ function IAPageInner() {
         body: JSON.stringify({
           messages: messagesParaConsultora(currentMsgs),
           memoria,
+          conversationId: convId,
+          // Rascunho SD só no body (LGPD: não vai para a memória da IA).
+          seguroDefesoRascunho: seguroDefesoRascunhoRef.current,
         }),
       })
 
@@ -2719,6 +2763,9 @@ function IAPageInner() {
             }
           } else if (evt.type === 'tool_start' && evt.name) {
             const id = `${evt.name}-${Date.now()}`
+            if (String(evt.name) === 'gerar_peticao_seguro_defeso') {
+              setGerandoSeguroDefeso(true)
+            }
             setStreamProgress((prev) => [
               ...prev,
               { id, label: labelProgressoTool(String(evt.name)), done: false },
@@ -2733,7 +2780,23 @@ function IAPageInner() {
               return prev.map((p, i) => (i === lastIdx ? { ...p, done: true } : p))
             })
             const card = mapearToolResultParaCard(String(evt.name || ''), evt.result)
+            if (String(evt.name) === 'gerar_peticao_seguro_defeso') {
+              setGerandoSeguroDefeso(false)
+            }
             if (card) {
+              if (card.kind === 'seguro_defeso_faltando') {
+                seguroDefesoRascunhoRef.current = card.rascunho
+              } else if (card.kind === 'seguro_defeso_gerado') {
+                seguroDefesoRascunhoRef.current = null
+                if (card.documentId) {
+                  memoria.documentoIds = [
+                    card.documentId,
+                    ...(memoria.documentoIds || []).filter(
+                      (id) => id !== card.documentId,
+                    ),
+                  ]
+                }
+              }
               const cardMsg: IaMessage = {
                 role: 'assistant',
                 type: 'tool_card',
@@ -4101,8 +4164,9 @@ function IAPageInner() {
                         data-tour="ia-input"
                         value={input}
                         rows={1}
+                        maxLength={LIMITE_CHARS_MSG_CHAT}
                         onChange={(e) => {
-                          setInput(e.target.value)
+                          setInput(e.target.value.slice(0, LIMITE_CHARS_MSG_CHAT))
                           autoResizeComposer()
                         }}
                         onKeyDown={(e) => {
@@ -4141,6 +4205,22 @@ function IAPageInner() {
                         }}
                         spellCheck
                       />
+                      {input.length >= Math.floor(LIMITE_CHARS_MSG_CHAT * 0.8) ? (
+                        <p
+                          className="text-[10px] mt-1 tabular-nums"
+                          style={{
+                            color:
+                              input.length >= LIMITE_CHARS_MSG_CHAT
+                                ? '#EF4444'
+                                : isLight
+                                  ? '#888'
+                                  : '#999',
+                          }}
+                        >
+                          {input.length.toLocaleString('pt-BR')} /{' '}
+                          {LIMITE_CHARS_MSG_CHAT.toLocaleString('pt-BR')}
+                        </p>
+                      ) : null}
                     </div>
                     </div>
                     <VoiceDictationButton
@@ -4365,8 +4445,13 @@ function IAPageInner() {
                       ) && (
                         <StatusAnimado
                           ativo
-                          etapas={ETAPAS_CHAT_MARPLE}
+                          etapas={
+                            gerandoSeguroDefeso
+                              ? ETAPAS_SEGURO_DEFESO_CHAT
+                              : ETAPAS_CHAT_MARPLE
+                          }
                           variante="inline"
+                          timeoutMs={90_000}
                         />
                       )}
                     {streamDemorando && (
@@ -4594,8 +4679,9 @@ function IAPageInner() {
                     data-tour="ia-input"
                     value={input}
                     rows={1}
+                    maxLength={LIMITE_CHARS_MSG_CHAT}
                     onChange={(e) => {
-                      setInput(e.target.value)
+                      setInput(e.target.value.slice(0, LIMITE_CHARS_MSG_CHAT))
                       autoResizeComposer()
                     }}
                     onKeyDown={(e) => {
@@ -4638,6 +4724,22 @@ function IAPageInner() {
                     }}
                     spellCheck
                   />
+                  {input.length >= Math.floor(LIMITE_CHARS_MSG_CHAT * 0.8) ? (
+                    <p
+                      className="text-[10px] mt-1 tabular-nums"
+                      style={{
+                        color:
+                          input.length >= LIMITE_CHARS_MSG_CHAT
+                            ? '#EF4444'
+                            : isLight
+                              ? '#888'
+                              : '#999',
+                      }}
+                    >
+                      {input.length.toLocaleString('pt-BR')} /{' '}
+                      {LIMITE_CHARS_MSG_CHAT.toLocaleString('pt-BR')}
+                    </p>
+                  ) : null}
                 </div>
                 </div>
                 <VoiceDictationButton

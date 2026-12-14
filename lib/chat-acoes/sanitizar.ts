@@ -23,7 +23,12 @@ export function resumirEntradaAcao(
       key.includes('laudo') ||
       key.includes('senha') ||
       key.includes('password') ||
-      key.includes('token')
+      key.includes('token') ||
+      key === 'form_data' ||
+      key === 'rascunho' ||
+      key.includes('entrevista') ||
+      key.includes('endereco') ||
+      key.includes('nome')
     ) {
       clone[k] = '[omitido]'
       continue

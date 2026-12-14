@@ -512,9 +512,60 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     const q = new URLSearchParams()
     q.set('tab', 'fluxos')
     q.set('agent', agentKey)
+    const resultadoId = searchParams.get('resultado')
+    if (resultadoId) q.set('resultado', resultadoId)
     router.replace(`/gerar-peca?${q.toString()}`, { scroll: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openAgent após carga da lista
   }, [searchParams, carregandoLista, router])
+
+  // Chat → tela de resultado SD (4 abas) via ?resultado=<documentId>
+  useEffect(() => {
+    if (carregandoLista) return
+    const resultadoId = searchParams.get('resultado')
+    const agentKey = searchParams.get('agent') || ''
+    if (!resultadoId || agentKey !== AGENT_SEGURO_DEFESO) return
+    if (resultDocumentId === resultadoId && result) return
+    let cancel = false
+    ;(async () => {
+      try {
+        const supabase = createBrowserClient<Database>(
+          process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        )
+        const { data, error } = await supabase
+          .from('documents')
+          .select('id, title, content, form_data, client_name')
+          .eq('id', resultadoId)
+          .maybeSingle()
+        if (cancel || error || !data) return
+        const fd: Record<string, string> = {}
+        if (data.form_data && typeof data.form_data === 'object') {
+          for (const [k, v] of Object.entries(
+            data.form_data as Record<string, unknown>,
+          )) {
+            fd[k] = v == null ? '' : String(v)
+          }
+        }
+        if (Object.keys(fd).length) setFormData((prev) => ({ ...prev, ...fd }))
+        setResult(String(data.content || ''))
+        setResultDocumentId(String(data.id))
+        if (data.title) setDocFileName(String(data.title))
+        else if (data.client_name || fd.nome) {
+          setDocFileName(
+            tituloDocumentoSeguroDefeso(
+              String(data.client_name || fd.nome || 'Cliente'),
+            ),
+          )
+        }
+      } catch {
+        /* ignore */
+      }
+    })()
+    return () => {
+      cancel = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, carregandoLista])
 
   // Abre agente próprio vindo da ficha do cliente (?custom=id)
   useEffect(() => {

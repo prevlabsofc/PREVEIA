@@ -433,6 +433,55 @@ export function enxugarToolResult(name: string, result: unknown): unknown {
         clienteNome: r.clienteNome,
         campos: r.campos,
       }
+    case 'gerar_peticao_seguro_defeso': {
+      const dados =
+        r.dados && typeof r.dados === 'object'
+          ? (r.dados as Record<string, unknown>)
+          : r
+      const status = String(dados.status || '')
+      if (status === 'faltando') {
+        const faltantes = Array.isArray(dados.faltantes) ? dados.faltantes : []
+        return {
+          ok: true,
+          status: 'faltando',
+          mensagem: r.mensagem || r.prompt,
+          faltantes: faltantes.map((f) => {
+            const x = f as Record<string, unknown>
+            return { campo: String(x.campo || ''), label: String(x.label || x.campo || '') }
+          }),
+          // Sem rascunho/PII — o cliente reenvia o rascunho no body.
+        }
+      }
+      if (status === 'gerado') {
+        const resumo =
+          dados.resumo && typeof dados.resumo === 'object'
+            ? (dados.resumo as Record<string, unknown>)
+            : null
+        return {
+          ok: true,
+          status: 'gerado',
+          mensagem: r.mensagem || r.prompt,
+          documentId: dados.documentId ? String(dados.documentId) : null,
+          title: dados.title ? String(dados.title) : null,
+          resumo: resumo
+            ? {
+                nome: resumo.nome ? String(resumo.nome) : '',
+                der: resumo.der ? String(resumo.der) : '',
+                valor: resumo.valor ? String(resumo.valor) : '',
+              }
+            : null,
+          avisoTeste: dados.avisoTeste ? String(dados.avisoTeste) : null,
+          avisoFiguras: dados.avisoFiguras ? String(dados.avisoFiguras) : null,
+          href: r.href || dados.hrefResultado || null,
+        }
+      }
+      return {
+        ok: r.ok !== false,
+        status: status || 'ok',
+        mensagem: r.mensagem || r.prompt || '',
+        documentId: dados.documentId || r.documentId || null,
+      }
+    }
     case 'listar_modelos':
       if (Array.isArray(r.modelos)) {
         return {

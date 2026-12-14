@@ -7,6 +7,10 @@ import {
   DesambiguarSeguroCard,
   SeguroDefesoColetaCard,
 } from '@/components/ia/SeguroDefesoColetaCard'
+import {
+  SeguroDefesoFaltandoCard,
+  SeguroDefesoGeradoCard,
+} from '@/components/ia/SeguroDefesoGeradoCard'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
 import { PreencherModeloPessoalCard } from '@/components/ia/PreencherModeloPessoalCard'
 import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompletoCard'
@@ -824,6 +828,42 @@ export function ToolCardView({
         }
         onPatch={(dados, clienteId) =>
           handlers.onPatchColetaSeguroDefeso?.(dados, clienteId)
+        }
+      />
+    )
+  }
+
+  if (card.kind === 'seguro_defeso_faltando') {
+    return (
+      <SeguroDefesoFaltandoCard
+        isLight={isLight}
+        prompt={card.prompt}
+        faltantes={card.faltantes}
+      />
+    )
+  }
+
+  if (card.kind === 'seguro_defeso_gerado') {
+    return (
+      <SeguroDefesoGeradoCard
+        isLight={isLight}
+        documentId={card.documentId}
+        title={card.title}
+        resumo={card.resumo}
+        avisoTeste={card.avisoTeste}
+        avisoFiguras={card.avisoFiguras}
+        hrefResultado={card.hrefResultado}
+        formDataProp={card.formData}
+        textoProp={card.texto}
+        erro={card.erro}
+        onAnexarFiguras={
+          handlers.onAbrirFormularioSeguroDefeso
+            ? () =>
+                handlers.onAbrirFormularioSeguroDefeso?.({
+                  dados: card.formData,
+                  clienteId: null,
+                })
+            : undefined
         }
       />
     )

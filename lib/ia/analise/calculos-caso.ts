@@ -257,8 +257,6 @@ export async function calcularAnaliseCaso(
   opts?: { client?: Client },
 ): Promise<ResultadoCalculosAnalise> {
   const avisos: string[] = []
-  const { mapa, error } = await carregarValoresRegras({ client: opts?.client })
-  if (error) avisos.push(`Base de valores/regras: ${error}`)
 
   const derRaw =
     entrada.dataRequerimento?.trim() ||
@@ -270,6 +268,13 @@ export async function calcularAnaliseCaso(
   const der = derDt || new Date()
   const derIso = formatIsoLocal(der)
   const dib = dibAPartirDaDer(der)
+
+  const { mapa, error } = await carregarValoresRegras({
+    client: opts?.client,
+    dataCaso: derIso,
+    sexo: entrada.sexo ?? null,
+  })
+  if (error) avisos.push(`Base de valores/regras: ${error}`)
 
   const { vinculos, avisos: avisosV } = vinculosDaEntrada(entrada, der)
   avisos.push(...avisosV)

@@ -198,7 +198,84 @@ export function mapearToolResultParaCard(
     }
   }
 
-  if (ui === 'resultado_acao') {
+  if (ui === 'resultado_acao' || name === 'gerar_peticao_seguro_defeso') {
+    const dados =
+      r.dados && typeof r.dados === 'object'
+        ? (r.dados as Record<string, unknown>)
+        : null
+    const dadosUi = dados?.ui ? String(dados.ui) : ''
+    const statusSd = dados?.status ? String(dados.status) : ''
+
+    if (
+      name === 'gerar_peticao_seguro_defeso' ||
+      dadosUi === 'seguro_defeso_faltando' ||
+      dadosUi === 'seguro_defeso_gerado' ||
+      statusSd === 'faltando' ||
+      statusSd === 'gerado'
+    ) {
+      if (statusSd === 'faltando' || dadosUi === 'seguro_defeso_faltando') {
+        const faltantesRaw = Array.isArray(dados?.faltantes) ? dados!.faltantes : []
+        const rascunhoRaw =
+          dados?.rascunho && typeof dados.rascunho === 'object'
+            ? (dados.rascunho as Record<string, unknown>)
+            : {}
+        const rascunho: Record<string, string> = {}
+        for (const [k, v] of Object.entries(rascunhoRaw)) {
+          rascunho[k] = v == null ? '' : String(v)
+        }
+        return {
+          kind: 'seguro_defeso_faltando',
+          prompt: String(r.prompt || r.mensagem || 'Ainda falta:'),
+          faltantes: faltantesRaw.map((f) => {
+            const x = f as Record<string, unknown>
+            return {
+              campo: String(x.campo || ''),
+              label: String(x.label || x.campo || ''),
+            }
+          }),
+          rascunho,
+          status: 'active',
+        }
+      }
+
+      const formRaw =
+        dados?.formData && typeof dados.formData === 'object'
+          ? (dados.formData as Record<string, unknown>)
+          : {}
+      const formData: Record<string, string> = {}
+      for (const [k, v] of Object.entries(formRaw)) {
+        formData[k] = v == null ? '' : String(v)
+      }
+      const resumoRaw =
+        dados?.resumo && typeof dados.resumo === 'object'
+          ? (dados.resumo as Record<string, unknown>)
+          : null
+      return {
+        kind: 'seguro_defeso_gerado',
+        prompt: String(r.prompt || r.mensagem || 'Petição pronta'),
+        documentId: dados?.documentId ? String(dados.documentId) : null,
+        title: String(dados?.title || 'Petição Seguro-Defeso'),
+        formData,
+        texto: dados?.texto ? String(dados.texto) : null,
+        resumo: resumoRaw
+          ? {
+              nome: String(resumoRaw.nome || ''),
+              der: String(resumoRaw.der || ''),
+              valor: String(resumoRaw.valor || ''),
+            }
+          : null,
+        avisoTeste: dados?.avisoTeste ? String(dados.avisoTeste) : null,
+        avisoFiguras: dados?.avisoFiguras ? String(dados.avisoFiguras) : null,
+        hrefResultado: dados?.hrefResultado
+          ? String(dados.hrefResultado)
+          : r.href
+            ? String(r.href)
+            : null,
+        status: r.ok === false ? 'error' : 'done',
+        erro: r.ok === false ? String(r.prompt || r.mensagem || 'Erro') : null,
+      }
+    }
+
     return {
       kind: 'resultado_acao',
       prompt: String(r.prompt || r.mensagem || ''),

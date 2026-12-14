@@ -11,6 +11,7 @@ import {
   Search,
   Trash2,
   Upload,
+  ArrowUpCircle,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import {
@@ -24,6 +25,13 @@ import {
 } from '@/lib/base-juridica'
 
 type Props = { isLight?: boolean }
+
+type LinhaRecusadaImport = {
+  linha: number
+  identificador: string
+  motivo: string
+  tipo?: string
+}
 
 const FORM_VAZIO = {
   id: '' as string,
@@ -47,10 +55,18 @@ export function AdminBaseJuridica({ isLight = false }: Props) {
   const [form, setForm] = useState({ ...FORM_VAZIO })
   const [csvText, setCsvText] = useState('')
   const [importando, setImportando] = useState(false)
+  const [simularImport, setSimularImport] = useState(true)
+  const [rejeitadosCarga, setRejeitadosCarga] = useState<LinhaRecusadaImport[]>([])
+  const [promovendoId, setPromovendoId] = useState<string | null>(null)
 
   const corTexto = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#5E5E5E' : '#888'
   const inputCls = 'input-glass w-full px-3 text-sm'
+
+  const rascunhos = useMemo(
+    () => itens.filter((it) => it.status === 'rascunho'),
+    [itens],
+  )
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -163,6 +179,41 @@ export function AdminBaseJuridica({ isLight = false }: Props) {
     }
   }
 
+  async function promoverVigente(item: BaseJuridicaItem) {
+    if (!confirm(`Promover a vigente?\n${item.identificador}`)) return
+    setPromovendoId(item.id)
+    setMsg('')
+    try {
+      const res = await fetch('/api/base-juridica', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: item.id,
+          tipo: item.tipo,
+          identificador: item.identificador,
+          ementa: item.ementa,
+          fonte_url: item.fonte_url,
+          vigencia_inicio: item.vigencia_inicio,
+          vigencia_fim: item.vigencia_fim,
+          status: 'vigente',
+          observacoes: item.observacoes,
+          marcar_revisado: true,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setMsg(data.error || 'Falha ao promover')
+        return
+      }
+      setMsg(`Promovido a vigente: ${item.identificador}`)
+      await carregar()
+    } catch {
+      setMsg('Falha ao promover')
+    } finally {
+      setPromovendoId(null)
+    }
+  }
+
   async function importarCsv() {
     setImportando(true)
     setMsg('')
@@ -170,18 +221,44 @@ export function AdminBaseJuridica({ isLight = false }: Props) {
       const res = await fetch('/api/base-juridica/importar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csv: csvText }),
+        body: JSON.stringify({ csv: csvText, simular: simularImport }),
       })
       const data = await res.json()
       if (!res.ok) {
         setMsg(data.error || 'Falha na importação')
         return
       }
+      const rejeitados = Array.isArray(data.linhas)
+        ? (data.linhas as Array<Record<string, unknown>>)
+            .filter((l) => l.resultado === 'recusada')
+            .map((l) => ({
+              linha: Number(l.linha) || 0,
+              identificador: String(l.identificador || ''),
+              motivo: String(l.motivo || ''),
+              tipo: l.tipo != null ? String(l.tipo) : undefined,
+            }))
+        : []
+      setRejeitadosCarga(rejeitados)
+      const tiposResumo = data.porTipo
+        ? Object.entries(data.porTipo as Record<string, number>)
+            .map(([k, v]) => `${k}:${v}`)
+            .join(', ')
+        : ''
       setMsg(
-        `Importados: ${data.importados}. Falhas: ${data.falhas}. ${data.aviso || ''}`,
+        `${data.simular ? '[Simular] ' : ''}Lidas: ${data.linhasLidas ?? data.importados}. ` +
+          `Importadas: ${data.importadas ?? data.importados}. ` +
+          `Recusadas: ${data.recusadas ?? data.falhas}` +
+          (data.recusadasPorTipo != null
+            ? ` (por tipo: ${data.recusadasPorTipo})`
+            : '') +
+          `. Descartadas: ${(data.colunasDescartadas || []).length}. ` +
+          (tiposResumo ? `Por tipo: ${tiposResumo}. ` : '') +
+          `${data.aviso || ''}`,
       )
-      setCsvText('')
-      await carregar()
+      if (!simularImport) {
+        setCsvText('')
+        await carregar()
+      }
     } catch {
       setMsg('Falha na importação')
     } finally {
@@ -191,6 +268,86 @@ export function AdminBaseJuridica({ isLight = false }: Props) {
 
   return (
     <div className="space-y-4">
+      {(rejeitadosCarga.length > 0 || rascunhos.length > 0) && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <GlassCard>
+            <div className="p-4 space-y-2">
+              <h3 className="text-sm font-bold" style={{ color: corTexto }}>
+                Rejeitados da última carga ({rejeitadosCarga.length})
+              </h3>
+              {rejeitadosCarga.length === 0 ? (
+                <p className="text-xs" style={{ color: muted }}>
+                  Nenhuma linha recusada na última importação/simulação.
+                </p>
+              ) : (
+                <div className="max-h-[180px] overflow-y-auto space-y-1">
+                  {rejeitadosCarga.map((r) => (
+                    <div
+                      key={`${r.linha}-${r.identificador}-${r.motivo}`}
+                      className="rounded-lg px-2 py-1.5 text-[11px]"
+                      style={{ background: 'rgba(239,68,68,0.08)', color: corTexto }}
+                    >
+                      <div className="font-medium">
+                        L{r.linha} {r.identificador || '(sem id)'}
+                        {r.tipo ? ` · ${r.tipo}` : ''}
+                      </div>
+                      <div style={{ color: muted }}>{r.motivo}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </GlassCard>
+          <GlassCard>
+            <div className="p-4 space-y-2">
+              <h3 className="text-sm font-bold" style={{ color: corTexto }}>
+                Rascunhos — promover a vigente ({rascunhos.length})
+              </h3>
+              {rascunhos.length === 0 ? (
+                <p className="text-xs" style={{ color: muted }}>
+                  Nenhum item em rascunho.
+                </p>
+              ) : (
+                <div className="max-h-[180px] overflow-y-auto space-y-1">
+                  {rascunhos.map((it) => (
+                    <div
+                      key={it.id}
+                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px]"
+                      style={{ background: 'rgba(255,255,255,0.03)', color: corTexto }}
+                    >
+                      <button
+                        type="button"
+                        className="flex-1 text-left truncate"
+                        onClick={() => editar(it)}
+                        title={it.identificador}
+                      >
+                        <span className="font-medium">{it.identificador}</span>
+                        <span style={{ color: muted }}> · {it.tipo}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={promovendoId === it.id}
+                        onClick={() => void promoverVigente(it)}
+                        className="inline-flex items-center gap-1 shrink-0 rounded px-2 py-1"
+                        style={{ background: 'rgba(34,197,94,0.12)', color: '#22c55e' }}
+                        title="Promover a vigente"
+                      >
+                        {promovendoId === it.id ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <ArrowUpCircle size={12} />
+                        )}
+                        Vigente
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
       {alertas.length > 0 && (
         <GlassCard>
           <div className="flex items-start gap-2 p-4" style={{ color: '#D4AF37' }}>
@@ -464,18 +621,26 @@ export function AdminBaseJuridica({ isLight = false }: Props) {
                 Importar CSV
               </h3>
               <p className="text-[11px]" style={{ color: muted }}>
-                Cabeçalho:{' '}
-                <code>
-                  tipo,identificador,ementa,fonte_url,vigencia_inicio,vigencia_fim,status,observacoes
-                </code>
-                . Itens entram como <strong>rascunho</strong> — revisar antes de marcar vigente.
+                Cabeçalhos por sinônimo (ex.: ementa / texto curto, fonte oficial). Itens
+                entram como <strong>rascunho</strong> — nunca vigente direto.
               </p>
               <textarea
                 className={`${inputCls} min-h-[100px] font-mono text-[11px]`}
                 value={csvText}
                 onChange={(e) => setCsvText(e.target.value)}
-                placeholder="tipo,identificador,ementa,..."
+                placeholder="benefício,tipo,identificador,ementa / texto curto,..."
               />
+              <label
+                className="flex items-center gap-2 text-[11px]"
+                style={{ color: muted }}
+              >
+                <input
+                  type="checkbox"
+                  checked={simularImport}
+                  onChange={(e) => setSimularImport(e.target.checked)}
+                />
+                Modo simular (dry-run — não grava)
+              </label>
               <button
                 type="button"
                 disabled={importando || !csvText.trim()}
@@ -488,7 +653,7 @@ export function AdminBaseJuridica({ isLight = false }: Props) {
                 ) : (
                   <Upload size={14} />
                 )}
-                Importar
+                {simularImport ? 'Simular importação' : 'Importar'}
               </button>
             </div>
           </GlassCard>

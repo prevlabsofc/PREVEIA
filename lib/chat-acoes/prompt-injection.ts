@@ -62,6 +62,17 @@ export function ultimaMensagemPedeAcao(
       'meu uso',
       'assinatura',
     ],
+    gerar_peticao_seguro_defeso: [
+      'seguro-defeso',
+      'seguro defeso',
+      'defeso',
+      'pescador',
+      'ribeirinho',
+      'gere a peticao',
+      'gere a petição',
+      'gerar peticao',
+      'gerar petição',
+    ],
   }
 
   const lista = gatilhos[nomeAcao] || []

@@ -94,36 +94,44 @@ export function ehPerguntaExplicativaSeguro(texto: string): boolean {
 }
 
 /**
+ * Pedido de petição cortado / sem tipo (“Gere uma petição de”).
+ * Resposta esperada: uma linha pedindo o complemento.
+ */
+export function pedidoPeticaoIncompleto(texto: string): boolean {
+  const t = norm(texto).trim()
+  if (!t) return false
+  if (t.length > 80) return false
+  if (MARCADORES_DEFESO.test(t)) return false
+  if (
+    /^(gere|gerar|faca|fazer|elabore|elaborar|monte|montar|prepare|preparar)\s+(uma\s+|a\s+|o\s+)?(peti(cao)?|peca)(\s+de)?\s*\.?$/i.test(
+      t,
+    )
+  ) {
+    return true
+  }
+  if (
+    /^(gere|gerar)\s+(uma\s+)?peti(cao)?\s+de\s*$/i.test(t) ||
+    /^(gere|gerar)\s+(uma\s+)?peti(cao)?\s*$/i.test(t)
+  ) {
+    return true
+  }
+  return false
+}
+
+/**
  * Card interativo só quando a intenção é GERAR/PREPARAR petição
  * (ou “seguro desemprego” / “seguro-defeso” soltos).
+ * Geração completa com dados colados segue para tool-calling (não abre card).
  */
 export function deveAbrirCardSeguro(texto: string): boolean {
   const intencao = detectarIntencaoSeguro(texto)
   if (intencao.tipo === 'nenhuma') return false
   if (ehPerguntaExplicativaSeguro(texto)) return false
 
-  const t = norm(texto).trim()
-
-  // “seguro desemprego” solto → desambiguação
+  // “seguro desemprego” solto → desambiguação no cliente
   if (intencao.tipo === 'ambiguo_seguro_desemprego') return true
 
-  // Pedido explícito de gerar/preparar
-  if (MARCADORES_GERAR_PETICAO.test(t)) return true
-  if (/\b(gerar|preparar|montar|elaborar)\b/.test(t)) return true
-  if (/\bpeti(cao)?\b/.test(t)) return true
-
-  // Menção curta / solta do benefício (atalho para o fluxo)
-  if (t.length <= 64) return true
-
-  // Texto com dados de cliente → coleta
-  if (
-    /\bcpf\b/.test(t) ||
-    /\d{3}\.?\d{3}\.?\d{3}-?\d{2}/.test(t) ||
-    /(?:cliente|autora|autor)\s+[a-zà-ü]{2,}/.test(t)
-  ) {
-    return true
-  }
-
+  // Seguro-Defeso: geração via tool-calling (gerar_peticao_seguro_defeso), sem card de coleta.
   return false
 }
 

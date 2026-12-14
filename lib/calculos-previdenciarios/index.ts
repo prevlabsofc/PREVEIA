@@ -28,6 +28,8 @@ export { contarPrazo } from './prazos'
 export {
   carregarValoresRegras,
   mapaDeItens,
+  mapaDeParametros,
+  obterParametroNumerico,
   obterNumero,
   exigirNumero,
 } from './fonte-regras'

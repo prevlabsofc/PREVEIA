@@ -9,8 +9,7 @@ import { idadeCompleta, parseDataLocal, diasEntre } from './datas'
 import { calcularTempoContribuicao, calcularCarencia } from './vinculos'
 import { idadeNaDer, dibAPartirDaDer } from './idade'
 import { contarPrazo } from './prazos'
-import { mapaDeItens } from './fonte-regras'
-import type { BaseJuridicaItem } from '@/lib/base-juridica'
+import { mapaDeParametros } from './fonte-regras'
 
 describe('parseDataLocal', () => {
   it('parseia ISO sem deslocar o dia', () => {
@@ -101,25 +100,39 @@ describe('idadeNaDer / DIB / prazos', () => {
   })
 })
 
-describe('mapaDeItens (base jurídica)', () => {
-  it('extrai número da ementa com chave valor./regra.', () => {
-    const item = {
-      id: '1',
-      tipo: 'valor',
-      identificador: 'valor.salario_minimo',
-      identificador_norm: 'valor.salario_minimo',
-      ementa: 'Salário mínimo vigente: R$ 1.518,00',
-      fonte_url: null,
-      vigencia_inicio: '2025-01-01',
-      vigencia_fim: null,
-      status: 'vigente',
-      revisado_em: null,
-      revisado_por: null,
-      observacoes: null,
-      created_at: '',
-      updated_at: '',
-    } satisfies BaseJuridicaItem
-    const mapa = mapaDeItens([item])
-    assert.equal(mapa['valor.salario_minimo'], 1518)
+describe('mapaDeParametros (base_juridica_parametros)', () => {
+  it('usa valor_numerico estruturado na vigência e sexo', () => {
+    const mapa = mapaDeParametros(
+      [
+        {
+          chave: 'regra.idade.aposentadoria_homem',
+          sexo: 'M',
+          valor_numerico: 65,
+          vigencia_inicio: '2019-11-13',
+          vigencia_fim: null,
+          status: 'vigente',
+        },
+        {
+          chave: 'regra.idade.aposentadoria_mulher',
+          sexo: 'F',
+          valor_numerico: 62,
+          vigencia_inicio: '2019-11-13',
+          vigencia_fim: null,
+          status: 'vigente',
+        },
+        {
+          chave: 'regra.carencia.aposentadoria_idade',
+          sexo: null,
+          valor_numerico: 180,
+          vigencia_inicio: '1991-07-25',
+          vigencia_fim: null,
+          status: 'vigente',
+        },
+      ],
+      { dataCaso: '2024-06-01', sexo: 'M' },
+    )
+    assert.equal(mapa['regra.idade.aposentadoria_homem'], 65)
+    assert.equal(mapa['regra.carencia.aposentadoria_idade'], 180)
+    assert.equal(mapa['regra.idade.aposentadoria_mulher'], undefined)
   })
 })
