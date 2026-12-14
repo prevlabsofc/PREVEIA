@@ -1,3 +1,4 @@
+import { parsePercentualHonorariosSd } from '@/lib/seguro-defeso/auto-preenchimento'
 import {
   parseDataLocal,
   validarAno,
@@ -130,14 +131,14 @@ export function validarFormularioSeguroDefeso(
     req(form.subsecao_judiciaria, 'Informe a subseção judiciária/UF'),
   )
   put('protocolo', req(form.protocolo, 'Informe o número do protocolo'))
-  put('der', validarDataPeticao(form.der || '', true))
+  put('der', validarDataPeticao(form.der || '', true, { permitirFuturo: false }))
   put(
     'data_indeferimento',
-    validarDataPeticao(form.data_indeferimento || '', true),
+    validarDataPeticao(form.data_indeferimento || '', true, { permitirFuturo: false }),
   )
   put(
     'data_extrato_portal',
-    validarDataPeticao(form.data_extrato_portal || '', true),
+    validarDataPeticao(form.data_extrato_portal || '', true, { permitirFuturo: false }),
   )
   put(
     'periodos_beneficios_anteriores',
@@ -224,13 +225,13 @@ export function validarFormularioSeguroDefeso(
 
   const pct = String(form.percentual_honorarios || '').trim()
   if (pct) {
-    const n = Number(pct.replace(',', '.'))
-    if (!Number.isFinite(n) || n <= 0 || n > 100) {
-      e.percentual_honorarios = 'Informe um percentual válido (1–100) ou deixe em branco'
+    const parsed = parsePercentualHonorariosSd(pct)
+    if (!parsed.ok) {
+      e.percentual_honorarios = 'Digite só o número, ex.: 30'
     }
   }
 
-  // Cruzamento: DER <= data do indeferimento
+  // Cruzamento: DER ≤ indeferimento ≤ hoje (hoje já coberto por permitirFuturo: false)
   if (!e.der && !e.data_indeferimento) {
     const der = parseDataLocal(form.der || '')
     const ind = parseDataLocal(form.data_indeferimento || '')

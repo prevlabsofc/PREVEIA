@@ -1,0 +1,941 @@
+'use client'
+
+/**
+ * Tela de resultado fullscreen após gerar Seguro-Defeso.
+ * Abas: Petição | Folha de rosto | Relatório | Editar.
+ */
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
+import { saveAs } from 'file-saver'
+import {
+  Download,
+  FileText,
+  Loader2,
+  Save,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import { createBrowserClient } from '@supabase/ssr'
+import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
+import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
+import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import {
+  CLASSIFICACAO_APTA,
+  type RelatorioConferenciaSeguroDefeso,
+} from '@/lib/seguro-defeso/conferencia'
+import {
+  nomeArquivoFolhaRosto,
+  nomeArquivoPeticaoInicial,
+  tituloDocumentoSeguroDefeso,
+} from '@/lib/seguro-defeso/nomes'
+import { pendenciasQuestionarioDoForm } from '@/lib/seguro-defeso/questionario-gaps'
+import { showToast, showToastComLink } from '@/lib/ui/toast'
+import type { Database } from '@/lib/supabase/database.types'
+
+type AbaResultado = 'peticao' | 'folha' | 'relatorio' | 'editar'
+
+type FolhaPreview = {
+  htmlPreview: string
+  pendencias: string[]
+  divergencias: string[]
+  fileName?: string
+}
+
+type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
+
+type Props = {
+  text: string
+  onChange: (text: string) => void
+  formData: Record<string, string>
+  onFormDataChange?: (data: Record<string, string>) => void
+  estilo: EstiloPeticao
+  adv: DadosAdvogadoPeticao | null
+  isLight?: boolean
+  clientId?: string | null
+  clientName?: string | null
+  fileName: string
+  onFileNameChange: (name: string) => void
+  documentId?: string | null
+  onDocumentIdChange?: (id: string) => void
+  onVoltarFormulario: () => void
+  onFechar: () => void
+  onGerarDeNovo: () => void
+  gerandoDeNovo?: boolean
+}
+
+function formatarHora(d: Date): string {
+  return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+}
+
+const supabase = createBrowserClient<Database>(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+)
+
+export function SeguroDefesoTelaResultado({
+  text,
+  onChange,
+  formData,
+  onFormDataChange,
+  estilo,
+  adv,
+  isLight = false,
+  clientId = null,
+  clientName = null,
+  fileName,
+  onFileNameChange,
+  documentId = null,
+  onDocumentIdChange,
+  onVoltarFormulario,
+  onFechar,
+  onGerarDeNovo,
+  gerandoDeNovo = false,
+}: Props) {
+  const [aba, setAba] = useState<AbaResultado>('peticao')
+  const [titleDraft, setTitleDraft] = useState(fileName)
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [salvoEm, setSalvoEm] = useState<Date | null>(null)
+  const [docId, setDocId] = useState<string | null>(documentId)
+  const [zoom, setZoom] = useState(0.85)
+  const [pagina, setPagina] = useState(1)
+  const [totalPaginas, setTotalPaginas] = useState(1)
+  const [folha, setFolha] = useState<FolhaPreview | null>(null)
+  const [folhaErro, setFolhaErro] = useState<string | null>(null)
+  const [carregandoFolha, setCarregandoFolha] = useState(false)
+  const [relatorio, setRelatorio] =
+    useState<RelatorioConferenciaSeguroDefeso | null>(null)
+  const [relErro, setRelErro] = useState<string | null>(null)
+  const [carregandoRel, setCarregandoRel] = useState(false)
+  const [baixando, setBaixando] = useState<'peticao' | 'folha' | 'tudo' | null>(
+    null,
+  )
+  const previewHostRef = useRef<HTMLDivElement>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dirtyRef = useRef(false)
+
+  const nomeCliente =
+    (clientName || formData.nome || '').trim() || 'Cliente'
+  const bg = isLight ? '#F3F4F6' : '#0a0a0a'
+  const barBg = isLight ? '#FFFFFF' : '#111111'
+  const border = isLight ? '#E5E7EB' : 'rgba(255,255,255,0.1)'
+  const ink = isLight ? '#111827' : '#F5F5F5'
+  const muted = isLight ? '#6B7280' : '#9CA3AF'
+
+  useEffect(() => {
+    setTitleDraft(fileName)
+  }, [fileName])
+
+  useEffect(() => {
+    setDocId(documentId)
+  }, [documentId])
+
+  useEffect(() => {
+    dirtyRef.current = saveStatus === 'dirty'
+  }, [saveStatus])
+
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (!dirtyRef.current) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
+
+  const atualizarFolha = useCallback(async () => {
+    setCarregandoFolha(true)
+    setFolhaErro(null)
+    try {
+      const res = await fetch('/api/seguro-defeso/folha-rosto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formData, previewOnly: true }),
+      })
+      const data = (await res.json()) as FolhaPreview & { error?: string }
+      if (!res.ok) {
+        setFolha(null)
+        setFolhaErro(data.error || 'Falha ao montar prévia da folha')
+        return
+      }
+      setFolha({
+        htmlPreview: data.htmlPreview || '',
+        pendencias: data.pendencias || [],
+        divergencias: data.divergencias || [],
+        fileName: data.fileName,
+      })
+    } catch {
+      setFolhaErro('Falha de rede ao montar a folha de rosto')
+    } finally {
+      setCarregandoFolha(false)
+    }
+  }, [formData])
+
+  const atualizarRelatorio = useCallback(async () => {
+    setCarregandoRel(true)
+    setRelErro(null)
+    try {
+      const res = await fetch('/api/seguro-defeso/relatorio-conferencia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formData }),
+      })
+      const data = (await res.json()) as {
+        relatorio?: RelatorioConferenciaSeguroDefeso
+        error?: string
+        avisos?: string[]
+        semIa?: boolean
+      }
+      if (!res.ok || !data.relatorio) {
+        setRelatorio(null)
+        setRelErro(data.error || 'Falha ao gerar relatório de conferência')
+        return
+      }
+      const avisosExtra = [
+        ...(data.relatorio.avisos || []),
+        ...(data.avisos || []),
+      ]
+      setRelatorio({
+        ...data.relatorio,
+        avisos: [...new Set(avisosExtra)],
+        sem_ia: data.semIa || data.relatorio.sem_ia,
+      })
+    } catch {
+      setRelErro('Falha de rede ao gerar o relatório')
+    } finally {
+      setCarregandoRel(false)
+    }
+  }, [formData])
+
+  useEffect(() => {
+    void atualizarFolha()
+    void atualizarRelatorio()
+  }, [atualizarFolha, atualizarRelatorio])
+
+  // Conta páginas A4 na prévia
+  useEffect(() => {
+    if (aba !== 'peticao') return
+    const t = window.setTimeout(() => {
+      const host = previewHostRef.current
+      if (!host) return
+      const pages = host.querySelectorAll('.pdf-page, .sm-page, [data-pdf-page]')
+      const n = Math.max(1, pages.length || 1)
+      setTotalPaginas(n)
+      setPagina((p) => Math.min(p, n))
+    }, 400)
+    return () => window.clearTimeout(t)
+  }, [aba, text, zoom])
+
+  async function persist(title: string, content: string) {
+    setSaveStatus('saving')
+    const titulo =
+      title.trim() || tituloDocumentoSeguroDefeso(nomeCliente)
+
+    try {
+      if (docId) {
+        const { error } = await supabase
+          .from('documents')
+          .update({ title: titulo, content })
+          .eq('id', docId)
+        if (error) throw error
+      } else {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession()
+        const token = session?.access_token
+        const res = await fetch('/api/documento-acesso', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            content,
+            title: titulo,
+            agent_type: AGENT_SEGURO_DEFESO,
+            client_id: clientId,
+            client_name: nomeCliente,
+          }),
+        })
+        const data = (await res.json().catch(() => ({}))) as {
+          document_id?: string
+          error?: string
+          detalhe?: string
+        }
+        if (!res.ok || !data.document_id) {
+          throw new Error(data.detalhe || data.error || 'Falha ao salvar')
+        }
+        setDocId(data.document_id)
+        onDocumentIdChange?.(data.document_id)
+      }
+      const agora = new Date()
+      setSalvoEm(agora)
+      setSaveStatus('saved')
+      onFileNameChange(titulo)
+      showToastComLink({
+        msg: 'Salvo em Meus documentos',
+        linkLabel: 'Abrir',
+        href: '/documentos',
+        tipo: 'ok',
+      })
+      window.setTimeout(
+        () => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)),
+        4000,
+      )
+    } catch (err) {
+      setSaveStatus('error')
+      showToast(
+        err instanceof Error ? err.message : 'Erro ao salvar',
+        'erro',
+      )
+    }
+  }
+
+  function scheduleSave(nextTitle: string, nextContent: string) {
+    setSaveStatus('dirty')
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      void persist(nextTitle, nextContent)
+    }, 3000)
+  }
+
+  function handleTextChange(next: string) {
+    onChange(next)
+    scheduleSave(titleDraft, next)
+  }
+
+  async function salvarAgora() {
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    await persist(titleDraft, text)
+  }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void salvarAgora()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- salvarAgora usa state atual
+  }, [titleDraft, text, docId])
+
+  async function baixarPeticao() {
+    setBaixando('peticao')
+    try {
+      const res = await fetch('/api/gerar-documento-docx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text,
+          advogado: adv,
+          estilo,
+          agentType: AGENT_SEGURO_DEFESO,
+          fileName: nomeArquivoPeticaoInicial(nomeCliente).replace(/\.docx$/i, ''),
+        }),
+      })
+      if (!res.ok) throw new Error('Falha ao gerar Petição (.docx)')
+      const blob = await res.blob()
+      const name =
+        res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ||
+        nomeArquivoPeticaoInicial(nomeCliente)
+      saveAs(blob, name.endsWith('.docx') ? name : `${name}.docx`)
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Falha no download',
+        'erro',
+      )
+    } finally {
+      setBaixando(null)
+    }
+  }
+
+  async function baixarFolha() {
+    setBaixando('folha')
+    try {
+      const res = await fetch('/api/seguro-defeso/folha-rosto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formData, previewOnly: false }),
+      })
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(err.error || 'Falha ao gerar Folha de Rosto')
+      }
+      const blob = await res.blob()
+      const name =
+        res.headers
+          .get('Content-Disposition')
+          ?.match(/filename="([^"]+)"/)?.[1] ||
+        nomeArquivoFolhaRosto(nomeCliente)
+      saveAs(blob, name)
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Falha no download da folha',
+        'erro',
+      )
+    } finally {
+      setBaixando(null)
+    }
+  }
+
+  async function baixarTudo() {
+    setBaixando('tudo')
+    try {
+      const petRes = await fetch('/api/gerar-documento-docx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text,
+          advogado: adv,
+          estilo,
+          agentType: AGENT_SEGURO_DEFESO,
+          fileName: nomeArquivoPeticaoInicial(nomeCliente).replace(
+            /\.docx$/i,
+            '',
+          ),
+        }),
+      })
+      if (!petRes.ok) throw new Error('Falha ao gerar Petição (.docx)')
+      const petBlob = await petRes.blob()
+      const petName =
+        petRes.headers
+          .get('Content-Disposition')
+          ?.match(/filename="([^"]+)"/)?.[1] ||
+        nomeArquivoPeticaoInicial(nomeCliente)
+      saveAs(petBlob, petName.endsWith('.docx') ? petName : `${petName}.docx`)
+
+      const folhaRes = await fetch('/api/seguro-defeso/folha-rosto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ formData, previewOnly: false }),
+      })
+      if (!folhaRes.ok) {
+        const err = (await folhaRes.json().catch(() => ({}))) as {
+          error?: string
+        }
+        throw new Error(err.error || 'Falha ao gerar Folha de Rosto')
+      }
+      const folhaBlob = await folhaRes.blob()
+      const folhaName =
+        folhaRes.headers
+          .get('Content-Disposition')
+          ?.match(/filename="([^"]+)"/)?.[1] ||
+        nomeArquivoFolhaRosto(nomeCliente)
+      saveAs(folhaBlob, folhaName)
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Falha nos downloads',
+        'erro',
+      )
+    } finally {
+      setBaixando(null)
+    }
+  }
+
+  function commitTitle() {
+    const next =
+      titleDraft.trim() || tituloDocumentoSeguroDefeso(nomeCliente)
+    setTitleDraft(next)
+    setEditingTitle(false)
+    onFileNameChange(next)
+    scheduleSave(next, text)
+  }
+
+  function onTitleKey(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      commitTitle()
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      setTitleDraft(fileName)
+      setEditingTitle(false)
+    }
+  }
+
+  const statusLabel =
+    saveStatus === 'dirty'
+      ? 'Não salvo'
+      : saveStatus === 'saving'
+        ? 'Salvando…'
+        : saveStatus === 'saved' && salvoEm
+          ? `Salvo ✓ às ${formatarHora(salvoEm)}`
+          : saveStatus === 'saved'
+            ? 'Salvo ✓'
+            : saveStatus === 'error'
+              ? 'Erro ao salvar'
+              : salvoEm
+                ? `Salvo às ${formatarHora(salvoEm)}`
+                : 'Não salvo'
+
+  const opcionais = pendenciasQuestionarioDoForm(formData)
+  const pendObrigatorias = [
+    ...(relatorio?.pendencias || []),
+    ...(folha?.pendencias || []),
+  ].filter((v, i, a) => a.indexOf(v) === i)
+  const opcionaisNaoInformados = opcionais.filter(
+    (o) => !pendObrigatorias.some((p) => p.includes(o) || o.includes(p)),
+  )
+
+  const abas: Array<{ id: AbaResultado; label: string }> = [
+    { id: 'peticao', label: 'Petição' },
+    { id: 'folha', label: 'Folha de rosto' },
+    { id: 'relatorio', label: 'Relatório de conferência' },
+    { id: 'editar', label: 'Editar' },
+  ]
+
+  return (
+    <div
+      className="flex flex-col w-full h-full min-h-0"
+      style={{ background: bg }}
+      data-testid="sd-tela-resultado"
+    >
+      {/* Barra superior */}
+      <header
+        className="flex-shrink-0 flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5 border-b sticky top-0 z-20"
+        style={{ background: barBg, borderColor: border }}
+      >
+        <div className="min-w-0 flex-1">
+          {editingTitle ? (
+            <input
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={onTitleKey}
+              className="w-full text-sm font-bold px-2 py-1.5 rounded-lg outline-none"
+              style={{
+                background: isLight ? '#F9FAFB' : '#1a1a1a',
+                color: ink,
+                border: `1px solid ${border}`,
+              }}
+              aria-label="Nome do documento"
+              autoFocus
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEditingTitle(true)}
+              className="text-left text-sm font-bold truncate w-full"
+              style={{ color: ink }}
+              title="Renomear"
+            >
+              {titleDraft || tituloDocumentoSeguroDefeso(nomeCliente)}
+            </button>
+          )}
+          <p className="text-[11px] mt-0.5" style={{ color: muted }} aria-live="polite">
+            {statusLabel}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void salvarAgora()}
+          disabled={saveStatus === 'saving'}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-60"
+          style={{ background: '#D4AF37', color: '#18213A' }}
+        >
+          {saveStatus === 'saving' ? (
+            <Loader2 size={16} className="animate-spin" />
+          ) : (
+            <Save size={16} />
+          )}
+          {saveStatus === 'saving' ? 'Salvando…' : 'Salvar'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void baixarPeticao()}
+          disabled={baixando != null}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold"
+          style={{
+            border: `1px solid ${border}`,
+            color: ink,
+            background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
+          }}
+        >
+          <Download size={14} />
+          Baixar .docx
+        </button>
+
+        <button
+          type="button"
+          onClick={onVoltarFormulario}
+          className="inline-flex items-center px-3 py-2 rounded-xl text-xs font-medium"
+          style={{ color: muted, border: `1px solid ${border}` }}
+        >
+          Voltar ao formulário
+        </button>
+
+        <button
+          type="button"
+          onClick={onFechar}
+          aria-label="Fechar"
+          className="p-2 rounded-lg"
+          style={{ color: muted }}
+        >
+          <X size={18} />
+        </button>
+      </header>
+
+      {/* Abas */}
+      <nav
+        className="flex-shrink-0 flex gap-0 overflow-x-auto border-b px-2"
+        style={{ background: barBg, borderColor: border }}
+        role="tablist"
+        aria-label="Resultado Seguro-Defeso"
+      >
+        {abas.map((t) => {
+          const active = aba === t.id
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setAba(t.id)}
+              className="px-4 py-3 text-sm font-semibold whitespace-nowrap transition-colors"
+              style={{
+                color: active ? '#D4AF37' : muted,
+                borderBottom: active
+                  ? '2px solid #D4AF37'
+                  : '2px solid transparent',
+              }}
+            >
+              {t.label}
+            </button>
+          )
+        })}
+      </nav>
+
+      {/* Conteúdo */}
+      <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+        {aba === 'peticao' && (
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div
+              className="flex-shrink-0 flex items-center justify-center gap-2 py-2 border-b"
+              style={{ borderColor: border, background: barBg }}
+            >
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.4, z - 0.1))}
+                className="p-1.5 rounded-lg"
+                style={{ color: muted }}
+                title="Diminuir zoom"
+              >
+                <ZoomOut size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(0.85)}
+                className="text-[11px] px-2 py-1 rounded-md font-medium"
+                style={{ color: muted, border: `1px solid ${border}` }}
+              >
+                Ajustar à largura
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.4, z + 0.1))}
+                className="p-1.5 rounded-lg"
+                style={{ color: muted }}
+                title="Aumentar zoom"
+              >
+                <ZoomIn size={16} />
+              </button>
+              <span className="text-[11px] ml-3" style={{ color: muted }}>
+                Página {pagina} / {totalPaginas}
+              </span>
+              <button
+                type="button"
+                disabled={pagina <= 1}
+                onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                className="text-[11px] px-2 disabled:opacity-40"
+                style={{ color: muted }}
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                disabled={pagina >= totalPaginas}
+                onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                className="text-[11px] px-2 disabled:opacity-40"
+                style={{ color: muted }}
+              >
+                →
+              </button>
+            </div>
+            <div
+              ref={previewHostRef}
+              className="flex-1 min-h-0 overflow-auto flex justify-center p-4"
+              style={{ background: isLight ? '#D1D5DB' : '#1a1a16' }}
+            >
+              <div
+                style={{
+                  transform: `scale(${zoom})`,
+                  transformOrigin: 'top center',
+                  width: '210mm',
+                }}
+              >
+                <PeticaoPreview
+                  text={text}
+                  estilo={estilo}
+                  adv={adv || {}}
+                  agentType={AGENT_SEGURO_DEFESO}
+                  className="shadow-xl"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {aba === 'folha' && (
+          <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6">
+            <div className="max-w-3xl mx-auto space-y-3">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void baixarFolha()}
+                  disabled={baixando != null}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
+                  style={{ background: '#D4AF37', color: '#18213A' }}
+                >
+                  <Download size={14} />
+                  Baixar folha de rosto
+                </button>
+              </div>
+              <div
+                className="rounded-xl p-6 shadow-sm"
+                style={{
+                  background: isLight ? '#fff' : '#14120E',
+                  border: `1px solid ${border}`,
+                  minHeight: 400,
+                }}
+              >
+                {carregandoFolha ? (
+                  <p className="text-sm" style={{ color: muted }}>
+                    Montando folha…
+                  </p>
+                ) : folhaErro ? (
+                  <p className="text-sm text-red-500">{folhaErro}</p>
+                ) : folha?.htmlPreview ? (
+                  <div
+                    dangerouslySetInnerHTML={{ __html: folha.htmlPreview }}
+                  />
+                ) : (
+                  <div className="text-sm space-y-2" style={{ color: muted }}>
+                    <p>Pré-visualização da folha ainda não disponível.</p>
+                    {/* TODO-INTEGRACAO: converter .docx preenchido para PDF/HTML no servidor */}
+                    <p className="text-xs">
+                      Use &quot;Baixar folha de rosto&quot; para obter o .docx
+                      preenchido.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {aba === 'relatorio' && (
+          <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6">
+            <div className="max-w-3xl mx-auto space-y-4">
+              {carregandoRel ? (
+                <p className="text-sm" style={{ color: muted }}>
+                  Gerando relatório…
+                </p>
+              ) : relErro ? (
+                <p className="text-sm text-red-500">{relErro}</p>
+              ) : relatorio ? (
+                <>
+                  <div
+                    className="rounded-xl px-4 py-3 text-sm font-bold"
+                    style={{
+                      background:
+                        relatorio.classificacao === CLASSIFICACAO_APTA
+                          ? 'rgba(16,185,129,0.15)'
+                          : 'rgba(245,158,11,0.15)',
+                      color:
+                        relatorio.classificacao === CLASSIFICACAO_APTA
+                          ? '#059669'
+                          : '#B45309',
+                      border: `1px solid ${
+                        relatorio.classificacao === CLASSIFICACAO_APTA
+                          ? 'rgba(16,185,129,0.35)'
+                          : 'rgba(245,158,11,0.35)'
+                      }`,
+                    }}
+                  >
+                    {relatorio.classificacao}
+                    {relatorio.sem_ia ? (
+                      <span className="font-normal opacity-80">
+                        {' '}
+                        · determinístico (sem IA)
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {(
+                    [
+                      ['01 Documental / Cadastral', relatorio.ponto01_conferencia_cadastral],
+                      ['02 Documental', relatorio.ponto02_conferencia_documental],
+                      ['03 Entrevista', relatorio.ponto03_entrevista_administrativa],
+                      ['04 Estratégia', relatorio.ponto04_estrategia_juridica],
+                      ['05 Alterações na matriz', relatorio.ponto05_alteracoes_na_matriz],
+                      ['06 Conclusão', relatorio.ponto06_conclusao],
+                    ] as const
+                  ).map(([titulo, corpo]) => (
+                    <section
+                      key={titulo}
+                      className="rounded-xl p-4"
+                      style={{
+                        background: isLight ? '#fff' : '#14120E',
+                        border: `1px solid ${border}`,
+                      }}
+                    >
+                      <h3
+                        className="text-xs font-bold tracking-wide mb-2"
+                        style={{ color: '#D4AF37' }}
+                      >
+                        {titulo}
+                      </h3>
+                      <p
+                        className="text-sm leading-relaxed whitespace-pre-wrap"
+                        style={{ color: ink }}
+                      >
+                        {corpo}
+                      </p>
+                    </section>
+                  ))}
+
+                  <section
+                    className="rounded-xl p-4 space-y-3"
+                    style={{
+                      background: isLight ? '#fff' : '#14120E',
+                      border: `1px solid ${border}`,
+                    }}
+                  >
+                    <h3 className="text-xs font-bold" style={{ color: '#D4AF37' }}>
+                      Pendências obrigatórias
+                    </h3>
+                    {pendObrigatorias.length === 0 ? (
+                      <p className="text-sm" style={{ color: muted }}>
+                        Nenhuma pendência obrigatória.
+                      </p>
+                    ) : (
+                      <ul className="list-disc pl-5 text-sm space-y-1" style={{ color: ink }}>
+                        {pendObrigatorias.map((p) => (
+                          <li key={p}>
+                            <button
+                              type="button"
+                              className="underline text-left"
+                              onClick={onVoltarFormulario}
+                            >
+                              {p}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <h3
+                      className="text-xs font-bold pt-2"
+                      style={{ color: muted }}
+                    >
+                      Opcionais não informados
+                    </h3>
+                    {opcionaisNaoInformados.length === 0 ? (
+                      <p className="text-sm" style={{ color: muted }}>
+                        Todos os opcionais do questionário foram informados.
+                      </p>
+                    ) : (
+                      <ul className="list-disc pl-5 text-sm space-y-1" style={{ color: muted }}>
+                        {opcionaisNaoInformados.map((p) => (
+                          <li key={p}>{p}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {aba === 'editar' && (
+          <div className="flex-1 min-h-0 overflow-auto p-2 sm:p-4">
+            <PeticaoEditorComPreview
+              text={text}
+              onChange={handleTextChange}
+              fileName={titleDraft}
+              onFileNameChange={(n) => {
+                setTitleDraft(n)
+                onFileNameChange(n)
+              }}
+              estilo={estilo}
+              editable
+              isLight={isLight}
+              adv={adv}
+              agentType={AGENT_SEGURO_DEFESO}
+              clientId={clientId}
+              clientName={nomeCliente}
+              documentId={docId}
+              formData={formData}
+              onFormDataChange={onFormDataChange}
+              onGerarDeNovo={onGerarDeNovo}
+              gerandoDeNovo={gerandoDeNovo}
+              layoutMode="tabs"
+              modoResultadoSd
+              onSaved={({ title: t }) => {
+                setTitleDraft(t)
+                onFileNameChange(t)
+                const agora = new Date()
+                setSalvoEm(agora)
+                setSaveStatus('saved')
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Rodapé ações */}
+      {aba !== 'editar' && (
+        <footer
+          className="flex-shrink-0 flex flex-wrap items-center gap-2 px-4 py-3 border-t"
+          style={{ background: barBg, borderColor: border }}
+        >
+          <button
+            type="button"
+            onClick={onGerarDeNovo}
+            disabled={gerandoDeNovo}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold"
+            style={{ border: `1px solid ${border}`, color: ink }}
+          >
+            <FileText size={14} />
+            {gerandoDeNovo ? 'Gerando…' : 'Gerar de novo'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void baixarTudo()}
+            disabled={baixando != null}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold"
+            style={{ background: '#D4AF37', color: '#18213A' }}
+          >
+            <Download size={14} />
+            {baixando === 'tudo'
+              ? 'Baixando…'
+              : 'Baixar tudo (petição + folha)'}
+          </button>
+        </footer>
+      )}
+    </div>
+  )
+}

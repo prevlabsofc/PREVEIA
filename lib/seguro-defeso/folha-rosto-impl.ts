@@ -293,7 +293,11 @@ export function conferirTextosFixosFolha(
 export function montarHtmlPreviewFolhaRosto(
   valores: ResultadoValoresFolha,
   escritorio: EntradaFolhaRosto['escritorio'],
-  opts?: { pendenciasQuestionario?: string[] },
+  opts?: {
+    pendenciasQuestionario?: string[]
+    /** Data-URL da logo do escritório; se ausente, marcador neutro. */
+    logoDataUrl?: string | null
+  },
 ): string {
   const m = valores.mapa
   const mark = (v: string) => {
@@ -312,7 +316,12 @@ export function montarHtmlPreviewFolhaRosto(
     .map((a) => `<div>${escapeHtml(a.nome)} — ${escapeHtml(a.oab)}</div>`)
     .join('')
 
+  const logoHtml = opts?.logoDataUrl?.startsWith('data:image/')
+    ? `<div style="text-align:center;margin:0 0 10px;"><img src="${escapeHtml(opts.logoDataUrl)}" alt="" style="max-height:48px;max-width:160px;object-fit:contain;"/></div>`
+    : `<div style="text-align:center;margin:0 0 10px;"><span style="display:inline-block;width:48px;height:48px;border:1px dashed #ccc;border-radius:6px;vertical-align:middle;" title="Logo do escritório"></span></div>`
+
   return `<div class="folha-rosto-preview" style="font-family:Georgia,serif;font-size:13px;line-height:1.45;color:#111;">
+  ${logoHtml}
   <h2 style="text-align:center;margin:0 0 4px;">FOLHA DE ROSTO PROCESSUAL</h2>
   <p style="text-align:center;margin:0 0 12px;font-size:12px;">Quadro Sinóptico da Petição Inicial<br/>Concessão de Seguro-Defeso 2025/2026</p>
   <h3>01 — Identificação</h3>
@@ -362,22 +371,8 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
-export function nomeArquivoFolhaRosto(nomeCliente: string): string {
-  const base = String(nomeCliente || 'Cliente')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 60) || 'Cliente'
-  return `Folha_de_Rosto_${base}.docx`
-}
-
-export function nomeArquivoPeticaoInicial(nomeCliente: string): string {
-  const base = String(nomeCliente || 'Cliente')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 60) || 'Cliente'
-  return `Peticao_Inicial_${base}.docx`
-}
+export {
+  nomeArquivoFolhaRosto,
+  nomeArquivoPeticaoInicial,
+  tituloDocumentoSeguroDefeso,
+} from '@/lib/seguro-defeso/nomes'

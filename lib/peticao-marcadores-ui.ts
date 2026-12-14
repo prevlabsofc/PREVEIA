@@ -50,6 +50,19 @@ export const LABEL_MARCADOR: Record<string, string> = {
   END_PLANILHA: 'Fim · Planilha',
   CLOSING: 'Fecho',
   END_CLOSING: 'Fim · Fecho',
+  // Projeção Seguro-Defeso
+  SD_ENDERECO: 'Endereçamento',
+  SD_QUALIFICACAO: 'Qualificação',
+  SD_TITULO: 'Título da ação',
+  SD_EM_FACE: 'Em face',
+  SD_PEDIDOS_INTRO: 'Introdução dos pedidos',
+  SD_VALOR_CAUSA: 'Valor da causa',
+  SD_FECHAMENTO: 'Fechamento',
+  SD_LOCAL_DATA: 'Local e data',
+  SD_ESCRITORIO: 'Escritório',
+  SD_LOCK_ENTREVISTA: 'Texto do advogado — entrevista (não editável pela IA)',
+  SD_LOCK_TESES: 'Texto do advogado — teses (não editável pela IA)',
+  SD_LOCK_SINTESE: 'Texto do advogado — síntese (não editável pela IA)',
 }
 
 /**

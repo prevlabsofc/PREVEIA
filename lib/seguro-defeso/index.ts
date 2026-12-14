@@ -54,3 +54,14 @@ export {
   relatorioPermiteConfirmacao,
   type RelatorioConferenciaSeguroDefeso,
 } from '@/lib/seguro-defeso/conferencia'
+export {
+  nomeArquivoFolhaRosto,
+  nomeArquivoPeticaoInicial,
+  tituloDocumentoSeguroDefeso,
+} from '@/lib/seguro-defeso/nomes'
+export {
+  conteudoParaTextoEditavel,
+  draftParaEditor,
+  isProjecaoEditorSeguroDefeso,
+  textoEditavelParaSerializado,
+} from '@/lib/seguro-defeso/editor-projection'

@@ -41,9 +41,10 @@ import { AgenteCatalogCard } from '@/components/agentes/AgenteCatalogCard'
 import { AgentesEstado } from '@/components/agentes/AgentesEstado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
 import { FormularioSeguroDefeso } from '@/components/agentes/FormularioSeguroDefeso'
-import { SeguroDefesoPreviewConferencia } from '@/components/agentes/SeguroDefesoPreviewConferencia'
+import { SeguroDefesoTelaResultado } from '@/components/agentes/SeguroDefesoTelaResultado'
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import { tituloDocumentoSeguroDefeso } from '@/lib/seguro-defeso/nomes'
 import {
   flexionarEstadoCivilSd,
   flexionarNacionalidadeSd,
@@ -65,6 +66,7 @@ import {
   LABELS_CAMPOS_SEGURO_DEFESO,
   camposFormPendenciaSeguroDefeso,
 } from '@/lib/seguro-defeso/montar-conteudo'
+import { resumirCamposImportadosSd } from '@/lib/seguro-defeso/auto-preenchimento'
 import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
@@ -206,6 +208,13 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [formErrors, setFormErrors] = useState<ErrosFormSm>({})
   const [alertasAbrirSinal, setAlertasAbrirSinal] = useState(0)
+  const [alertasFecharSinal, setAlertasFecharSinal] = useState(0)
+  const [userId, setUserId] = useState<string | null>(null)
+  const [resumoImportPdf, setResumoImportPdf] = useState<{
+    preenchidos: number
+    conferir: number
+    campos: string[]
+  } | null>(null)
   const [regrasResultado, setRegrasResultado] = useState<ResultadoRegras | null>(
     null,
   )
@@ -260,6 +269,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [clienteLinkErro, setClienteLinkErro] = useState<string | null>(null)
   const [clienteLinkAviso, setClienteLinkAviso] = useState<string | null>(null)
   const [docFileName, setDocFileName] = useState('peticao')
+  const [resultDocumentId, setResultDocumentId] = useState<string | null>(null)
   const [modalPreviewCollapsed, setModalPreviewCollapsed] = useState(false)
   const pendingClienteIdRef = useRef('')
   const clienteAplicadoRef = useRef(false)
@@ -336,6 +346,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       try {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) return
+        setUserId(user.id)
         const { data: lawyerRaw } = await supabase.from('lawyers').select('*').eq('id', user.id).maybeSingle()
         const lawyer = lawyerRaw as Record<string, any> | null
         const { data: oabsRaw } = await supabase
@@ -610,6 +621,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         : selectedClientId || pendingClienteIdRef.current)
     setSelectedAgent({ ...agent, grupo })
     setResult('')
+    setResultDocumentId(null)
     setContexto('')
     const isSm = String(agent?.key || '').includes('salario-maternidade')
     const isSd = String(agent?.key || '') === AGENT_SEGURO_DEFESO
@@ -631,7 +643,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     )
     setFormErrors({})
     setProvas([])
-    setDocFileName(slugArquivoPeticaoSm('cliente'))
+    setDocFileName(
+      isSd
+        ? tituloDocumentoSeguroDefeso('Cliente')
+        : slugArquivoPeticaoSm('cliente'),
+    )
     setTab('form')
     marcarPeticaoAtiva(true)
     if (keepClientId) {
@@ -893,10 +909,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setImagensPreview(prev => prev.filter((_, idx) => idx !== i))
   }
 
-  function toastValidacao(msg: string) {
+  function toastValidacao(msg: string, opts?: { fecharPainel?: boolean }) {
     // z-index alto — motivo visível acima do rodapé sticky / painel de pendências.
     showToast(msg, 'erro')
-    setAlertasAbrirSinal((n) => n + 1)
+    if (opts?.fecharPainel) {
+      setAlertasFecharSinal((n) => n + 1)
+    } else {
+      setAlertasAbrirSinal((n) => n + 1)
+    }
   }
 
   const LABELS_ERRO_PETICAO: Record<string, string> = {
@@ -935,20 +955,20 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   function aplicarErrosEToast(erros: ErrosFormSm | ErrosFormSeguroDefeso) {
     setFormErrors(erros as ErrosFormSm)
+    const isSd =
+      selectedAgent?.key === AGENT_SEGURO_DEFESO ||
+      Object.keys(erros).some((k) => k in LABELS_CAMPOS_SEGURO_DEFESO)
     const textosFaltando = textosAdvogadoPendentesSeguroDefeso(erros, {
       fromErros: true,
     })
     const msgTextos = mensagemTextosAdvogadoPendentes(textosFaltando)
     if (msgTextos) {
-      toastValidacao(msgTextos)
+      toastValidacao(msgTextos, { fecharPainel: isSd })
       focarCampoForm(primeiroErroFormSeguroDefeso(erros as ErrosFormSeguroDefeso))
       return
     }
 
     // Mesmo campo do toast e do scroll (ordem do formulário, não Object.keys).
-    const isSd =
-      selectedAgent?.key === AGENT_SEGURO_DEFESO ||
-      Object.keys(erros).some((k) => k in LABELS_CAMPOS_SEGURO_DEFESO)
     let key = isSd
       ? primeiroErroFormSeguroDefeso(erros as ErrosFormSeguroDefeso)
       : primeiroErroFormSm(erros as ErrosFormSm)
@@ -963,7 +983,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       }
     }
     const nomeCampo = LABELS_ERRO_PETICAO[key] || key || 'campo pendente'
-    toastValidacao(`Preencha: ${nomeCampo}`)
+    toastValidacao(`Preencha: ${nomeCampo}`, { fecharPainel: isSd })
     focarCampoForm(key)
   }
 
@@ -1150,6 +1170,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setStreaming(true)
     setProgressStage('analisando')
     setResult('')
+    setResultDocumentId(null)
 
     // Pré-carrega logo (data URL) em paralelo à IA — não espera o fim da redação
     const logoPreload = (async () => {
@@ -1275,6 +1296,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
             message?: string
             logoDataUrl?: string | null
             timings?: Record<string, number | null>
+            documentId?: string | null
+            title?: string | null
           }
           try {
             msg = JSON.parse(trimmed)
@@ -1325,6 +1348,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
             if (msg.logoDataUrl?.startsWith('data:image/')) {
               logoFromServer = msg.logoDataUrl
             }
+            if (msg.documentId) {
+              setResultDocumentId(String(msg.documentId))
+            }
+            if (msg.title && selectedAgent.key === AGENT_SEGURO_DEFESO) {
+              setDocFileName(String(msg.title))
+            }
             if (msg.timings) {
               console.log('[gerar-documento] timings', msg.timings)
             }
@@ -1364,9 +1393,19 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       } else {
         setResult(acumulado)
       }
-      setDocFileName(
-        slugArquivoPeticaoSm((formData.nome || '').trim() || selectedAgent.nome || 'cliente'),
-      )
+      if (selectedAgent.key === AGENT_SEGURO_DEFESO) {
+        setDocFileName(
+          tituloDocumentoSeguroDefeso(
+            (formData.nome || '').trim() || 'Cliente',
+          ),
+        )
+      } else {
+        setDocFileName(
+          slugArquivoPeticaoSm(
+            (formData.nome || '').trim() || selectedAgent.nome || 'cliente',
+          ),
+        )
+      }
 
       const logoData = logoFromServer || (await logoPreload)
       if (logoData) {
@@ -1390,7 +1429,22 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       const res = await fetch('/api/extrair-pdf', { method: 'POST', body: fd })
       const data = await res.json()
       if (data && !data.error) {
-        setFormData(prev => ({ ...prev, ...data }))
+        const before = { ...formDataRef.current }
+        const patch: Record<string, string> = {}
+        for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+          if (typeof v === 'string') patch[k] = v
+          else if (v != null && typeof v !== 'object') patch[k] = String(v)
+        }
+        const after = { ...before, ...patch }
+        const resumo = resumirCamposImportadosSd(before, after)
+        setFormData(after)
+        if (selectedAgent?.key === AGENT_SEGURO_DEFESO) {
+          setResumoImportPdf({
+            preenchidos: resumo.preenchidos.length,
+            conferir: resumo.conferir.length,
+            campos: [...resumo.preenchidos, ...resumo.conferir],
+          })
+        }
         setTab('form')
       }
     } catch {}
@@ -1544,6 +1598,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   const resultEhErro = Boolean(result && (result.startsWith('⚠️') || result.startsWith('Erro') || result.startsWith('Sua sessão')))
   const resultConcluido = Boolean(result && !streaming && !resultEhErro)
+  const mostrarResultadoSd =
+    selectedAgent?.key === AGENT_SEGURO_DEFESO && resultConcluido
   const docsProvaRuralDetectados =
     selectedAgent?.key === 'salario-maternidade-rural'
       ? detectarDocsProvaAtividadeRural(provas)
@@ -1975,7 +2031,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       <MarpleModalPortal open={Boolean(selectedAgent)}>
         {selectedAgent ? (
           <div
-            className="marple-modal-overlay p-0 sm:p-3 md:p-4"
+            className={`marple-modal-overlay ${
+              mostrarResultadoSd ? 'p-0' : 'p-0 sm:p-3 md:p-4'
+            }`}
             data-modal-open="true"
             style={{
               background: isLight ? 'rgba(15,15,15,0.45)' : 'rgba(0,0,0,0.85)',
@@ -1983,7 +2041,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               WebkitBackdropFilter: 'blur(8px)',
               zIndex: 200,
             }}
-            onClick={fecharModalAgente}
+            onClick={mostrarResultadoSd ? undefined : fecharModalAgente}
           >
             <div
               ref={modalDialogRef}
@@ -1993,16 +2051,55 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               tabIndex={-1}
               className="peticao-form modal-sm-rural flex flex-col overflow-hidden max-sm:rounded-none sm:rounded-2xl outline-none"
               style={{
-                width: 'min(1400px, 96vw)',
-                height: '92vh',
-                maxHeight: '92vh',
+                width: mostrarResultadoSd ? '100vw' : 'min(1400px, 96vw)',
+                height: mostrarResultadoSd ? '100dvh' : '92vh',
+                maxHeight: mostrarResultadoSd ? '100dvh' : '92vh',
                 background: isLight ? '#FBF7EE' : '#000000',
-                border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
-                boxShadow: isLight ? '0 24px 64px rgba(0,0,0,0.18)' : '0 0 80px rgba(180,120,10,0.15)',
+                border: mostrarResultadoSd
+                  ? 'none'
+                  : isLight
+                    ? '1px solid #EDEDED'
+                    : '1px solid rgba(212,175,55,0.2)',
+                boxShadow: mostrarResultadoSd
+                  ? 'none'
+                  : isLight
+                    ? '0 24px 64px rgba(0,0,0,0.18)'
+                    : '0 0 80px rgba(180,120,10,0.15)',
+                borderRadius: mostrarResultadoSd ? 0 : undefined,
               }}
               onClick={(e) => e.stopPropagation()}
             >
 
+              {mostrarResultadoSd ? (
+                <SeguroDefesoTelaResultado
+                  text={result}
+                  onChange={setResult}
+                  formData={formData}
+                  onFormDataChange={setFormData}
+                  estilo={estiloPeticao}
+                  adv={advPeticao}
+                  isLight={isLight}
+                  clientId={selectedClient || null}
+                  clientName={(formData.nome || '').trim() || null}
+                  fileName={docFileName}
+                  onFileNameChange={setDocFileName}
+                  documentId={resultDocumentId}
+                  onDocumentIdChange={setResultDocumentId}
+                  onVoltarFormulario={() => {
+                    setResult('')
+                    setResultDocumentId(null)
+                    setTab('form')
+                  }}
+                  onFechar={fecharModalAgente}
+                  onGerarDeNovo={() => {
+                    setResult('')
+                    setResultDocumentId(null)
+                    setTab('form')
+                  }}
+                  gerandoDeNovo={streaming}
+                />
+              ) : (
+              <>
               {/* Header sticky — título + X sempre visíveis */}
               {selectedAgent.key === 'salario-maternidade-rural' ? (
                 <div className="relative px-6 pt-6 pb-2 flex-shrink-0 sticky top-0 z-10" style={{ background: isLight ? '#FBF7EE' : '#000000' }}>
@@ -2361,6 +2458,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                             showFooter={false}
                             officeId={advPeticao.office_id || null}
                             clientIdParaAnexo={selectedClientId || null}
+                            userId={userId}
+                            resumoImportPdf={resumoImportPdf}
+                            onDismissResumoImportPdf={() => setResumoImportPdf(null)}
                             onGerar={() => iniciarGeracao()}
                             gerando={streaming}
                             onLimparCliente={() => {
@@ -2426,18 +2526,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                       </div>
                     )}
 
-                    {resultConcluido && (
+                    {resultConcluido && selectedAgent?.key !== AGENT_SEGURO_DEFESO && (
                       <div className="mt-6">
-                        {selectedAgent?.key === AGENT_SEGURO_DEFESO ? (
-                          <SeguroDefesoPreviewConferencia
-                            text={result}
-                            formData={formData}
-                            estilo={estiloPeticao}
-                            adv={advPeticao}
-                            isLight={isLight}
-                            clientName={(formData.nome || '').trim() || null}
-                          />
-                        ) : null}
                         <PeticaoEditorComPreview
                           text={result}
                           onChange={setResult}
@@ -2452,6 +2542,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                           agentType={selectedAgent?.key || null}
                           clientId={selectedClient || null}
                           clientName={(formData.nome || '').trim() || null}
+                          documentId={resultDocumentId}
+                          onDocumentIdChange={setResultDocumentId}
                           alertaAmarelo={alertaProvasRurais}
                           formData={formData}
                           onFormDataChange={setFormData}
@@ -2478,6 +2570,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                         }
                         onFocarCampo={focarCampoForm}
                         abrirSinal={alertasAbrirSinal}
+                        fecharSinal={alertasFecharSinal}
                       />
                     <div className="peticao-form-footer" style={{ position: 'relative' }}>
                       {selectedAgent.key === 'salario-maternidade-rural' ? (
@@ -2580,6 +2673,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   />
                 </div>
               </div>
+              </>
+              )}
 
             </div>
           </div>

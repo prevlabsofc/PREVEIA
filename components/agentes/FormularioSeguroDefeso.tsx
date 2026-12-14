@@ -12,6 +12,7 @@ import {
   type CSSProperties,
   type Dispatch,
   type KeyboardEvent,
+  type Ref,
   type SetStateAction,
 } from 'react'
 import { FormSection, FormField } from '@/components/ia/peticao/form'
@@ -19,10 +20,9 @@ import {
   ClienteCombobox,
   type ClienteComboboxHandle,
 } from '@/components/clientes/ClienteCombobox'
-import {
-  CAMPOS_ANO_SEGURO_DEFESO,
-  CAMPOS_DATA_SEGURO_DEFESO,
-} from '@/lib/seguro-defeso/validar'
+import { CampoData } from '@/components/agentes/CampoData'
+import { CampoSubsecaoBusca } from '@/components/agentes/CampoSubsecaoBusca'
+import { CAMPOS_ANO_SEGURO_DEFESO } from '@/lib/seguro-defeso/validar'
 import {
   ESTADO_CIVIL_SD_OPTS,
   LIMITES_CAMPO_SD,
@@ -31,25 +31,46 @@ import {
   flexionarEstadoCivilSd,
   flexionarNacionalidadeSd,
   flexionarProfissaoSd,
+  formSdTemPreenchimento,
   gravarRascunhoSd,
+  lerRascunhoSdAtivo,
   limparRascunhoSd,
   novoDraftIdSd,
 } from '@/lib/seguro-defeso/form-helpers'
 import {
+  calcularValorTotalCicloAnterior,
+  CAMPOS_FIXOS_PREFS_SD,
+  extrairAnoDeDataBr,
+  gravarPrefsFixasSd,
+  lerPrefsFixasSd,
+  MAPA_DATA_PARA_ANO_SD,
+  MAPA_DATA_PARA_PROVA_SD,
+  mascaraMoedaBr,
+  mascaraProtocoloSd,
+  montarEnderecoDeViaCep,
+  parsePercentualHonorariosSd,
+  payloadClienteDoFormSd,
+  PROVAS_FOLHA_KEYS_SD,
+  sugerirMunicipioComunidade,
+  sugerirSubsecaoDoEndereco,
+} from '@/lib/seguro-defeso/auto-preenchimento'
+import { mascaraCEP } from '@/lib/formatar-endereco'
+import {
   mascaraAno,
   mascaraCPF,
-  mascaraDataBR,
   validarAno,
   validarDataPeticao,
 } from '@/lib/validar-form-peticao'
+import { buscarEnderecoViaCep } from '@/lib/viacep'
 import { uploadAnexo } from '@/lib/anexos/upload'
 import { createClientComponentClient } from '@/lib/supabase/client'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 
 type ErrosFormulario = Record<string, string | undefined>
 
-const SET_CAMPOS_DATA = new Set<string>(CAMPOS_DATA_SEGURO_DEFESO)
 const SET_CAMPOS_ANO = new Set<string>(CAMPOS_ANO_SEGURO_DEFESO)
+const ANO_NASC_FROM = 1930
 
 export type FormularioSeguroDefesoProps = {
   isLight: boolean
@@ -69,6 +90,11 @@ export type FormularioSeguroDefesoProps = {
   clientIdParaAnexo?: string | null
   /** Limpa cliente selecionado ao limpar o formulário. */
   onLimparCliente?: () => void
+  /** Id do advogado (prefs "Fixar para os próximos" no localStorage). */
+  userId?: string | null
+  /** Resumo pós-importação PDF: "N preenchidos, M para conferir". */
+  resumoImportPdf?: { preenchidos: number; conferir: number; campos?: string[] } | null
+  onDismissResumoImportPdf?: () => void
 }
 
 function setField(
@@ -102,14 +128,25 @@ export function FormularioSeguroDefeso({
   officeId,
   clientIdParaAnexo,
   onLimparCliente,
+  userId = null,
+  resumoImportPdf = null,
+  onDismissResumoImportPdf,
 }: FormularioSeguroDefesoProps) {
   const clienteRef = useRef<ClienteComboboxHandle>(null)
   const formRootRef = useRef<HTMLDivElement>(null)
   const nascimentoRef = useRef<HTMLInputElement>(null)
+  const derRef = useRef<HTMLInputElement>(null)
+  const draftIdRef = useRef<string>('')
+  const prefsAplicadasRef = useRef(false)
+  const rascunhoChecadoRef = useRef(false)
+  const cepBuscadoRef = useRef<string>('')
   const [uploadingFig, setUploadingFig] = useState<'01' | '02' | null>(null)
   const [figErro, setFigErro] = useState<string | null>(null)
   const [avisoCadastro, setAvisoCadastro] = useState(false)
-  const draftIdRef = useRef<string>('')
+  const [avisoRascunho, setAvisoRascunho] = useState(false)
+  const [fixFixar, setFormFixar] = useState(false)
+  const [salvandoCliente, setSalvandoCliente] = useState(false)
+  const [cepStatus, setCepStatus] = useState<string | null>(null)
 
   // TODO-INTEGRACAO: sugestão por IA para entrevista/teses/síntese — desligada por padrão.
   const sugestaoIaHabilitada = false
@@ -132,6 +169,45 @@ export function FormularioSeguroDefeso({
     }
   }, [formData._preenchido_cadastro])
 
+  // Restaurar rascunho ativo (aviso descartar).
+  useEffect(() => {
+    if (rascunhoChecadoRef.current) return
+    rascunhoChecadoRef.current = true
+    try {
+      const ativo = lerRascunhoSdAtivo(AGENT_SEGURO_DEFESO)
+      if (!ativo?.formData) return
+      if (formSdTemPreenchimento(formData)) return
+      if (!formSdTemPreenchimento(ativo.formData)) return
+      setFormData((prev) => ({
+        ...prev,
+        ...ativo.formData,
+        _draft_id: ativo.draftId || prev._draft_id || novoDraftIdSd(),
+      }))
+      draftIdRef.current = ativo.draftId || draftIdRef.current
+      if (ativo.selectedClientId) onSelecionarCliente(ativo.selectedClientId)
+      setAvisoRascunho(true)
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem
+  }, [])
+
+  // Prefs fixas do advogado (procuração, colônia, subseção…).
+  useEffect(() => {
+    if (prefsAplicadasRef.current || !userId) return
+    prefsAplicadasRef.current = true
+    const prefs = lerPrefsFixasSd(userId)
+    if (!Object.keys(prefs).length) return
+    setFormData((prev) => {
+      const next = { ...prev }
+      for (const k of CAMPOS_FIXOS_PREFS_SD) {
+        const v = prefs[k]
+        if (v && !String(prev[k] || '').trim()) next[k] = v
+      }
+      return next
+    })
+  }, [userId, setFormData])
+
   useEffect(() => {
     const draftId = draftIdRef.current || formData._draft_id
     if (!draftId) return
@@ -150,11 +226,161 @@ export function FormularioSeguroDefeso({
     return () => window.clearTimeout(t)
   }, [formData, selectedClientId])
 
+  // Anos derivados das datas (não sobrescreve se o usuário editou o ano).
+  useEffect(() => {
+    setFormData((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const { dataKey, anoKey, manualFlag } of MAPA_DATA_PARA_ANO_SD) {
+        if (prev[manualFlag] === '1') continue
+        const ano = extrairAnoDeDataBr(prev[dataKey] || '')
+        if (!ano) continue
+        if (prev[anoKey] === ano) continue
+        next[anoKey] = ano
+        changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [
+    formData.data_cei,
+    formData.data_rgp,
+    formData.data_domicilio_eleitoral,
+    formData.data_certificado_mpa,
+    setFormData,
+  ])
+
+  // Provas: data preenchida → "sim" (existe), sem mexer na lógica de geração.
+  useEffect(() => {
+    setFormData((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const { dataKey, provaKey } of MAPA_DATA_PARA_PROVA_SD) {
+        if (!String(prev[dataKey] || '').trim()) continue
+        if (prev[provaKey] === 'sim' || prev[provaKey] === 'nao') continue
+        next[provaKey] = 'sim'
+        changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [
+    formData.data_rgp,
+    formData.data_cei,
+    formData.data_reap,
+    formData.data_daes,
+    formData.data_cadunico,
+    formData.data_domicilio_eleitoral,
+    setFormData,
+  ])
+
+  // Município/comunidade: sugerir se vazio.
+  useEffect(() => {
+    const sug = sugerirMunicipioComunidade({
+      comunidade: formData.comunidade,
+      cidade: formData.autor_municipio,
+      uf: formData.autor_uf,
+      atual: formData.municipio_comunidade,
+    })
+    if (!sug || String(formData.municipio_comunidade || '').trim()) return
+    setField(setFormData, setFormErrors, 'municipio_comunidade', sug)
+  }, [
+    formData.comunidade,
+    formData.autor_municipio,
+    formData.autor_uf,
+    formData.municipio_comunidade,
+    setFormData,
+    setFormErrors,
+  ])
+
+  // Subseção sugerida pelo endereço (só se vazia).
+  useEffect(() => {
+    if (String(formData.subsecao_judiciaria || '').trim()) return
+    const sub = sugerirSubsecaoDoEndereco(
+      formData.autor_municipio || '',
+      formData.autor_uf || '',
+    )
+    if (!sub) return
+    setField(setFormData, setFormErrors, 'subsecao_judiciaria', sub)
+  }, [
+    formData.autor_municipio,
+    formData.autor_uf,
+    formData.subsecao_judiciaria,
+    setFormData,
+    setFormErrors,
+  ])
+
+  // Valor total = parcelas × unitário (para se o usuário editar o total).
+  useEffect(() => {
+    if (formData._valor_total_manual === '1') return
+    const total = calcularValorTotalCicloAnterior(
+      formData.numero_parcelas_ciclo_anterior || '',
+      formData.valor_unitario_ciclo_anterior || '',
+    )
+    if (total == null) return
+    if (formData.valor_total_ciclo_anterior === total) return
+    setField(setFormData, setFormErrors, 'valor_total_ciclo_anterior', total)
+  }, [
+    formData.numero_parcelas_ciclo_anterior,
+    formData.valor_unitario_ciclo_anterior,
+    formData.valor_total_ciclo_anterior,
+    formData._valor_total_manual,
+    setFormData,
+    setFormErrors,
+  ])
+
+  // Padrão valor já recebido.
+  useEffect(() => {
+    if (formData.valor_ja_recebido == null || formData.valor_ja_recebido === '') {
+      setField(setFormData, setFormErrors, 'valor_ja_recebido', '0,00')
+    }
+  }, [formData.valor_ja_recebido, setFormData, setFormErrors])
+
+  // TODO-INTEGRACAO: ViaCEP — só envia CEP; fallback silencioso.
+  useEffect(() => {
+    const cep = String(formData.autor_cep || formData.cep || '').trim()
+    const digits = cep.replace(/\D/g, '')
+    if (digits.length !== 8) {
+      setCepStatus(null)
+      return
+    }
+    if (cepBuscadoRef.current === digits) return
+    const ac = new AbortController()
+    const t = window.setTimeout(() => {
+      void (async () => {
+        try {
+          setCepStatus('Buscando CEP…')
+          const end = await buscarEnderecoViaCep(digits, { signal: ac.signal })
+          if (ac.signal.aborted) return
+          if (!end) {
+            setCepStatus(null)
+            return
+          }
+          cepBuscadoRef.current = digits
+          const montado = montarEnderecoDeViaCep(end, {
+            numero: formData.autor_numero,
+          })
+          setFormData((prev) => ({
+            ...prev,
+            ...montado,
+            autor_cep: montado.autor_cep,
+          }))
+          setCepStatus(null)
+        } catch {
+          setCepStatus(null)
+        }
+      })()
+    }, 400)
+    return () => {
+      ac.abort()
+      window.clearTimeout(t)
+    }
+  }, [formData.autor_cep, formData.cep, formData.autor_numero, setFormData])
+
   const inputCls = isLight
     ? 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900'
     : 'w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white'
 
   const labelMuted = isLight ? 'text-gray-500 text-xs' : 'text-gray-400 text-xs'
+  const anoNascTo = new Date().getFullYear()
 
   const onChange =
     (key: string) =>
@@ -165,15 +391,61 @@ export function FormularioSeguroDefeso({
     ) => {
       let v = e.target.value
       if (key === 'cpf') v = mascaraCPF(v)
-      else if (SET_CAMPOS_DATA.has(key)) v = mascaraDataBR(v)
-      else if (SET_CAMPOS_ANO.has(key)) v = mascaraAno(v)
+      else if (key === 'autor_cep' || key === 'cep') v = mascaraCEP(v)
+      else if (key === 'protocolo') v = mascaraProtocoloSd(v)
+      else if (
+        key === 'valor_unitario_ciclo_anterior' ||
+        key === 'valor_total_ciclo_anterior' ||
+        key === 'valor_ja_recebido'
+      ) {
+        v = mascaraMoedaBr(v)
+      } else if (SET_CAMPOS_ANO.has(key)) {
+        v = mascaraAno(v)
+      }
       const lim =
         key in LIMITES_CAMPO_SD
           ? LIMITES_CAMPO_SD[key as keyof typeof LIMITES_CAMPO_SD]
           : undefined
       if (lim != null) v = v.slice(0, lim)
+
+      if (SET_CAMPOS_ANO.has(key)) {
+        const flag =
+          MAPA_DATA_PARA_ANO_SD.find((m) => m.anoKey === key)?.manualFlag
+        setFormData((prev) => ({
+          ...prev,
+          [key]: v,
+          ...(flag ? { [flag]: '1' } : {}),
+        }))
+        setFormErrors((prev) => {
+          if (!prev[key]) return prev
+          const next = { ...prev }
+          delete next[key]
+          return next
+        })
+        return
+      }
+
+      if (key === 'valor_total_ciclo_anterior') {
+        setFormData((prev) => ({
+          ...prev,
+          valor_total_ciclo_anterior: v,
+          _valor_total_manual: '1',
+        }))
+        setFormErrors((prev) => {
+          if (!prev[key]) return prev
+          const next = { ...prev }
+          delete next[key]
+          return next
+        })
+        return
+      }
+
       setField(setFormData, setFormErrors, key, v)
     }
+
+  function setDataField(key: string, value: string) {
+    setField(setFormData, setFormErrors, key, value)
+  }
 
   function aplicarConcordancia(nascidoA: string) {
     setFormData((prev) => ({
@@ -211,7 +483,7 @@ export function FormularioSeguroDefeso({
       root.querySelectorAll<HTMLElement>(
         'input:not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
       ),
-    )
+    ).filter((el) => el.getAttribute('aria-hidden') !== 'true')
     const idx = focusable.indexOf(target)
     if (idx >= 0 && idx < focusable.length - 1) {
       focusable[idx + 1]?.focus()
@@ -225,15 +497,41 @@ export function FormularioSeguroDefeso({
     ) {
       return
     }
-    const draftId = draftIdRef.current || novoDraftIdSd()
+    const draftId = novoDraftIdSd()
     draftIdRef.current = draftId
-    limparRascunhoSd(AGENT_SEGURO_DEFESO, draftId)
+    limparRascunhoSd(AGENT_SEGURO_DEFESO)
     setFormData({
       nacionalidade: 'brasileiro(a)',
+      valor_ja_recebido: '0,00',
+      perfil_compreensao: 'nao',
       _draft_id: draftId,
     })
     setFormErrors({})
     setAvisoCadastro(false)
+    setAvisoRascunho(false)
+    onLimparCliente?.()
+  }
+
+  function descartarRascunho() {
+    if (
+      !window.confirm(
+        'Descartar o rascunho restaurado e limpar o formulário?',
+      )
+    ) {
+      return
+    }
+    limparRascunhoSd(AGENT_SEGURO_DEFESO)
+    const draftId = novoDraftIdSd()
+    draftIdRef.current = draftId
+    setFormData({
+      nacionalidade: 'brasileiro(a)',
+      valor_ja_recebido: '0,00',
+      perfil_compreensao: 'nao',
+      _draft_id: draftId,
+    })
+    setFormErrors({})
+    setAvisoCadastro(false)
+    setAvisoRascunho(false)
     onLimparCliente?.()
   }
 
@@ -242,10 +540,7 @@ export function FormularioSeguroDefeso({
     () => {
       const v = String(formData[key] || '').trim()
       if (!v) return
-      const msg =
-        key === 'nascimento'
-          ? validarDataPeticao(v, true, { permitirFuturo: false })
-          : validarDataPeticao(v, true)
+      const msg = validarDataPeticao(v, true, { permitirFuturo: false })
       if (msg) {
         setFormErrors((prev) => ({ ...prev, [key]: msg }))
       }
@@ -261,6 +556,27 @@ export function FormularioSeguroDefeso({
         setFormErrors((prev) => ({ ...prev, [key]: msg }))
       }
     }
+
+  function onBlurPercentual() {
+    const raw = String(formData.percentual_honorarios || '').trim()
+    if (!raw) return
+    const parsed = parsePercentualHonorariosSd(raw)
+    if (!parsed.ok) {
+      setFormErrors((prev) => ({
+        ...prev,
+        percentual_honorarios: 'Digite só o número, ex.: 30',
+      }))
+      return
+    }
+    if (parsed.value != null) {
+      setField(
+        setFormData,
+        setFormErrors,
+        'percentual_honorarios',
+        String(parsed.value).replace('.', ','),
+      )
+    }
+  }
 
   async function uploadFigura(which: '01' | '02', file: File | null) {
     if (!file) return
@@ -289,8 +605,97 @@ export function FormularioSeguroDefeso({
     }
   }
 
+  async function salvarNoCadastroCliente() {
+    if (!selectedClientId) {
+      window.alert('Selecione um cliente cadastrado para salvar.')
+      return
+    }
+    if (
+      !window.confirm(
+        'Atualizar o cadastro do cliente com os dados deste formulário?',
+      )
+    ) {
+      return
+    }
+    setSalvandoCliente(true)
+    try {
+      const supabase = createClientComponentClient()
+      const payload = payloadClienteDoFormSd(formData)
+      const { error } = await supabase
+        .from('clients')
+        .update(asDbPatch<'clients'>(payload))
+        .eq('id', selectedClientId)
+      if (error) {
+        window.alert(error.message || 'Não foi possível salvar no cadastro.')
+        return
+      }
+      window.dispatchEvent(new CustomEvent('marple:profile-updated'))
+    } catch (err) {
+      window.alert(
+        err instanceof Error ? err.message : 'Não foi possível salvar no cadastro.',
+      )
+    } finally {
+      setSalvandoCliente(false)
+    }
+  }
+
+  function marcarTodasProvas(valor: '' | 'sim' | 'nao') {
+    setFormData((prev) => {
+      const next = { ...prev }
+      for (const k of PROVAS_FOLHA_KEYS_SD) next[k] = valor
+      return next
+    })
+  }
+
+  function toggleFixarPrefs(checked: boolean) {
+    setFormFixar(checked)
+    if (!checked || !userId) return
+    try {
+      gravarPrefsFixasSd(userId, formData)
+    } catch {
+      /* ignore */
+    }
+  }
+
   const err = (k: string) => formErrors[k]
   const estadoCivilKey = estadoCivilKeyFromValor(formData.estado_civil || '')
+  const badgeCadastro =
+    avisoCadastro && formData._preenchido_cadastro === '1'
+      ? 'Preenchido do cadastro'
+      : null
+
+  function destaqueImport(fieldKey: string): string {
+    if (!resumoImportPdf?.campos?.includes(fieldKey)) return ''
+    return 'ring-1 ring-sky-400/50 rounded-lg'
+  }
+
+  function CampoDataSd({
+    fieldKey,
+    yearSelect,
+    inputRef,
+  }: {
+    fieldKey: string
+    yearSelect?: boolean
+    inputRef?: Ref<HTMLInputElement>
+  }) {
+    return (
+      <div className={destaqueImport(fieldKey) || undefined}>
+        <CampoData
+          className={inputCls}
+          value={formData[fieldKey] || ''}
+          onChange={(v) => setDataField(fieldKey, v)}
+          onBlur={onBlurData(fieldKey)}
+          inputRef={inputRef}
+          yearSelectRange={
+            yearSelect
+              ? { from: ANO_NASC_FROM, to: anoNascTo }
+              : undefined
+          }
+          aria-invalid={Boolean(err(fieldKey))}
+        />
+      </div>
+    )
+  }
 
   return (
     <div
@@ -308,6 +713,26 @@ export function FormularioSeguroDefeso({
           noneLabel="Sem cliente cadastrado — usar nome manual"
           allowCreate
         />
+        {avisoRascunho ? (
+          <div
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
+            style={{
+              background: isLight ? 'rgba(234,179,8,0.12)' : 'rgba(234,179,8,0.15)',
+              border: '1px solid rgba(234,179,8,0.45)',
+              color: isLight ? '#854D0E' : '#FDE68A',
+            }}
+            role="status"
+          >
+            <span>Rascunho restaurado — descartar?</span>
+            <button
+              type="button"
+              className="underline opacity-80 hover:opacity-100"
+              onClick={descartarRascunho}
+            >
+              Descartar
+            </button>
+          </div>
+        ) : null}
         {avisoCadastro ? (
           <div
             className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
@@ -331,7 +756,30 @@ export function FormularioSeguroDefeso({
             </button>
           </div>
         ) : null}
-        <div className="mt-2">
+        {resumoImportPdf ? (
+          <div
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
+            style={{
+              background: isLight ? 'rgba(59,130,246,0.1)' : 'rgba(59,130,246,0.15)',
+              border: '1px solid rgba(59,130,246,0.35)',
+              color: isLight ? '#1E40AF' : '#93C5FD',
+            }}
+            role="status"
+          >
+            <span>
+              {resumoImportPdf.preenchidos} campos preenchidos,{' '}
+              {resumoImportPdf.conferir} para conferir
+            </span>
+            <button
+              type="button"
+              className="underline opacity-80 hover:opacity-100"
+              onClick={() => onDismissResumoImportPdf?.()}
+            >
+              Ok
+            </button>
+          </div>
+        ) : null}
+        <div className="mt-2 flex flex-wrap gap-3">
           <button
             type="button"
             className="text-xs font-medium underline"
@@ -340,14 +788,43 @@ export function FormularioSeguroDefeso({
           >
             Limpar formulário
           </button>
+          <button
+            type="button"
+            className="text-xs font-medium underline disabled:opacity-50"
+            style={{ color: isLight ? '#6B7280' : '#9CA3AF' }}
+            disabled={!selectedClientId || salvandoCliente}
+            onClick={() => void salvarNoCadastroCliente()}
+          >
+            {salvandoCliente ? 'Salvando…' : 'Salvar no cadastro do cliente'}
+          </button>
         </div>
+        <label className={`mt-2 flex items-center gap-2 ${labelMuted}`}>
+          <input
+            type="checkbox"
+            checked={fixFixar}
+            onChange={(e) => toggleFixarPrefs(e.target.checked)}
+          />
+          Fixar para os próximos (procuração, contrato, situação econômica, colônia,
+          subseção)
+        </label>
       </FormSection>
 
       <FormSection title="Qualificação">
-        <FormField label="Nome" required error={err('nome')} fieldKey="nome">
+        <FormField
+          label={badgeCadastro ? `Nome (${badgeCadastro})` : 'Nome'}
+          required
+          error={err('nome')}
+          fieldKey="nome"
+          className={destaqueImport('nome')}
+        >
           <input className={inputCls} value={formData.nome || ''} onChange={onChange('nome')} />
         </FormField>
-        <FormField label="Nacionalidade" required error={err('nacionalidade')} fieldKey="nacionalidade">
+        <FormField
+          label={badgeCadastro ? `Nacionalidade (${badgeCadastro})` : 'Nacionalidade'}
+          required
+          error={err('nacionalidade')}
+          fieldKey="nacionalidade"
+        >
           <input
             className={inputCls}
             value={formData.nacionalidade || ''}
@@ -355,7 +832,12 @@ export function FormularioSeguroDefeso({
             maxLength={LIMITES_CAMPO_SD.nacionalidade}
           />
         </FormField>
-        <FormField label="Estado civil" required error={err('estado_civil')} fieldKey="estado_civil">
+        <FormField
+          label={badgeCadastro ? `Estado civil (${badgeCadastro})` : 'Estado civil'}
+          required
+          error={err('estado_civil')}
+          fieldKey="estado_civil"
+        >
           <select
             className={inputCls}
             style={optionStyle}
@@ -376,7 +858,12 @@ export function FormularioSeguroDefeso({
             ))}
           </select>
         </FormField>
-        <FormField label="Profissão" required error={err('profissao')} fieldKey="profissao">
+        <FormField
+          label={badgeCadastro ? `Profissão (${badgeCadastro})` : 'Profissão'}
+          required
+          error={err('profissao')}
+          fieldKey="profissao"
+        >
           <input
             className={inputCls}
             list="sd-profissao-sugestoes"
@@ -408,7 +895,12 @@ export function FormularioSeguroDefeso({
             ))}
           </datalist>
         </FormField>
-        <FormField label="Nascido/a" required error={err('nascido_a')} fieldKey="nascido_a">
+        <FormField
+          label={badgeCadastro ? `Nascido/a (${badgeCadastro})` : 'Nascido/a'}
+          required
+          error={err('nascido_a')}
+          fieldKey="nascido_a"
+        >
           <select
             className={inputCls}
             style={optionStyle}
@@ -426,33 +918,83 @@ export function FormularioSeguroDefeso({
             <option value="nascida">nascida</option>
           </select>
         </FormField>
-        <FormField label="Nascimento" required error={err('nascimento')} fieldKey="nascimento">
-          <input
-            ref={nascimentoRef}
-            className={inputCls}
-            placeholder="DD/MM/AAAA"
-            inputMode="numeric"
-            maxLength={10}
-            value={formData.nascimento || ''}
-            onChange={onChange('nascimento')}
-            onBlur={onBlurData('nascimento')}
-          />
+        <FormField
+          label={badgeCadastro ? `Nascimento (${badgeCadastro})` : 'Nascimento'}
+          required
+          error={err('nascimento')}
+          fieldKey="nascimento"
+        >
+          <CampoDataSd fieldKey="nascimento" yearSelect inputRef={nascimentoRef} />
         </FormField>
-        <FormField label="RG" required error={err('rg')} fieldKey="rg">
+        <FormField
+          label={badgeCadastro ? `RG (${badgeCadastro})` : 'RG'}
+          required
+          error={err('rg')}
+          fieldKey="rg"
+          help="Pontuação opcional"
+        >
           <input className={inputCls} value={formData.rg || ''} onChange={onChange('rg')} />
         </FormField>
-        <FormField label="CPF" required error={err('cpf')} fieldKey="cpf">
-          <input className={inputCls} value={formData.cpf || ''} onChange={onChange('cpf')} />
-        </FormField>
-        <FormField label="Endereço completo" required error={err('endereco_completo')} fieldKey="endereco_completo">
-          <textarea className={inputCls} rows={2} value={formData.endereco_completo || ''} onChange={onChange('endereco_completo')} />
-        </FormField>
-        <FormField label="Subseção judiciária / UF" required error={err('subsecao_judiciaria')} fieldKey="subsecao_judiciaria">
+        <FormField
+          label={badgeCadastro ? `CPF (${badgeCadastro})` : 'CPF'}
+          required
+          error={err('cpf')}
+          fieldKey="cpf"
+        >
           <input
             className={inputCls}
+            value={formData.cpf || ''}
+            onChange={onChange('cpf')}
+            inputMode="numeric"
+            placeholder="000.000.000-00"
+          />
+        </FormField>
+        <FormField
+          label={badgeCadastro ? `CEP (${badgeCadastro})` : 'CEP'}
+          help={cepStatus || '(opcional — preenche endereço)'}
+          fieldKey="autor_cep"
+        >
+          <input
+            className={inputCls}
+            value={formData.autor_cep || formData.cep || ''}
+            onChange={onChange('autor_cep')}
+            inputMode="numeric"
+            placeholder="00000-000"
+            maxLength={9}
+          />
+        </FormField>
+        <FormField
+          label={badgeCadastro ? `Endereço completo (${badgeCadastro})` : 'Endereço completo'}
+          required
+          error={err('endereco_completo')}
+          fieldKey="endereco_completo"
+        >
+          <textarea className={inputCls} rows={2} value={formData.endereco_completo || ''} onChange={onChange('endereco_completo')} />
+        </FormField>
+        <FormField
+          label={
+            badgeCadastro
+              ? `Subseção judiciária / UF (${badgeCadastro})`
+              : 'Subseção judiciária / UF'
+          }
+          required
+          error={err('subsecao_judiciaria')}
+          fieldKey="subsecao_judiciaria"
+        >
+          <CampoSubsecaoBusca
+            className={inputCls}
             value={formData.subsecao_judiciaria || ''}
-            onChange={onChange('subsecao_judiciaria')}
+            onChange={(v) =>
+              setField(
+                setFormData,
+                setFormErrors,
+                'subsecao_judiciaria',
+                v.slice(0, LIMITES_CAMPO_SD.subsecao_judiciaria),
+              )
+            }
             maxLength={LIMITES_CAMPO_SD.subsecao_judiciaria}
+            optionStyle={optionStyle}
+            placeholder="Digite cidade ou UF (ex.: Pinheiro)"
           />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Identificação e representação (opcionais):</p>
@@ -481,11 +1023,11 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       <FormSection title="Administrativo">
-        <FormField label="Protocolo" error={err('protocolo')} fieldKey="protocolo">
-          <input className={inputCls} value={formData.protocolo || ''} onChange={onChange('protocolo')} />
+        <FormField label="Protocolo" required error={err('protocolo')} fieldKey="protocolo">
+          <input className={inputCls} value={formData.protocolo || ''} onChange={onChange('protocolo')} placeholder="Sem espaços" />
         </FormField>
-        <FormField label="DER" error={err('der')} fieldKey="der">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.der || ''} onChange={onChange('der')} onBlur={onBlurData('der')} />
+        <FormField label="DER" required error={err('der')} fieldKey="der">
+          <CampoDataSd fieldKey="der" inputRef={derRef} />
         </FormField>
         <FormField
           label={
@@ -508,34 +1050,34 @@ export function FormularioSeguroDefeso({
               <input className={inputCls} value={formData.numero_recurso || ''} onChange={onChange('numero_recurso')} />
             </FormField>
             <FormField label="Data do recurso" error={err('data_recurso')} fieldKey="data_recurso">
-              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_recurso || ''} onChange={onChange('data_recurso')} onBlur={onBlurData('data_recurso')} />
+              <CampoDataSd fieldKey="data_recurso" />
             </FormField>
             <FormField label="Data da decisão recursal" error={err('data_decisao_recursal')} fieldKey="data_decisao_recursal">
-              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_decisao_recursal || ''} onChange={onChange('data_decisao_recursal')} onBlur={onBlurData('data_decisao_recursal')} />
+              <CampoDataSd fieldKey="data_decisao_recursal" />
             </FormField>
           </>
         ) : null}
         <FormField label="Data do indeferimento" error={err('data_indeferimento')} fieldKey="data_indeferimento">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_indeferimento || ''} onChange={onChange('data_indeferimento')} onBlur={onBlurData('data_indeferimento')} />
+          <CampoDataSd fieldKey="data_indeferimento" />
         </FormField>
         <FormField label="Data extrato Portal da Transparência" error={err('data_extrato_portal')} fieldKey="data_extrato_portal">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_extrato_portal || ''} onChange={onChange('data_extrato_portal')} onBlur={onBlurData('data_extrato_portal')} />
+          <CampoDataSd fieldKey="data_extrato_portal" />
         </FormField>
         <FormField label="Períodos de benefícios anteriores" error={err('periodos_beneficios_anteriores')} fieldKey="periodos_beneficios_anteriores">
           <input className={inputCls} value={formData.periodos_beneficios_anteriores || ''} onChange={onChange('periodos_beneficios_anteriores')} />
         </FormField>
         <p className={labelMuted}>Ciclo anterior (opcional):</p>
-        <FormField label="Nº de parcelas (ciclo anterior)">
-          <input className={inputCls} value={formData.numero_parcelas_ciclo_anterior || ''} onChange={onChange('numero_parcelas_ciclo_anterior')} />
+        <FormField label="Nº de parcelas (ciclo anterior) (opcional)">
+          <input className={inputCls} value={formData.numero_parcelas_ciclo_anterior || ''} onChange={onChange('numero_parcelas_ciclo_anterior')} inputMode="numeric" />
         </FormField>
-        <FormField label="Valor unitário (ciclo anterior)">
-          <input className={inputCls} value={formData.valor_unitario_ciclo_anterior || ''} onChange={onChange('valor_unitario_ciclo_anterior')} />
+        <FormField label="Valor unitário (ciclo anterior) (opcional)">
+          <input className={inputCls} value={formData.valor_unitario_ciclo_anterior || ''} onChange={onChange('valor_unitario_ciclo_anterior')} placeholder="0,00" inputMode="decimal" />
         </FormField>
-        <FormField label="Valor total (ciclo anterior)">
-          <input className={inputCls} value={formData.valor_total_ciclo_anterior || ''} onChange={onChange('valor_total_ciclo_anterior')} />
+        <FormField label="Valor total (ciclo anterior) (opcional)" help="Calculado automaticamente; edite para fixar">
+          <input className={inputCls} value={formData.valor_total_ciclo_anterior || ''} onChange={onChange('valor_total_ciclo_anterior')} placeholder="0,00" inputMode="decimal" />
         </FormField>
-        <FormField label="Valor já recebido no ciclo atual (abatimento)">
-          <input className={inputCls} value={formData.valor_ja_recebido || ''} onChange={onChange('valor_ja_recebido')} placeholder="0,00" />
+        <FormField label="Valor já recebido no ciclo atual (abatimento) (opcional)">
+          <input className={inputCls} value={formData.valor_ja_recebido || '0,00'} onChange={onChange('valor_ja_recebido')} placeholder="0,00" inputMode="decimal" />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Procedimento (opcionais):</p>
         <FormField label="documentos apresentados">
@@ -568,16 +1110,16 @@ export function FormularioSeguroDefeso({
           />
         </FormField>
         <FormField label="Data certificado MPA" error={err('data_certificado_mpa')} fieldKey="data_certificado_mpa">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_certificado_mpa || ''} onChange={onChange('data_certificado_mpa')} onBlur={onBlurData('data_certificado_mpa')} />
+          <CampoDataSd fieldKey="data_certificado_mpa" />
         </FormField>
         <FormField label="Data CadÚnico" error={err('data_cadunico')} fieldKey="data_cadunico">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_cadunico || ''} onChange={onChange('data_cadunico')} onBlur={onBlurData('data_cadunico')} />
+          <CampoDataSd fieldKey="data_cadunico" />
         </FormField>
         <FormField label="Data CEI" error={err('data_cei')} fieldKey="data_cei">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_cei || ''} onChange={onChange('data_cei')} onBlur={onBlurData('data_cei')} />
+          <CampoDataSd fieldKey="data_cei" />
         </FormField>
         <FormField label="Data RGP" error={err('data_rgp')} fieldKey="data_rgp">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_rgp || ''} onChange={onChange('data_rgp')} onBlur={onBlurData('data_rgp')} />
+          <CampoDataSd fieldKey="data_rgp" />
         </FormField>
         <FormField label="Nº RGP" error={err('numero_rgp')} fieldKey="numero_rgp">
           <input
@@ -596,7 +1138,7 @@ export function FormularioSeguroDefeso({
           />
         </FormField>
         <FormField label="Data domicílio eleitoral" error={err('data_domicilio_eleitoral')} fieldKey="data_domicilio_eleitoral">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_domicilio_eleitoral || ''} onChange={onChange('data_domicilio_eleitoral')} onBlur={onBlurData('data_domicilio_eleitoral')} />
+          <CampoDataSd fieldKey="data_domicilio_eleitoral" />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Registros e provas (opcionais):</p>
         <FormField label="REAP">
@@ -607,7 +1149,7 @@ export function FormularioSeguroDefeso({
           </select>
         </FormField>
         <FormField label="REAP (data)">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_reap || ''} onChange={onChange('data_reap')} onBlur={onBlurData('data_reap')} />
+          <CampoDataSd fieldKey="data_reap" />
         </FormField>
         <FormField label="DAEs">
           <select className={inputCls} style={optionStyle} value={formData.daes || ''} onChange={onChange('daes')}>
@@ -617,7 +1159,7 @@ export function FormularioSeguroDefeso({
           </select>
         </FormField>
         <FormField label="DAEs (data)">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_daes || ''} onChange={onChange('data_daes')} onBlur={onBlurData('data_daes')} />
+          <CampoDataSd fieldKey="data_daes" />
         </FormField>
         <FormField label="questionário judicial">
           <select className={inputCls} style={optionStyle} value={formData.questionario_judicial || ''} onChange={onChange('questionario_judicial')}>
@@ -627,7 +1169,7 @@ export function FormularioSeguroDefeso({
           </select>
         </FormField>
         <FormField label="questionário judicial (data)">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_questionario_judicial || ''} onChange={onChange('data_questionario_judicial')} onBlur={onBlurData('data_questionario_judicial')} />
+          <CampoDataSd fieldKey="data_questionario_judicial" />
         </FormField>
         <FormField label="CNIS/CTPS">
           <select className={inputCls} style={optionStyle} value={formData.cnis_ctps || ''} onChange={onChange('cnis_ctps')}>
@@ -644,7 +1186,7 @@ export function FormularioSeguroDefeso({
           </select>
         </FormField>
         <FormField label="biometria (data)">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_biometria || ''} onChange={onChange('data_biometria')} onBlur={onBlurData('data_biometria')} />
+          <CampoDataSd fieldKey="data_biometria" />
         </FormField>
         <FormField label="documentação eleitoral">
           <select className={inputCls} style={optionStyle} value={formData.documentacao_eleitoral || ''} onChange={onChange('documentacao_eleitoral')}>
@@ -666,8 +1208,23 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       <FormSection title="Variantes 3.3 / 3.4">
-        <FormField label="3.3 Vínculo territorial" error={err('variante_33')} fieldKey="variante_33">
-          <select className={inputCls} style={optionStyle} value={formData.variante_33 || ''} onChange={onChange('variante_33')}>
+        <FormField label="3.3 Vínculo territorial" required error={err('variante_33')} fieldKey="variante_33">
+          <select
+            className={inputCls}
+            style={optionStyle}
+            value={formData.variante_33 || ''}
+            onChange={(e) => {
+              onChange('variante_33')(e)
+              queueMicrotask(() => {
+                const root = formRootRef.current
+                const next =
+                  e.target.value === 'B'
+                    ? root?.querySelector<HTMLElement>('[data-field="municipio_uf_eleitoral"] input')
+                    : root?.querySelector<HTMLElement>('[data-field="variante_34"] select')
+                next?.focus()
+              })
+            }}
+          >
             <option value="">Selecione</option>
             <option value="A">A — Mora e vota na comunidade rural</option>
             <option value="B">B — Mora na comunidade e vota na cidade</option>
@@ -697,8 +1254,23 @@ export function FormularioSeguroDefeso({
         <FormField label="outras atividades ou rendas relevantes">
           <textarea className={inputCls} rows={2} value={formData.outras_atividades_rendas || ''} onChange={onChange('outras_atividades_rendas')} />
         </FormField>
-        <FormField label="3.4 Histórico laboral" error={err('variante_34')} fieldKey="variante_34">
-          <select className={inputCls} style={optionStyle} value={formData.variante_34 || ''} onChange={onChange('variante_34')}>
+        <FormField label="3.4 Histórico laboral" required error={err('variante_34')} fieldKey="variante_34">
+          <select
+            className={inputCls}
+            style={optionStyle}
+            value={formData.variante_34 || ''}
+            onChange={(e) => {
+              onChange('variante_34')(e)
+              queueMicrotask(() => {
+                const root = formRootRef.current
+                const next =
+                  e.target.value === 'B'
+                    ? root?.querySelector<HTMLElement>('[data-field="data_fim_vinculo"] input')
+                    : root?.querySelector<HTMLElement>('[data-field="tem_notificacao_orcamentaria"] select')
+                next?.focus()
+              })
+            }}
+          >
             <option value="">Selecione</option>
             <option value="A">A — Sem vínculos registrados</option>
             <option value="B">B — Vínculos pretéritos encerrados</option>
@@ -708,18 +1280,36 @@ export function FormularioSeguroDefeso({
         {formData.variante_34 === 'B' ? (
           <>
             <FormField label="Data fim do vínculo" error={err('data_fim_vinculo')} fieldKey="data_fim_vinculo">
-              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_fim_vinculo || ''} onChange={onChange('data_fim_vinculo')} onBlur={onBlurData('data_fim_vinculo')} />
+              <CampoDataSd fieldKey="data_fim_vinculo" />
             </FormField>
             <FormField label="Data de retorno à pesca" error={err('data_retorno')} fieldKey="data_retorno">
-              <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_retorno || ''} onChange={onChange('data_retorno')} onBlur={onBlurData('data_retorno')} />
+              <CampoDataSd fieldKey="data_retorno" />
             </FormField>
           </>
         ) : null}
       </FormSection>
 
       <FormSection title="Notificação orçamentária / perfil">
-        <FormField label="Tem notificação orçamentária?" error={err('tem_notificacao_orcamentaria')} fieldKey="tem_notificacao_orcamentaria">
-          <select className={inputCls} style={optionStyle} value={formData.tem_notificacao_orcamentaria || ''} onChange={onChange('tem_notificacao_orcamentaria')}>
+        <FormField label="Tem notificação orçamentária?" required error={err('tem_notificacao_orcamentaria')} fieldKey="tem_notificacao_orcamentaria">
+          <select
+            className={inputCls}
+            style={optionStyle}
+            value={formData.tem_notificacao_orcamentaria || ''}
+            onChange={(e) => {
+              onChange('tem_notificacao_orcamentaria')(e)
+              // Sem pré-seleção V3 — foca o próximo após escolher.
+              queueMicrotask(() => {
+                const root = formRootRef.current
+                if (!root) return
+                const el = root.querySelector<HTMLElement>(
+                  e.target.value === 'sim'
+                    ? '[data-field="data_notificacao_orcamentaria"] input'
+                    : '[data-field="perfil_compreensao"] select, [data-field="percentual_honorarios"] input',
+                )
+                el?.focus()
+              })
+            }}
+          >
             <option value="">Selecione</option>
             <option value="sim">Sim (mantém capítulo X)</option>
             <option value="nao">Não (remove capítulo X e renumerar)</option>
@@ -727,17 +1317,32 @@ export function FormularioSeguroDefeso({
         </FormField>
         {formData.tem_notificacao_orcamentaria === 'sim' ? (
           <FormField label="Data da notificação" error={err('data_notificacao_orcamentaria')} fieldKey="data_notificacao_orcamentaria">
-            <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_notificacao_orcamentaria || ''} onChange={onChange('data_notificacao_orcamentaria')} onBlur={onBlurData('data_notificacao_orcamentaria')} />
+            <CampoDataSd fieldKey="data_notificacao_orcamentaria" />
           </FormField>
         ) : null}
-        <FormField label="Perfil de compreensão (Se Sim: 6.3 compreensão; Se Não: renumera 6.3→confirmação)">
+        <FormField
+          label="Perfil de compreensão (Se Sim: 6.3 compreensão; Se Não: renumera 6.3→confirmação)"
+          fieldKey="perfil_compreensao"
+          help="Padrão V3: Não"
+        >
           <select className={inputCls} style={optionStyle} value={formData.perfil_compreensao || 'nao'} onChange={onChange('perfil_compreensao')}>
             <option value="sim">Sim</option>
             <option value="nao">Não</option>
           </select>
         </FormField>
-        <FormField label="Percentual honorários (pedido p) — opcional; padrão V3: 30%" error={err('percentual_honorarios')} fieldKey="percentual_honorarios">
-          <input className={inputCls} value={formData.percentual_honorarios || ''} onChange={onChange('percentual_honorarios')} placeholder="Em branco = 30% (padrão V3)" />
+        <FormField
+          label="Percentual honorários (pedido p) (opcional); padrão V3: 30%"
+          error={err('percentual_honorarios')}
+          fieldKey="percentual_honorarios"
+          help="Digite só o número, ex.: 30"
+        >
+          <input
+            className={inputCls}
+            value={formData.percentual_honorarios || ''}
+            onChange={onChange('percentual_honorarios')}
+            onBlur={onBlurPercentual}
+            placeholder="Em branco = 30% (padrão V3)"
+          />
         </FormField>
       </FormSection>
 
@@ -838,6 +1443,24 @@ export function FormularioSeguroDefeso({
         <p className={`${labelMuted} pt-1`}>
           Elementos probatórios na folha (marcar só o que existe no caso):
         </p>
+        <div className="flex flex-wrap gap-3 pb-1">
+          <button
+            type="button"
+            className="text-xs font-medium underline"
+            style={{ color: isLight ? '#6B7280' : '#9CA3AF' }}
+            onClick={() => marcarTodasProvas('')}
+          >
+            Marcar tudo como: Inferir dos dados
+          </button>
+          <button
+            type="button"
+            className="text-xs font-medium underline"
+            style={{ color: isLight ? '#6B7280' : '#9CA3AF' }}
+            onClick={() => marcarTodasProvas('')}
+          >
+            Limpar
+          </button>
+        </div>
         {(
           [
             ['prova_rgp', 'Registro Geral da Pesca'],
@@ -850,7 +1473,17 @@ export function FormularioSeguroDefeso({
             ['prova_administrativa', 'Documentação administrativa'],
           ] as const
         ).map(([key, label]) => (
-          <FormField key={key} label={label}>
+          <FormField
+            key={key}
+            label={label}
+            className={
+              resumoImportPdf?.campos?.includes(key) ||
+              (formData[key] === 'sim' &&
+                MAPA_DATA_PARA_PROVA_SD.some((m) => m.provaKey === key))
+                ? 'ring-1 ring-amber-400/40 rounded-lg'
+                : undefined
+            }
+          >
             <select
               className={inputCls}
               style={optionStyle}

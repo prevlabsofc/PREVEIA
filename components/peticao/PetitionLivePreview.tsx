@@ -283,7 +283,20 @@ export function PetitionLivePreview({
                   style={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 6 }}
                   onError={() => setLogoFailed(true)}
                 />
-              ) : null}
+              ) : (
+                <div
+                  aria-hidden
+                  title="Logo do escritório não cadastrado"
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 6,
+                    flexShrink: 0,
+                    border: `1px dashed ${border}`,
+                    background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
+                  }}
+                />
+              )}
               <div className="min-w-0">
                 <div className="font-bold text-xs truncate">{dash(escritorioNome)}</div>
                 {showOab ? (

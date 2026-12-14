@@ -880,8 +880,13 @@ export function dadosSeguroDefesoDoForm(
     percentualHonorarios?: number | null
   },
 ): DadosSeguroDefeso {
+  // Aceita "30", "30%" e "30,5%" — mesmo número na peça; vazio = padrão V3 via escritorio/matriz.
   const pctForm = String(form.percentual_honorarios || '').trim()
-  const pctParsed = pctForm ? Number(pctForm.replace(',', '.')) : NaN
+  const pctNorm = pctForm
+    .replace(/%/g, '')
+    .replace(/\s+/g, '')
+    .replace(',', '.')
+  const pctParsed = pctNorm ? Number(pctNorm) : NaN
   const pct =
     Number.isFinite(pctParsed) && pctParsed > 0
       ? pctParsed

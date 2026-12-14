@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { Check, Loader2, Pencil } from 'lucide-react'
+import { Check, Loader2, PanelRight, Pencil, Save } from 'lucide-react'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
@@ -24,6 +24,13 @@ import {
 } from '@/lib/peticao-rascunho'
 import type { Database } from '@/lib/supabase/database.types'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import {
+  draftParaEditor,
+  isProjecaoEditorSeguroDefeso,
+  textoEditavelParaSerializado,
+} from '@/lib/seguro-defeso/editor-projection'
+import { isSeguroDefesoStructured } from '@/lib/seguro-defeso/montar-conteudo'
+import { showToast, showToastComLink } from '@/lib/ui/toast'
 
 const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -76,6 +83,10 @@ type Props = {
   gerandoDeNovo?: boolean
   /** Status inicial da revisão pós-geração (Prompt M). */
   revisaoStatus?: RevisaoStatus | null
+  /** Layout da tela de resultado SD: Word-like, prévia off, painel direito recolhido. */
+  modoResultadoSd?: boolean
+  /** Notifica o pai quando um documentId é criado no Salvar. */
+  onDocumentIdChange?: (id: string) => void
 }
 
 function formatarHoraSalvo(d: Date): string {
@@ -122,6 +133,8 @@ export function PeticaoEditorComPreview({
   onGerarDeNovo,
   gerandoDeNovo = false,
   revisaoStatus: revisaoStatusProp = null,
+  modoResultadoSd = false,
+  onDocumentIdChange,
 }: Props) {
   const [revisaoStatus, setRevisaoStatus] = useState<RevisaoStatus | null>(
     revisaoStatusProp,
@@ -131,7 +144,12 @@ export function PeticaoEditorComPreview({
   }, [revisaoStatusProp])
   const [advLoaded, setAdvLoaded] = useState<DadosAdvogadoPeticao>({})
   const [leftTab, setLeftTab] = useState<LeftTab>('texto')
-  const [draft, setDraft] = useState(text)
+  const storageRef = useRef(text)
+  const [draft, setDraft] = useState(() =>
+    agentType === AGENT_SEGURO_DEFESO || isSeguroDefesoStructured(text)
+      ? draftParaEditor(text)
+      : text,
+  )
   const [titleDraft, setTitleDraft] = useState(fileName)
   const [editingTitle, setEditingTitle] = useState(false)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
@@ -142,23 +160,57 @@ export function PeticaoEditorComPreview({
   const [lawyerId, setLawyerId] = useState<string | null>(null)
   const [officeId, setOfficeId] = useState<string | null>(null)
   const [refreshVersoes, setRefreshVersoes] = useState(0)
+  const [mostrarPrevia, setMostrarPrevia] = useState(false)
+  const [painelDireitoAberto, setPainelDireitoAberto] = useState(false)
+  const [docIdLocal, setDocIdLocal] = useState<string | null>(documentId)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const hydratedRef = useRef(false)
   const lastVersaoContent = useRef<string>('')
 
   const previewFixaMedia = usePreviewFixa()
-  const previewFixa = layoutMode === 'tabs' ? false : previewFixaMedia
+  const previewFixa =
+    modoResultadoSd || layoutMode === 'tabs'
+      ? false
+      : previewFixaMedia
 
   const draftKey = chaveRascunhoPeticao({
-    documentId,
+    documentId: docIdLocal,
     clientId,
     agentType,
     fileName,
   })
 
+  const ehSd =
+    agentType === AGENT_SEGURO_DEFESO ||
+    isSeguroDefesoStructured(text) ||
+    isProjecaoEditorSeguroDefeso(draft)
+
+  function toStorage(editorText: string): string {
+    if (!ehSd) return editorText
+    if (isSeguroDefesoStructured(editorText) && !isProjecaoEditorSeguroDefeso(editorText)) {
+      return editorText
+    }
+    return textoEditavelParaSerializado(editorText, storageRef.current)
+  }
+
+  function toEditorView(storageOrProj: string): string {
+    if (!ehSd && !isSeguroDefesoStructured(storageOrProj)) return storageOrProj
+    return draftParaEditor(storageOrProj)
+  }
+
   useEffect(() => {
-    setDraft(text)
+    setDocIdLocal(documentId)
+  }, [documentId])
+
+  useEffect(() => {
+    storageRef.current = isSeguroDefesoStructured(text)
+      ? text
+      : ehSd
+        ? toStorage(draft)
+        : text
+    setDraft(toEditorView(text))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sincroniza quando o pai troca o storage
   }, [text])
 
   useEffect(() => {
@@ -242,7 +294,6 @@ export function PeticaoEditorComPreview({
   }, [previewFixa, leftTab])
 
   const adv = advProp || advLoaded
-  const previewText = draft
   const ehSm =
     agentType === 'salario-maternidade-rural' ||
     draft.includes('<<<SM_RURAL_V2>>>') ||
@@ -250,75 +301,132 @@ export function PeticaoEditorComPreview({
 
   async function persist(
     nextTitle: string,
-    nextContent: string,
-    opts?: { gravarVersao?: boolean },
+    nextEditorContent: string,
+    opts?: { gravarVersao?: boolean; toast?: boolean },
   ) {
     if (streaming) return
-    gravarRascunhoPeticao(draftKey, { title: nextTitle, content: nextContent })
+    const storageContent = toStorage(nextEditorContent)
+    storageRef.current = storageContent
+    gravarRascunhoPeticao(draftKey, {
+      title: nextTitle,
+      content: storageContent,
+    })
 
-    if (!documentId) {
-      setSaveStatus('saving')
-      onFileNameChange?.(nextTitle)
-      onChange?.(nextContent)
-      onSaved?.({ title: nextTitle.trim() || 'Petição', content: nextContent })
-      const agora = new Date()
-      setSalvoEm(agora)
-      setSaveStatus('saved')
-      window.setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 4000)
-      return
-    }
-
+    const titulo = nextTitle.trim() || 'Petição'
     setSaveStatus('saving')
-    const { error } = await supabase
-      .from('documents')
-      .update({
-        title: nextTitle.trim() || 'Petição',
-        content: nextContent,
-      })
-      .eq('id', documentId)
+    onFileNameChange?.(nextTitle)
+    onChange?.(storageContent)
 
-    if (error) {
-      setSaveStatus('error')
-      return
+    let id = docIdLocal
+    if (!id) {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession()
+        const token = session?.access_token
+        const res = await fetch('/api/documento-acesso', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            content: storageContent,
+            title: titulo,
+            agent_type: agentType,
+            client_id: clientId,
+            client_name: clientName,
+          }),
+        })
+        const data = (await res.json().catch(() => ({}))) as {
+          document_id?: string
+          error?: string
+          detalhe?: string
+        }
+        if (!res.ok || !data.document_id) {
+          setSaveStatus('error')
+          if (opts?.toast) {
+            showToast(data.detalhe || data.error || 'Erro ao salvar', 'erro')
+          }
+          onSaved?.({ title: titulo, content: storageContent })
+          return
+        }
+        id = data.document_id
+        setDocIdLocal(id)
+        onDocumentIdChange?.(id)
+      } catch {
+        setSaveStatus('error')
+        if (opts?.toast) showToast('Erro ao salvar', 'erro')
+        onSaved?.({ title: titulo, content: storageContent })
+        return
+      }
+    } else {
+      const { error } = await supabase
+        .from('documents')
+        .update({
+          title: titulo,
+          content: storageContent,
+        })
+        .eq('id', id)
+
+      if (error) {
+        setSaveStatus('error')
+        if (opts?.toast) showToast('Erro ao salvar', 'erro')
+        return
+      }
     }
+
     const agora = new Date()
     setSalvoEm(agora)
     setSaveStatus('saved')
-    onSaved?.({ title: nextTitle.trim() || 'Petição', content: nextContent })
+    onSaved?.({ title: titulo, content: storageContent })
+    if (opts?.toast) {
+      showToastComLink({
+        msg: 'Salvo em Meus documentos',
+        linkLabel: 'Abrir',
+        href: '/documentos',
+        tipo: 'ok',
+      })
+    }
     window.setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 4000)
 
-    // Snapshot só em salvar explícito / restauração (não no autosave)
     if (
       opts?.gravarVersao &&
       lawyerId &&
-      nextContent.trim() &&
-      nextContent !== lastVersaoContent.current
+      id &&
+      storageContent.trim() &&
+      storageContent !== lastVersaoContent.current
     ) {
-      lastVersaoContent.current = nextContent
+      lastVersaoContent.current = storageContent
       void criarVersao({
-        document_id: documentId,
+        document_id: id,
         lawyer_id: lawyerId,
         office_id: officeId,
-        conteudo: nextContent,
+        conteudo: storageContent,
         origem: 'manual',
         rotulo: `Salvo ${agora.toLocaleString('pt-BR')}`,
       }).then(() => setRefreshVersoes((n) => n + 1))
     }
   }
 
-  function scheduleSave(nextTitle: string, nextContent: string) {
+  function scheduleSave(nextTitle: string, nextEditorContent: string) {
     if (streaming) return
     setSaveStatus('dirty')
-    gravarRascunhoPeticao(draftKey, { title: nextTitle, content: nextContent })
+    gravarRascunhoPeticao(draftKey, {
+      title: nextTitle,
+      content: toStorage(nextEditorContent),
+    })
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
-      void persist(nextTitle, nextContent)
+      void persist(nextTitle, nextEditorContent)
     }, AUTOSAVE_MS)
   }
 
   function handleEdit(v: string) {
     setDraft(v)
-    onChange?.(v)
+    const storage = toStorage(v)
+    storageRef.current = storage
+    onChange?.(storage)
     scheduleSave(titleDraft, v)
   }
 
@@ -332,8 +440,30 @@ export function PeticaoEditorComPreview({
 
   async function salvarAgora() {
     if (saveTimer.current) clearTimeout(saveTimer.current)
-    await persist(titleDraft, draft, { gravarVersao: true })
+    await persist(titleDraft, draft, { gravarVersao: true, toast: true })
   }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void salvarAgora()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [titleDraft, draft, docIdLocal])
+
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (saveStatus !== 'dirty') return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [saveStatus])
 
   function handleFormDataChange(data: Record<string, string>) {
     setDadosLocais(data)
@@ -342,13 +472,13 @@ export function PeticaoEditorComPreview({
 
   const statusLabel =
     saveStatus === 'dirty'
-      ? 'Alterações não salvas'
+      ? 'Não salvo'
       : saveStatus === 'saving'
         ? 'Salvando…'
         : saveStatus === 'saved' && salvoEm
-          ? `Salvo às ${formatarHoraSalvo(salvoEm)}`
+          ? `Salvo ✓ às ${formatarHoraSalvo(salvoEm)}`
           : saveStatus === 'saved'
-            ? 'Salvo'
+            ? 'Salvo ✓'
             : saveStatus === 'error'
               ? 'Erro ao salvar — rascunho local mantido'
               : null
@@ -356,15 +486,36 @@ export function PeticaoEditorComPreview({
   const textoDirty = saveStatus === 'dirty' || saveStatus === 'saving'
   const tabs: Array<{ id: LeftTab; label: string; dirty?: boolean; hide?: boolean }> = [
     { id: 'texto', label: 'Texto', dirty: textoDirty },
-    { id: 'dados', label: 'Dados do caso', dirty: dadosDirty, hide: !ehSm },
-    { id: 'assistente', label: 'Assistente' },
-    { id: 'avaliar', label: 'Avaliar' },
-    { id: 'versoes', label: 'Versões', hide: !documentId },
-    { id: 'previa', label: 'Prévia', hide: previewFixa },
+    {
+      id: 'dados',
+      label: 'Dados do caso',
+      dirty: dadosDirty,
+      hide: !ehSm || (modoResultadoSd && !painelDireitoAberto),
+    },
+    {
+      id: 'assistente',
+      label: 'Assistente',
+      hide: modoResultadoSd && !painelDireitoAberto,
+    },
+    {
+      id: 'avaliar',
+      label: 'Avaliar',
+      hide: modoResultadoSd && !painelDireitoAberto,
+    },
+    { id: 'versoes', label: 'Versões', hide: !docIdLocal },
+    {
+      id: 'previa',
+      label: 'Prévia',
+      hide: previewFixa || (modoResultadoSd && !mostrarPrevia),
+    },
   ]
 
-  const showEditorPane = leftTab !== 'previa'
-  const showPreviewPane = previewFixa || leftTab === 'previa'
+  const abaPrevia = leftTab === 'previa'
+  const showEditorPane = !abaPrevia
+  const showPreviewPane =
+    (previewFixa && !modoResultadoSd) ||
+    (abaPrevia && (!modoResultadoSd || mostrarPrevia))
+  const previewTextStorage = ehSd ? toStorage(draft) : draft
 
   return (
     <div className="mt-4">
@@ -444,19 +595,57 @@ export function PeticaoEditorComPreview({
           </div>
 
           <div className="flex gap-2 items-center flex-shrink-0 flex-wrap justify-end">
+          {modoResultadoSd && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setMostrarPrevia((v) => {
+                    const next = !v
+                    if (next) setLeftTab('previa')
+                    else setLeftTab('texto')
+                    return next
+                  })
+                }}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-medium"
+                style={{
+                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                  color: isLight ? '#666' : '#999',
+                }}
+              >
+                {mostrarPrevia ? 'Ocultar prévia' : 'Mostrar prévia'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPainelDireitoAberto((v) => !v)}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1"
+                style={{
+                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                  color: isLight ? '#666' : '#999',
+                }}
+              >
+                <PanelRight size={12} />
+                {painelDireitoAberto ? 'Ocultar painel' : 'Dados / Assistente'}
+              </button>
+            </>
+          )}
           {editable && !streaming && (
             <button
               type="button"
               onClick={() => void salvarAgora()}
               disabled={saveStatus === 'saving'}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:opacity-90"
+              className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:opacity-90 inline-flex items-center gap-1.5"
               style={{
-                background: 'rgba(212,175,55,0.15)',
-                border: '1px solid rgba(212,175,55,0.35)',
-                color: '#D4AF37',
+                background: '#D4AF37',
+                color: '#18213A',
               }}
             >
-              Salvar
+              {saveStatus === 'saving' ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Save size={13} />
+              )}
+              {saveStatus === 'saving' ? 'Salvando…' : 'Salvar'}
             </button>
           )}
 
@@ -484,14 +673,14 @@ export function PeticaoEditorComPreview({
               pedirConfirmacaoDados
               agentType={agentType}
               previewFirst
-              documentId={documentId}
-              revisaoStatus={documentId ? revisaoStatus : null}
+              documentId={docIdLocal}
+              revisaoStatus={docIdLocal ? revisaoStatus : null}
               onTentarDeNovo={() => {
-                if (!documentId) return
+                if (!docIdLocal) return
                 void fetch('/api/revisao-documento', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ documentId }),
+                  body: JSON.stringify({ documentId: docIdLocal }),
                 }).then(() => setRevisaoStatus('em_revisao'))
               }}
             />
@@ -594,8 +783,15 @@ export function PeticaoEditorComPreview({
                   streaming={Boolean(streaming)}
                   isLight={isLight}
                   minHeight={420}
+                  modoWord={modoResultadoSd || ehSd}
                   ajustandoIndice={ajustandoIndice}
-                  onAjustarTrecho={async ({ trecho, anterior, seguinte, instrucao, indice }) => {
+                  onAjustarTrecho={async ({
+                    trecho,
+                    anterior,
+                    seguinte,
+                    instrucao,
+                    indice,
+                  }) => {
                     setAjustandoIndice(indice)
                     try {
                       const contextoMinimo = Object.entries(dadosLocais || {})
@@ -615,11 +811,31 @@ export function PeticaoEditorComPreview({
                           agentType,
                         }),
                       })
-                      const data = await res.json()
-                      if (!res.ok) throw new Error(data.error || 'Falha ao ajustar')
+                      const data = (await res.json().catch(() => ({}))) as {
+                        trecho?: string
+                        texto?: string
+                        error?: string
+                        message?: string
+                        codigo?: string
+                      }
+                      if (!res.ok) {
+                        const motivo =
+                          data.message ||
+                          data.error ||
+                          (res.status === 401
+                            ? 'Faça login para usar a IA'
+                            : res.status === 429
+                              ? 'Muitas requisições. Tente em 1 minuto.'
+                              : 'IA indisponível ou sem saldo')
+                        showToast(motivo, 'erro')
+                        return null
+                      }
                       return String(data.trecho || data.texto || trecho)
                     } catch (e) {
-                      console.error(e)
+                      showToast(
+                        e instanceof Error ? e.message : 'Falha de rede ao ajustar',
+                        'erro',
+                      )
                       return null
                     } finally {
                       setAjustandoIndice(null)
@@ -663,9 +879,9 @@ export function PeticaoEditorComPreview({
 
             {leftTab === 'avaliar' && (
               <PeticaoAvaliacao
-                text={draft}
+                text={previewTextStorage}
                 onTextChange={handleEdit}
-                documentId={documentId}
+                documentId={docIdLocal}
                 agentType={agentType}
                 dadosCaso={dadosLocais}
                 isLight={isLight}
@@ -675,16 +891,19 @@ export function PeticaoEditorComPreview({
             {leftTab === 'versoes' && (
               <div className="p-3 overflow-auto max-h-[70vh]">
                 <VersoesPanel
-                  documentId={documentId}
+                  documentId={docIdLocal}
                   lawyerId={lawyerId}
                   officeId={officeId}
-                  htmlAtual={draft}
+                  htmlAtual={previewTextStorage}
                   refreshKey={refreshVersoes}
                   onRestaurar={(html) => {
-                    setDraft(html)
+                    storageRef.current = html
+                    setDraft(toEditorView(html))
                     onChange?.(html)
                     lastVersaoContent.current = ''
-                    void persist(titleDraft, html, { gravarVersao: true })
+                    void persist(titleDraft, toEditorView(html), {
+                      gravarVersao: true,
+                    })
                     setLeftTab('texto')
                   }}
                 />
@@ -692,7 +911,7 @@ export function PeticaoEditorComPreview({
                   Cada salvamento cria um snapshot. Restaurar aplica o conteúdo e gera
                   uma nova versão (o histórico não é apagado). Editor Word completo:{' '}
                   <a
-                    href={documentId ? `/editor?id=${documentId}` : '/editor'}
+                    href={docIdLocal ? `/editor?id=${docIdLocal}` : '/editor'}
                     className="underline"
                     style={{ color: '#D4AF37' }}
                   >
@@ -786,7 +1005,7 @@ export function PeticaoEditorComPreview({
               }}
             >
               <PeticaoPreview
-                text={previewText}
+                text={previewTextStorage}
                 adv={adv}
                 estilo={estilo}
                 corPeticao={corPeticao || adv.cor_peticao || undefined}
@@ -801,28 +1020,28 @@ export function PeticaoEditorComPreview({
         )}
       </div>
 
-      {!streaming && leftTab === 'texto' && (
+      {!streaming && leftTab === 'texto' && !modoResultadoSd && (
         <>
           <PontosAtencaoRevisao
-            documentId={documentId}
+            documentId={docIdLocal}
             revisaoStatus={revisaoStatus}
             isLight={isLight}
             onStatusChange={(s) => setRevisaoStatus(s)}
           />
           <CitacaoNaoVerificada
-            text={draft}
-            documentId={documentId}
+            text={previewTextStorage}
+            documentId={docIdLocal}
             isLight={isLight}
             className="mt-2"
             onTextChange={handleEdit}
           />
-          <AvisoCitacao text={draft} isLight={isLight} className="mt-2" />
+          <AvisoCitacao text={previewTextStorage} isLight={isLight} className="mt-2" />
         </>
       )}
 
-      {!streaming && draft.trim().length > 40 && (
+      {!streaming && draft.trim().length > 40 && !modoResultadoSd && (
         <SalvarAcessoPeticao
-          text={draft}
+          text={previewTextStorage}
           fileName={titleDraft}
           agentType={agentType}
           clientId={clientId}

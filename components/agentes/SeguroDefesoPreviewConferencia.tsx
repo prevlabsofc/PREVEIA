@@ -15,6 +15,7 @@ import {
   relatorioPermiteConfirmacao,
   type RelatorioConferenciaSeguroDefeso,
 } from '@/lib/seguro-defeso/conferencia'
+import { nomeArquivoPeticaoInicial } from '@/lib/seguro-defeso/nomes'
 
 type Props = {
   text: string
@@ -144,12 +145,9 @@ export function SeguroDefesoPreviewConferencia({
           advogado: adv,
           estilo,
           agentType: AGENT_SEGURO_DEFESO,
-          fileName: `Peticao_Inicial_${(clientName || formData.nome || 'Cliente')
-            .normalize('NFD')
-            .replace(/\p{M}/gu, '')
-            .replace(/[^a-zA-Z0-9]+/g, '_')
-            .replace(/^_|_$/g, '')
-            .slice(0, 60)}`,
+          fileName: nomeArquivoPeticaoInicial(
+            clientName || formData.nome || 'Cliente',
+          ).replace(/\.docx$/i, ''),
         }),
       })
       if (!petRes.ok) {
@@ -158,7 +156,7 @@ export function SeguroDefesoPreviewConferencia({
       const petBlob = await petRes.blob()
       const petName =
         petRes.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ||
-        `Peticao_Inicial.docx`
+        nomeArquivoPeticaoInicial(clientName || formData.nome || 'Cliente')
       saveAs(petBlob, petName.endsWith('.docx') ? petName : `${petName}.docx`)
 
       // 2) Folha DOCX (definitiva)

@@ -16,5 +16,6 @@ export {
   nomeArquivoFolhaRosto,
   nomeArquivoPeticaoInicial,
   textoPlanoFolhaDocx,
+  tituloDocumentoSeguroDefeso,
   type ResultadoGeracaoFolha,
 } from '@/lib/seguro-defeso/folha-rosto-impl'

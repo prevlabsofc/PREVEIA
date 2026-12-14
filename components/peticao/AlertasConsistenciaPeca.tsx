@@ -21,6 +21,8 @@ export type AlertasConsistenciaPecaProps = {
   iniciaRecolhido?: boolean
   /** Incrementar para forçar abertura (ex.: após “Gerar” com pendências). */
   abrirSinal?: number
+  /** Incrementar para fechar (ex.: ao rolar até o primeiro campo faltante). */
+  fecharSinal?: number
 }
 
 export function AlertasConsistenciaPeca({
@@ -32,12 +34,17 @@ export function AlertasConsistenciaPeca({
   isLight = true,
   iniciaRecolhido = true,
   abrirSinal = 0,
+  fecharSinal = 0,
 }: AlertasConsistenciaPecaProps) {
   const [aberto, setAberto] = useState(!iniciaRecolhido)
 
   useEffect(() => {
     if (abrirSinal > 0) setAberto(true)
   }, [abrirSinal])
+
+  useEffect(() => {
+    if (fecharSinal > 0) setAberto(false)
+  }, [fecharSinal])
 
   if (!alertas.length) return null
 

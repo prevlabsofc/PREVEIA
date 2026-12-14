@@ -55,9 +55,11 @@ export async function handleAjustarTrechoPeticao(req: Request) {
     }
 
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const systemFixo = `Você ajusta trechos de petição previdenciária brasileira.
+    const systemFixo = `Você ajusta APENAS a FORMA de trechos de petição previdenciária brasileira (ortografia, clareza, formatação, tom).
 Reescreva APENAS o trecho abaixo conforme a instrução. Responda SÓ com o novo texto do trecho (sem aspas, sem explicação, sem o restante da peça).
-Preserve marcadores <<<SECAO>>> se existirem. Não invente fatos.`
+Preserve marcadores <<<SECAO>>> / <<<SD_*>>> se existirem.
+NÃO altere fundamento legal, números, datas, citações, nomes de partes, CPF/RG, valores, nem textos do advogado.
+NÃO invente fatos. NÃO altere a Matriz V3 nem o conteúdo jurídico substancial.`
     const res = await anthropic.messages.create(
       {
         model: MODELO_PETICAO,

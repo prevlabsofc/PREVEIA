@@ -10,6 +10,7 @@ import {
 } from 'react'
 import {
   AlignCenter,
+  AlignJustify,
   AlignLeft,
   AlignRight,
   Bold,
@@ -17,10 +18,21 @@ import {
   List,
   ListOrdered,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pilcrow,
+  Redo2,
   Sparkles,
+  Underline,
+  Undo2,
 } from 'lucide-react'
 import { VoiceDictationButton } from '@/components/ui/VoiceDictationButton'
+import { DiffHighlight } from '@/components/editor/DiffHighlight'
+import { diffLinhas } from '@/lib/editor/diff'
+import {
+  isTagEstrutural,
+  isTagLockAdvogado,
+} from '@/lib/seguro-defeso/editor-projection'
 import {
   labelMarcador,
   marcadorVisivelNoEditor,
@@ -28,6 +40,15 @@ import {
   segmentarPeticao,
   type SegmentoPeticao,
 } from '@/lib/peticao-marcadores-ui'
+
+export type EscopoAjusteIa = 'selecao' | 'paragrafo' | 'documento'
+
+type PendingAjuste = {
+  indice: number
+  antes: string
+  depois: string
+  escopo: EscopoAjusteIa
+}
 
 type Props = {
   value: string
@@ -37,20 +58,24 @@ type Props = {
   minHeight?: number
   streaming?: boolean
   'aria-label'?: string
-  /** Ajusta só o trecho (parágrafo/seção) com IA. */
+  /** Ajusta trecho com IA — retorna sugestão (não aplica sozinho). */
   onAjustarTrecho?: (opts: {
     trecho: string
     anterior: string
     seguinte: string
     indice: number
     instrucao: string
+    escopo: EscopoAjusteIa
   }) => Promise<string | null>
   ajustandoIndice?: number | null
+  /** Layout tipo Word (A4, toolbar completa, fullscreen). */
+  modoWord?: boolean
 }
 
 /**
  * Editor com barra de formatação markdown-compatível com export PDF/DOCX.
  * Marcadores <<<TAG>>> viram divisores visuais não editáveis / não selecionáveis.
+ * Tags SD_LOCK_* / SD_STRUCT_* travam o trecho seguinte.
  */
 export function PeticaoRichEditor({
   value,
@@ -62,9 +87,17 @@ export function PeticaoRichEditor({
   'aria-label': ariaLabel = 'Editar conteúdo do documento',
   onAjustarTrecho,
   ajustandoIndice = null,
+  modoWord = false,
 }: Props) {
   const [promptIdx, setPromptIdx] = useState<number | null>(null)
   const [promptTxt, setPromptTxt] = useState('')
+  const [escopo, setEscopo] = useState<EscopoAjusteIa>('paragrafo')
+  const [pending, setPending] = useState<PendingAjuste | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [hist, setHist] = useState<string[]>([value])
+  const [histIdx, setHistIdx] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
   const segmentos = useMemo(() => segmentarPeticao(value), [value])
   const textoRefs = useRef<Map<number, HTMLTextAreaElement>>(new Map())
   const [localSegs, setLocalSegs] = useState<SegmentoPeticao[]>(segmentos)
@@ -78,13 +111,52 @@ export function PeticaoRichEditor({
     })
   }, [segmentos])
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!modoWord) return
+      if (e.key === 'F11') {
+        e.preventDefault()
+        setFullscreen((v) => !v)
+      }
+      if (e.key === 'Escape' && fullscreen) {
+        e.preventDefault()
+        setFullscreen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [modoWord, fullscreen])
+
   const emitir = useCallback(
     (next: SegmentoPeticao[]) => {
       setLocalSegs(next)
-      if (!syncingFromProp.current) onChange(remontarPeticao(next))
+      if (!syncingFromProp.current) {
+        const rebuilt = remontarPeticao(next)
+        onChange(rebuilt)
+        setHist((h) => {
+          const sliced = h.slice(0, histIdx + 1)
+          sliced.push(rebuilt)
+          return sliced.slice(-40)
+        })
+        setHistIdx((i) => Math.min(i + 1, 39))
+      }
     },
-    [onChange],
+    [onChange, histIdx],
   )
+
+  function undo() {
+    if (histIdx <= 0) return
+    const nextIdx = histIdx - 1
+    setHistIdx(nextIdx)
+    onChange(hist[nextIdx] || value)
+  }
+
+  function redo() {
+    if (histIdx >= hist.length - 1) return
+    const nextIdx = histIdx + 1
+    setHistIdx(nextIdx)
+    onChange(hist[nextIdx] || value)
+  }
 
   const btnStyle = {
     border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.1)',
@@ -92,20 +164,34 @@ export function PeticaoRichEditor({
     background: isLight ? '#fff' : 'rgba(255,255,255,0.03)',
   }
 
+  function marcadorAntesDoTexto(idx: number): string | null {
+    for (let i = idx - 1; i >= 0; i--) {
+      const s = localSegs[i]
+      if (s?.tipo === 'marcador') return s.tag
+      if (s?.tipo === 'texto' && s.texto.trim()) return null
+    }
+    return null
+  }
+
+  function segmentoTravado(idx: number): boolean {
+    const tag = marcadorAntesDoTexto(idx)
+    if (!tag) return false
+    return isTagLockAdvogado(tag) || isTagEstrutural(tag)
+  }
+
   function indiceTextoAtivo(): number {
     const active = document.activeElement
     for (const [i, el] of textoRefs.current.entries()) {
       if (el === active) return i
     }
-    // primeiro segmento de texto
     return localSegs.findIndex((s) => s.tipo === 'texto')
   }
 
   function wrapSelection(before: string, after: string = before) {
     if (readOnly) return
     const idx = indiceTextoAtivo()
-    if (idx < 0) {
-      onChange(value + before + after)
+    if (idx < 0 || segmentoTravado(idx)) {
+      if (idx < 0) onChange(value + before + after)
       return
     }
     const el = textoRefs.current.get(idx)
@@ -133,6 +219,7 @@ export function PeticaoRichEditor({
   function prefixarLinhas(prefixo: string) {
     if (readOnly) return
     const idx = indiceTextoAtivo()
+    if (segmentoTravado(idx)) return
     const el = textoRefs.current.get(idx)
     const seg = localSegs[idx]
     if (!el || !seg || seg.tipo !== 'texto') return
@@ -160,16 +247,12 @@ export function PeticaoRichEditor({
       i === idx && s.tipo === 'texto' ? { ...s, texto: nextTexto } : s,
     )
     emitir(next)
-    requestAnimationFrame(() => {
-      el.focus()
-      const pos = lineStart + prefixed.length
-      el.setSelectionRange(lineStart, pos)
-    })
   }
 
-  function alinhar(modo: 'left' | 'center' | 'right') {
+  function alinhar(modo: 'left' | 'center' | 'right' | 'justify') {
     if (readOnly) return
     const idx = indiceTextoAtivo()
+    if (segmentoTravado(idx)) return
     const el = textoRefs.current.get(idx)
     const seg = localSegs[idx]
     if (!el || !seg || seg.tipo !== 'texto') return
@@ -182,7 +265,9 @@ export function PeticaoRichEditor({
           ? ':::center\n\n:::'
           : modo === 'right'
             ? ':::right\n\n:::'
-            : ''
+            : modo === 'justify'
+              ? ':::justify\n\n:::'
+              : ''
       if (!marker) return
       const nextTexto = seg.texto.slice(0, start) + marker + seg.texto.slice(end)
       emitir(
@@ -196,6 +281,7 @@ export function PeticaoRichEditor({
       const limpo = selected
         .replace(/^:::center\n?/i, '')
         .replace(/^:::right\n?/i, '')
+        .replace(/^:::justify\n?/i, '')
         .replace(/\n?:::$/i, '')
       const nextTexto = seg.texto.slice(0, start) + limpo + seg.texto.slice(end)
       emitir(
@@ -217,6 +303,7 @@ export function PeticaoRichEditor({
   function inserirParagrafo() {
     if (readOnly) return
     const idx = indiceTextoAtivo()
+    if (segmentoTravado(idx)) return
     const el = textoRefs.current.get(idx)
     const seg = localSegs[idx]
     if (!el || !seg || seg.tipo !== 'texto') {
@@ -231,13 +318,10 @@ export function PeticaoRichEditor({
         i === idx && s.tipo === 'texto' ? { ...s, texto: nextTexto } : s,
       ),
     )
-    requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(start + 2, start + 2)
-    })
   }
 
   function onTextoChange(idx: number, texto: string) {
+    if (segmentoTravado(idx)) return
     emitir(
       localSegs.map((s, i) =>
         i === idx && s.tipo === 'texto' ? { ...s, texto } : s,
@@ -245,15 +329,28 @@ export function PeticaoRichEditor({
     )
   }
 
-  function trechoParaAjuste(idx: number): string {
+  function trechoParaAjuste(idx: number, esc: EscopoAjusteIa): string {
+    if (esc === 'documento') {
+      return localSegs
+        .map((s, i) => {
+          if (s.tipo !== 'texto') return ''
+          if (segmentoTravado(i)) return ''
+          return s.texto
+        })
+        .filter(Boolean)
+        .join('\n\n')
+        .trim()
+    }
     const el = textoRefs.current.get(idx)
     const seg = localSegs[idx]
-    if (el && el.selectionStart !== el.selectionEnd) {
+    if (
+      esc === 'selecao' &&
+      el &&
+      el.selectionStart !== el.selectionEnd
+    ) {
       return el.value.slice(el.selectionStart, el.selectionEnd).trim()
     }
-    if (seg?.tipo === 'texto') {
-      return seg.texto.trim()
-    }
+    if (seg?.tipo === 'texto') return seg.texto.trim()
     return value.trim()
   }
 
@@ -264,9 +361,6 @@ export function PeticaoRichEditor({
     const el = e.currentTarget
     const seg = localSegs[idx]
     if (!seg || seg.tipo !== 'texto') return
-
-    // Impede Backspace/Delete de “pular” e apagar marcadores adjacentes
-    // (marcadores estão fora do textarea — só bloqueamos merge acidental).
     if (e.key === 'Backspace' && el.selectionStart === 0 && el.selectionEnd === 0) {
       const prev = localSegs[idx - 1]
       if (prev?.tipo === 'marcador') {
@@ -282,7 +376,6 @@ export function PeticaoRichEditor({
       const next = localSegs[idx + 1]
       if (next?.tipo === 'marcador') {
         e.preventDefault()
-        return
       }
     }
   }
@@ -298,9 +391,84 @@ export function PeticaoRichEditor({
     }
   }, [localSegs])
 
-  const temMarcadores = localSegs.some((s) => s.tipo === 'marcador')
+  async function solicitarAjuste(idx: number) {
+    if (!onAjustarTrecho || !promptTxt.trim()) return
+    if (segmentoTravado(idx) && escopo !== 'documento') return
+    const instrucao = promptTxt.trim()
+    const trecho = trechoParaAjuste(idx, escopo)
+    if (!trecho) return
+    const textoAnt =
+      localSegs
+        .slice(0, idx)
+        .filter((s) => s.tipo === 'texto')
+        .map((s) => (s.tipo === 'texto' ? s.texto : ''))
+        .pop() || ''
+    const textoSeg = localSegs.slice(idx + 1).find((s) => s.tipo === 'texto')
+    const seguinte =
+      textoSeg && textoSeg.tipo === 'texto' ? textoSeg.texto : ''
+    const novo = await onAjustarTrecho({
+      trecho,
+      anterior: textoAnt,
+      seguinte,
+      indice: idx,
+      instrucao,
+      escopo,
+    })
+    setPromptIdx(null)
+    setPromptTxt('')
+    if (novo == null) return
+    if (novo.trim() === trecho.trim()) {
+      setPending({ indice: idx, antes: trecho, depois: novo, escopo })
+      return
+    }
+    setPending({ indice: idx, antes: trecho, depois: novo, escopo })
+  }
 
-  /** Índices ocultos: META…END_META e tags internas (não apaga do valor salvo). */
+  function aceitarPending() {
+    if (!pending) return
+    const { indice, antes, depois, escopo: esc } = pending
+    if (esc === 'documento') {
+      // Substitui trechos editáveis concatenados de forma conservadora
+      let remaining = depois
+      const next = localSegs.map((s, i) => {
+        if (s.tipo !== 'texto' || segmentoTravado(i)) return s
+        // Atribui o documento inteiro ao primeiro trecho editável
+        if (i === indice || (indice < 0 && i === localSegs.findIndex((x) => x.tipo === 'texto' && !segmentoTravado(localSegs.indexOf(x))))) {
+          const out = { ...s, texto: remaining }
+          remaining = ''
+          return out
+        }
+        if (!remaining) return { ...s, texto: '' }
+        return s
+      })
+      // Simplificação: coloca o texto ajustado no segmento índice
+      const idx =
+        indice >= 0
+          ? indice
+          : localSegs.findIndex((s, i) => s.tipo === 'texto' && !segmentoTravado(i))
+      if (idx >= 0) {
+        emitir(
+          localSegs.map((s, i) =>
+            i === idx && s.tipo === 'texto' ? { ...s, texto: depois } : s,
+          ),
+        )
+      }
+    } else if (esc === 'selecao') {
+      const seg = localSegs[indice]
+      if (seg?.tipo === 'texto' && seg.texto.includes(antes)) {
+        onTextoChange(indice, seg.texto.replace(antes, depois))
+      } else {
+        onTextoChange(indice, depois)
+      }
+    } else {
+      onTextoChange(indice, depois)
+    }
+    setPending(null)
+  }
+
+  const temMarcadores = localSegs.some((s) => s.tipo === 'marcador')
+  const palavras = value.replace(/<<<[^>]+>>>/g, ' ').trim().split(/\s+/).filter(Boolean).length
+
   const indicesOcultos = useMemo(() => {
     const hide = new Set<number>()
     let insideMeta = false
@@ -317,6 +485,10 @@ export function PeticaoRichEditor({
           hide.add(idx)
           return
         }
+        if (tag === 'SEGURO_DEFESO_V1' || tag === 'SEGURO_DEFESO') {
+          hide.add(idx)
+          return
+        }
         if (!marcadorVisivelNoEditor(tag) || insideMeta) hide.add(idx)
         return
       }
@@ -325,8 +497,21 @@ export function PeticaoRichEditor({
     return hide
   }, [localSegs])
 
+  const shellClass = fullscreen
+    ? 'fixed inset-0 z-[300] flex flex-col'
+    : 'flex flex-col h-full min-h-0'
+  const shellBg = fullscreen
+    ? isLight
+      ? '#E5E7EB'
+      : '#1a1a16'
+    : undefined
+
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div
+      ref={rootRef}
+      className={shellClass}
+      style={{ background: shellBg }}
+    >
       {!readOnly && !streaming && (
         <div
           className="flex items-center gap-1 px-2 py-1.5 flex-wrap flex-shrink-0"
@@ -337,6 +522,49 @@ export function PeticaoRichEditor({
           role="toolbar"
           aria-label="Formatação do documento"
         >
+          {modoWord && (
+            <>
+              <button
+                type="button"
+                title="Desfazer"
+                onClick={undo}
+                className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/5"
+                style={btnStyle}
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                type="button"
+                title="Refazer"
+                onClick={redo}
+                className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/5"
+                style={btnStyle}
+              >
+                <Redo2 size={14} />
+              </button>
+              <div
+                className="w-px h-5 mx-0.5"
+                style={{ background: isLight ? '#E5E5E5' : 'rgba(255,255,255,0.1)' }}
+              />
+              <span
+                className="text-[10px] px-1.5 py-1 rounded"
+                style={{ ...btnStyle, fontFamily: '"Times New Roman", Times, serif' }}
+                title="Fonte"
+              >
+                Times New Roman
+              </span>
+              <span className="text-[10px] px-1.5 py-1 rounded" style={btnStyle} title="Tamanho">
+                12
+              </span>
+              <span className="text-[10px] px-1.5 py-1 rounded" style={btnStyle} title="Espaçamento">
+                1,5
+              </span>
+              <div
+                className="w-px h-5 mx-0.5"
+                style={{ background: isLight ? '#E5E5E5' : 'rgba(255,255,255,0.1)' }}
+              />
+            </>
+          )}
           <button
             type="button"
             title="Negrito"
@@ -354,6 +582,15 @@ export function PeticaoRichEditor({
             style={btnStyle}
           >
             <Italic size={14} />
+          </button>
+          <button
+            type="button"
+            title="Sublinhado"
+            onClick={() => wrapSelection('__', '__')}
+            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/5"
+            style={btnStyle}
+          >
+            <Underline size={14} />
           </button>
           <div
             className="w-px h-5 mx-0.5"
@@ -375,7 +612,7 @@ export function PeticaoRichEditor({
             title="Ditado por voz (pt-BR)"
             onTexto={(texto) => {
               const idx = indiceTextoAtivo()
-              if (idx < 0) {
+              if (idx < 0 || segmentoTravado(idx)) {
                 onChange(value ? `${value} ${texto}` : texto)
                 return
               }
@@ -445,6 +682,51 @@ export function PeticaoRichEditor({
           >
             <AlignRight size={14} />
           </button>
+          <button
+            type="button"
+            title="Justificado"
+            onClick={() => alinhar('justify')}
+            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/5"
+            style={btnStyle}
+          >
+            <AlignJustify size={14} />
+          </button>
+          {modoWord && (
+            <>
+              <div
+                className="w-px h-5 mx-0.5"
+                style={{ background: isLight ? '#E5E5E5' : 'rgba(255,255,255,0.1)' }}
+              />
+              <button
+                type="button"
+                title="Zoom −"
+                onClick={() => setZoom((z) => Math.max(0.7, z - 0.1))}
+                className="h-8 px-2 rounded-lg text-[11px]"
+                style={btnStyle}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                title="Zoom +"
+                onClick={() => setZoom((z) => Math.min(1.4, z + 0.1))}
+                className="h-8 px-2 rounded-lg text-[11px]"
+                style={btnStyle}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                title={fullscreen ? 'Sair da tela cheia (Esc)' : 'Tela cheia (F11)'}
+                onClick={() => setFullscreen((v) => !v)}
+                className="h-8 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium"
+                style={btnStyle}
+              >
+                {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                Tela cheia
+              </button>
+            </>
+          )}
           {onAjustarTrecho ? (
             <>
               <div
@@ -458,6 +740,7 @@ export function PeticaoRichEditor({
                   const idx = Math.max(0, indiceTextoAtivo())
                   setPromptIdx(idx)
                   setPromptTxt('')
+                  setPending(null)
                 }}
                 className="h-8 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium hover:bg-white/5"
                 style={{ ...btnStyle, color: '#D4AF37' }}
@@ -471,256 +754,412 @@ export function PeticaoRichEditor({
       )}
 
       <div
-        className="w-full flex-1 min-h-[420px] max-h-[70vh] overflow-y-auto p-3"
-        style={{ minHeight }}
+        className={`w-full flex-1 min-h-0 overflow-y-auto ${
+          modoWord ? 'p-4 sm:p-6' : 'p-3'
+        }`}
+        style={{
+          minHeight: modoWord ? undefined : minHeight,
+          maxHeight: modoWord && !fullscreen ? '70vh' : undefined,
+          background: modoWord
+            ? isLight
+              ? '#D1D5DB'
+              : '#1a1a16'
+            : undefined,
+        }}
         aria-label={ariaLabel}
         role="textbox"
         aria-multiline="true"
       >
-        {!temMarcadores ? (
-          <div>
-            <textarea
-              ref={(el) => {
-                if (el) textoRefs.current.set(0, el)
-                else textoRefs.current.delete(0)
-              }}
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              readOnly={readOnly || streaming}
-              className="w-full min-h-[380px] p-1 font-mono text-xs leading-relaxed resize-y outline-none bg-transparent"
-              style={{
-                color: isLight ? '#374151' : '#ccc',
-                opacity: streaming ? 0.85 : 1,
-              }}
-              spellCheck={true}
-            />
-            {promptIdx === 0 && onAjustarTrecho && !readOnly && !streaming ? (
-              <div
-                className="mt-2 p-2 rounded-lg"
-                style={{
-                  background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.04)',
-                  border: '1px solid rgba(212,175,55,0.25)',
+        <div
+          className={modoWord ? 'mx-auto shadow-lg' : ''}
+          style={
+            modoWord
+              ? {
+                  width: 'min(210mm, 100%)',
+                  minHeight: '297mm',
+                  background: isLight ? '#FFFEFA' : '#14120E',
+                  padding: '18mm 16mm',
+                  transform: `scale(${zoom})`,
+                  transformOrigin: 'top center',
+                  fontFamily: '"Times New Roman", Times, serif',
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                }
+              : undefined
+          }
+        >
+          {!temMarcadores ? (
+            <div>
+              <textarea
+                ref={(el) => {
+                  if (el) textoRefs.current.set(0, el)
+                  else textoRefs.current.delete(0)
                 }}
-              >
-                <textarea
-                  value={promptTxt}
-                  onChange={(e) => setPromptTxt(e.target.value)}
-                  placeholder="O que deseja mudar no trecho selecionado?"
-                  className="w-full text-xs bg-transparent outline-none resize-none"
-                  style={{ color: isLight ? '#333' : '#ddd', minHeight: 48 }}
-                  rows={2}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                readOnly={readOnly || streaming}
+                className="w-full min-h-[380px] p-1 text-xs leading-relaxed resize-y outline-none bg-transparent"
+                style={{
+                  color: isLight ? '#374151' : '#ccc',
+                  opacity: streaming ? 0.85 : 1,
+                  fontFamily: modoWord
+                    ? '"Times New Roman", Times, serif'
+                    : 'ui-monospace, monospace',
+                }}
+                spellCheck={true}
+              />
+              {promptIdx === 0 && onAjustarTrecho && !readOnly && !streaming ? (
+                <CaixaAjusteIa
+                  isLight={isLight}
+                  promptTxt={promptTxt}
+                  setPromptTxt={setPromptTxt}
+                  escopo={escopo}
+                  setEscopo={setEscopo}
+                  loading={ajustandoIndice === 0}
+                  onAplicar={() => void solicitarAjuste(0)}
+                  onCancelar={() => {
+                    setPromptIdx(null)
+                    setPromptTxt('')
+                  }}
                 />
-                <div className="flex gap-2 mt-1">
-                  <button
-                    type="button"
-                    className="text-[10px] px-2 py-1 rounded btn-gold"
-                    disabled={!promptTxt.trim() || ajustandoIndice === 0}
-                    onClick={async () => {
-                      const trecho = trechoParaAjuste(0)
-                      const novo = await onAjustarTrecho({
-                        trecho,
-                        anterior: '',
-                        seguinte: '',
-                        indice: 0,
-                        instrucao: promptTxt.trim(),
-                      })
-                      setPromptIdx(null)
-                      setPromptTxt('')
-                      if (novo != null) {
-                        if (trecho && value.includes(trecho)) {
-                          onChange(value.replace(trecho, novo))
-                        } else {
-                          onChange(novo)
-                        }
-                      }
-                    }}
-                  >
-                    Aplicar
-                  </button>
-                  <button
-                    type="button"
-                    className="text-[10px] px-2 py-1 rounded"
-                    style={{ color: '#888' }}
-                    onClick={() => {
-                      setPromptIdx(null)
-                      setPromptTxt('')
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          localSegs.map((seg, idx) => {
-            if (indicesOcultos.has(idx)) return null
-            if (seg.tipo === 'marcador') {
-              return (
-                <div
-                  key={`m-${idx}-${seg.tag}`}
-                  contentEditable={false}
-                  suppressContentEditableWarning
-                  role="separator"
-                  aria-label={labelMarcador(seg.tag)}
-                  aria-hidden={false}
-                  data-marcador={seg.tag}
-                  className="select-none pointer-events-none my-2 flex items-center gap-2 user-select-none"
-                  style={{
-                    userSelect: 'none',
-                    WebkitUserSelect: 'none',
-                  }}
-                  onMouseDown={(e) => e.preventDefault()}
-                >
-                  <span
-                    className="flex-1 h-px"
-                    style={{
-                      background: isLight
-                        ? 'rgba(212,175,55,0.35)'
-                        : 'rgba(212,175,55,0.28)',
-                    }}
-                  />
-                  <span
-                    className="text-[10px] tracking-wide whitespace-nowrap px-1"
-                    style={{
-                      color: isLight ? 'rgba(120,90,20,0.75)' : 'rgba(212,175,55,0.65)',
-                    }}
-                  >
-                    — {labelMarcador(seg.tag)} —
-                  </span>
-                  <span
-                    className="flex-1 h-px"
-                    style={{
-                      background: isLight
-                        ? 'rgba(212,175,55,0.35)'
-                        : 'rgba(212,175,55,0.28)',
-                    }}
-                  />
-                </div>
-              )
-            }
-            const textoAnt =
-              localSegs
-                .slice(0, idx)
-                .filter((s) => s.tipo === 'texto')
-                .map((s) => (s.tipo === 'texto' ? s.texto : ''))
-                .pop() || ''
-            const textoSeg =
-              localSegs
-                .slice(idx + 1)
-                .find((s) => s.tipo === 'texto')
-            const seguinte =
-              textoSeg && textoSeg.tipo === 'texto' ? textoSeg.texto : ''
-
-            return (
-              <div key={`t-${idx}`} className="relative group/seg mb-1">
-                <textarea
-                  ref={(el) => {
-                    if (el) {
-                      textoRefs.current.set(idx, el)
-                      autoGrow(el)
-                    } else {
-                      textoRefs.current.delete(idx)
-                    }
-                  }}
-                  value={seg.texto}
-                  onChange={(e) => {
-                    onTextoChange(idx, e.target.value)
-                    autoGrow(e.target)
-                  }}
-                  onKeyDown={(e) => onKeyDownTexto(e, idx)}
-                  readOnly={readOnly || streaming}
-                  className="w-full text-xs leading-relaxed resize-none outline-none bg-transparent overflow-hidden"
-                  style={{
-                    color: isLight ? '#374151' : '#ccc',
-                    opacity: streaming ? 0.85 : 1,
-                    minHeight: seg.texto.trim() ? undefined : 8,
-                    fontFamily: 'Georgia, "Times New Roman", serif',
-                  }}
-                  spellCheck={true}
-                  rows={1}
+              ) : null}
+              {pending && pending.indice === 0 ? (
+                <PainelSugestaoAjuste
+                  isLight={isLight}
+                  pending={pending}
+                  onAceitar={aceitarPending}
+                  onRecusar={() => setPending(null)}
                 />
-                {!readOnly && !streaming && onAjustarTrecho && seg.texto.trim().length > 40 && (
-                  <div className="flex items-center gap-2 mt-0.5 mb-1 opacity-70 group-hover/seg:opacity-100">
-                    <button
-                      type="button"
-                      className="text-[10px] flex items-center gap-1 px-1.5 py-0.5 rounded"
+              ) : null}
+            </div>
+          ) : (
+            localSegs.map((seg, idx) => {
+              if (indicesOcultos.has(idx)) return null
+              if (seg.tipo === 'marcador') {
+                const lock = isTagLockAdvogado(seg.tag)
+                return (
+                  <div
+                    key={`m-${idx}-${seg.tag}`}
+                    contentEditable={false}
+                    suppressContentEditableWarning
+                    role="separator"
+                    aria-label={labelMarcador(seg.tag)}
+                    data-marcador={seg.tag}
+                    className="select-none pointer-events-none my-2 flex items-center gap-2 user-select-none"
+                    style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <span
+                      className="flex-1 h-px"
                       style={{
-                        color: '#D4AF37',
-                        border: '1px solid rgba(212,175,55,0.35)',
+                        background: isLight
+                          ? 'rgba(212,175,55,0.35)'
+                          : 'rgba(212,175,55,0.28)',
                       }}
-                      disabled={ajustandoIndice === idx}
-                      onClick={() => {
-                        setPromptIdx(idx)
-                        setPromptTxt('')
+                    />
+                    <span
+                      className="text-[10px] tracking-wide whitespace-nowrap px-1"
+                      style={{
+                        color: lock
+                          ? '#B45309'
+                          : isLight
+                            ? 'rgba(120,90,20,0.75)'
+                            : 'rgba(212,175,55,0.65)',
                       }}
                     >
-                      {ajustandoIndice === idx ? (
-                        <Loader2 size={10} className="animate-spin" />
-                      ) : (
-                        <Sparkles size={10} />
-                      )}
-                      Ajustar com IA
-                    </button>
+                      — {labelMarcador(seg.tag)} —
+                    </span>
+                    <span
+                      className="flex-1 h-px"
+                      style={{
+                        background: isLight
+                          ? 'rgba(212,175,55,0.35)'
+                          : 'rgba(212,175,55,0.28)',
+                      }}
+                    />
                   </div>
-                )}
-                {promptIdx === idx && (
+                )
+              }
+
+              const travado = segmentoTravado(idx)
+              if (travado) {
+                const tag = marcadorAntesDoTexto(idx) || ''
+                const ehAdv = isTagLockAdvogado(tag)
+                return (
                   <div
-                    className="mb-2 p-2 rounded-lg"
+                    key={`t-${idx}`}
+                    className="mb-2 rounded-lg p-2"
                     style={{
-                      background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.04)',
-                      border: '1px solid rgba(212,175,55,0.25)',
+                      background: ehAdv
+                        ? isLight
+                          ? 'rgba(245,158,11,0.08)'
+                          : 'rgba(245,158,11,0.1)'
+                        : isLight
+                          ? 'rgba(0,0,0,0.03)'
+                          : 'rgba(255,255,255,0.03)',
+                      border: ehAdv
+                        ? '1px solid rgba(245,158,11,0.35)'
+                        : isLight
+                          ? '1px solid #EDEDED'
+                          : '1px solid rgba(255,255,255,0.06)',
                     }}
                   >
-                    <textarea
-                      value={promptTxt}
-                      onChange={(e) => setPromptTxt(e.target.value)}
-                      placeholder="O que deseja mudar neste trecho?"
-                      className="w-full text-xs bg-transparent outline-none resize-none"
-                      style={{ color: isLight ? '#333' : '#ddd', minHeight: 48 }}
-                      rows={2}
-                    />
-                    <div className="flex gap-2 mt-1">
-                      <button
-                        type="button"
-                        className="text-[10px] px-2 py-1 rounded btn-gold"
-                        disabled={!promptTxt.trim() || ajustandoIndice === idx}
-                        onClick={async () => {
-                          if (!onAjustarTrecho) return
-                          const instrucao = promptTxt.trim()
-                          if (!instrucao) return
-                          const novo = await onAjustarTrecho({
-                            trecho: seg.texto,
-                            anterior: textoAnt,
-                            seguinte,
-                            indice: idx,
-                            instrucao,
-                          })
-                          setPromptIdx(null)
-                          setPromptTxt('')
-                          if (novo != null) onTextoChange(idx, novo)
-                        }}
+                    {ehAdv ? (
+                      <p
+                        className="text-[10px] font-semibold mb-1"
+                        style={{ color: '#B45309' }}
                       >
-                        Aplicar
-                      </button>
-                      <button
-                        type="button"
-                        className="text-[10px] px-2 py-1 rounded"
-                        style={{ color: '#888' }}
-                        onClick={() => {
-                          setPromptIdx(null)
-                          setPromptTxt('')
-                        }}
-                      >
-                        Cancelar
-                      </button>
+                        Texto do advogado — não editável pela IA
+                      </p>
+                    ) : null}
+                    <div
+                      className="text-xs leading-relaxed whitespace-pre-wrap"
+                      style={{
+                        color: isLight ? '#374151' : '#ccc',
+                        fontFamily: modoWord
+                          ? '"Times New Roman", Times, serif'
+                          : undefined,
+                      }}
+                    >
+                      {seg.texto}
                     </div>
                   </div>
-                )}
-              </div>
-            )
-          })
-        )}
+                )
+              }
+
+              return (
+                <div key={`t-${idx}`} className="relative group/seg mb-1">
+                  <textarea
+                    ref={(el) => {
+                      if (el) {
+                        textoRefs.current.set(idx, el)
+                        autoGrow(el)
+                      } else {
+                        textoRefs.current.delete(idx)
+                      }
+                    }}
+                    value={seg.texto}
+                    onChange={(e) => {
+                      onTextoChange(idx, e.target.value)
+                      autoGrow(e.target)
+                    }}
+                    onKeyDown={(e) => onKeyDownTexto(e, idx)}
+                    readOnly={readOnly || streaming}
+                    className="w-full text-xs leading-relaxed resize-none outline-none bg-transparent overflow-hidden"
+                    style={{
+                      color: isLight ? '#374151' : '#ccc',
+                      opacity: streaming ? 0.85 : 1,
+                      minHeight: seg.texto.trim() ? undefined : 8,
+                      fontFamily: '"Times New Roman", Times, serif',
+                      lineHeight: modoWord ? 1.5 : undefined,
+                    }}
+                    spellCheck={true}
+                    rows={1}
+                  />
+                  {!readOnly &&
+                    !streaming &&
+                    onAjustarTrecho &&
+                    seg.texto.trim().length > 40 && (
+                      <div className="flex items-center gap-2 mt-0.5 mb-1 opacity-70 group-hover/seg:opacity-100">
+                        <button
+                          type="button"
+                          className="text-[10px] flex items-center gap-1 px-1.5 py-0.5 rounded"
+                          style={{
+                            color: '#D4AF37',
+                            border: '1px solid rgba(212,175,55,0.35)',
+                          }}
+                          disabled={ajustandoIndice === idx}
+                          onClick={() => {
+                            setPromptIdx(idx)
+                            setPromptTxt('')
+                            setPending(null)
+                          }}
+                        >
+                          {ajustandoIndice === idx ? (
+                            <Loader2 size={10} className="animate-spin" />
+                          ) : (
+                            <Sparkles size={10} />
+                          )}
+                          Ajustar com IA
+                        </button>
+                      </div>
+                    )}
+                  {promptIdx === idx && (
+                    <CaixaAjusteIa
+                      isLight={isLight}
+                      promptTxt={promptTxt}
+                      setPromptTxt={setPromptTxt}
+                      escopo={escopo}
+                      setEscopo={setEscopo}
+                      loading={ajustandoIndice === idx}
+                      onAplicar={() => void solicitarAjuste(idx)}
+                      onCancelar={() => {
+                        setPromptIdx(null)
+                        setPromptTxt('')
+                      }}
+                    />
+                  )}
+                  {pending && pending.indice === idx ? (
+                    <PainelSugestaoAjuste
+                      isLight={isLight}
+                      pending={pending}
+                      onAceitar={aceitarPending}
+                      onRecusar={() => setPending(null)}
+                    />
+                  ) : null}
+                </div>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      {modoWord ? (
+        <div
+          className="flex-shrink-0 flex items-center justify-between px-3 py-1.5 text-[10px]"
+          style={{
+            borderTop: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)',
+            color: isLight ? '#6B7280' : '#888',
+            background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.02)',
+          }}
+        >
+          <span>{palavras} palavras</span>
+          <span>Espaçamento 1,5 · Times 12pt</span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function CaixaAjusteIa({
+  isLight,
+  promptTxt,
+  setPromptTxt,
+  escopo,
+  setEscopo,
+  loading,
+  onAplicar,
+  onCancelar,
+}: {
+  isLight?: boolean
+  promptTxt: string
+  setPromptTxt: (v: string) => void
+  escopo: EscopoAjusteIa
+  setEscopo: (v: EscopoAjusteIa) => void
+  loading: boolean
+  onAplicar: () => void
+  onCancelar: () => void
+}) {
+  return (
+    <div
+      className="mb-2 p-2 rounded-lg space-y-2"
+      style={{
+        background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.04)',
+        border: '1px solid rgba(212,175,55,0.25)',
+      }}
+    >
+      <textarea
+        value={promptTxt}
+        onChange={(e) => setPromptTxt(e.target.value)}
+        placeholder='ex.: deixar mais formal, corrigir ortografia'
+        className="w-full text-xs bg-transparent outline-none resize-none"
+        style={{ color: isLight ? '#333' : '#ddd', minHeight: 48 }}
+        rows={2}
+      />
+      <div className="flex flex-wrap gap-2 items-center">
+        <label className="text-[10px]" style={{ color: '#888' }}>
+          Escopo:
+        </label>
+        {(
+          [
+            ['selecao', 'Seleção'],
+            ['paragrafo', 'Parágrafo'],
+            ['documento', 'Documento'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setEscopo(id)}
+            className="text-[10px] px-2 py-0.5 rounded"
+            style={{
+              border:
+                escopo === id
+                  ? '1px solid #D4AF37'
+                  : '1px solid rgba(255,255,255,0.12)',
+              color: escopo === id ? '#D4AF37' : '#888',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="text-[10px] px-2 py-1 rounded btn-gold inline-flex items-center gap-1"
+          disabled={!promptTxt.trim() || loading}
+          onClick={onAplicar}
+        >
+          {loading ? <Loader2 size={10} className="animate-spin" /> : null}
+          Sugerir
+        </button>
+        <button
+          type="button"
+          className="text-[10px] px-2 py-1 rounded"
+          style={{ color: '#888' }}
+          onClick={onCancelar}
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function PainelSugestaoAjuste({
+  isLight,
+  pending,
+  onAceitar,
+  onRecusar,
+}: {
+  isLight?: boolean
+  pending: PendingAjuste
+  onAceitar: () => void
+  onRecusar: () => void
+}) {
+  const semMudanca = pending.antes.trim() === pending.depois.trim()
+  const partes = diffLinhas(pending.antes, pending.depois)
+  return (
+    <div
+      className="mb-3 p-3 rounded-lg space-y-2"
+      style={{
+        background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
+        border: '1px solid rgba(212,175,55,0.35)',
+      }}
+    >
+      <p className="text-[11px] font-semibold" style={{ color: '#D4AF37' }}>
+        {semMudanca ? 'Sem alterações sugeridas' : 'Sugestão da IA (nada aplicado ainda)'}
+      </p>
+      {!semMudanca ? <DiffHighlight partes={partes} /> : null}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={semMudanca}
+          onClick={onAceitar}
+          className="text-[11px] px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
+          style={{ background: '#D4AF37', color: '#18213A' }}
+        >
+          Aceitar
+        </button>
+        <button
+          type="button"
+          onClick={onRecusar}
+          className="text-[11px] px-3 py-1.5 rounded-lg"
+          style={{ color: '#888', border: '1px solid rgba(255,255,255,0.12)' }}
+        >
+          Recusar
+        </button>
       </div>
     </div>
   )
