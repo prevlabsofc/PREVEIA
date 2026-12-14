@@ -227,8 +227,10 @@ export function montarConteudoSeguroDefeso(
     pHistorico += ` No ciclo imediatamente anterior, a parte autora recebeu ${t(d.numeroParcelasCicloAnterior)} parcelas de ${t(d.valorUnitarioCicloAnterior)}, totalizando ${t(d.valorTotalCicloAnterior)}, conforme histórico oficial de pagamentos, reforçando a continuidade da atividade pesqueira reconhecida pela própria Administração Pública.`
   }
 
-  const pImpedimento =
-    'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona, no recurso, certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
+  // Adaptação prevista na matriz: omitir "no recurso" quando não houve recurso.
+  const pImpedimento = d.houveRecurso
+    ? 'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona, no recurso, certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
+    : 'Ao requerer o benefício de 2025/2026, a parte autora deparou-se com impedimento relacionado às respostas da entrevista administrativa. O Portal Emprega Brasil relaciona certificado de regularidade da licença, REAP, carteira da SEAP e comprovante de arrecadação DAE. A Administração manteve a negativa sem individualizar precisamente o quesito determinante nem explicitar a insuficiência desses elementos.'
 
   const pResidencia =
     'Residente em comunidade rural às margens de rios e lagos da região amazônica, a parte autora tem na pesca artesanal sua principal fonte de sustento, exercendo-a em regime de economia familiar. Destina parte do pescado ao consumo familiar e comercializa o excedente para adquirir bens essenciais, como gás de cozinha, vestimentas e materiais de pesca. O núcleo familiar também mantém pequenas práticas de subsistência, a exemplo do cultivo de macaxeira e jerimum e da criação doméstica de pequenos animais, como galinhas, predominantemente para consumo próprio. Nas circunstâncias demonstradas, tais práticas não configuram fonte autônoma de renda incompatível com a atividade pesqueira artesanal.'
@@ -284,15 +286,18 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
         ? 'Print da decisão de indeferimento não juntado nesta geração.'
         : undefined,
     },
-    {
-      titulo: 'FIGURA 02 – DECISÃO RECURSAL',
-      src: d.houveRecurso ? fig2Src : null,
-      legenda: legendaFig,
-      avisoSemAnexo:
-        d.houveRecurso && !fig2Src
-          ? 'Print da decisão recursal não juntado nesta geração.'
-          : undefined,
-    },
+    ...(d.houveRecurso
+      ? [
+          {
+            titulo: 'FIGURA 02 – DECISÃO RECURSAL',
+            src: fig2Src,
+            legenda: legendaFig,
+            avisoSemAnexo: !fig2Src
+              ? 'Print da decisão recursal não juntado nesta geração.'
+              : undefined,
+          },
+        ]
+      : []),
   ]
 
   /* —— Timelines —— */
@@ -559,11 +564,15 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
   })
   push('VI', 'VI – DA ENTREVISTA ADMINISTRATIVA', blocosVi)
 
+  // Cap. VII: adaptação por omissão de "recorreu" (mesmo padrão do §1.3) quando sem recurso.
+  const textoViiProvas = d.houveRecurso
+    ? 'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu, recorreu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.'
+    : 'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.'
+
   push('VII', 'VII – DA VERDADE MATERIAL, ACESSIBILIDADE E APRECIAÇÃO DAS PROVAS', [
     {
       tipo: 'paragrafo',
-      texto:
-        'Os arts. 2º, 29, 36, 37 e 38 da Lei nº 9.784/1999 exigem instrução adequada, verdade material, razoabilidade, motivação e eficiência. A parte autora compareceu, requereu, recorreu e apresentou documentos. O Decreto nº 6.040/2007, os arts. 215 e 216 da CF e o art. 5º da Lei nº 15.399/2026 orientam a consideração dos modos de vida tradicionais e das dificuldades de escolaridade, comunicação e acesso digital, sem dispensar requisitos. O art. 5º-A da Lei nº 10.779/2003, incluído pela Lei nº 15.399/2026, prevê meios de acesso para pescadores com restrições de transporte, internet e tecnologia. Essa disciplina deve ser considerada nos atos decisórios posteriores à sua vigência, sem presumir retroatividade à entrevista.',
+      texto: textoViiProvas,
     },
     {
       tipo: 'paragrafo',
@@ -577,11 +586,15 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     },
   ])
 
+  // Cap. VIII: adaptação por omissão de "e do recurso" quando sem recurso.
+  const textoViiiExibicao = d.houveRecurso
+    ? 'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento e do recurso apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.'
+    : 'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.'
+
   push('VIII', 'VIII – DA EXIBIÇÃO DO PROCEDIMENTO ADMINISTRATIVO', [
     {
       tipo: 'paragrafo',
-      texto:
-        'O art. 11 da Lei nº 10.259/2001 e os arts. 396 a 400 do CPC fundamentam a apresentação da íntegra do requerimento e do recurso apresentado pela parte autora, incluindo registros da entrevista, data, forma de coleta e identificação dos responsáveis, quando disponíveis, identificação dos quesitos impeditivos, consultas cadastrais, registros da confirmação eletrônica, pareceres, relatórios e fundamentos das decisões.',
+      texto: textoViiiExibicao,
     },
     {
       tipo: 'paragrafo',

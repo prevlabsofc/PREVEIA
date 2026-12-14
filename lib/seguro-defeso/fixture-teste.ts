@@ -150,6 +150,7 @@ export function rodarFixturesSeguroDefeso(): {
     tem63: boolean
     salto63: boolean
     refsOk: boolean
+    semRecursoOk: boolean
     subsVi: string[]
   }[]
 } {
@@ -210,6 +211,7 @@ export function rodarFixturesSeguroDefeso(): {
     const subs = subtitulosVi(conteudo)
     const tem63 = subs.some((s) => /6\.3/.test(s))
     const salto63 = temSaltoNumeracao63(subs)
+    const semRecursoOk = c.houveRecurso ? true : !vazouRecursoApelacao(serial)
     // Expectativas de numeração VI
     if (c.perfilCompreensao) {
       const okSubs =
@@ -236,6 +238,7 @@ export function rodarFixturesSeguroDefeso(): {
           tem63,
           salto63: true,
           refsOk: false,
+          semRecursoOk,
           subsVi: subs,
         }
       }
@@ -249,6 +252,7 @@ export function rodarFixturesSeguroDefeso(): {
         tem63,
         salto63: true,
         refsOk: false,
+        semRecursoOk,
         subsVi: subs,
       }
     }
@@ -268,12 +272,31 @@ export function rodarFixturesSeguroDefeso(): {
           )
         : false),
       refsOk: refs.ok,
+      semRecursoOk,
       subsVi: subs,
     }
   })
 
   return {
-    ok: casos.every((c) => !c.vazouMarcador && !c.salto63 && c.refsOk),
+    ok: casos.every(
+      (c) => !c.vazouMarcador && !c.salto63 && c.refsOk && c.semRecursoOk,
+    ),
     casos,
   }
+}
+
+/**
+ * Com houveRecurso=false, a peça não deve citar apelação administrativa.
+ * Ignora "recursos" orçamentários/públicos e a tese de inexigibilidade (esgotamento).
+ */
+export function vazouRecursoApelacao(texto: string): boolean {
+  const limpo = texto
+    .replace(/Não houve recurso administrativo/gi, '')
+    .replace(/limitação de recursos[^.]{0,80}/gi, '')
+    .replace(/recursos públicos/gi, '')
+    .replace(/recursos destinados/gi, '')
+    .replace(/mobiliza recursos/gi, '')
+    .replace(/recursos para aquisição/gi, '')
+    .replace(/disciplina orçamentária/gi, '')
+  return /recorr|recurso|recursal/i.test(limpo)
 }

@@ -485,15 +485,21 @@ export function ChatInternoApp() {
           const lid = l.id as string
           const isDono = ownerIds.has(lid)
           const displayName = displayByLawyer.get(lid) || null
+          const officeNome = (l.office_name as string | null) || currentOffice?.nome || null
           const nome = nomeExibicao({
             display_name: displayName,
-            name: l.name,
+            name: l.name && l.name !== 'Membro' ? l.name : null,
             email: l.email,
-            office_name: l.office_name,
+            office_name: officeNome,
           })
+          const nomeTeam =
+            nomePessoaUtil(nome, officeNome) ||
+            nomePessoaUtil(displayName, officeNome) ||
+            nomePessoaUtil(l.name as string | null, officeNome) ||
+            'Membro'
           teamMap.set(lid, {
             id: lid,
-            name: nome,
+            name: nomeTeam,
             cargo: isDono ? 'dono' : (l.office_role as string) || null,
             roleNome:
               cargoExibicaoMembro({
@@ -533,7 +539,7 @@ export function ChatInternoApp() {
       }
       return map
     },
-    [supabase, ownerIds]
+    [supabase, ownerIds, currentOffice?.nome]
   )
 
   const recarregarConversas = useCallback(
@@ -1039,9 +1045,12 @@ export function ChatInternoApp() {
           office_name: officeNomeExibicao,
           full_name: m.id === user.id ? meuFullName : null,
         })
+        // Nunca persistir sentinel "Membro" como name no team (rótulo só no fallback da UI)
+        const nomeTeam =
+          nomeReal && nomeReal !== 'Membro' && nomeReal !== 'Sem nome' ? nomeReal : null
         return {
           id: m.id,
-          name: nomeReal,
+          name: nomeTeam || nomePessoaUtil(m.display_name, officeNomeExibicao) || 'Membro',
           cargo: isDono
             ? 'dono'
             : membershipRole === 'dono'
@@ -1060,14 +1069,13 @@ export function ChatInternoApp() {
       })
 
       const eu = teamList.find((t) => t.id === user.id)
-      const meuNome =
-        eu?.name ||
-        nomeExibicao({
-          name: lawyer?.name,
-          email: lawyer?.email,
-          office_name: lawyer?.office_name,
-          full_name: meuFullName,
-        })
+      const meuNomeBruto =
+        nomePessoaUtil(eu?.name, officeNomeExibicao) ||
+        nomePessoaUtil(eu?.display_name, officeNomeExibicao) ||
+        nomePessoaUtil(lawyer?.name, lawyer?.office_name) ||
+        nomePessoaUtil(meuFullName, officeNomeExibicao) ||
+        null
+      const meuNome = meuNomeBruto || 'Você'
 
       setMeId(user.id)
       meIdRef.current = user.id
@@ -2823,12 +2831,13 @@ export function ChatInternoApp() {
               )}
 
               {grupos.map((g) => {
+                const senderKey = String(g.senderId || '').trim()
                 const isMe =
-                  Boolean(g.senderId) &&
-                  (g.senderId === meId || g.senderId === user?.id)
-                const membro = team.find((t) => t.id === g.senderId)
-                const nome = nomeRemetente(g.senderId, g.senderName, isMe)
-                const authorColor = corAutor(g.senderId)
+                  Boolean(senderKey) &&
+                  (senderKey === meId || senderKey === user?.id)
+                const membro = team.find((t) => t.id === senderKey)
+                const nome = nomeRemetente(senderKey, g.senderName, isMe)
+                const authorColor = corAutor(senderKey || g.senderId)
                 // Outros à esquerda com nome em grupo/geral; próprio usuário à direita sem rótulo
                 const showAuthor =
                   (active.type === 'group' || active.type === 'general') &&
