@@ -1936,6 +1936,17 @@ html:not(.light) .peticao-form-footer {
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5) !important;
 }
 
+/* Modal de petição: celular em tela cheia (portal no body) */
+@media (max-width: 639px) {
+  .marple-modal-overlay .modal-sm-rural.peticao-form[role='dialog'] {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+  }
+}
+
 html.light .modal-sm-rural {
   background: #FBF7EE !important;
   border: 1px solid #EADFC4 !important;

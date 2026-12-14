@@ -19,6 +19,7 @@ export type {
   ConteudoSeguroDefeso,
   DadosSeguroDefeso,
   VarianteAB,
+  VarianteLaboral,
 } from '@/lib/seguro-defeso/tipos'
 export {
   calcularValorCausaDefeso,

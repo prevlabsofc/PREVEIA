@@ -1,0 +1,31 @@
+{
+  "petBytes": 287795,
+  "folhaBytes": 32332,
+  "petPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Peticao_Inicial_Joao_Teste.docx",
+  "folhaPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Folha_de_Rosto_Joao_Teste.docx",
+  "cmpPet": {
+    "ok": true,
+    "diffs": []
+  },
+  "cmpFolha": {
+    "ok": true,
+    "diffs": []
+  },
+  "caminhoModeloPeticao": "C:\\Users\\User\\preveia\\templates\\Peticao_Matriz_Aprendizagem_Marple_Rural_V3.docx",
+  "caminhoModeloFolha": "C:\\Users\\User\\preveia\\templates\\Folha_de_Rosto_Matriz_Marple_Rural_V1.docx",
+  "combos": [
+    {
+      "nome": "com recurso / território A / laboral A / com 6.3 / com X",
+      "ok": true
+    },
+    {
+      "nome": "sem recurso / território B / laboral B / sem 6.3 / sem X",
+      "ok": true
+    },
+    {
+      "nome": "laboral OUTRA → bloqueia",
+      "ok": true
+    }
+  ],
+  "ok": true
+}

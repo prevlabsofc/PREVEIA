@@ -6,10 +6,12 @@
  */
 
 import {
+  useEffect,
   useRef,
   useState,
   type CSSProperties,
   type Dispatch,
+  type KeyboardEvent,
   type SetStateAction,
 } from 'react'
 import { FormSection, FormField } from '@/components/ia/peticao/form'
@@ -22,6 +24,18 @@ import {
   CAMPOS_DATA_SEGURO_DEFESO,
 } from '@/lib/seguro-defeso/validar'
 import {
+  ESTADO_CIVIL_SD_OPTS,
+  LIMITES_CAMPO_SD,
+  PROFISSAO_SD_SUGESTOES,
+  estadoCivilKeyFromValor,
+  flexionarEstadoCivilSd,
+  flexionarNacionalidadeSd,
+  flexionarProfissaoSd,
+  gravarRascunhoSd,
+  limparRascunhoSd,
+  novoDraftIdSd,
+} from '@/lib/seguro-defeso/form-helpers'
+import {
   mascaraAno,
   mascaraCPF,
   mascaraDataBR,
@@ -30,6 +44,7 @@ import {
 } from '@/lib/validar-form-peticao'
 import { uploadAnexo } from '@/lib/anexos/upload'
 import { createClientComponentClient } from '@/lib/supabase/client'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 
 type ErrosFormulario = Record<string, string | undefined>
 
@@ -52,6 +67,8 @@ export type FormularioSeguroDefesoProps = {
   /** Office id para path de anexo privado. */
   officeId?: string | null
   clientIdParaAnexo?: string | null
+  /** Limpa cliente selecionado ao limpar o formulário. */
+  onLimparCliente?: () => void
 }
 
 function setField(
@@ -84,13 +101,54 @@ export function FormularioSeguroDefeso({
   showFooter = true,
   officeId,
   clientIdParaAnexo,
+  onLimparCliente,
 }: FormularioSeguroDefesoProps) {
   const clienteRef = useRef<ClienteComboboxHandle>(null)
+  const formRootRef = useRef<HTMLDivElement>(null)
+  const nascimentoRef = useRef<HTMLInputElement>(null)
   const [uploadingFig, setUploadingFig] = useState<'01' | '02' | null>(null)
   const [figErro, setFigErro] = useState<string | null>(null)
+  const [avisoCadastro, setAvisoCadastro] = useState(false)
+  const draftIdRef = useRef<string>('')
 
   // TODO-INTEGRACAO: sugestão por IA para entrevista/teses/síntese — desligada por padrão.
   const sugestaoIaHabilitada = false
+
+  // Rascunho automático (sem CPF em texto aberto).
+  useEffect(() => {
+    if (!draftIdRef.current) {
+      draftIdRef.current = formData._draft_id || novoDraftIdSd()
+      if (!formData._draft_id) {
+        setFormData((prev) =>
+          prev._draft_id ? prev : { ...prev, _draft_id: draftIdRef.current },
+        )
+      }
+    }
+  }, [formData._draft_id, setFormData])
+
+  useEffect(() => {
+    if (formData._preenchido_cadastro === '1') {
+      setAvisoCadastro(true)
+    }
+  }, [formData._preenchido_cadastro])
+
+  useEffect(() => {
+    const draftId = draftIdRef.current || formData._draft_id
+    if (!draftId) return
+    const t = window.setTimeout(() => {
+      try {
+        gravarRascunhoSd({
+          agentKey: AGENT_SEGURO_DEFESO,
+          draftId,
+          formData,
+          selectedClientId,
+        })
+      } catch {
+        /* ignore quota */
+      }
+    }, 800)
+    return () => window.clearTimeout(t)
+  }, [formData, selectedClientId])
 
   const inputCls = isLight
     ? 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900'
@@ -109,8 +167,75 @@ export function FormularioSeguroDefeso({
       if (key === 'cpf') v = mascaraCPF(v)
       else if (SET_CAMPOS_DATA.has(key)) v = mascaraDataBR(v)
       else if (SET_CAMPOS_ANO.has(key)) v = mascaraAno(v)
+      const lim =
+        key in LIMITES_CAMPO_SD
+          ? LIMITES_CAMPO_SD[key as keyof typeof LIMITES_CAMPO_SD]
+          : undefined
+      if (lim != null) v = v.slice(0, lim)
       setField(setFormData, setFormErrors, key, v)
     }
+
+  function aplicarConcordancia(nascidoA: string) {
+    setFormData((prev) => ({
+      ...prev,
+      nascido_a: nascidoA,
+      nacionalidade: flexionarNacionalidadeSd(
+        prev.nacionalidade || 'brasileiro(a)',
+        nascidoA,
+      ),
+      estado_civil: prev.estado_civil
+        ? flexionarEstadoCivilSd(prev.estado_civil, nascidoA)
+        : prev.estado_civil,
+      profissao: prev.profissao
+        ? flexionarProfissaoSd(prev.profissao, nascidoA)
+        : prev.profissao,
+    }))
+    setFormErrors((prev) => {
+      if (!prev.nascido_a) return prev
+      const next = { ...prev }
+      delete next.nascido_a
+      return next
+    })
+  }
+
+  function onEnterProximoCampo(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== 'Enter') return
+    const target = e.target
+    if (!(target instanceof HTMLElement)) return
+    if (target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON') return
+    if (target instanceof HTMLInputElement && target.type === 'file') return
+    e.preventDefault()
+    const root = formRootRef.current
+    if (!root) return
+    const focusable = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        'input:not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+      ),
+    )
+    const idx = focusable.indexOf(target)
+    if (idx >= 0 && idx < focusable.length - 1) {
+      focusable[idx + 1]?.focus()
+    }
+  }
+
+  function limparFormulario() {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('Limpar todo o formulário? Esta ação não pode ser desfeita.')
+    ) {
+      return
+    }
+    const draftId = draftIdRef.current || novoDraftIdSd()
+    draftIdRef.current = draftId
+    limparRascunhoSd(AGENT_SEGURO_DEFESO, draftId)
+    setFormData({
+      nacionalidade: 'brasileiro(a)',
+      _draft_id: draftId,
+    })
+    setFormErrors({})
+    setAvisoCadastro(false)
+    onLimparCliente?.()
+  }
 
   const onBlurData =
     (key: string) =>
@@ -165,9 +290,14 @@ export function FormularioSeguroDefeso({
   }
 
   const err = (k: string) => formErrors[k]
+  const estadoCivilKey = estadoCivilKeyFromValor(formData.estado_civil || '')
 
   return (
-    <div className="space-y-4">
+    <div
+      ref={formRootRef}
+      className="space-y-4"
+      onKeyDown={onEnterProximoCampo}
+    >
       <FormSection title="Cliente">
         <ClienteCombobox
           ref={clienteRef}
@@ -178,47 +308,152 @@ export function FormularioSeguroDefeso({
           noneLabel="Sem cliente cadastrado — usar nome manual"
           allowCreate
         />
+        {avisoCadastro ? (
+          <div
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
+            style={{
+              background: isLight ? 'rgba(34,197,94,0.1)' : 'rgba(34,197,94,0.15)',
+              border: '1px solid rgba(34,197,94,0.35)',
+              color: isLight ? '#166534' : '#86EFAC',
+            }}
+            role="status"
+          >
+            <span>Preenchido do cadastro — você pode editar os campos.</span>
+            <button
+              type="button"
+              className="underline opacity-80 hover:opacity-100"
+              onClick={() => {
+                setAvisoCadastro(false)
+                setField(setFormData, setFormErrors, '_preenchido_cadastro', '')
+              }}
+            >
+              Ok
+            </button>
+          </div>
+        ) : null}
+        <div className="mt-2">
+          <button
+            type="button"
+            className="text-xs font-medium underline"
+            style={{ color: isLight ? '#6B7280' : '#9CA3AF' }}
+            onClick={limparFormulario}
+          >
+            Limpar formulário
+          </button>
+        </div>
       </FormSection>
 
       <FormSection title="Qualificação">
-        <FormField label="Nome" error={err('nome')} fieldKey="nome">
+        <FormField label="Nome" required error={err('nome')} fieldKey="nome">
           <input className={inputCls} value={formData.nome || ''} onChange={onChange('nome')} />
         </FormField>
-        <FormField label="Nacionalidade" error={err('nacionalidade')} fieldKey="nacionalidade">
-          <input className={inputCls} value={formData.nacionalidade || ''} onChange={onChange('nacionalidade')} />
+        <FormField label="Nacionalidade" required error={err('nacionalidade')} fieldKey="nacionalidade">
+          <input
+            className={inputCls}
+            value={formData.nacionalidade || ''}
+            onChange={onChange('nacionalidade')}
+            maxLength={LIMITES_CAMPO_SD.nacionalidade}
+          />
         </FormField>
-        <FormField label="Estado civil" error={err('estado_civil')} fieldKey="estado_civil">
-          <input className={inputCls} value={formData.estado_civil || ''} onChange={onChange('estado_civil')} />
+        <FormField label="Estado civil" required error={err('estado_civil')} fieldKey="estado_civil">
+          <select
+            className={inputCls}
+            style={optionStyle}
+            value={estadoCivilKey}
+            onChange={(e) => {
+              const flexed = flexionarEstadoCivilSd(
+                e.target.value,
+                formData.nascido_a || '',
+              )
+              setField(setFormData, setFormErrors, 'estado_civil', flexed)
+            }}
+          >
+            <option value="">Selecionar…</option>
+            {ESTADO_CIVIL_SD_OPTS.map((o) => (
+              <option key={o.key} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
         </FormField>
-        <FormField label="Profissão" error={err('profissao')} fieldKey="profissao">
-          <input className={inputCls} value={formData.profissao || ''} onChange={onChange('profissao')} />
+        <FormField label="Profissão" required error={err('profissao')} fieldKey="profissao">
+          <input
+            className={inputCls}
+            list="sd-profissao-sugestoes"
+            value={formData.profissao || ''}
+            onChange={(e) => {
+              let v = e.target.value.slice(0, LIMITES_CAMPO_SD.profissao)
+              const match = PROFISSAO_SD_SUGESTOES.find(
+                (s) => s.label === v || s.m === v || s.f === v,
+              )
+              if (match) {
+                v = flexionarProfissaoSd(match.m, formData.nascido_a || '')
+              }
+              setField(setFormData, setFormErrors, 'profissao', v)
+            }}
+            onBlur={() => {
+              const v = String(formData.profissao || '').trim()
+              if (!v) return
+              const flexed = flexionarProfissaoSd(v, formData.nascido_a || '')
+              if (flexed !== v) {
+                setField(setFormData, setFormErrors, 'profissao', flexed)
+              }
+            }}
+            maxLength={LIMITES_CAMPO_SD.profissao}
+            autoComplete="off"
+          />
+          <datalist id="sd-profissao-sugestoes">
+            {PROFISSAO_SD_SUGESTOES.map((s) => (
+              <option key={s.m} value={s.label} />
+            ))}
+          </datalist>
         </FormField>
-        <FormField label="Nascido/a" error={err('nascido_a')} fieldKey="nascido_a">
+        <FormField label="Nascido/a" required error={err('nascido_a')} fieldKey="nascido_a">
           <select
             className={inputCls}
             style={optionStyle}
             value={formData.nascido_a || ''}
-            onChange={onChange('nascido_a')}
+            onChange={(e) => {
+              const v = e.target.value
+              aplicarConcordancia(v)
+              if (v) {
+                queueMicrotask(() => nascimentoRef.current?.focus())
+              }
+            }}
           >
             <option value="">Selecionar…</option>
             <option value="nascido">nascido</option>
             <option value="nascida">nascida</option>
           </select>
         </FormField>
-        <FormField label="Nascimento" error={err('nascimento')} fieldKey="nascimento">
-          <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.nascimento || ''} onChange={onChange('nascimento')} onBlur={onBlurData('nascimento')} />
+        <FormField label="Nascimento" required error={err('nascimento')} fieldKey="nascimento">
+          <input
+            ref={nascimentoRef}
+            className={inputCls}
+            placeholder="DD/MM/AAAA"
+            inputMode="numeric"
+            maxLength={10}
+            value={formData.nascimento || ''}
+            onChange={onChange('nascimento')}
+            onBlur={onBlurData('nascimento')}
+          />
         </FormField>
-        <FormField label="RG" error={err('rg')} fieldKey="rg">
+        <FormField label="RG" required error={err('rg')} fieldKey="rg">
           <input className={inputCls} value={formData.rg || ''} onChange={onChange('rg')} />
         </FormField>
-        <FormField label="CPF" error={err('cpf')} fieldKey="cpf">
+        <FormField label="CPF" required error={err('cpf')} fieldKey="cpf">
           <input className={inputCls} value={formData.cpf || ''} onChange={onChange('cpf')} />
         </FormField>
-        <FormField label="Endereço completo" error={err('endereco_completo')} fieldKey="endereco_completo">
+        <FormField label="Endereço completo" required error={err('endereco_completo')} fieldKey="endereco_completo">
           <textarea className={inputCls} rows={2} value={formData.endereco_completo || ''} onChange={onChange('endereco_completo')} />
         </FormField>
-        <FormField label="Subseção judiciária / UF" error={err('subsecao_judiciaria')} fieldKey="subsecao_judiciaria">
-          <input className={inputCls} value={formData.subsecao_judiciaria || ''} onChange={onChange('subsecao_judiciaria')} />
+        <FormField label="Subseção judiciária / UF" required error={err('subsecao_judiciaria')} fieldKey="subsecao_judiciaria">
+          <input
+            className={inputCls}
+            value={formData.subsecao_judiciaria || ''}
+            onChange={onChange('subsecao_judiciaria')}
+            maxLength={LIMITES_CAMPO_SD.subsecao_judiciaria}
+          />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Identificação e representação (opcionais):</p>
         <FormField label="comunidade">
@@ -325,7 +560,12 @@ export function FormularioSeguroDefeso({
           <input className={inputCls} placeholder="AAAA" inputMode="numeric" maxLength={4} value={formData.anos_rgp || ''} onChange={onChange('anos_rgp')} onBlur={onBlurAno('anos_rgp')} />
         </FormField>
         <FormField label="Colônia" error={err('colonia')} fieldKey="colonia">
-          <input className={inputCls} value={formData.colonia || ''} onChange={onChange('colonia')} />
+          <input
+            className={inputCls}
+            value={formData.colonia || ''}
+            onChange={onChange('colonia')}
+            maxLength={LIMITES_CAMPO_SD.colonia}
+          />
         </FormField>
         <FormField label="Data certificado MPA" error={err('data_certificado_mpa')} fieldKey="data_certificado_mpa">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_certificado_mpa || ''} onChange={onChange('data_certificado_mpa')} onBlur={onBlurData('data_certificado_mpa')} />
@@ -340,10 +580,20 @@ export function FormularioSeguroDefeso({
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_rgp || ''} onChange={onChange('data_rgp')} onBlur={onBlurData('data_rgp')} />
         </FormField>
         <FormField label="Nº RGP" error={err('numero_rgp')} fieldKey="numero_rgp">
-          <input className={inputCls} value={formData.numero_rgp || ''} onChange={onChange('numero_rgp')} />
+          <input
+            className={inputCls}
+            value={formData.numero_rgp || ''}
+            onChange={onChange('numero_rgp')}
+            maxLength={LIMITES_CAMPO_SD.numero_rgp}
+          />
         </FormField>
         <FormField label="Município / comunidade" error={err('municipio_comunidade')} fieldKey="municipio_comunidade">
-          <input className={inputCls} value={formData.municipio_comunidade || ''} onChange={onChange('municipio_comunidade')} />
+          <input
+            className={inputCls}
+            value={formData.municipio_comunidade || ''}
+            onChange={onChange('municipio_comunidade')}
+            maxLength={LIMITES_CAMPO_SD.municipio_comunidade}
+          />
         </FormField>
         <FormField label="Data domicílio eleitoral" error={err('data_domicilio_eleitoral')} fieldKey="data_domicilio_eleitoral">
           <input className={inputCls} placeholder="DD/MM/AAAA" inputMode="numeric" maxLength={10} value={formData.data_domicilio_eleitoral || ''} onChange={onChange('data_domicilio_eleitoral')} onBlur={onBlurData('data_domicilio_eleitoral')} />
@@ -426,7 +676,12 @@ export function FormularioSeguroDefeso({
         {formData.variante_33 === 'B' ? (
           <>
             <FormField label="Município/UF eleitoral" error={err('municipio_uf_eleitoral')} fieldKey="municipio_uf_eleitoral">
-              <input className={inputCls} value={formData.municipio_uf_eleitoral || ''} onChange={onChange('municipio_uf_eleitoral')} />
+              <input
+                className={inputCls}
+                value={formData.municipio_uf_eleitoral || ''}
+                onChange={onChange('municipio_uf_eleitoral')}
+                maxLength={LIMITES_CAMPO_SD.municipio_uf_eleitoral}
+              />
             </FormField>
             <FormField label="Nome da comunidade" error={err('nome_comunidade')} fieldKey="nome_comunidade">
               <input className={inputCls} value={formData.nome_comunidade || ''} onChange={onChange('nome_comunidade')} />
@@ -447,6 +702,7 @@ export function FormularioSeguroDefeso({
             <option value="">Selecione</option>
             <option value="A">A — Sem vínculos registrados</option>
             <option value="B">B — Vínculos pretéritos encerrados</option>
+            <option value="OUTRA">Outra situação (exige análise individual)</option>
           </select>
         </FormField>
         {formData.variante_34 === 'B' ? (

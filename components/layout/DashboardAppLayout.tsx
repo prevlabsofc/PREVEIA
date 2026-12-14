@@ -44,6 +44,7 @@ import { ReaceiteTermosModal } from '@/components/lgpd/ReaceiteTermosModal'
 import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import { contemTodasPalavras, palavrasBusca } from '@/lib/busca-texto'
 import {
   filtrarPorModulos,
   isModuloAtivo,
@@ -785,35 +786,45 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       memberIds = await officeScope.loadMemberIdsOfScope()
     }
     if (!memberIds?.length) memberIds = [lawyer.id]
+    // SQL usa a 1ª palavra (hífen/acento normalizados); o match completo é client-side.
+    const termoSql = (palavrasBusca(term)[0] || term).replace(/%/g, '')
     const [docsTitulo, docsConteudo, clients, juris] = await Promise.all([
       supabase
         .from('documents')
         .select('id, title, agent_type, client_id, client_name')
         .in('lawyer_id', memberIds)
-        .ilike('title', `%${term}%`)
-        .limit(4),
+        .ilike('title', `%${termoSql}%`)
+        .limit(12),
       // Busca também dentro do texto integral da petição/documento gerado
       // (coluna `content`), não só no título.
       supabase
         .from('documents')
         .select('id, title, agent_type, client_id, client_name, content')
         .in('lawyer_id', memberIds)
-        .ilike('content', `%${term}%`)
-        .limit(4),
+        .ilike('content', `%${termoSql}%`)
+        .limit(12),
       supabase
         .from('clients')
         .select('id, name, status')
         .eq('lawyer_id', lawyer.id)
-        .ilike('name', `%${term}%`)
-        .limit(4),
+        .ilike('name', `%${termoSql}%`)
+        .limit(12),
       supabase
         .from('jurisprudencias')
         .select('id, assunto')
-        .ilike('assunto', `%${term}%`)
-        .limit(4),
+        .ilike('assunto', `%${termoSql}%`)
+        .limit(12),
     ])
 
-    const docsPorId = new Map<string, any>()
+    const docsPorId = new Map<string, {
+      id: string
+      title?: string | null
+      type?: string | null
+      client_name?: string | null
+      content?: string | null
+      encontradoNoTitulo?: boolean
+      encontradoNoConteudo?: boolean
+    }>()
     for (const d of docsTitulo.data || []) docsPorId.set(d.id, { ...d, encontradoNoTitulo: true })
     for (const d of docsConteudo.data || []) {
       const atual = docsPorId.get(d.id)
@@ -821,10 +832,23 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       else docsPorId.set(d.id, { ...d, encontradoNoConteudo: true })
     }
 
+    const docsFiltrados = Array.from(docsPorId.values()).filter((d) =>
+      contemTodasPalavras([d.title, d.client_name], term) ||
+      (d.content ? contemTodasPalavras([d.content], term) : false),
+    )
+
+    const clientsFiltrados = (clients.data || []).filter((c) =>
+      contemTodasPalavras([c.name], term),
+    )
+
+    const jurisFiltrados = (juris.data || []).filter((j) =>
+      contemTodasPalavras([j.assunto], term),
+    )
+
     const results = [
-      ...Array.from(docsPorId.values())
+      ...docsFiltrados
         .slice(0, 5)
-        .map((d: any) => ({
+        .map((d) => ({
           type: 'Documento',
           label: d.title || d.type || 'Documento',
           href: `/documentos?doc=${encodeURIComponent(d.id)}`,
@@ -834,25 +858,25 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
               ? trechoComTermo(d.content, term)
               : undefined,
         })),
-      ...(clients.data || []).map((c: any) => ({
+      ...clientsFiltrados.slice(0, 4).map((c) => ({
         type: 'Cliente',
         label: c.name,
         href: '/clientes',
         arquivado: c.status === 'archived',
       })),
-      ...(juris.data || []).map((j: any) => ({
+      ...jurisFiltrados.slice(0, 4).map((j) => ({
         type: 'Jurisprudência',
         label: j.assunto,
         href: '/jurisprudencia',
       })),
     ]
 
-    const maisResultados = results.reduce((acc: any, r: any) => {
+    const maisResultados = results.reduce<Record<string, number>>((acc, r) => {
       acc[r.type] = (acc[r.type] || 0) + 1
       return acc
-    }, {} as Record<string, number>)
+    }, {})
 
-    const top = Object.entries(maisResultados).sort((a: any, b: any) => b[1] - a[1])[0]?.[0] as string | undefined
+    const top = Object.entries(maisResultados).sort((a, b) => b[1] - a[1])[0]?.[0]
     setCategoriaTop(top)
     setSearchResults(results)
   }

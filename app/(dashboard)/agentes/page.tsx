@@ -14,6 +14,8 @@ import {
 } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import { useFocusTrap } from '@/lib/use-focus-trap'
+import { MarpleModalPortal } from '@/components/ui/MarpleModalPortal'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ChevronDown,
@@ -42,6 +44,15 @@ import { FormularioSeguroDefeso } from '@/components/agentes/FormularioSeguroDef
 import { SeguroDefesoPreviewConferencia } from '@/components/agentes/SeguroDefesoPreviewConferencia'
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import {
+  flexionarEstadoCivilSd,
+  flexionarNacionalidadeSd,
+  flexionarProfissaoSd,
+  formSdTemPreenchimento,
+  isoParaDataBr,
+  nascidoAFromSexoCadastro,
+  novoDraftIdSd,
+} from '@/lib/seguro-defeso/form-helpers'
 import {
   formSeguroDefesoTemErros,
   mensagemTextosAdvogadoPendentes,
@@ -127,6 +138,11 @@ import {
   gruposDoFiltro,
   rotuloDoFiltro,
 } from '@/lib/agentes/catalogo'
+import {
+  agruparHitsPorGrupo,
+  filtrarAgentesCatalogo,
+} from '@/lib/agentes/busca-catalogo'
+import { ATALHOS_BUSCA_MODELOS } from '@/lib/busca-texto'
 import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageTitle } from '@/components/ui/PageTitle'
@@ -183,7 +199,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [search, setSearch] = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todos')
   const [selectedAgent, setSelectedAgent] = useState<any>(null)
-  const [tab, setTab] = useState<'pdf' | 'form'>('form')
+  const [tab, setTab] = useState<'pdf' | 'form' | 'preview'>('form')
   const [contexto, setContexto] = useState('')
   /** Observações da ficha do cliente — não entram no prompt da petição. */
   const [observacoesCliente, setObservacoesCliente] = useState('')
@@ -245,16 +261,36 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [clienteLinkAviso, setClienteLinkAviso] = useState<string | null>(null)
   const [docFileName, setDocFileName] = useState('peticao')
   const [modalPreviewCollapsed, setModalPreviewCollapsed] = useState(false)
-  const [modalPreviewDrawer, setModalPreviewDrawer] = useState(false)
   const pendingClienteIdRef = useRef('')
   const clienteAplicadoRef = useRef(false)
+  const modalDialogRef = useRef<HTMLDivElement>(null)
+  const formDataRef = useRef(formData)
+  formDataRef.current = formData
 
   const searchParams = useSearchParams()
 
   const fecharModalAgente = useCallback(() => {
+    const fd = formDataRef.current
+    const dirty =
+      selectedAgent?.key === AGENT_SEGURO_DEFESO
+        ? formSdTemPreenchimento(fd)
+        : Object.entries(fd).some(([k, v]) => {
+            if (k === 'sexo_parte_autora' || k === '_draft_id' || k === '_preenchido_cadastro') {
+              return false
+            }
+            return String(v || '').trim().length > 0
+          })
+    if (
+      dirty &&
+      typeof window !== 'undefined' &&
+      !window.confirm('Há campos preenchidos. Fechar mesmo assim?')
+    ) {
+      return
+    }
     setSelectedAgent(null)
+    setTab('form')
     marcarPeticaoAtiva(false)
-  }, [])
+  }, [selectedAgent?.key])
 
   const fecharFormCustom = useCallback(() => {
     setShowCustomForm(false)
@@ -265,6 +301,16 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   useEscapeKey(Boolean(selectedAgent) && !showTimelineConfig, fecharModalAgente)
   useEscapeKey(showCustomForm && !selectedAgent, fecharFormCustom)
+  useFocusTrap(modalDialogRef, Boolean(selectedAgent) && !showTimelineConfig)
+
+  useEffect(() => {
+    if (!selectedAgent) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [selectedAgent])
 
   // Mantém preview/export com a OAB escolhida no formulário.
   useEffect(() => {
@@ -566,12 +612,22 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setResult('')
     setContexto('')
     const isSm = String(agent?.key || '').includes('salario-maternidade')
+    const isSd = String(agent?.key || '') === AGENT_SEGURO_DEFESO
     const prefillIa = consumirIaFormPrefill()
     const override = opts?.formOverride || {}
     setFormData(
       isSm
         ? { sexo_parte_autora: 'feminino', ...prefillIa, ...override }
-        : { ...prefillIa, ...override },
+        : isSd
+          ? {
+              _draft_id: novoDraftIdSd(),
+              ...prefillIa,
+              ...override,
+              nacionalidade:
+                String(override.nacionalidade || prefillIa.nacionalidade || '').trim() ||
+                'brasileiro(a)',
+            }
+          : { ...prefillIa, ...override },
     )
     setFormErrors({})
     setProvas([])
@@ -624,19 +680,40 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       setContexto((prev) => prev || caso.contexto)
     }
     const isSmAgente = selectedAgent?.key?.includes('salario-maternidade')
+    const isSdAgente = selectedAgent?.key === AGENT_SEGURO_DEFESO
     setFormData(prev => {
       const nascCli = String(cli.data_nascimento || cli.birth_date || '')
         .trim()
         .slice(0, 10)
       const sexoParaForm =
         sexoCli || (isSmAgente ? 'feminino' : prev.sexo_parte_autora) || ''
+      const nascidoACadastro = nascidoAFromSexoCadastro(sexoCli)
+      const enderecoFormatado =
+        formatarEnderecoAutorPeticao({
+          autor_logradouro: cli.rua || cli.address || '',
+          autor_numero: cli.numero || '',
+          autor_bairro: cli.bairro || '',
+          autor_municipio: mun,
+          autor_uf: uf,
+          autor_cep: cli.cep || '',
+          autor_zona: zonaCli,
+        }) ||
+        formatarEnderecoQualificacao(cli) ||
+        ''
       const next = {
         ...prev,
         nome: cli.name || prev.nome,
         cpf: cli.cpf || prev.cpf,
         rg: cli.rg || prev.rg || '',
         data_nascimento: nascCli || prev.data_nascimento || '',
-        estado_civil: cli.estado_civil || prev.estado_civil || '',
+        estado_civil: isSdAgente
+          ? flexionarEstadoCivilSd(
+              String(cli.estado_civil || prev.estado_civil || ''),
+              nascidoACadastro || prev.nascido_a || '',
+            ) ||
+            prev.estado_civil ||
+            ''
+          : cli.estado_civil || prev.estado_civil || '',
         cpf_crianca: cli.cpf_crianca || prev.cpf_crianca || '',
         telefone: cli.phone || prev.telefone,
         email: cli.email || prev.email,
@@ -657,18 +734,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
             }
           : {}),
         // Linha de endereço formatada para a qualificação
-        endereco:
-          formatarEnderecoAutorPeticao({
-            autor_logradouro: cli.rua || cli.address || '',
-            autor_numero: cli.numero || '',
-            autor_bairro: cli.bairro || '',
-            autor_municipio: mun,
-            autor_uf: uf,
-            autor_cep: cli.cep || '',
-            autor_zona: zonaCli,
-          }) ||
-          formatarEnderecoQualificacao(cli) ||
-          prev.endereco,
+        endereco: enderecoFormatado || prev.endereco,
         sexo_parte_autora: sexoParaForm,
         profession: flexionarAtividadeTimeline(
           cli.profession || prev.profession || '',
@@ -678,12 +744,35 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           cli.profession || prev.atividade || '',
           sexoParaForm,
         ),
-        profissao: flexionarAtividadeTimeline(
-          cli.profession || prev.profissao || prev.profession || '',
-          sexoParaForm,
-        ),
+        profissao: isSdAgente
+          ? flexionarProfissaoSd(
+              String(cli.profession || prev.profissao || prev.profession || ''),
+              nascidoACadastro || prev.nascido_a || '',
+            )
+          : flexionarAtividadeTimeline(
+              cli.profession || prev.profissao || prev.profession || '',
+              sexoParaForm,
+            ),
         motivo_inss: caso.motivo_inss || prev.motivo_inss || '',
         clienteId,
+        ...(isSdAgente
+          ? {
+              nascimento:
+                isoParaDataBr(nascCli) || prev.nascimento || '',
+              endereco_completo: enderecoFormatado || prev.endereco_completo || '',
+              nacionalidade: flexionarNacionalidadeSd(
+                String(
+                  (cli as { nacionalidade?: string | null }).nacionalidade ||
+                    prev.nacionalidade ||
+                    'brasileiro(a)',
+                ),
+                nascidoACadastro || prev.nascido_a || '',
+              ),
+              // Só preenche nascido/a se o cadastro tiver sexo; senão mantém Selecionar…
+              ...(nascidoACadastro ? { nascido_a: nascidoACadastro } : {}),
+              _preenchido_cadastro: '1',
+            }
+          : {}),
       }
       return next
     })
@@ -927,6 +1016,26 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     if (selectedAgent?.key !== AGENT_SEGURO_DEFESO) return true
     return !formSeguroDefesoTemErros(validarFormularioSeguroDefeso(formData))
   }, [formData, selectedAgent?.key])
+
+  const buscaHits = useMemo(
+    () =>
+      filtrarAgentesCatalogo(search, {
+        gruposIds: gruposDoFiltro(categoriaFiltro),
+      }),
+    [search, categoriaFiltro],
+  )
+
+  const filteredGroups = useMemo(
+    () =>
+      agruparHitsPorGrupo(buscaHits).map((g) => ({
+        ...g,
+        icon: ICONE_GRUPO_MAP[g.icon],
+      })),
+    [buscaHits],
+  )
+
+  const primeiroHitBusca = buscaHits[0] ?? null
+  const buscaAtiva = search.trim().length > 0
 
   function checarRegrasElegibilidade(opts?: {
     ignorarAvisos?: boolean
@@ -1401,16 +1510,6 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     })
   }
 
-  const gruposFiltrados = gruposDoFiltro(categoriaFiltro)
-
-  const filteredGroups = GRUPOS.map(g => ({
-    ...g,
-    agentes: g.agentes.filter(a =>
-      a.nome.toLowerCase().includes(search.toLowerCase()) ||
-      a.desc.toLowerCase().includes(search.toLowerCase())
-    )
-  })).filter(g => g.agentes.length > 0).filter(g => gruposFiltrados === null || gruposFiltrados.includes(g.id))
-
   const optionStyle: React.CSSProperties = isLight
     ? { background: '#FFFFFF', color: '#1E1E1E' }
     : { background: '#111', color: '#ccc' }
@@ -1539,10 +1638,25 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       >
         <div className="flex-1 min-w-48 relative">
           <Search size={15} color={isLight ? '#9CA3AF' : '#555'} className="absolute left-3 top-1/2 -translate-y-1/2"/>
-          <input value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar modelo..."
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                setSearch('')
+                return
+              }
+              if (e.key === 'Enter' && buscaAtiva && primeiroHitBusca) {
+                e.preventDefault()
+                openAgent(primeiroHitBusca.agente, primeiroHitBusca.grupo)
+              }
+            }}
+            placeholder="Buscar modelo…"
             className="input-glass w-full h-9 pl-9 pr-4 rounded-xl text-sm outline-none"
-            spellCheck={true} />
+            spellCheck={true}
+            aria-label="Buscar modelo"
+          />
         </div>
 
         <div className="flex items-center gap-2 flex-wrap sm:flex-shrink-0">
@@ -1743,7 +1857,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         )}
         {filteredGroups.map(grupo => {
           const Icon = grupo.icon
-          const isOpen = openGroups.includes(grupo.id)
+          const isOpen = buscaAtiva || openGroups.includes(grupo.id)
           return (
             <div key={grupo.id} className="rounded-xl overflow-hidden"
               style={{ border: isLight ? '1px solid #EDEDED' : '1px solid rgba(255,255,255,0.06)' }}>
@@ -1798,6 +1912,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                             color={grupo.color}
                             Icon={AgentIcon}
                             isLight={isLight}
+                            destaqueQuery={buscaAtiva ? search : undefined}
                             onStart={() => openAgent(agent, grupo)}
                           />
                         )
@@ -1811,45 +1926,90 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         })}
 
         {filteredGroups.length === 0 && (
-          <AgentesEstado
-            variant="vazio"
-            titulo="Nenhum modelo encontrado"
-            mensagem="Ajuste a busca ou limpe o filtro de categoria para ver o catálogo completo."
-            isLight={isLight}
-            acao={{
-              label: 'Limpar filtros',
-              onClick: () => { setCategoriaFiltro('Todos'); setSearch('') },
-            }}
-          />
+          <div className="space-y-3">
+            <AgentesEstado
+              variant="vazio"
+              titulo={
+                buscaAtiva
+                  ? `Nenhum modelo encontrado para "${search.trim()}"`
+                  : 'Nenhum modelo encontrado'
+              }
+              mensagem={
+                buscaAtiva
+                  ? 'Tente outro termo ou use um atalho abaixo.'
+                  : 'Ajuste a busca ou limpe o filtro de categoria para ver o catálogo completo.'
+              }
+              isLight={isLight}
+              acao={{
+                label: buscaAtiva ? 'Limpar busca' : 'Limpar filtros',
+                onClick: () => {
+                  setCategoriaFiltro('Todos')
+                  setSearch('')
+                },
+              }}
+            />
+            {buscaAtiva && (
+              <div className="flex flex-wrap items-center justify-center gap-2 px-2">
+                {ATALHOS_BUSCA_MODELOS.map((atalho) => (
+                  <button
+                    key={atalho.label}
+                    type="button"
+                    onClick={() => setSearch(atalho.query)}
+                    className="px-3 py-1.5 rounded-full text-xs font-semibold transition-colors hover:opacity-90"
+                    style={{
+                      background: 'rgba(212,175,55,0.12)',
+                      border: '1px solid rgba(212,175,55,0.35)',
+                      color: '#D4AF37',
+                    }}
+                  >
+                    {atalho.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {/* MODAL DO AGENTE */}
-      <AnimatePresence>
-        {selectedAgent && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
-            style={{ background: isLight ? 'rgba(15,15,15,0.45)' : 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
-            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className={`peticao-form modal-sm-rural flex flex-col rounded-2xl overflow-hidden ${
-                selectedAgent.key === 'salario-maternidade-rural' ? '' : ''
-              }`}
+      {/* MODAL DO AGENTE — portal no body (evita transform do TabTransition) */}
+      <MarpleModalPortal open={Boolean(selectedAgent)}>
+        {selectedAgent ? (
+          <div
+            className="marple-modal-overlay p-0 sm:p-3 md:p-4"
+            data-modal-open="true"
+            style={{
+              background: isLight ? 'rgba(15,15,15,0.45)' : 'rgba(0,0,0,0.85)',
+              backdropFilter: 'blur(8px)',
+              WebkitBackdropFilter: 'blur(8px)',
+              zIndex: 200,
+            }}
+            onClick={fecharModalAgente}
+          >
+            <div
+              ref={modalDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedAgent.nome || 'Formulário da petição'}
+              tabIndex={-1}
+              className="peticao-form modal-sm-rural flex flex-col overflow-hidden max-sm:rounded-none sm:rounded-2xl outline-none"
               style={{
-                width: 'min(1400px, 94vw)',
+                width: 'min(1400px, 96vw)',
                 height: '92vh',
                 maxHeight: '92vh',
                 background: isLight ? '#FBF7EE' : '#000000',
                 border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
                 boxShadow: isLight ? '0 24px 64px rgba(0,0,0,0.18)' : '0 0 80px rgba(180,120,10,0.15)',
-              }}>
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
 
-              {/* Header modal */}
+              {/* Header sticky — título + X sempre visíveis */}
               {selectedAgent.key === 'salario-maternidade-rural' ? (
-                <div className="relative px-6 pt-6 pb-2">
+                <div className="relative px-6 pt-6 pb-2 flex-shrink-0 sticky top-0 z-10" style={{ background: isLight ? '#FBF7EE' : '#000000' }}>
                   <button
                     type="button"
                     onClick={fecharModalAgente}
+                    data-modal-close
                     className="absolute right-4 top-4 transition-colors"
                     style={{ color: 'var(--form-muted)' }}
                     aria-label="Fechar"
@@ -1870,12 +2030,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     className="flex mt-4 border-b"
                     style={{ borderColor: 'var(--form-border)' }}
                   >
-                    {(['form', 'pdf'] as const).map(t => (
+                    {(['form', 'pdf', 'preview'] as const).map(t => (
                       <button
                         key={t}
                         type="button"
                         onClick={() => setTab(t)}
-                        className="flex-1 py-2.5 text-sm font-medium transition-all"
+                        className={`flex-1 py-2.5 text-sm font-medium transition-all ${
+                          t === 'preview' ? 'min-[1200px]:hidden' : ''
+                        }`}
                         style={{
                           color: tab === t ? 'var(--form-accent)' : 'var(--form-muted)',
                           borderBottom:
@@ -1884,22 +2046,29 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                               : '2px solid transparent',
                         }}
                       >
-                        {t === 'form' ? 'Preencher Manualmente' : 'Importar PDF do INSS'}
+                        {t === 'form'
+                          ? 'Preencher Manualmente'
+                          : t === 'pdf'
+                            ? 'Importar PDF do INSS'
+                            : 'Prévia'}
                       </button>
                     ))}
                   </div>
                 </div>
               ) : (
-                <>
+                <div
+                  className="flex-shrink-0 sticky top-0 z-10"
+                  style={{ background: isLight ? '#FBF7EE' : '#000000' }}
+                >
                   <div
                     className="flex items-start justify-between p-6 border-b"
                     style={{
                       borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)',
                     }}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0 pr-2">
                       <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center"
+                        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
                         style={{
                           background: `${selectedAgent.grupo.color}18`,
                           border: `1px solid ${selectedAgent.grupo.color}30`,
@@ -1907,20 +2076,23 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                       >
                         <SelectedAgentIcon size={18} color={selectedAgent.grupo.color} />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <div
-                          className={`font-bold text-sm ${isLight ? 'text-gray-900' : 'text-white'}`}
+                          className={`font-bold text-sm truncate ${isLight ? 'text-gray-900' : 'text-white'}`}
                         >
                           {selectedAgent.nome}
                         </div>
-                        <div className={`text-xs ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>
+                        <div className={`text-xs truncate ${isLight ? 'text-gray-500' : 'text-gray-500'}`}>
                           {selectedAgent.desc}
                         </div>
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={fecharModalAgente}
-                      className={`transition-colors ${isLight ? 'text-gray-400 hover:text-gray-900' : 'text-gray-600 hover:text-white'}`}
+                      data-modal-close
+                      aria-label="Fechar"
+                      className={`flex-shrink-0 transition-colors ${isLight ? 'text-gray-400 hover:text-gray-900' : 'text-gray-600 hover:text-white'}`}
                     >
                       <X size={20} />
                     </button>
@@ -1929,22 +2101,35 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     className="flex border-b"
                     style={{ borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)' }}
                   >
-                    {(['form', 'pdf'] as const).map(t => (
+                    {(
+                      [
+                        'form',
+                        'pdf',
+                        'preview',
+                      ] as const
+                    ).map((t) => (
                       <button
                         key={t}
+                        type="button"
                         onClick={() => setTab(t)}
-                        className="flex-1 py-3 text-sm font-medium transition-all"
+                        className={`flex-1 py-3 text-sm font-medium transition-all ${
+                          t === 'preview' ? 'min-[1200px]:hidden' : ''
+                        }`}
                         style={{
                           color: tab === t ? '#D4AF37' : isLight ? '#9CA3AF' : '#555',
                           borderBottom:
                             tab === t ? '2px solid #D4AF37' : '2px solid transparent',
                         }}
                       >
-                        {t === 'form' ? '✏️ Preencher Manualmente' : '📄 Importar PDF do INSS'}
+                        {t === 'form'
+                          ? 'Preencher Manualmente'
+                          : t === 'pdf'
+                            ? 'Importar PDF do INSS'
+                            : 'Prévia'}
                       </button>
                     ))}
                   </div>
-                </>
+                </div>
               )}
 
               <div className="flex-1 min-h-0 flex flex-col min-[1200px]:flex-row">
@@ -1954,11 +2139,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     modalPreviewCollapsed ? 'flex-1' : 'flex-1 min-[1200px]:w-[58%] min-[1200px]:flex-none'
                   }`}
                 >
-                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 pb-8">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 pb-28">
+                    {tab !== 'preview' ? (
                     <div className="flex items-center justify-between gap-2 mb-3 min-[1200px]:hidden">
                       <button
                         type="button"
-                        onClick={() => setModalPreviewDrawer(true)}
+                        onClick={() => setTab('preview')}
                         className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl"
                         style={{
                           background: 'var(--form-btn-primary-bg, var(--action-primary, #D4AF37))',
@@ -1968,6 +2154,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                         <Eye size={13} /> Ver prévia
                       </button>
                     </div>
+                    ) : null}
 
                     {streaming && (
                       <div className="mb-4">
@@ -2012,6 +2199,22 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                           titulo="Petição gerada"
                           mensagem="Edite o texto abaixo — a prévia à direita acompanha em tempo real."
                           isLight={isLight}
+                        />
+                      </div>
+                    )}
+
+                    {tab === 'preview' && (
+                      <div className="min-[1200px]:hidden">
+                        <PetitionLivePreview
+                          formData={formData}
+                          adv={advPeticao}
+                          streamingText={result}
+                          streaming={streaming}
+                          isLight={isLight}
+                          estilo={estiloPeticao}
+                          corPeticao={corPeticao}
+                          agentType={selectedAgent?.key || null}
+                          compact
                         />
                       </div>
                     )}
@@ -2160,6 +2363,10 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                             clientIdParaAnexo={selectedClientId || null}
                             onGerar={() => iniciarGeracao()}
                             gerando={streaming}
+                            onLimparCliente={() => {
+                              setSelectedClientId('')
+                              setSelectedClient('')
+                            }}
                           />
                         ) : (
                           <FormularioAgenteGenerico
@@ -2255,9 +2462,10 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
                   {tab === 'form' && !resultConcluido && (
                     <div
-                      className="sticky bottom-0 z-[6] space-y-0"
+                      className="flex-shrink-0 z-[6] space-y-0 border-t"
                       style={{
                         background: isLight ? 'var(--form-bg, #FBF7EE)' : 'var(--form-bg, #000)',
+                        borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)',
                       }}
                     >
                       <AlertasConsistenciaPeca
@@ -2373,46 +2581,10 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                 </div>
               </div>
 
-              {modalPreviewDrawer && (
-                <div
-                  className="fixed inset-0 z-[60] min-[1200px]:hidden flex flex-col justify-end"
-                  style={{ background: 'rgba(0,0,0,0.55)' }}
-                  onClick={() => setModalPreviewDrawer(false)}
-                >
-                  <div
-                    className="rounded-t-2xl p-4 max-h-[85vh] overflow-y-auto"
-                    style={{
-                      background: isLight ? '#FBF7EE' : '#0A0A0A',
-                      borderTop: '1px solid rgba(212,175,55,0.25)',
-                    }}
-                    onClick={e => e.stopPropagation()}
-                  >
-                    <div className="flex justify-between mb-3">
-                      <span className="text-[10px] font-bold tracking-widest" style={{ color: '#D4AF37' }}>
-                        PRÉVIA DA PETIÇÃO
-                      </span>
-                      <button type="button" className="text-xs" style={{ color: '#888' }} onClick={() => setModalPreviewDrawer(false)}>
-                        Fechar
-                      </button>
-                    </div>
-                    <PetitionLivePreview
-                      formData={formData}
-                      adv={advPeticao}
-                      streamingText={result}
-                      streaming={streaming}
-                      isLight={isLight}
-                      estilo={estiloPeticao}
-                      corPeticao={corPeticao}
-                      agentType={selectedAgent?.key || null}
-                      compact
-                    />
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </div>
+        ) : null}
+      </MarpleModalPortal>
 
       {showTimelineConfig && (
         <ConfigurarTimelineSm

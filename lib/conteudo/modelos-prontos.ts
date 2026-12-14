@@ -13,6 +13,7 @@ import type {
 import { BUCKET_CONTEUDO_MODELOS, BUCKET_MODELOS_BASE } from '@/lib/conteudo/tipos'
 import { urlAssinadaTemporaria } from '@/lib/armazenamento/uso'
 import type { Database } from '@/lib/supabase/database.types'
+import { contemTodasPalavras } from '@/lib/busca-texto'
 
 type Client = SupabaseClient<Database>
 
@@ -67,16 +68,18 @@ export async function listarModelosProntos(
   if (filtros.beneficio) {
     q = q.eq('beneficio', filtros.beneficio)
   }
-  if (filtros.q?.trim()) {
-    const like = `%${filtros.q.trim().replace(/%/g, '')}%`
-    q = q.or(
-      `titulo.ilike.${like},descricao.ilike.${like},beneficio.ilike.${like},categoria.ilike.${like}`,
-    )
-  }
 
   const { data, error } = await q
   if (error) throw new Error(error.message)
-  return asRows<Record<string, unknown>[]>(data).map(rowModeloPronto)
+  const rows = asRows<Record<string, unknown>[]>(data).map(rowModeloPronto)
+  const termo = filtros.q?.trim()
+  if (!termo) return rows
+  return rows.filter((m) =>
+    contemTodasPalavras(
+      [m.titulo, m.descricao, m.beneficio, m.categoria],
+      termo,
+    ),
+  )
 }
 
 export async function obterModeloPronto(

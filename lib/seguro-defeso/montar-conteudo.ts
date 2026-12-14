@@ -215,6 +215,9 @@ export function montarConteudoSeguroDefeso(
 ): ConteudoSeguroDefeso {
   const avisos: string[] = []
   const pendencias: string[] = []
+  if (String(d.variante34 || '').toUpperCase() === 'OUTRA') {
+    avisos.push('Tese laboral exige análise individual')
+  }
   const campo = (valor: string | undefined | null, label: string): string => {
     const v = t(valor)
     if (v) return v
@@ -863,6 +866,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     avisos,
     valorCausaFmt: vc.saldoFmt,
     valorCausaExtenso: vc.saldoExtenso,
+    dadosFonte: d,
   }
 }
 
@@ -932,7 +936,12 @@ export function dadosSeguroDefesoDoForm(
     dataDomicilioEleitoral: t(form.data_domicilio_eleitoral),
     variante33: String(form.variante_33 || 'A').toUpperCase() === 'B' ? 'B' : 'A',
     justificativaQuestionario33: t(form.justificativa_33) || undefined,
-    variante34: String(form.variante_34 || 'A').toUpperCase() === 'B' ? 'B' : 'A',
+    variante34: (() => {
+      const v = String(form.variante_34 || 'A').toUpperCase()
+      if (v === 'B') return 'B'
+      if (v === 'OUTRA') return 'OUTRA'
+      return 'A'
+    })(),
     dataFimVinculo: t(form.data_fim_vinculo) || undefined,
     dataRetorno: t(form.data_retorno) || undefined,
     temNotificacaoOrcamentaria:
@@ -942,6 +951,7 @@ export function dadosSeguroDefesoDoForm(
     entrevistaIntegral: t(form.entrevista_integral),
     tesesIndividualizadas: t(form.teses_individualizadas),
     sinteseRespostasFavoraveis: t(form.sintese_respostas_favoraveis),
+    textoAuxilioTerceiros: t(form.auxilio_terceiros_entrevista) || undefined,
     complementoTerritorial: t(form.complemento_territorial) || undefined,
     percentualHonorariosContratuais: pct,
     figura01Src: t(form.figura_01_src) || null,

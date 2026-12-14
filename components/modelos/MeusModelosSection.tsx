@@ -25,6 +25,7 @@ import { AvisoClonagemInfo } from '@/components/modelos/AvisoClonagemInfo'
 import { DetalhesTecnicos } from '@/components/ui/DetalhesTecnicos'
 import { useProfile } from '@/components/providers/ProfileProvider'
 import { isAdminConteudoLawyer } from '@/lib/auth/admin-conteudo'
+import { contemTodasPalavras } from '@/lib/busca-texto'
 import { ModeloEditor } from '@/components/modelos/ModeloEditor'
 import {
   FLAG_REVISAO_VISUAL_PDF,
@@ -101,12 +102,10 @@ export function MeusModelosSection({ isLight = false, lawyerId = '', autorNome =
   const borda = isLight ? '1px solid #E8E8E8' : '1px solid rgba(255,255,255,0.08)'
 
   const filtrados = useMemo(() => {
-    const q = busca.trim().toLowerCase()
+    const q = busca.trim()
     if (!q) return modelos
-    return modelos.filter(
-      (m) =>
-        m.nome.toLowerCase().includes(q) ||
-        (m.autor_nome || '').toLowerCase().includes(q),
+    return modelos.filter((m) =>
+      contemTodasPalavras([m.nome, m.autor_nome], q),
     )
   }, [modelos, busca])
 

@@ -2,6 +2,9 @@
 
 export type VarianteAB = 'A' | 'B'
 
+/** A/B da matriz; OUTRA bloqueia a geração da petição. */
+export type VarianteLaboral = VarianteAB | 'OUTRA'
+
 export type AdvogadoAssinaturaDefeso = {
   nome: string
   oab: string
@@ -78,7 +81,7 @@ export type DadosSeguroDefeso = {
   dataDomicilioEleitoral: string
   variante33: VarianteAB
   justificativaQuestionario33?: string
-  variante34: VarianteAB
+  variante34: VarianteLaboral
   dataFimVinculo?: string
   dataRetorno?: string
   temNotificacaoOrcamentaria: boolean
@@ -88,6 +91,8 @@ export type DadosSeguroDefeso = {
   entrevistaIntegral: string
   tesesIndividualizadas: string
   sinteseRespostasFavoraveis: string
+  /** IA4 — texto puro para [CONTEXTUALIZAR AUXÍLIO DE TERCEIROS...], se confirmado. */
+  textoAuxilioTerceiros?: string
   /** Preenche [COMPLEMENTO TERRITORIAL CONFORME PROVAS] — texto do advogado. */
   complementoTerritorial?: string
   /** Se null/undefined/vazio, a peça usa o padrão V3 (30%) no pedido p). */
@@ -135,6 +140,11 @@ export type ConteudoSeguroDefeso = {
   avisos: string[]
   valorCausaFmt: string
   valorCausaExtenso: string
+  /**
+   * Snapshot dos dados de entrada para o preenchimento do .docx da matriz V3
+   * (placeholders, A/B, condicionais). Preservado no JSON serializado.
+   */
+  dadosFonte?: DadosSeguroDefeso
 }
 
 export type BlocoSeguroDefeso =

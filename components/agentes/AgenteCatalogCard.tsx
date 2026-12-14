@@ -1,6 +1,7 @@
 'use client'
 
 import { type LucideIcon } from 'lucide-react'
+import { partesDestaqueBusca } from '@/lib/busca-texto'
 
 export type AgenteCatalogItem = {
   key: string
@@ -15,6 +16,34 @@ type Props = {
   Icon: LucideIcon
   isLight?: boolean
   onStart: () => void
+  /** Termo de busca para destaque discreto no título */
+  destaqueQuery?: string
+}
+
+function TituloComDestaque({
+  texto,
+  query,
+  color,
+}: {
+  texto: string
+  query?: string
+  color: string
+}) {
+  if (!query?.trim()) return <>{texto}</>
+  const partes = partesDestaqueBusca(texto, query)
+  return (
+    <>
+      {partes.map((p, i) =>
+        p.match ? (
+          <strong key={i} className="font-bold" style={{ color }}>
+            {p.texto}
+          </strong>
+        ) : (
+          <span key={i}>{p.texto}</span>
+        ),
+      )}
+    </>
+  )
 }
 
 /**
@@ -26,6 +55,7 @@ export function AgenteCatalogCard({
   Icon,
   isLight = false,
   onStart,
+  destaqueQuery,
 }: Props) {
   const titleColor = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#6B7280' : '#888'
@@ -61,7 +91,11 @@ export function AgenteCatalogCard({
             className="text-sm font-semibold leading-snug line-clamp-2 min-w-0"
             style={{ color: titleColor }}
           >
-            {agent.nome}
+            <TituloComDestaque
+              texto={agent.nome}
+              query={destaqueQuery}
+              color={titleColor}
+            />
           </h3>
           <span
             className="text-[9px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0"

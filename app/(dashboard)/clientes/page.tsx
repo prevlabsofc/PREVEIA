@@ -38,6 +38,7 @@ import {
   filtrarPorEscritoriosSelecionados,
   type ClienteComEscritorio,
 } from '@/lib/clients-scope'
+import { contemTodasPalavras } from '@/lib/busca-texto'
 import { cpfDigitos } from '@/lib/clientes-cpf'
 import { buscarClientePorCpfNoEscritorio } from '@/lib/clientes-mesclar'
 import { isClienteArquivado } from '@/lib/client-archive'
@@ -692,11 +693,13 @@ export default function ClientesPage() {
     if (filtroImportId && (c as { import_id?: string | null }).import_id !== filtroImportId) {
       return false
     }
-    const termo = search.trim().toLowerCase()
+    const termo = search.trim()
     const temBusca = termo.length > 0
+    const cpfDigitos = search.replace(/\D/g, '')
+    const buscaPareceCpf = cpfDigitos.length >= 3 && cpfDigitos.length >= termo.replace(/\W/g, '').length * 0.7
     const matchSearch = !temBusca ||
-      c.name?.toLowerCase().includes(termo) ||
-      c.cpf?.includes(search.replace(/\D/g, ''))
+      contemTodasPalavras([c.name], termo) ||
+      (buscaPareceCpf && Boolean(c.cpf?.includes(cpfDigitos)))
 
     if (!matchSearch) return false
 
