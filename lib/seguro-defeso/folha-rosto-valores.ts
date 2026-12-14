@@ -49,6 +49,8 @@ export type ProvasFolhaRosto = {
 }
 
 export type EscritorioFolhaRosto = {
+  /** Nome do escritório logado (cabeçalho da prévia; não vai no bloco 07). */
+  nome?: string
   advogados: { nome: string; oab: string }[]
   endereco: string
   telefones: string
@@ -134,6 +136,61 @@ function valorDataOuPendente(
   return valorOuPendente('', nomeCampo, pendencias)
 }
 
+/**
+ * Períodos anteriores vazios ou "nenhum"/"n/a" → sem conteúdo informativo
+ * (não montar "concessões em Nenhum…"; deixar [PENDENTE] para o advogado).
+ */
+export function periodosAnterioresInformativos(raw: string | undefined | null): boolean {
+  const v = t(raw)
+  if (!v) return false
+  const norm = v
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+  if (/^(nenhum|nenhuma|n\/?a|nao|sem)(\b|[\s.,;:]|$)/i.test(norm)) return false
+  if (/^sem\s+(beneficio|concess)/i.test(norm)) return false
+  return true
+}
+
+/** Concordância a partir de nascido/nascida; fallback neutro. */
+export function nascidoAParaFolha(nascidoA: string | undefined | null): string {
+  const v = t(nascidoA).toLowerCase()
+  if (v === 'nascida') return 'nascida'
+  if (v === 'nascido') return 'nascido'
+  return 'nascido(a)'
+}
+
+/**
+ * Linha "Parte autora" da folha:
+ * "<nome>, nascido(a) em DD/MM/AAAA (N anos), CPF nº …"
+ */
+export function formatarLinhaParteAutoraFolha(
+  d: Pick<DadosSeguroDefeso, 'nome' | 'nascidoA' | 'nascimento' | 'cpf'>,
+  mapa: Pick<MapaPlaceholdersFolha, 'NOME' | 'NASCIMENTO' | 'IDADE' | 'CPF'>,
+): string {
+  const nome = t(mapa.NOME) || t(d.nome) || pendente('NOME')
+  const nascido = nascidoAParaFolha(d.nascidoA)
+  const nascimento = t(mapa.NASCIMENTO) || t(d.nascimento) || pendente('NASCIMENTO')
+  const idadeRaw = t(mapa.IDADE)
+  const idade = idadeRaw
+    ? /\banos\b/i.test(idadeRaw)
+      ? idadeRaw
+      : `${idadeRaw} anos`
+    : pendente('IDADE')
+  const cpf = t(mapa.CPF) || t(d.cpf) || pendente('CPF')
+  return `${nome}, ${nascido} em ${nascimento} (${idade}), CPF nº ${cpf}`
+}
+
+/** Minúscula inicial para encaixar após vírgula do modelo (sem alterar o .docx). */
+export function sinteseIndeferimentoAposVirgula(raw: string): string {
+  const v = t(raw)
+  if (!v || v.startsWith('[PENDENTE:')) return v
+  const first = v.charAt(0)
+  const lower = first.toLocaleLowerCase('pt-BR')
+  if (first === lower) return v
+  return lower + v.slice(1)
+}
+
 /** Inferência conservadora: só marca o que há dado concreto. */
 export function inferirProvasFolha(
   d: DadosSeguroDefeso,
@@ -142,14 +199,16 @@ export function inferirProvasFolha(
   const base: ProvasFolhaRosto = {
     rgp: Boolean(t(d.numeroRgp) || t(d.dataRgp) || t(d.anosRgp)),
     cei: Boolean(t(d.dataCei) || t(d.anosCei)),
+    // REAP/DAEs não têm campo em DadosSeguroDefeso — só via extras (form).
     reapDaes: false,
-    historicoSd: Boolean(t(d.periodosBeneficiosAnteriores)),
+    historicoSd: periodosAnterioresInformativos(d.periodosBeneficiosAnteriores),
     cnisCtps: Boolean(d.variante34 === 'A' || d.variante34 === 'B'),
     cadUnico: Boolean(t(d.dataCadUnico)),
     eleitoralTerritorial: Boolean(
       t(d.dataDomicilioEleitoral) ||
         t(d.anosDomicilioEleitoral) ||
-        t(d.municipioComunidade),
+        t(d.municipioComunidade) ||
+        t(d.municipioUfEleitoral),
     ),
     administrativa: Boolean(
       t(d.protocolo) || t(d.dataIndeferimento) || d.figura01Src || d.figura02Src,
@@ -220,7 +279,7 @@ export function montarValoresFolhaRosto(
     NASCIMENTO: valorDataOuPendente(d.nascimento, 'NASCIMENTO', pendencias),
     IDADE:
       idade != null
-        ? String(idade)
+        ? `${idade} anos`
         : valorOuPendente('', 'IDADE', pendencias),
     CPF: valorOuPendente(d.cpf, 'CPF', pendencias),
     'PERFIL DE ESCOLARIDADE': valorOuPendente(
@@ -252,16 +311,16 @@ export function montarValoresFolhaRosto(
     ),
     'DATA DECISÃO RECURSAL': dataDecisao,
     'ANO RGP': valorOuPendente(d.anosRgp, 'ANO RGP', pendencias),
-    'PERÍODOS ANTERIORES': valorOuPendente(
+    'PERÍODOS ANTERIORES': periodosAnterioresInformativos(
       d.periodosBeneficiosAnteriores,
-      'PERÍODOS ANTERIORES',
-      pendencias,
-    ),
-    'SÍNTESE DOS INDEFERIMENTOS': valorOuPendente(
-      x.sinteseIndeferimentos || '',
-      'SÍNTESE DOS INDEFERIMENTOS',
-      pendencias,
-    ),
+    )
+      ? t(d.periodosBeneficiosAnteriores)
+      : valorOuPendente('', 'PERÍODOS ANTERIORES', pendencias),
+    'SÍNTESE DOS INDEFERIMENTOS': (() => {
+      const raw = t(x.sinteseIndeferimentos || '')
+      if (!raw) return valorOuPendente('', 'SÍNTESE DOS INDEFERIMENTOS', pendencias)
+      return sinteseIndeferimentoAposVirgula(raw)
+    })(),
     'PODERES CONFORME PROCURAÇÃO': valorOuPendente(
       x.poderesProcuracao || '',
       'PODERES CONFORME PROCURAÇÃO',

@@ -31,6 +31,10 @@ import {
 } from '@/lib/seguro-defeso/editor-projection'
 import { isSeguroDefesoStructured } from '@/lib/seguro-defeso/montar-conteudo'
 import { showToast, showToastComLink } from '@/lib/ui/toast'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+} from '@/components/ui/StatusAnimado'
 
 const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -923,8 +927,15 @@ export function PeticaoEditorComPreview({
             )}
 
             {streaming && editable && leftTab === 'texto' && (
-              <div className="px-4 pb-2 text-[10px]" style={{ color: '#D4AF37' }}>
-                Gerando… a edição fica liberada ao concluir.
+              <div className="px-4 pb-2 space-y-1">
+                <StatusAnimado
+                  ativo
+                  etapas={ETAPAS_GERAR_PETICAO}
+                  variante="inline"
+                />
+                <p className="text-[10px]" style={{ color: '#888' }}>
+                  A edição fica liberada ao concluir.
+                </p>
               </div>
             )}
           </div>
@@ -988,13 +999,12 @@ export function PeticaoEditorComPreview({
                   : 'PRÉVIA · Times 12pt · espaçamento 1,5 · margens ABNT'}
               </span>
               {streaming && (
-                <span
+                <StatusAnimado
+                  ativo
+                  etapas={ETAPAS_GERAR_PETICAO}
+                  variante="inline"
                   className="font-medium tracking-normal normal-case"
-                  style={{ color: '#D4AF37' }}
-                  aria-live="polite"
-                >
-                  Gerando…
-                </span>
+                />
               )}
             </div>
             <div

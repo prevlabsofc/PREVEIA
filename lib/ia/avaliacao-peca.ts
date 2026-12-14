@@ -105,17 +105,27 @@ export type HistoricoAvaliacaoResumo = {
 const GATILHOS_AVALIAR =
   /\b(avalie|avaliar|avalia|avalia[çc][aã]o|d[aá]\s+uma\s+nota|nota\s+geral|isso\s+passa\??|analise\s+a\s+peti[cç][aã]o|analisar\s+a\s+peti[cç][aã]o|an[aá]lise\s+da\s+pe[çc]a)\b/i
 
+/** Só pedidos explícitos — NÃO casar “juiz federal”/“jef”/“procurador” soltos (aparecem em petições). */
 const GATILHOS_JUIZ =
-  /\b(julgue|julgar|o\s+que\s+o\s+juiz\s+diria|vis[aã]o\s+do\s+juiz|como\s+juiz|juiz\s+federal|jef)\b/i
+  /\b(julgue|julgar|o\s+que\s+o\s+juiz\s+diria|vis[aã]o\s+do\s+juiz|como\s+juiz|avalie\s+como\s+juiz)\b/i
 
 const GATILHOS_INSS =
-  /\b(vis[aã]o\s+do\s+inss|procurador|defesa\s+do\s+inss|o\s+que\s+o\s+inss\s+diria|contra\s+a\s+pe[çc]a|rebater)\b/i
+  /\b(vis[aã]o\s+do\s+inss|defesa\s+do\s+inss|o\s+que\s+o\s+inss\s+diria|contra\s+a\s+pe[çc]a|avalie\s+como\s+(o\s+)?inss)\b/i
+
+/** Pedido de gerar/montar peça — não é avaliação. */
+const PARECE_GERAR_PECA =
+  /\b(gerar|fazer|redigir|montar|escrever|elaborar|preparar)\b[\s\S]{0,40}\b(peti|pe[çc]a|seguro[\s-]*defeso)|peti[cç][aã]o\s+inicial|seguro[\s-]*defeso/i
 
 /** Detecta se a mensagem pede avaliação/julgamento (só sob demanda). */
 export function detectaPedidoAvaliacao(texto: string): ModoAvaliacao | null {
   const t = String(texto || '').trim()
   if (!t) return null
   if (t === 'Avaliar' || t === 'avaliar') return 'avaliar'
+  // Textos longos com dados de petição (endereçamento JEF etc.) não são pedido de avaliação.
+  if (t.length > 280 && PARECE_GERAR_PECA.test(t)) return null
+  if (PARECE_GERAR_PECA.test(t) && !GATILHOS_AVALIAR.test(t) && !GATILHOS_JUIZ.test(t) && !GATILHOS_INSS.test(t)) {
+    return null
+  }
   if (GATILHOS_JUIZ.test(t)) return 'juiz'
   if (GATILHOS_INSS.test(t)) return 'inss'
   if (GATILHOS_AVALIAR.test(t)) return 'avaliar'

@@ -12,6 +12,10 @@ import {
   type SetStateAction,
 } from 'react'
 import { FileText, Upload } from 'lucide-react'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+} from '@/components/ui/StatusAnimado'
 import { SeletorModelo } from '@/components/SeletorModelo'
 import {
   FormSection,
@@ -100,7 +104,7 @@ export function FormularioAgenteGenerico({
   optionStyle,
   onGerar,
   gerando = false,
-  progressoLabel,
+  progressoLabel: _progressoLabel,
   showFooter = true,
   geracaoBloqueada = false,
   regrasResultado = null,
@@ -752,23 +756,21 @@ export function FormularioAgenteGenerico({
 
       {showFooter ? (
         <div className="peticao-form-footer">
-          <button
-            type="button"
-            className="peticao-btn-primary"
-            onClick={onGerar}
-            disabled={gerando || geracaoBloqueada}
-            aria-disabled={gerando || geracaoBloqueada}
-            data-testid="sm-gerar-peticao"
-          >
-            {gerando ? (
-              progressoLabel || 'Gerando…'
-            ) : (
-              <>
-                <FileText size={16} strokeWidth={2} />
-                Gerar Petição
-              </>
-            )}
-          </button>
+          {gerando ? (
+            <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="inline" />
+          ) : (
+            <button
+              type="button"
+              className="peticao-btn-primary"
+              onClick={onGerar}
+              disabled={geracaoBloqueada}
+              aria-disabled={geracaoBloqueada}
+              data-testid="sm-gerar-peticao"
+            >
+              <FileText size={16} strokeWidth={2} />
+              Gerar Petição
+            </button>
+          )}
         </div>
       ) : (
         <div className="pb-6" aria-hidden />

@@ -516,13 +516,17 @@ export function ToolCardView({
         title="Avaliação da peça"
         done={card.status === 'cancelled'}
       >
-        <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
-          {card.prompt}
-        </p>
-        {card.status === 'error' && card.erro && (
-          <p className="text-[11px]" style={{ color: '#F87171' }}>
-            {card.erro}
+        {!(card.documentId || card.textoPeticao) && (
+          <p className="text-xs mb-2" style={{ color: isLight ? '#444' : '#bbb' }}>
+            {card.prompt || 'Avaliação sob demanda — nada se aplica sozinho.'}
           </p>
+        )}
+        {card.status === 'error' && card.erro && (
+          <div className="space-y-2 mb-2">
+            <p className="text-[11px]" style={{ color: '#F87171' }}>
+              {card.erro}
+            </p>
+          </div>
         )}
         {(card.status === 'loading' || card.status === 'ready' || !card.status) &&
           (card.documentId || card.textoPeticao) && (

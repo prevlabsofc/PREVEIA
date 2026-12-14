@@ -160,7 +160,7 @@ export function SeguroDefesoColetaCard({
               })
             }
           >
-            Abrir formulário completo
+            Gerar peça › Seguro-Defeso
           </button>
         </>
       )}

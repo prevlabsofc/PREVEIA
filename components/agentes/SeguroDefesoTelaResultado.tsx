@@ -25,6 +25,11 @@ import {
 import { createBrowserClient } from '@supabase/ssr'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+  ETAPAS_AVALIACAO_PECA,
+} from '@/components/ui/StatusAnimado'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import {
@@ -716,29 +721,51 @@ export function SeguroDefesoTelaResultado({
               <div
                 className="rounded-xl p-6 shadow-sm"
                 style={{
-                  background: isLight ? '#fff' : '#14120E',
+                  background: '#fff',
                   border: `1px solid ${border}`,
                   minHeight: 400,
+                  color: '#111',
                 }}
               >
                 {carregandoFolha ? (
-                  <p className="text-sm" style={{ color: muted }}>
-                    Montando folha…
-                  </p>
+                  <StatusAnimado
+                    ativo
+                    variante="bloco"
+                    etapas={ETAPAS_GERAR_PETICAO}
+                  />
                 ) : folhaErro ? (
-                  <p className="text-sm text-red-500">{folhaErro}</p>
+                  <div className="space-y-3 text-sm">
+                    <p className="text-red-600">
+                      Não foi possível montar a prévia: {folhaErro}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void atualizarFolha()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold"
+                      style={{ background: '#D4AF37', color: '#18213A' }}
+                    >
+                      Tentar de novo
+                    </button>
+                  </div>
                 ) : folha?.htmlPreview ? (
                   <div
                     dangerouslySetInnerHTML={{ __html: folha.htmlPreview }}
                   />
                 ) : (
-                  <div className="text-sm space-y-2" style={{ color: muted }}>
-                    <p>Pré-visualização da folha ainda não disponível.</p>
-                    {/* TODO-INTEGRACAO: converter .docx preenchido para PDF/HTML no servidor */}
-                    <p className="text-xs">
-                      Use &quot;Baixar folha de rosto&quot; para obter o .docx
-                      preenchido.
+                  <div className="space-y-3 text-sm text-slate-600">
+                    <p>
+                      Prévia HTML indisponível no momento. O download do .docx
+                      continua disponível.
                     </p>
+                    {/* TODO-INTEGRACAO: converter .docx preenchido para PDF/imagem no servidor */}
+                    <button
+                      type="button"
+                      onClick={() => void atualizarFolha()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold"
+                      style={{ background: '#D4AF37', color: '#18213A' }}
+                    >
+                      Tentar de novo
+                    </button>
                   </div>
                 )}
               </div>
@@ -750,11 +777,23 @@ export function SeguroDefesoTelaResultado({
           <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6">
             <div className="max-w-3xl mx-auto space-y-4">
               {carregandoRel ? (
-                <p className="text-sm" style={{ color: muted }}>
-                  Gerando relatório…
-                </p>
+                <StatusAnimado
+                  ativo
+                  variante="bloco"
+                  etapas={ETAPAS_AVALIACAO_PECA}
+                />
               ) : relErro ? (
-                <p className="text-sm text-red-500">{relErro}</p>
+                <div className="space-y-2">
+                  <p className="text-sm text-red-500">{relErro}</p>
+                  <button
+                    type="button"
+                    onClick={() => void atualizarRelatorio()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold"
+                    style={{ background: '#D4AF37', color: '#18213A' }}
+                  >
+                    Tentar de novo
+                  </button>
+                </div>
               ) : relatorio ? (
                 <>
                   <div

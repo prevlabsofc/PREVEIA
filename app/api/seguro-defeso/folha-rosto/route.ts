@@ -14,7 +14,10 @@ import {
   montarHtmlPreviewFolhaRosto,
   nomeArquivoFolhaRosto,
 } from '@/lib/seguro-defeso/folha-rosto'
-import { montarEntradaFolhaRosto } from '@/lib/seguro-defeso/folha-rosto-entrada'
+import {
+  formatarOabFolha,
+  montarEntradaFolhaRosto,
+} from '@/lib/seguro-defeso/folha-rosto-entrada'
 import {
   pendenciasQuestionarioBloqueantesDoForm,
   pendenciasQuestionarioDoForm,
@@ -96,21 +99,31 @@ export async function POST(req: Request) {
     matrizRow as Parameters<typeof mesclarAdvogadoComEscritorio>[2],
   )
 
+  const officeNome = String(
+    (officeRow as { nome?: string | null } | null)?.nome || '',
+  )
+    .trim()
+    .toLowerCase()
+
   const advogadosAssinatura: { nome: string; oab: string }[] = []
   if (officeId) {
     const { data: membros } = await admin
       .from('lawyers')
-      .select('name, oab_number, oab_uf')
+      .select('id, name, oab_number, oab_uf')
       .eq('office_id', officeId)
       .limit(20)
-    for (const m of membros || []) {
+    const ordenados = [...(membros || [])].sort((a, b) => {
+      if (String(a.id) === userId) return -1
+      if (String(b.id) === userId) return 1
+      return 0
+    })
+    for (const m of ordenados) {
       const nome = String(m.name || '').trim()
       if (!nome) continue
-      const uf = String(m.oab_uf || '').trim().toUpperCase()
-      const num = String(m.oab_number || '').trim()
+      if (officeNome && nome.toLowerCase() === officeNome) continue
       advogadosAssinatura.push({
         nome,
-        oab: uf ? `OAB/${uf}${num ? ` nº ${num}` : ''}` : num ? `OAB nº ${num}` : 'OAB',
+        oab: formatarOabFolha(m.oab_uf, m.oab_number),
       })
     }
   }
@@ -120,42 +133,73 @@ export async function POST(req: Request) {
     ).trim()
     const uf = String(
       (lawyerRow as { oab_uf?: string } | null)?.oab_uf || '',
-    )
-      .trim()
-      .toUpperCase()
+    ).trim()
     const num = String(
       (lawyerRow as { oab_number?: string } | null)?.oab_number || '',
     ).trim()
-    if (nome) {
+    if (nome && (!officeNome || nome.toLowerCase() !== officeNome)) {
       advogadosAssinatura.push({
         nome,
-        oab: uf ? `OAB/${uf}${num ? ` nº ${num}` : ''}` : num ? `OAB nº ${num}` : 'OAB',
+        oab: formatarOabFolha(uf, num),
       })
     }
   }
 
   const localEscritorio = [
-    String(merged.cidade || '').trim(),
-    String(merged.estado || '').trim().toUpperCase(),
+    String(
+      (officeRow as { cidade?: string | null } | null)?.cidade ||
+        merged.cidade ||
+        '',
+    ).trim(),
+    String(
+      (officeRow as { uf?: string | null } | null)?.uf || merged.estado || '',
+    )
+      .trim()
+      .toUpperCase(),
   ]
     .filter(Boolean)
     .join('/')
 
   const dados = dadosSeguroDefesoDoForm(form, {
-    nomeEscritorio: String(merged.office_name || '').trim(),
+    nomeEscritorio: String(
+      (officeRow as { nome?: string | null } | null)?.nome ||
+        merged.office_name ||
+        '',
+    ).trim(),
     localEscritorio,
     advogadosAssinatura,
   })
 
+  // Folha: só dados do escritório logado (não herdar endereço/telefone da matriz).
+  const telOffice = String(
+    (officeRow as { telefone?: string | null } | null)?.telefone || '',
+  ).trim()
+  const emailOffice =
+    String(
+      (officeRow as { email_intimacao?: string | null } | null)
+        ?.email_intimacao || '',
+    ).trim() ||
+    String(
+      (officeRow as { email_comercial?: string | null } | null)
+        ?.email_comercial || '',
+    ).trim()
+  const telLawyer = String(
+    (lawyerRow as { phone?: string | null; whatsapp?: string | null } | null)
+      ?.whatsapp ||
+      (lawyerRow as { phone?: string | null } | null)?.phone ||
+      '',
+  ).trim()
+  const emailLawyer = String(
+    (lawyerRow as { email?: string | null } | null)?.email || '',
+  ).trim()
+
   const entrada = montarEntradaFolhaRosto({
     dados,
     form,
-    office: (officeRow || matrizRow) as Parameters<
-      typeof montarEntradaFolhaRosto
-    >[0]['office'],
+    office: officeRow as Parameters<typeof montarEntradaFolhaRosto>[0]['office'],
     advogados: advogadosAssinatura,
-    telefoneExtra: merged.phone as string | null,
-    emailExtra: merged.email as string | null,
+    telefoneExtra: telOffice || telLawyer || null,
+    emailExtra: emailOffice || emailLawyer || null,
   })
 
   const logoCab = await montarLogoCabecalho({
@@ -183,7 +227,11 @@ export async function POST(req: Request) {
   const htmlPreview = montarHtmlPreviewFolhaRosto(
     gerado.valores,
     entrada.escritorio,
-    { pendenciasQuestionario: pendenciasQuestionarioDoForm(form) },
+    {
+      pendenciasQuestionario: pendenciasQuestionarioDoForm(form),
+      logoDataUrl: logoCab.logo_data_url,
+      dadosParteAutora: entrada.dados,
+    },
   )
 
   if (previewOnly) {

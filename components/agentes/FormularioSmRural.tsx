@@ -15,6 +15,10 @@ import {
   type SetStateAction,
 } from 'react'
 import { FileText } from 'lucide-react'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+} from '@/components/ui/StatusAnimado'
 import { ESTADOS_BRASIL } from '@/lib/estados-brasil'
 import {
   buscarSubsecao,
@@ -146,7 +150,7 @@ export function FormularioSmRural({
   onSalvarRascunho,
   onGerar,
   gerando = false,
-  progressoLabel,
+  progressoLabel: _progressoLabel,
   showFooter = true,
   geracaoBloqueada = false,
   clienteSexoCadastro,
@@ -938,23 +942,21 @@ export function FormularioSmRural({
           >
             Salvar rascunho
           </button>
-          <button
-            type="button"
-            className="peticao-btn-primary"
-            onClick={onGerar}
-            disabled={gerando || geracaoBloqueada}
-            aria-disabled={gerando || geracaoBloqueada}
-            data-testid="sm-gerar-peticao"
-          >
-            {gerando ? (
-              progressoLabel || 'Gerando…'
-            ) : (
-              <>
-                <FileText size={16} strokeWidth={2} />
-                Gerar Petição
-              </>
-            )}
-          </button>
+          {gerando ? (
+            <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="inline" />
+          ) : (
+            <button
+              type="button"
+              className="peticao-btn-primary"
+              onClick={onGerar}
+              disabled={geracaoBloqueada}
+              aria-disabled={geracaoBloqueada}
+              data-testid="sm-gerar-peticao"
+            >
+              <FileText size={16} strokeWidth={2} />
+              Gerar Petição
+            </button>
+          )}
         </div>
       ) : (
         <div className="pb-6" aria-hidden />

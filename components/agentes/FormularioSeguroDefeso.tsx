@@ -17,6 +17,10 @@ import {
 } from 'react'
 import { FormSection, FormField } from '@/components/ia/peticao/form'
 import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+} from '@/components/ui/StatusAnimado'
+import {
   ClienteCombobox,
   type ClienteComboboxHandle,
 } from '@/components/clientes/ClienteCombobox'
@@ -1529,15 +1533,19 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       {showFooter && onGerar ? (
-        <div className="pt-2">
-          <button
-            type="button"
-            disabled={gerando}
-            onClick={onGerar}
-            className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {gerando ? 'Gerando…' : 'Gerar petição Seguro-Defeso'}
-          </button>
+        <div className="pt-2 space-y-2">
+          {gerando ? (
+            <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="inline" />
+          ) : (
+            <button
+              type="button"
+              disabled={gerando}
+              onClick={onGerar}
+              className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              Gerar petição Seguro-Defeso
+            </button>
+          )}
         </div>
       ) : null}
     </div>

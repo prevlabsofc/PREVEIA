@@ -295,7 +295,7 @@ export async function POST(req: Request) {
       )
       .map((m: { role: 'user' | 'assistant'; content: string }) => ({
         role: m.role,
-        content: String(m.content).slice(0, 12000),
+        content: String(m.content).slice(0, 20_000),
       }))
 
     if (!chatInput.length) {

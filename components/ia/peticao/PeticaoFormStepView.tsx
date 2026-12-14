@@ -31,6 +31,10 @@ import type { LawyerOab } from '@/lib/lawyer-oabs'
 import { PROVAS_OPCOES_SM_RURAL } from '@/lib/peticoes/provas-rurais-sm'
 import type { EstiloPeticao } from '@/lib/peticao-export'
 import { DocumentoChatCard } from '@/components/ia/DocumentoChatCard'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+} from '@/components/ui/StatusAnimado'
 import { PeticaoChatCard, PeticaoContinuarBtn } from './PeticaoChatCard'
 import {
   FormSection,
@@ -259,9 +263,10 @@ export function PeticaoFormStepView({
 
   if (data.step === 'gerando') {
     return (
-      <PeticaoChatCard isLight={isLight} title="Gerando petição…">
-        <p className="text-xs" style={{ color: '#888' }}>
-          Aguarde o streaming. Pressione ESC para cancelar.
+      <PeticaoChatCard isLight={isLight} title="Gerando petição">
+        <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="bloco" />
+        <p className="text-[11px] mt-2 text-center" style={{ color: '#888' }}>
+          Pressione ESC para cancelar.
         </p>
       </PeticaoChatCard>
     )

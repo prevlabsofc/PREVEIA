@@ -17,7 +17,6 @@ import {
   Italic,
   List,
   ListOrdered,
-  Loader2,
   Maximize2,
   Minimize2,
   Pilcrow,
@@ -27,6 +26,10 @@ import {
   Undo2,
 } from 'lucide-react'
 import { VoiceDictationButton } from '@/components/ui/VoiceDictationButton'
+import {
+  StatusAnimado,
+  ETAPAS_AJUSTAR_IA,
+} from '@/components/ui/StatusAnimado'
 import { DiffHighlight } from '@/components/editor/DiffHighlight'
 import { diffLinhas } from '@/lib/editor/diff'
 import {
@@ -975,12 +978,8 @@ export function PeticaoRichEditor({
                             setPending(null)
                           }}
                         >
-                          {ajustandoIndice === idx ? (
-                            <Loader2 size={10} className="animate-spin" />
-                          ) : (
-                            <Sparkles size={10} />
-                          )}
-                          Ajustar com IA
+                          <Sparkles size={10} />
+                          {ajustandoIndice === idx ? 'Ajustando…' : 'Ajustar com IA'}
                         </button>
                       </div>
                     )}
@@ -1094,25 +1093,38 @@ function CaixaAjusteIa({
           </button>
         ))}
       </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className="text-[10px] px-2 py-1 rounded btn-gold inline-flex items-center gap-1"
-          disabled={!promptTxt.trim() || loading}
-          onClick={onAplicar}
-        >
-          {loading ? <Loader2 size={10} className="animate-spin" /> : null}
-          Sugerir
-        </button>
-        <button
-          type="button"
-          className="text-[10px] px-2 py-1 rounded"
-          style={{ color: '#888' }}
-          onClick={onCancelar}
-        >
-          Cancelar
-        </button>
-      </div>
+      {loading ? (
+        <div className="space-y-2">
+          <StatusAnimado ativo etapas={ETAPAS_AJUSTAR_IA} variante="inline" />
+          <button
+            type="button"
+            className="text-[10px] px-2 py-1 rounded"
+            style={{ color: '#888' }}
+            onClick={onCancelar}
+          >
+            Cancelar
+          </button>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="text-[10px] px-2 py-1 rounded btn-gold inline-flex items-center gap-1"
+            disabled={!promptTxt.trim()}
+            onClick={onAplicar}
+          >
+            Sugerir
+          </button>
+          <button
+            type="button"
+            className="text-[10px] px-2 py-1 rounded"
+            style={{ color: '#888' }}
+            onClick={onCancelar}
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
     </div>
   )
 }

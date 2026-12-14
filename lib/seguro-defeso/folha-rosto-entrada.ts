@@ -3,6 +3,10 @@
  */
 
 import type { Office } from '@/lib/escritorio'
+import {
+  formatarCepDocumento,
+  formatarTelefoneDocumento,
+} from '@/lib/mascaras-documento'
 import { formatarEnderecoSobre } from '@/lib/sobre-escritorio/formatar-endereco'
 import type { DadosSeguroDefeso } from '@/lib/seguro-defeso/tipos'
 import type {
@@ -21,6 +25,18 @@ function flagSim(form: Record<string, string>, key: string): boolean | undefined
   if (v === 'sim') return true
   if (v === 'nao' || v === 'não') return false
   return undefined
+}
+
+/** OAB só com número; nunca "OAB/MA" sem inscrição. */
+export function formatarOabFolha(
+  uf?: string | null,
+  numero?: string | null,
+): string {
+  const u = t(uf).toUpperCase()
+  const n = t(numero)
+  if (u && n) return `OAB/${u} nº ${n}`
+  if (n) return `OAB nº ${n}`
+  return ''
 }
 
 export function extrasFolhaDoForm(form: Record<string, string>): ExtrasFolhaRosto {
@@ -45,6 +61,7 @@ export function extrasFolhaDoForm(form: Record<string, string>): ExtrasFolhaRost
   if (reapFlag !== undefined) provas.reapDaes = reapFlag
   else if (reapAnexo === true || daesAnexo === true) provas.reapDaes = true
   else if (reapAnexo === false && daesAnexo === false) provas.reapDaes = false
+  else if (t(form.data_reap) || t(form.data_daes)) provas.reapDaes = true
 
   const cnisAnexo = flagSim(form, 'cnis_ctps')
   if (cnisFlag !== undefined) provas.cnisCtps = cnisFlag
@@ -78,6 +95,9 @@ export function escritorioFolhaDeOffice(opts: {
 }): EscritorioFolhaRosto {
   const office = opts.office || null
   const faltantes: string[] = []
+  const nomeEscritorio = t(office?.nome)
+  const cepFmt =
+    formatarCepDocumento(office?.cep) || t(office?.cep) || undefined
   const endereco =
     formatarEnderecoSobre({
       logradouro: office?.logradouro,
@@ -86,11 +106,12 @@ export function escritorioFolhaDeOffice(opts: {
       bairro: office?.bairro,
       cidade: office?.cidade,
       uf: office?.uf,
-      cep: office?.cep,
+      cep: cepFmt,
     }) || ''
   if (!endereco) faltantes.push('endereço do escritório')
 
-  const telefones = t(office?.telefone) || t(opts.telefoneExtra)
+  const telRaw = t(office?.telefone) || t(opts.telefoneExtra)
+  const telefones = formatarTelefoneDocumento(telRaw) || telRaw
   if (!telefones) faltantes.push('telefone do escritório')
 
   const email =
@@ -102,10 +123,15 @@ export function escritorioFolhaDeOffice(opts: {
   // Logo ausente: NÃO entra em faltantes/pendências (não bloqueia).
   // Aviso vai para o Relatório de Conferência via gerarFolhaRostoDocx.avisos.
 
-  const advogados = opts.advogados.filter((a) => t(a.nome))
+  const nomeEscNorm = nomeEscritorio.toLowerCase()
+  const advogados = opts.advogados
+    .filter((a) => t(a.nome))
+    .filter((a) => !nomeEscNorm || t(a.nome).toLowerCase() !== nomeEscNorm)
+    .map((a) => ({ nome: t(a.nome), oab: t(a.oab) }))
   if (!advogados.length) faltantes.push('advogados / OAB')
 
   return {
+    nome: nomeEscritorio || undefined,
     advogados,
     endereco,
     telefones,

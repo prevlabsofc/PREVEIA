@@ -8,6 +8,10 @@ import { GlassCard } from '@/components/GlassCard'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageTitle } from '@/components/ui/PageTitle'
+import {
+  StatusAnimado,
+  ETAPAS_AVALIACAO_PECA,
+} from '@/components/ui/StatusAnimado'
 import { FadeUp } from '@/components/motion/Stagger'
 import { MarkdownMessage } from '@/components/MarkdownMessage'
 import { ScrollFade } from '@/components/ScrollFade'
@@ -710,8 +714,17 @@ Forneça:
             disabled={analisando || (!analiseNum && !analiseInfo)}
             className="btn-gold flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold mb-4"
           >
-            {analisando ? <><span className="animate-spin">⚡</span> Analisando...</> : '⚡ Analisar com IA'}
+            {analisando ? 'Analisando…' : 'Analisar com IA'}
           </button>
+          {analisando && (
+            <div className="mb-4">
+              <StatusAnimado
+                ativo
+                variante="inline"
+                etapas={ETAPAS_AVALIACAO_PECA}
+              />
+            </div>
+          )}
           {analiseResult && (
             <ScrollFade
               className="p-4"

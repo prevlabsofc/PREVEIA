@@ -408,12 +408,12 @@ export function substituirAncoraPorParagrafos(
   return out
 }
 
-/** Lista campos restantes: "[" + letra maiúscula. */
+/** Lista campos restantes: "[" + letra maiúscula (preserva [PENDENTE: …]). */
 export function listarColchetesMaiusculosRestantes(xml: string): string[] {
   const plain = textoPlanoDeXml(xml)
-  const found = [...plain.matchAll(/\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\]]{0,200}\]/g)].map(
-    (m) => m[0],
-  )
+  const found = [...plain.matchAll(/\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\]]{0,200}\]/g)]
+    .map((m) => m[0])
+    .filter((s) => !/^\[PENDENTE:/i.test(s))
   return [...new Set(found)]
 }
 

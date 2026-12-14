@@ -5,6 +5,10 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Scale, Loader2, FileText, Search, User, Clock, Shield, AlertTriangle, AlertCircle, X } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { PageTitle } from '@/components/ui/PageTitle'
+import {
+  StatusAnimado,
+  ETAPAS_AVALIACAO_PECA,
+} from '@/components/ui/StatusAnimado'
 import { ParecerAccordion } from '@/components/ParecerAccordion'
 import { ScrollFade } from '@/components/ScrollFade'
 import { ConsultaProcessoDatajud } from '@/components/ConsultaProcessoDatajud'
@@ -538,7 +542,7 @@ Nota: Esta análise é baseada em legislação pública. Para verificação de a
                 animate={isEmptyAnalise && form.tipoBeneficio ? { scale: [1, 1.01, 1] } : { scale: 1 }}
                 transition={{ duration: 2, repeat: isEmptyAnalise && form.tipoBeneficio ? Infinity : 0 }}
               >
-                {loading ? <><Loader2 size={17} className="animate-spin"/> Analisando...</> : <><Scale size={17}/> Gerar Análise</>}
+                {loading ? 'Analisando…' : <><Scale size={17}/> Gerar Análise</>}
               </motion.button>
 
               {loading && (
@@ -656,10 +660,11 @@ Nota: Esta análise é baseada em legislação pública. Para verificação de a
                 )}
                 {loading && !resultado && (
                   <div className="flex items-center justify-center py-16">
-                    <div className="text-center">
-                      <Loader2 size={32} className="animate-spin mx-auto mb-3" color="#D4AF37"/>
-                      <p className="text-sm text-gray-400">Gerando parecer técnico completo...</p>
-                    </div>
+                    <StatusAnimado
+                      ativo
+                      variante="bloco"
+                      etapas={ETAPAS_AVALIACAO_PECA}
+                    />
                   </div>
                 )}
                 {resultado && (

@@ -19,6 +19,7 @@ import { ChatAtalhosPainel } from '@/components/ia/ChatAtalhosPainel'
 import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
 import { IaMobileDrawer } from '@/components/ia/IaMobileDrawer'
 import { IaAssistantActions } from '@/components/ia/IaAssistantActions'
+import { StatusAnimado, ETAPAS_CHAT_MARPLE } from '@/components/ui/StatusAnimado'
 import { ConversaContextMenu } from '@/components/ia/ConversaContextMenu'
 import { useChatLayoutMobile } from '@/lib/chat'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
@@ -166,6 +167,29 @@ interface Cliente {
 }
 
 const HISTORICO_RECOLHIDO_KEY = 'marple:ia:historico-recolhido'
+/** Limite de caracteres por mensagem no composer do chat. */
+const LIMITE_CHARS_MSG_CHAT = 20_000
+/** Sem byte/token do stream após este tempo → aviso visual + cancelar. */
+const STREAM_DEMORA_MS = 90_000
+
+/** Só abre Avaliação da peça quando já há documento/anexo/resultado na conversa. */
+function conversaTemPecaParaAvaliar(msgs: IaMessage[]): boolean {
+  const mem = memoriaDaConversa(msgs)
+  if ((mem.documentoIds?.length ?? 0) > 0) return true
+  if ((mem.anexos?.length ?? 0) > 0) return true
+  for (const m of msgs) {
+    if (m.attachments?.length) return true
+    if (String(m.content || '').includes('[Conteúdo dos anexos')) return true
+    if (
+      isFormStepMessage(m) &&
+      (Boolean(m.formStep.documentId) || m.formStep.step === 'resultado')
+    ) {
+      return true
+    }
+    if (isToolCardMessage(m) && m.toolCard.kind === 'documento_aberto') return true
+  }
+  return false
+}
 
 function labelProgressoTool(name: string): string {
   switch (name) {
@@ -369,8 +393,10 @@ function IAPageInner() {
     Array<{ id: string; label: string; done: boolean }>
   >([])
   const [awaitingFirstToken, setAwaitingFirstToken] = useState(false)
+  const [streamDemorando, setStreamDemorando] = useState(false)
   const [retryPrompt, setRetryPrompt] = useState<string | null>(null)
   const streamAccRef = useRef('')
+  const streamDemoraTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mobileInputRef = useRef<HTMLTextAreaElement>(null)
   const desktopInputRef = useRef<HTMLTextAreaElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -424,9 +450,18 @@ function IAPageInner() {
   const showDocumentoSide = Boolean(docPainelAberto)
   const memoriaChat = useMemo(() => memoriaDaConversa(messages), [messages])
 
+  const limparTimerDemoraStream = useCallback(() => {
+    if (streamDemoraTimerRef.current) {
+      clearTimeout(streamDemoraTimerRef.current)
+      streamDemoraTimerRef.current = null
+    }
+    setStreamDemorando(false)
+  }, [])
+
   const cancelarGeracao = useCallback(() => {
     // Aborta o fetch; loading/petStreaming limpam no finally do fluxo.
     // Se não houver controller (race), força limpeza da UI.
+    limparTimerDemoraStream()
     if (abortRef.current) {
       abortRef.current.abort()
       return
@@ -435,7 +470,7 @@ function IAPageInner() {
     setPetStreaming(false)
     setAwaitingFirstToken(false)
     setStreamProgress([])
-  }, [])
+  }, [limparTimerDemoraStream])
 
   const sairDaIa = useCallback(() => {
     cancelarGeracao()
@@ -2223,6 +2258,21 @@ function IAPageInner() {
       return
     }
 
+    // Limite de tamanho — nunca engolir: mostra erro + Tentar de novo
+    if (msg && msg.length > LIMITE_CHARS_MSG_CHAT && !temAnexos) {
+      const convIdLim = activeId || (await ensureConvId())
+      if (!convIdLim) return
+      const userMsgLim: IaMessage = { role: 'user', content: msg }
+      const errLim: IaMessage = {
+        role: 'assistant',
+        content: `Sua mensagem tem ${msg.length.toLocaleString('pt-BR')} caracteres. O limite é ${LIMITE_CHARS_MSG_CHAT.toLocaleString('pt-BR')}. Reduza o texto e tente de novo.`,
+      }
+      setInput('')
+      setRetryPrompt(msg.slice(0, LIMITE_CHARS_MSG_CHAT))
+      await appendMessages(convIdLim, [...messages, userMsgLim, errLim])
+      return
+    }
+
     // Lista colada em texto → oferecer cadastro
     if (msg && !temAnexos) {
       const livres = parseListaTextoLivre(msg)
@@ -2248,19 +2298,8 @@ function IAPageInner() {
       }
     }
 
-    // Chip / pedido explícito de avaliação — abre card local (sem esperar tool round-trip)
-    const modoAval = msg && !temAnexos ? detectaPedidoAvaliacao(msg) : null
-    if (modoAval) {
-      const convIdAval = activeId || (await ensureConvId())
-      if (!convIdAval) return
-      const userMsgAval: IaMessage = { role: 'user', content: msg }
-      await appendMessages(convIdAval, [...messages, userMsgAval])
-      setInput('')
-      toolHandlers.onAvaliarPeca?.({ modo: modoAval })
-      return
-    }
-
-    // Seguro-Defeso / “seguro desemprego” — card só se intenção GERAR/PREPARAR (não perguntas)
+    // Seguro-Defeso / “seguro desemprego” — ANTES de avaliação (textos longos citam JEF/juiz).
+    // Card só se intenção GERAR/PREPARAR (não perguntas).
     if (msg && !temAnexos && deveAbrirCardSeguro(msg)) {
       const intencaoSeguro = detectarIntencaoSeguro(msg)
       if (intencaoSeguro.tipo === 'ambiguo_seguro_desemprego') {
@@ -2288,14 +2327,19 @@ function IAPageInner() {
         if (!convIdSd) return
         const prefillSd = extrairDadosPeticaoDeTexto(msg)
         const userMsgSd: IaMessage = { role: 'user', content: msg }
+        const guiaSd: IaMessage = {
+          role: 'assistant',
+          content:
+            'Para gerar a petição de Seguro-Defeso, use **Gerar peça > Seguro-Defeso**. Confira os dados abaixo e abra o formulário — o que você colou já vai preenchido.',
+        }
         const cardSd: IaMessage = {
           role: 'assistant',
           type: 'tool_card',
-          content: 'Seguro-Defeso — dados essenciais',
+          content: 'Gerar peça › Seguro-Defeso',
           toolCard: {
             kind: 'coleta_seguro_defeso',
             prompt:
-              'Preencha o essencial ou abra o formulário completo de Gerar peça já com o que informar.',
+              'Dados essenciais (pré-preenchidos do texto). Abra Gerar peça › Seguro-Defeso para concluir.',
             dados: prefillSd,
             clienteId: null,
             status: 'active',
@@ -2303,7 +2347,7 @@ function IAPageInner() {
         }
         setInput('')
         setRetryPrompt(null)
-        await appendMessages(convIdSd, [...messages, userMsgSd, cardSd], {
+        await appendMessages(convIdSd, [...messages, userMsgSd, guiaSd, cardSd], {
           conversation_type: 'peticao',
         })
         void gerarTitulo(convIdSd, msg, '', {
@@ -2311,10 +2355,33 @@ function IAPageInner() {
           agentKey: AGENTE_SEGURO_DEFESO_KEY,
           agentNome: 'Seguro-Defeso — Pescador Ribeirinho Rural',
           clienteNome: prefillSd.nome,
-          messages: [...messages, userMsgSd, cardSd],
+          messages: [...messages, userMsgSd, guiaSd, cardSd],
         })
         return
       }
+    }
+
+    // Chip / pedido explícito de avaliação — só com peça na conversa (nunca card vazio)
+    const modoAval = msg && !temAnexos ? detectaPedidoAvaliacao(msg) : null
+    if (modoAval) {
+      const convIdAval = activeId || (await ensureConvId())
+      if (!convIdAval) return
+      const userMsgAval: IaMessage = { role: 'user', content: msg }
+      if (!conversaTemPecaParaAvaliar(messages)) {
+        const avisoAval: IaMessage = {
+          role: 'assistant',
+          content:
+            'Não há peça gerada nesta conversa para avaliar. Gere ou anexe a petição primeiro, depois peça a avaliação.',
+        }
+        setInput('')
+        setRetryPrompt(null)
+        await appendMessages(convIdAval, [...messages, userMsgAval, avisoAval])
+        return
+      }
+      await appendMessages(convIdAval, [...messages, userMsgAval])
+      setInput('')
+      toolHandlers.onAvaliarPeca?.({ modo: modoAval })
+      return
     }
 
     if (msg && (detectaIntencaoPeticao(msg) || msg === CHIP_GERAR_PETICAO) && !temAnexos) {
@@ -2360,9 +2427,14 @@ function IAPageInner() {
     setInput('')
     setLoading(true)
     setAwaitingFirstToken(true)
+    setStreamDemorando(false)
     setStreamProgress([])
     setRetryPrompt(null)
     streamAccRef.current = ''
+    limparTimerDemoraStream()
+    streamDemoraTimerRef.current = setTimeout(() => {
+      setStreamDemorando(true)
+    }, STREAM_DEMORA_MS)
 
     let uploadedMetas: AnexoMeta[] = []
     let partesAnexo: string[] = []
@@ -2375,10 +2447,23 @@ function IAPageInner() {
         cardsAnexo = proc.cardsExtra
       }
     } catch (e: unknown) {
+      limparTimerDemoraStream()
       setLoading(false)
       setAwaitingFirstToken(false)
       const msgErr = e instanceof Error ? e.message : 'Erro ao processar anexos'
-      if (msgErr !== 'CADASTRO_INCOMPLETO') showToast(msgErr)
+      if (msgErr !== 'CADASTRO_INCOMPLETO') {
+        showToast(msgErr)
+        setRetryPrompt(msg || null)
+        const errAnexo: IaMessage = {
+          role: 'assistant',
+          content: msgErr,
+        }
+        await appendMessages(convId, [
+          ...messages,
+          { role: 'user', content: msg || 'Anexo' },
+          errAnexo,
+        ])
+      }
       return
     }
 
@@ -2554,7 +2639,14 @@ function IAPageInner() {
       let acc = ''
       let respostaInterrompida = false
       let streamDoneLimpo = false
+      let recebeuByteStream = false
       const cardMsgs: IaMessage[] = []
+
+      const marcarPrimeiroByte = () => {
+        if (recebeuByteStream) return
+        recebeuByteStream = true
+        limparTimerDemoraStream()
+      }
 
       // NDJSON (tool calling) ou texto puro (fallback legado)
       if (contentType.includes('ndjson') || contentType.includes('json')) {
@@ -2598,17 +2690,22 @@ function IAPageInner() {
           } catch {
             acc += trimmed
             streamAccRef.current = acc
-            if (trimmed) setAwaitingFirstToken(false)
+            if (trimmed) {
+              marcarPrimeiroByte()
+              setAwaitingFirstToken(false)
+            }
             pintarBolha(acc)
             return
           }
           if (evt.type === 'start') {
+            marcarPrimeiroByte()
             return
           }
           if (evt.type === 'token' && typeof evt.text === 'string') {
             if (!evt.text) return
             acc += evt.text
             streamAccRef.current = acc
+            marcarPrimeiroByte()
             setAwaitingFirstToken(false)
             pintarBolha(acc)
             // Proxy pode juntar vários tokens no mesmo chunk — cede ao browser
@@ -2661,6 +2758,7 @@ function IAPageInner() {
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
+          if (value?.byteLength) marcarPrimeiroByte()
           buffer += decoder.decode(value, { stream: true })
           const lines = buffer.split('\n')
           buffer = lines.pop() || ''
@@ -2687,7 +2785,10 @@ function IAPageInner() {
           const { done, value } = await reader.read()
           if (done) break
           const chunk = decoder.decode(value, { stream: true })
-          if (chunk) setAwaitingFirstToken(false)
+          if (chunk) {
+            marcarPrimeiroByte()
+            setAwaitingFirstToken(false)
+          }
           acc += chunk
           streamAccRef.current = acc
           setConversas(prev => prev.map(c => {
@@ -2700,6 +2801,10 @@ function IAPageInner() {
       }
 
       const textoAssistant = acc.trim()
+      // Stream "ok" mas sem texto nem card → nunca deixar o chat mudo
+      if (!textoAssistant && cardMsgs.length === 0 && cardsAnexo.length === 0) {
+        throw new Error('A IA não retornou conteúdo. Tente de novo.')
+      }
       const finalMsgs: IaMessage[] = [
         ...currentMsgs,
         ...(textoAssistant
@@ -2803,6 +2908,7 @@ function IAPageInner() {
         if (!parcial) setRetryPrompt(msg || null)
       }
     } finally {
+      limparTimerDemoraStream()
       setLoading(false)
       setAwaitingFirstToken(false)
       setStreamProgress([])
@@ -3164,6 +3270,22 @@ function IAPageInner() {
         opts.documentId ||
         memoria.documentoIds?.[0] ||
         null
+      // Sem peça → mensagem clara (nunca card vazio “nada se aplica sozinho”)
+      if (!documentId && !textoPeticao && !conversaTemPecaParaAvaliar(msgs)) {
+        const aviso: IaMessage = {
+          role: 'assistant',
+          content:
+            'Não há peça gerada nesta conversa para avaliar. Gere ou anexe a petição primeiro, depois peça a avaliação.',
+          memoria,
+        }
+        setConversas((prev) =>
+          prev.map((c) =>
+            c.id === convId ? { ...c, messages: [...c.messages, aviso] } : c,
+          ),
+        )
+        void salvarConversa(convId, [...msgs, aviso])
+        return
+      }
       const cardMsg: IaMessage = {
         role: 'assistant',
         type: 'tool_card',
@@ -3352,11 +3474,11 @@ function IAPageInner() {
       const cardSd: IaMessage = {
         role: 'assistant',
         type: 'tool_card',
-        content: 'Seguro-Defeso — dados essenciais',
+        content: 'Gerar peça › Seguro-Defeso',
         toolCard: {
           kind: 'coleta_seguro_defeso',
           prompt:
-            'Preencha o essencial ou abra o formulário completo de Gerar peça já com o que informar.',
+            'Para gerar a petição de Seguro-Defeso, use Gerar peça > Seguro-Defeso. Preencha o essencial e abra o formulário.',
           dados: {},
           clienteId: null,
           status: 'active',
@@ -4148,7 +4270,11 @@ function IAPageInner() {
                                     : msg.content)
                                 : msg.content ||
                                   (loading && i === messages.length - 1 && (
-                                    <Loader2 size={16} className="animate-spin" />
+                                    <StatusAnimado
+                                      ativo
+                                      etapas={ETAPAS_CHAT_MARPLE}
+                                      variante="inline"
+                                    />
                                   ))}
                             {!!msg.attachments?.length && (
                               <ChatAttachmentBubble
@@ -4232,14 +4358,40 @@ function IAPageInner() {
                 ))}
                 {loading && (
                   <div className="w-full max-w-[760px] space-y-2 px-0.5">
-                    {awaitingFirstToken && (
-                      <p
-                        className="text-xs italic flex items-center gap-2"
-                        style={{ color: isLight ? '#888' : '#999' }}
+                    {awaitingFirstToken &&
+                      !(
+                        messages[messages.length - 1]?.role === 'assistant' &&
+                        !messages[messages.length - 1]?.content
+                      ) && (
+                        <StatusAnimado
+                          ativo
+                          etapas={ETAPAS_CHAT_MARPLE}
+                          variante="inline"
+                        />
+                      )}
+                    {streamDemorando && (
+                      <div
+                        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                        style={{
+                          background: 'rgba(212,175,55,0.1)',
+                          border: '1px solid rgba(212,175,55,0.35)',
+                          color: isLight ? '#5E5E5E' : '#ccc',
+                        }}
                       >
-                        <Loader2 size={12} className="animate-spin" />
-                        Marple está escrevendo…
-                      </p>
+                        <span>Está demorando mais que o normal</span>
+                        <button
+                          type="button"
+                          className="px-3 py-1 rounded-lg text-[11px] font-bold"
+                          style={{
+                            border: '1px solid rgba(212,175,55,0.45)',
+                            color: '#D4AF37',
+                            background: 'transparent',
+                          }}
+                          onClick={cancelarGeracao}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
                     )}
                     {streamProgress.length > 0 && (
                       <ul className="space-y-1">

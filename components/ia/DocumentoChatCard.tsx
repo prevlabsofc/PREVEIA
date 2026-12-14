@@ -12,6 +12,10 @@ import {
 import { createBrowserClient } from '@supabase/ssr'
 import { DownloadButtons } from '@/components/DownloadButtons'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+} from '@/components/ui/StatusAnimado'
 import { useDocumentoChat } from '@/components/ia/DocumentoChatContext'
 import {
   labelRevisaoStatusChat,
@@ -210,18 +214,23 @@ export function DocumentoChatCard({
       done={false}
     >
       {streaming ? (
-        <p className="text-xs flex items-center gap-1.5" style={{ color: '#D4AF37' }}>
-          <Loader2 size={12} className="animate-spin" /> Gerando documento… (ESC cancela)
-        </p>
+        <div className="space-y-1">
+          <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="inline" />
+          <p className="text-[11px]" style={{ color: '#888' }}>
+            ESC cancela
+          </p>
+        </div>
       ) : null}
 
-      {loading ? (
-        <p className="text-xs flex items-center gap-1.5" style={{ color: '#888' }}>
-          <Loader2 size={12} className="animate-spin" /> Carregando cartão…
-        </p>
+      {loading && !streaming ? (
+        <StatusAnimado
+          ativo
+          etapas={['Lendo os dados', 'Montando o cartão', 'Quase pronto']}
+          variante="inline"
+        />
       ) : null}
 
-      {(error || erroLoad) && (
+      {(error || erroLoad) && !streaming && !loading && (
         <p className="text-xs" style={{ color: '#ef4444' }}>
           {error || erroLoad}
         </p>

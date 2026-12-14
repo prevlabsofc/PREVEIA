@@ -23,11 +23,12 @@ import {
 import {
   LABELS_PROVAS_FOLHA,
   type EntradaFolhaRosto,
-  type MapaPlaceholdersFolha,
   type ProvasFolhaRosto,
   type ResultadoValoresFolha,
   conferirFolhaComPeticao,
+  formatarLinhaParteAutoraFolha,
   montarValoresFolhaRosto,
+  periodosAnterioresInformativos,
 } from '@/lib/seguro-defeso/folha-rosto-valores'
 
 const CUSTODIO_FIXOS = [
@@ -86,6 +87,22 @@ function aplicarCheckboxesProvas(
 }
 
 /**
+ * Formata a linha "Parte autora" sem alterar o arquivo-modelo
+ * (só o document.xml gerado).
+ */
+function aplicarParteAutoraFormatada(
+  xml: string,
+  linha: string,
+): string {
+  const linhaLimpa = linha.replace(/\s+/g, ' ').trim()
+  return xml.replace(reP(), (pXml) => {
+    const texto = textoDoParagrafoXml(pXml)
+    if (!texto.includes('Parte autora:')) return pXml
+    return colapsarTextoParagrafoXml(pXml, `Parte autora: ${linhaLimpa}.`)
+  })
+}
+
+/**
  * Bloco 07: NOME de cada advogado no lugar de Fernando/Fábio (não nome do escritório).
  * Preserva <w:br/> entre nome e OAB (mesmos runs da matriz).
  */
@@ -93,7 +110,13 @@ function aplicarBloco07Escritorio(
   xml: string,
   escritorio: EntradaFolhaRosto['escritorio'],
 ): string {
-  const advs = escritorio.advogados.filter((a) => a.nome.trim())
+  const nomeEsc = (escritorio.nome || '').trim().toLowerCase()
+  const advs = escritorio.advogados
+    .filter((a) => a.nome.trim())
+    .filter(
+      (a) => !nomeEsc || a.nome.trim().toLowerCase() !== nomeEsc,
+    )
+    .slice(0, 2)
   const linha1Nome = advs[0]?.nome?.trim() || ''
   const linha1Oab = advs[0]?.oab?.trim() || ''
   const linha2Nome = advs[1]?.nome?.trim() || ''
@@ -221,6 +244,10 @@ export function gerarFolhaRostoDocx(
       docXml,
       valores.mapa as Record<string, string>,
     )
+    docXml = aplicarParteAutoraFormatada(
+      docXml,
+      formatarLinhaParteAutoraFolha(entrada.dados, valores.mapa),
+    )
     docXml = aplicarCheckboxesProvas(docXml, valores.provas)
     docXml = aplicarBloco07Escritorio(docXml, entrada.escritorio)
     docXml = limparShadingAmareloMantidos(docXml)
@@ -289,68 +316,108 @@ export function conferirTextosFixosFolha(
   return { ok: faltando.length === 0, faltando }
 }
 
-/** Preview HTML simples (mesmos valores; não substitui o .docx). */
+/**
+ * Prévia HTML das 7 seções (mesmos dados do .docx).
+ * // TODO-INTEGRACAO: converter o .docx preenchido para PDF/imagem no servidor
+ * (LibreOffice/headless ou serviço) quando a runtime Vercel permitir; até lá
+ * esta prévia HTML é a fonte da aba "Folha de rosto".
+ */
 export function montarHtmlPreviewFolhaRosto(
   valores: ResultadoValoresFolha,
   escritorio: EntradaFolhaRosto['escritorio'],
   opts?: {
     pendenciasQuestionario?: string[]
-    /** Data-URL da logo do escritório; se ausente, marcador neutro. */
+    /** Data-URL da logo do escritório; se ausente, omite (sem caixa vazia). */
     logoDataUrl?: string | null
+    /** Dados para concordância de "nascido(a)" na linha da parte autora. */
+    dadosParteAutora?: EntradaFolhaRosto['dados']
   },
 ): string {
   const m = valores.mapa
   const mark = (v: string) => {
     const esc = escapeHtml(v)
-    if (v.startsWith('[PENDENTE:')) {
-      return `<mark style="background:#fef08a;padding:0 2px;">${esc}</mark>`
+    if (v.includes('[PENDENTE:')) {
+      return esc.replace(
+        /\[PENDENTE: ([^\]]+)\]/g,
+        '<mark style="background:#fef08a;padding:0 2px;">[PENDENTE: $1]</mark>',
+      )
     }
     return esc
   }
   const provasRows = LABELS_PROVAS_FOLHA.map(({ key, label }) => {
     const x = valores.provas[key] ? '[x]' : '[ ]'
-    return `<li><code>${x}</code> ${escapeHtml(label)}</li>`
+    return `<li style="margin:2px 0;"><code>${x}</code> ${escapeHtml(label)}</li>`
   }).join('')
 
+  const nomeEscNorm = (escritorio.nome || '').trim().toLowerCase()
   const advs = escritorio.advogados
-    .map((a) => `<div>${escapeHtml(a.nome)} — ${escapeHtml(a.oab)}</div>`)
+    .filter((a) => a.nome.trim())
+    .filter(
+      (a) => !nomeEscNorm || a.nome.trim().toLowerCase() !== nomeEscNorm,
+    )
+    .slice(0, 2)
+    .map((a) => {
+      const oab = (a.oab || '').trim()
+      return `<div>${escapeHtml(a.nome)}${oab ? ` — ${escapeHtml(oab)}` : ''}</div>`
+    })
     .join('')
 
   const logoHtml = opts?.logoDataUrl?.startsWith('data:image/')
     ? `<div style="text-align:center;margin:0 0 10px;"><img src="${escapeHtml(opts.logoDataUrl)}" alt="" style="max-height:48px;max-width:160px;object-fit:contain;"/></div>`
-    : `<div style="text-align:center;margin:0 0 10px;"><span style="display:inline-block;width:48px;height:48px;border:1px dashed #ccc;border-radius:6px;vertical-align:middle;" title="Logo do escritório"></span></div>`
+    : ''
 
-  return `<div class="folha-rosto-preview" style="font-family:Georgia,serif;font-size:13px;line-height:1.45;color:#111;">
+  const nomeEscritorioHtml = escritorio.nome
+    ? `<p style="text-align:center;margin:0 0 8px;font-size:12px;color:#334155;">${escapeHtml(escritorio.nome)}</p>`
+    : ''
+
+  const parteAutora = opts?.dadosParteAutora
+    ? formatarLinhaParteAutoraFolha(opts.dadosParteAutora, m)
+    : `${m.NOME}, nascido(a) em ${m.NASCIMENTO} (${m.IDADE}), CPF nº ${m.CPF}`
+
+  const periodosTxt = m['PERÍODOS ANTERIORES']
+  const periodosOk =
+    !periodosTxt.startsWith('[PENDENTE:') &&
+    periodosAnterioresInformativos(periodosTxt)
+  const sintese04 = periodosOk
+    ? `Parte autora exerce pesca artesanal com RGP desde ${mark(m['ANO RGP'])} e concessões em ${mark(periodosTxt)}. Apesar das provas apresentadas, ${mark(m['SÍNTESE DOS INDEFERIMENTOS'])} por respostas consideradas incompatíveis na entrevista, sem individualização do quesito impeditivo.`
+    : `Parte autora exerce pesca artesanal com RGP desde ${mark(m['ANO RGP'])}. Períodos anteriores: ${mark(periodosTxt)}. Apesar das provas apresentadas, ${mark(m['SÍNTESE DOS INDEFERIMENTOS'])} por respostas consideradas incompatíveis na entrevista, sem individualização do quesito impeditivo.`
+
+  return `<div class="folha-rosto-preview" style="font-family:Georgia,'Times New Roman',serif;font-size:13px;line-height:1.45;color:#111;background:#fff;padding:20px 22px;border:1px solid #e5e7eb;border-radius:4px;">
+  <!-- TODO-INTEGRACAO: prévia pixel-perfect via conversão .docx → PDF/imagem -->
   ${logoHtml}
-  <h2 style="text-align:center;margin:0 0 4px;">FOLHA DE ROSTO PROCESSUAL</h2>
-  <p style="text-align:center;margin:0 0 12px;font-size:12px;">Quadro Sinóptico da Petição Inicial<br/>Concessão de Seguro-Defeso 2025/2026</p>
-  <h3>01 — Identificação</h3>
-  <p>Competência: JEF – ${mark(m['SUBSEÇÃO – UF'])}</p>
-  <p>Parte autora: ${mark(m.NOME)} ${mark(m.NASCIMENTO)} (${mark(m.IDADE)}) CPF: ${mark(m.CPF)}</p>
-  <p>Perfil: Pescador(a) artesanal ribeirinho(a) rural – ${mark(m['PERFIL DE ESCOLARIDADE'])}</p>
-  <p>Domicílio: ${mark(m.DOMICÍLIO)}</p>
-  <p>Valor da causa: ${mark(m['VALOR DA CAUSA'])} · Parcelas: ${mark(m.PARCELAS)}</p>
-  <p>Defeso: 15/11/25 a 15/03/26</p>
-  <h3>02 — Tramitação</h3>
-  <p>Renúncia ao excedente: ${mark(m['RENÚNCIA AO EXCEDENTE'])}</p>
-  <p>Destaque de honorários: ${mark(m['DESTAQUE CONFORME CONTRATO'])}</p>
-  <h3>03 — Administrativo</h3>
-  <p>Protocolo: ${mark(m.PROTOCOLO)} · DER: ${mark(m.DER)}</p>
-  <p>Recurso: ${mark(m.RECURSO)} · Data recurso: ${mark(m['DATA RECURSO'])}</p>
-  <p>Indeferimento: ${mark(m['DATA INDEFERIMENTO'])} · Decisão recursal: ${mark(m['DATA DECISÃO RECURSAL'])}</p>
-  <h3>04 — Controvérsia</h3>
-  <p>RGP desde ${mark(m['ANO RGP'])}; concessões em ${mark(m['PERÍODOS ANTERIORES'])}. ${mark(m['SÍNTESE DOS INDEFERIMENTOS'])}</p>
-  <h3>05 — Provas</h3>
-  <ul>${provasRows}</ul>
-  <h3>07 — Representação</h3>
-  ${advs || '<p><em>(sem advogados)</em></p>'}
-  <p>Poderes: ${mark(m['PODERES CONFORME PROCURAÇÃO'])}</p>
-  <p>Honorários: ${mark(m['DESTAQUE CONFORME CONTRATO E PEDIDO'])}</p>
-  <p>${escapeHtml(escritorio.endereco)}</p>
-  <p>${escapeHtml([escritorio.telefones, escritorio.email].filter(Boolean).join(' | '))}</p>
+  ${nomeEscritorioHtml}
+  <h2 style="text-align:center;margin:0 0 4px;font-size:16px;">FOLHA DE ROSTO PROCESSUAL</h2>
+  <p style="text-align:center;margin:0 0 14px;font-size:12px;color:#334155;">Quadro Sinóptico da Petição Inicial<br/>Concessão de Seguro-Defeso 2025/2026</p>
+  <h3 style="font-size:13px;margin:14px 0 6px;">01 — Identificação</h3>
+  <p style="margin:4px 0;">Competência: Juizado Especial Federal – ${mark(m['SUBSEÇÃO – UF'])}.</p>
+  <p style="margin:4px 0;">Parte autora: ${mark(parteAutora)}.</p>
+  <p style="margin:4px 0;">Perfil: Pescador(a) artesanal ribeirinho(a) rural – ${mark(m['PERFIL DE ESCOLARIDADE'])}</p>
+  <p style="margin:4px 0;">Domicílio: ${mark(m.DOMICÍLIO)}.</p>
+  <p style="margin:4px 0;">Valor da causa: ${mark(m['VALOR DA CAUSA'])} · Parcelas: ${mark(m.PARCELAS)}</p>
+  <p style="margin:4px 0;">Defeso: 15/11/25 a 15/03/26</p>
+  <h3 style="font-size:13px;margin:14px 0 6px;">02 — Tramitação</h3>
+  <p style="margin:4px 0;">Renúncia ao excedente: ${mark(m['RENÚNCIA AO EXCEDENTE'])}</p>
+  <p style="margin:4px 0;">Destaque de honorários: ${mark(m['DESTAQUE CONFORME CONTRATO'])}</p>
+  <h3 style="font-size:13px;margin:14px 0 6px;">03 — Administrativo</h3>
+  <p style="margin:4px 0;">Protocolo: ${mark(m.PROTOCOLO)} · DER: ${mark(m.DER)}</p>
+  <p style="margin:4px 0;">Recurso: ${mark(m.RECURSO)} · Data recurso: ${mark(m['DATA RECURSO'])}</p>
+  <p style="margin:4px 0;">Indeferimento: ${mark(m['DATA INDEFERIMENTO'])} · Decisão recursal: ${mark(m['DATA DECISÃO RECURSAL'])}</p>
+  <h3 style="font-size:13px;margin:14px 0 6px;">04 — Controvérsia</h3>
+  <p style="margin:4px 0;">${sintese04}</p>
+  <h3 style="font-size:13px;margin:14px 0 6px;">05 — Principais elementos probatórios</h3>
+  <ul style="margin:4px 0;padding-left:1.2em;">${provasRows}</ul>
+  <h3 style="font-size:13px;margin:14px 0 6px;">06 — Pretensão jurídica</h3>
+  <p style="margin:4px 0;">Pedido principal: Concessão judicial do seguro-defeso 2025/2026, independentemente de nova entrevista quando comprovados os requisitos legais, com condenação da União ao pagamento das parcelas devidas e acréscimos legais.</p>
+  <p style="margin:4px 0;">Pedido subsidiário: Anulação das decisões e reprocessamento em 30 dias, ou prazo judicial, com entrevista acessível, acompanhamento por pessoa de confiança e preservação da DER e dos efeitos financeiros.</p>
+  <h3 style="font-size:13px;margin:14px 0 6px;">07 — Representação</h3>
+  ${advs || '<p style="margin:4px 0;"><em>(sem advogados)</em></p>'}
+  <p style="margin:4px 0;">Poderes: ${mark(m['PODERES CONFORME PROCURAÇÃO'])}</p>
+  <p style="margin:4px 0;">Honorários: ${mark(m['DESTAQUE CONFORME CONTRATO E PEDIDO'])}</p>
+  <p style="margin:4px 0;">${escapeHtml(escritorio.endereco)}</p>
+  <p style="margin:4px 0;">${escapeHtml([escritorio.telefones, escritorio.email].filter(Boolean).join(' | '))}</p>
   ${
     (opts?.pendenciasQuestionario || []).length
-      ? `<h3>Anexo §6 — campos opcionais vazios</h3><ul>${(
+      ? `<h3 style="font-size:13px;margin:14px 0 6px;">Anexo §6 — campos opcionais vazios</h3><ul>${(
           opts?.pendenciasQuestionario || []
         )
           .map(

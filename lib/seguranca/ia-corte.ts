@@ -236,7 +236,7 @@ export function validarEntradaIa(opts: {
     return {
       ok: false,
       codigo: 'entrada_grande',
-      message: 'Texto de entrada grande demais. Reduza o conteúdo e tente de novo.',
+      message: `Texto de entrada grande demais (máx. ${IA_MAX_CHARS_ENTRADA.toLocaleString('pt-BR')} caracteres). Reduza o conteúdo e tente de novo.`,
     }
   }
   if ((opts.anexosCount || 0) > IA_MAX_ANEXOS) {

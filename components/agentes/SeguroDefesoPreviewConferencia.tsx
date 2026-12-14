@@ -9,6 +9,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { saveAs } from 'file-saver'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+  ETAPAS_AVALIACAO_PECA,
+} from '@/components/ui/StatusAnimado'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import {
   CLASSIFICACAO_APTA,
@@ -224,14 +229,43 @@ export function SeguroDefesoPreviewConferencia({
         <section className={`rounded border ${border} p-2 overflow-auto max-h-[480px]`}>
           <h4 className={`text-xs font-medium mb-2 ${muted}`}>Folha de rosto</h4>
           {carregandoFolha ? (
-            <p className={`text-xs ${muted}`}>Montando folha…</p>
+            <StatusAnimado
+              ativo
+              variante="inline"
+              etapas={ETAPAS_GERAR_PETICAO}
+            />
           ) : folhaErro ? (
-            <p className="text-xs text-red-500">{folhaErro}</p>
-          ) : folha ? (
+            <div className="space-y-2">
+              <p className="text-xs text-red-500">
+                Não foi possível montar a prévia: {folhaErro}
+              </p>
+              <button
+                type="button"
+                className="rounded-md border px-2 py-1 text-xs"
+                onClick={() => void atualizarPreview()}
+              >
+                Tentar de novo
+              </button>
+            </div>
+          ) : folha?.htmlPreview ? (
             <div
+              className="bg-white text-black rounded p-1"
               dangerouslySetInnerHTML={{ __html: folha.htmlPreview }}
             />
-          ) : null}
+          ) : (
+            <div className="space-y-2">
+              <p className={`text-xs ${muted}`}>
+                Prévia HTML indisponível. Use o download do .docx ou tente de novo.
+              </p>
+              <button
+                type="button"
+                className="rounded-md border px-2 py-1 text-xs"
+                onClick={() => void atualizarPreview()}
+              >
+                Tentar de novo
+              </button>
+            </div>
+          )}
           {pendencias.length > 0 ? (
             <ul className="mt-2 text-xs text-amber-700 list-disc pl-4">
               {pendencias.map((p) => (
@@ -253,9 +287,22 @@ export function SeguroDefesoPreviewConferencia({
             Relatório de Conferência (interno)
           </h4>
           {carregandoRel ? (
-            <p className={`text-xs ${muted}`}>Gerando relatório…</p>
+            <StatusAnimado
+              ativo
+              variante="inline"
+              etapas={ETAPAS_AVALIACAO_PECA}
+            />
           ) : relErro ? (
-            <p className="text-xs text-red-500">{relErro}</p>
+            <div className="space-y-2">
+              <p className="text-xs text-red-500">{relErro}</p>
+              <button
+                type="button"
+                className="rounded-md border px-2 py-1 text-xs"
+                onClick={() => void atualizarRelatorio()}
+              >
+                Tentar de novo
+              </button>
+            </div>
           ) : relatorio ? (
             <div className="space-y-2 text-xs">
               <p>

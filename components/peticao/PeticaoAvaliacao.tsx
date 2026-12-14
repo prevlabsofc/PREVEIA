@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { Loader2, Scale, Shield, Sparkles } from 'lucide-react'
+import { Scale, Shield, Sparkles } from 'lucide-react'
+import {
+  StatusAnimado,
+  ETAPAS_AVALIACAO_PECA,
+} from '@/components/ui/StatusAnimado'
 import type {
   AvaliacaoPeca,
   HistoricoAvaliacaoResumo,
@@ -221,23 +225,37 @@ export function PeticaoAvaliacao({
       )}
 
       {loading && (
-        <div className="flex items-center gap-2 text-[11px] py-8 justify-center" style={{ color: '#D4AF37' }}>
-          <Loader2 size={14} className="animate-spin" />
-          Avaliando a peça completa…
+        <div className="py-8">
+          <StatusAnimado
+            ativo
+            variante="bloco"
+            etapas={ETAPAS_AVALIACAO_PECA}
+          />
         </div>
       )}
 
-      {erro && (
-        <p className="text-[11px] mb-2" style={{ color: '#F87171' }}>
-          {erro}
-        </p>
+      {erro && !loading && (
+        <div className="mb-3 space-y-2">
+          <p className="text-[11px]" style={{ color: '#F87171' }}>
+            {erro}
+          </p>
+          <button
+            type="button"
+            onClick={() => void avaliar(modo)}
+            className="inline-flex items-center px-3 py-1.5 rounded-lg text-[11px] font-bold"
+            style={{ background: '#D4AF37', color: '#000' }}
+          >
+            Tentar de novo
+          </button>
+        </div>
       )}
 
       {!loading && !avaliacao && !erro && (
         <div className="py-8 text-center">
           <Scale size={22} className="mx-auto mb-2" style={{ color: '#D4AF37' }} />
           <p className="text-xs" style={{ color: muted }}>
-            Só avalia quando você pedir. Escolha Avaliar, Visão do juiz ou Visão do INSS.
+            Avaliação sob demanda — nada se aplica sozinho. Escolha Avaliar, Visão do
+            juiz ou Visão do INSS.
           </p>
         </div>
       )}

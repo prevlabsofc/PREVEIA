@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Send, Sparkles } from 'lucide-react'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
+import {
+  StatusAnimado,
+  ETAPAS_AJUSTAR_IA,
+} from '@/components/ui/StatusAnimado'
 
 type Alteracao = {
   id: string
@@ -339,10 +343,7 @@ export function PeticaoAssistente({
         ))}
 
         {loading && (
-          <div className="flex items-center gap-2 text-[11px]" style={{ color: '#D4AF37' }}>
-            <Loader2 size={12} className="animate-spin" />
-            Analisando a petição…
-          </div>
+          <StatusAnimado ativo etapas={ETAPAS_AJUSTAR_IA} variante="inline" />
         )}
         <div ref={bottomRef} />
       </div>

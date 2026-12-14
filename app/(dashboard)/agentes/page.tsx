@@ -25,8 +25,6 @@ import {
   Upload,
   Plus,
   Trash2,
-  Loader2,
-  Loader2 as Loader,
   Scale,
   Eye,
   FileText,
@@ -39,6 +37,11 @@ import { createBrowserClient } from '@supabase/ssr'
 import { MeusAgentesCard, type AgenteCardItem } from '@/components/agentes/MeusAgentesCard'
 import { AgenteCatalogCard } from '@/components/agentes/AgenteCatalogCard'
 import { AgentesEstado } from '@/components/agentes/AgentesEstado'
+import {
+  StatusAnimado,
+  ETAPAS_GERAR_PETICAO,
+  ETAPAS_IMPORTAR_PDF,
+} from '@/components/ui/StatusAnimado'
 import { FormularioSmRural } from '@/components/agentes/FormularioSmRural'
 import { FormularioSeguroDefeso } from '@/components/agentes/FormularioSeguroDefeso'
 import { SeguroDefesoTelaResultado } from '@/components/agentes/SeguroDefesoTelaResultado'
@@ -1834,10 +1837,17 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                 <div className="peticao-form-footer" style={{ marginTop: 8 }}>
                   <button onClick={fecharFormCustom} type="button" className="peticao-btn-secondary">Cancelar</button>
                   <button onClick={uploadCustomAgent} disabled={uploadingCustom} type="button" className="peticao-btn-primary flex items-center gap-2">
-                    {uploadingCustom ? <><Loader size={14} className="animate-spin"/> Analisando PDF...</> : <><Upload size={14}/> Criar modelo</>}
+                    {uploadingCustom ? 'Criando modelo…' : <><Upload size={14}/> Criar modelo</>}
                   </button>
                 </div>
-                {uploadingCustom && <p className="peticao-form-help">A IA está analisando seu PDF e identificando os campos... isso pode levar alguns segundos.</p>}
+                {uploadingCustom && (
+                  <StatusAnimado
+                    ativo
+                    variante="inline"
+                    className="mt-2"
+                    etapas={ETAPAS_IMPORTAR_PDF}
+                  />
+                )}
               </FormSection>
             </div>
           )}
@@ -1873,13 +1883,19 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   </FormSection>
                   <div className="peticao-form-footer">
                     <button onClick={gerarComCustom} disabled={loadingCustom} type="button" className="peticao-btn-primary flex items-center gap-2">
-                      {loadingCustom ? (
-                        <><Loader size={15} className="animate-spin"/> Gerando...</>
-                      ) : (
-                        `Gerar ${rotuloTipoDocumentoAgente(selectedCustom.document_type, selectedCustom.document_type_label)}`
-                      )}
+                      {loadingCustom
+                        ? 'Gerando…'
+                        : `Gerar ${rotuloTipoDocumentoAgente(selectedCustom.document_type, selectedCustom.document_type_label)}`}
                     </button>
                   </div>
+                  {loadingCustom && (
+                    <StatusAnimado
+                      ativo
+                      variante="inline"
+                      className="mt-2"
+                      etapas={ETAPAS_GERAR_PETICAO}
+                    />
+                  )}
                   {(loadingCustom || customResult) && (
                     <PeticaoEditorComPreview
                       text={customResult}
@@ -2254,28 +2270,17 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     ) : null}
 
                     {streaming && (
-                      <div className="mb-4">
-                        <AgentesEstado
-                          variant="gerando"
-                          titulo={
-                            progressStage === 'analisando'
-                              ? 'Analisando dados…'
-                              : progressStage === 'montando_pdf'
-                                ? 'Montando PDF…'
-                                : progressStage === 'persistindo'
-                                  ? 'Salvando documento…'
-                                  : 'Redigindo…'
-                          }
-                          mensagem={
-                            progressStage === 'analisando'
-                              ? 'Buscando advogado, cliente e montando o contexto.'
-                              : progressStage === 'montando_pdf'
-                                ? 'Preparando o logo e a prévia para exportação.'
-                                : progressStage === 'persistindo'
-                                  ? 'Gravando a petição no seu histórico.'
-                                  : 'A IA está redigindo — o texto aparece na prévia à direita.'
-                          }
-                          isLight={isLight}
+                      <div
+                        className="mb-4 rounded-2xl px-5 py-6"
+                        style={{
+                          border: '1px solid rgba(212,175,55,0.35)',
+                          background: 'rgba(212,175,55,0.08)',
+                        }}
+                      >
+                        <StatusAnimado
+                          ativo
+                          variante="bloco"
+                          etapas={ETAPAS_GERAR_PETICAO}
                         />
                       </div>
                     )}
@@ -2286,6 +2291,10 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                           titulo="Não foi possível gerar"
                           mensagem={result.replace(/^⚠️\s*/, '')}
                           isLight={isLight}
+                          acao={{
+                            label: 'Tentar de novo',
+                            onClick: () => iniciarGeracao(),
+                          }}
                         />
                       </div>
                     )}
@@ -2325,10 +2334,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                             height: 160,
                           }}>
                           {uploading ? (
-                            <div className="text-center">
-                              <Loader2 size={32} color="#D4AF37" className="mx-auto mb-2 animate-spin"/>
-                              <p className="text-sm" style={{ color: '#D4AF37' }}>Extraindo dados com IA...</p>
-                            </div>
+                            <StatusAnimado
+                              ativo
+                              variante="bloco"
+                              etapas={ETAPAS_IMPORTAR_PDF}
+                            />
                           ) : (
                             <div className="text-center">
                               <Upload size={32} color="rgba(212,175,55,0.4)" className="mx-auto mb-2"/>
@@ -2610,13 +2620,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                             aria-disabled={streaming || bloqueioGeracaoSmSexo}
                             data-testid="sm-gerar-peticao"
                           >
-                            {streaming ? (
-                              progressStage === 'analisando'
-                                ? 'Analisando dados…'
-                                : progressStage === 'montando_pdf' || progressStage === 'persistindo'
-                                  ? 'Montando PDF…'
-                                  : 'Redigindo…'
-                            ) : (
+                            {streaming ? 'Gerando…' : (
                               <>
                                 <FileText size={16} strokeWidth={2} />
                                 Gerar Petição
@@ -2633,13 +2637,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                           aria-disabled={streaming || bloqueioGeracaoSmSexo}
                           data-testid="sm-gerar-peticao"
                         >
-                          {streaming ? (
-                            progressStage === 'analisando'
-                              ? 'Analisando dados…'
-                              : progressStage === 'montando_pdf' || progressStage === 'persistindo'
-                                ? 'Montando PDF…'
-                                : 'Redigindo…'
-                          ) : (
+                          {streaming ? 'Gerando…' : (
                             <>
                               <FileText size={16} strokeWidth={2} />
                               Gerar Petição

@@ -17,7 +17,14 @@ import {
   modeloFolhaRostoDisponivel,
   textoPlanoFolhaDocx,
 } from '../lib/seguro-defeso/folha-rosto-impl'
-import { PLACEHOLDERS_FOLHA_ROSTO } from '../lib/seguro-defeso/folha-rosto-valores'
+import {
+  PLACEHOLDERS_FOLHA_ROSTO,
+  inferirProvasFolha,
+  montarValoresFolhaRosto,
+  periodosAnterioresInformativos,
+  sinteseIndeferimentoAposVirgula,
+} from '../lib/seguro-defeso/folha-rosto-valores'
+import { extrasFolhaDoForm } from '../lib/seguro-defeso/folha-rosto-entrada'
 import { listarCamposQuestionarioFaltantes } from '../lib/seguro-defeso/questionario-gaps'
 
 function assert(cond: boolean, msg: string) {
@@ -37,9 +44,11 @@ const modeloBuf = fs.readFileSync(CAMINHO_MODELO_FOLHA_ROSTO)
 const entrada = {
   dados,
   escritorio: {
+    nome: 'Escritório Teste Advogados',
     advogados: [
       { nome: 'Advogado Teste', oab: 'OAB/PA nº 00.000' },
       { nome: 'Advogada Teste', oab: 'OAB/PA nº 00.001' },
+      { nome: 'Escritório Teste Advogados', oab: 'OAB/MA' },
     ],
     endereco:
       'Rua Teste, 100, Centro, Santarém/PA – CEP 68000-000',
@@ -49,7 +58,7 @@ const entrada = {
   },
   extras: {
     perfilEscolaridade: 'ensino fundamental incompleto',
-    sinteseIndeferimentos: 'o benefício foi indeferido',
+    sinteseIndeferimentos: 'O benefício foi indeferido',
     poderesProcuracao: 'com cláusula ad judicia et extra',
     renunciaExcedente: 'Sim – limite do JEF',
     destaqueContrato: 'Sim – 30% (art. 22, § 4º, EOAB)',
@@ -106,6 +115,12 @@ assert(
   'texto sem recurso ausente',
 )
 assert(texto.includes('João Teste'), 'nome da fixture ausente')
+assert(
+  /Parte autora:\s*João Teste, nascido em 01\/01\/1980 \(\d+ anos\), CPF nº/.test(
+    texto,
+  ),
+  'Parte autora deve estar no formato nome, nascido em data (N anos), CPF nº',
+)
 assert(!/\[[x ]\]/.test(texto), 'não deve haver [x]/[ ] textuais')
 assert(texto.includes('Advogado Teste'), 'bloco 07 deve usar NOME do advogado')
 assert(texto.includes('Advogada Teste'), '2º advogado pelo NOME')
@@ -113,6 +128,40 @@ assert(!texto.includes('Fernando Custódio'), 'não deve manter texto fixo de ou
 assert(
   !texto.includes('Escritório Teste Advogados'),
   'bloco 07 não deve usar nome do escritório no lugar do advogado',
+)
+assert(texto.includes('o benefício foi indeferido'), 'síntese deve permanecer minúscula após vírgula')
+assert(!/apresentadas,\s*O benefício/.test(texto), 'não capitalizar síntese após vírgula')
+assert(!texto.includes('OAB/MA'), 'não deve repetir OAB/UF sem número nem nome do escritório como advogado')
+
+// Inferência conservadora (sem flags explícitas) + REAP via data no form
+const provasInferidas = inferirProvasFolha(dados, extrasFolhaDoForm({
+  data_reap: '01/02/2025',
+  data_daes: '01/03/2025',
+}).provas)
+assert(provasInferidas.rgp, 'inferir RGP')
+assert(provasInferidas.cei, 'inferir CEI')
+assert(provasInferidas.reapDaes, 'inferir REAP/DAEs a partir das datas')
+assert(provasInferidas.cadUnico, 'inferir CadÚnico')
+assert(provasInferidas.cnisCtps, 'inferir CNIS/CTPS')
+assert(provasInferidas.eleitoralTerritorial, 'inferir eleitoral')
+assert(provasInferidas.administrativa, 'inferir administrativa')
+
+assert(!periodosAnterioresInformativos('nenhum'), '"nenhum" não é período informativo')
+assert(!periodosAnterioresInformativos(''), 'vazio não é período informativo')
+assert(
+  sinteseIndeferimentoAposVirgula('O benefício foi indeferido') ===
+    'o benefício foi indeferido',
+  'síntese deve descapitalizar após vírgula',
+)
+
+const valsNenhum = montarValoresFolhaRosto({
+  ...entrada,
+  dados: { ...dados, periodosBeneficiosAnteriores: 'nenhum' },
+  extras: { ...entrada.extras, provas: undefined },
+})
+assert(
+  valsNenhum.mapa['PERÍODOS ANTERIORES'].startsWith('[PENDENTE:'),
+  'períodos "nenhum" → [PENDENTE] para o advogado',
 )
 
 // Renúncia: rótulo e valor em linhas separadas (br preservado)
