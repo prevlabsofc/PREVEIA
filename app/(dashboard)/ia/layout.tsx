@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { IaChatFrame } from '@/components/ia/IaChatFrame'
 
 export const metadata: Metadata = {
   title: 'Marple IA',
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 }
 
 export default function IaLayout({ children }: { children: React.ReactNode }) {
-  return children
+  return <IaChatFrame>{children}</IaChatFrame>
 }

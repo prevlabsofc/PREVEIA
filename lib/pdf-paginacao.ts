@@ -5,9 +5,10 @@
  *
  * Blocos indivisíveis: data-pdf-block="atomic" (tabelas inteiras, do título à
  * última linha) e data-pdf-keep="1" / assinatura. Se não couberem no restante
- * da página, vão inteiros para a próxima (espaçador antes do título).
- * Tabela atômica maior que uma página: quebra só entre linhas completas,
- * ≥ 2 linhas de dados por parte, cabeçalho ([data-pdf-table-header]) repetido.
+ * da página e couberem numa página vazia, vão inteiros para a próxima.
+ * Tabela com data-pdf-quebra="linhas" maior que uma página: quebra só entre
+ * linhas completas, ≥ 2 linhas de dados por parte, thead / [data-pdf-table-header]
+ * repetido. Bloco mais alto que a página útil nunca gera página em branco.
  * Faixa IV + lista de provas e o encerramento (Protesta / Dá-se à causa / Termos)
  * são blocos indivisíveis. Parágrafos e itens de pedido também: só um bloco mais
  * alto que a página útil se divide (entre linhas reais completas), e nenhum
@@ -119,7 +120,7 @@ export function novoRelatorioPaginacao(): RelatorioPaginacao {
 const VALVULA_VAZIO = 0.15
 const OCUPACAO_MINIMA = 0.8
 
-/** Só tabelas marcadas com data-pdf-quebra="linhas" podem quebrar (planilha e timeline nunca). */
+/** Só tabelas marcadas com data-pdf-quebra="linhas" podem quebrar (timeline e planilha SM rural nunca). */
 function isTabelaQuebravel(el: HTMLElement): boolean {
   return el.getAttribute('data-pdf-quebra') === 'linhas'
 }
@@ -527,28 +528,46 @@ export function aplicarPaginacaoPorBlocos(
       }
     }
 
-    // Tabela quebrável maior que uma página: divide entre linhas completas
-    // no espaço restante; se nem 2 linhas couberem aqui, vai para a próxima.
-    // Lista de provas maior que uma página: divide entre caixas, ≥ 3 em cada parte.
+    // Bloco maior que uma página: divide entre linhas/caixas; NUNCA empurrar
+    // para a próxima se isso esvaziar a página atual (gera folha em branco).
+    // Lista de provas: divide entre caixas, ≥ 3 em cada parte (1 se já no topo).
     if (isBlocoAtomico(el) && h > pageUsablePx && bottom > pageEnd + 0.5) {
-      const div = isTabelaQuebravel(el)
+      const noTopo = top <= pageStart + 2
+      let div = isTabelaQuebravel(el)
         ? dividirTabelaAtomica(el, root, pageEnd)
         : isListaProvas(el)
           ? dividirListaProvas(el, root, pageEnd, 3)
           : null
+      if (!div && noTopo && isTabelaQuebravel(el)) {
+        div = dividirTabelaAtomica(el, root, pageEnd, 1)
+      }
+      if (!div && noTopo && isListaProvas(el)) {
+        div = dividirListaProvas(el, root, pageEnd, 1)
+      }
       if (div) {
         registrarDivisao(el, div.ficaram, div.restantes, 'maior que uma página')
         blocks = getBlocks()
         continue
       }
-      if (top > pageStart + 2) {
+      // Empurra só se há conteúdo real acima (sobra < ~página inteira).
+      if (!noTopo) {
         const falta = pageEnd - top
-        registrarEmpurrado(nomeBloco(el), falta)
-        el.parentNode?.insertBefore(criarEspacador(falta), el)
-        pageBreaks.push(pageEnd)
-        pageStart = pageEnd
+        if (falta > 1 && falta < pageUsablePx * 0.98) {
+          registrarEmpurrado(nomeBloco(el), falta)
+          el.parentNode?.insertBefore(criarEspacador(falta), el)
+          pageBreaks.push(pageEnd)
+          pageStart = pageEnd
+          pageEnd = pageStart + pageUsablePx
+          blocks = getBlocks()
+          continue
+        }
+      }
+      // Fallback: avança o corte sem spacer (evita página 0% de ocupação).
+      const corte = Math.min(pageEnd, top + pageUsablePx)
+      if (corte > pageStart + 1) {
+        pageBreaks.push(corte)
+        pageStart = corte
         pageEnd = pageStart + pageUsablePx
-        blocks = getBlocks()
         continue
       }
     }
@@ -702,9 +721,65 @@ export function aplicarPaginacaoPorBlocos(
     pageEndCursor += pageUsablePx
   }
 
-  const validos = validarCortes(root, pageBreaks, pageUsablePx)
+  const semVazias = removerQuebrasDePaginasVazias(root, pageBreaks, pageUsablePx)
+  const validos = validarCortes(root, semVazias, pageUsablePx)
   verificarOcupacao(root, validos, pageUsablePx, relatorio)
   return validos
+}
+
+/**
+ * Remove quebras que deixariam uma página (exceto a última) com ~0% de uso —
+ * típico de spacer do tamanho da página útil ao empurrar bloco maior que A4.
+ */
+function removerQuebrasDePaginasVazias(
+  root: HTMLElement,
+  pageBreaks: number[],
+  pageUsablePx: number,
+): number[] {
+  const out = [...pageBreaks]
+  for (let guard = 0; guard < 40; guard += 1) {
+    const blocos = coletarBlocosPaginacao(root)
+      .filter((b) => b.offsetHeight > 0)
+      .map((b) => {
+        const top = relOffsetTop(b, root)
+        return { top, bottom: top + b.offsetHeight }
+      })
+    const fim = blocos.reduce((m, b) => Math.max(m, b.bottom), 0)
+    if (out.length === 0 || fim <= 0) return out
+
+    let removed = false
+    const inicios = [0, ...out]
+    for (let k = 0; k < out.length; k += 1) {
+      const ini = inicios[k]
+      const fimPagina = out[k]
+      if (fimPagina >= fim - 1) continue
+      let usado = ini
+      for (const b of blocos) {
+        if (b.top >= fimPagina - 0.5 || b.bottom <= ini + 0.5) continue
+        usado = Math.max(usado, Math.min(b.bottom, fimPagina))
+      }
+      const ocupacao = (usado - ini) / pageUsablePx
+      if (ocupacao > 0.02) continue
+
+      const breakY = out[k]
+      const spacer = (Array.from(root.querySelectorAll('[data-pdf-spacer="1"]')) as HTMLElement[]).find(
+        (sp) => Math.abs(relOffsetTop(sp, root) + sp.offsetHeight - breakY) < 3,
+      )
+      const shift = spacer?.offsetHeight ?? 0
+      if (spacer) spacer.remove()
+      out.splice(k, 1)
+      if (shift > 0) {
+        for (let j = k; j < out.length; j += 1) out[j] -= shift
+      }
+      console.warn(
+        `[pdf-paginacao] removida quebra de página vazia (ocupação ${Math.round(ocupacao * 100)}%) em ${breakY.toFixed(1)}px`,
+      )
+      removed = true
+      break
+    }
+    if (!removed) break
+  }
+  return out
 }
 
 /** Mede a ocupação de cada página e loga as que terminam antes de 80% (exceto a última). */
@@ -768,10 +843,26 @@ export function ajustarCortesAoCanvas(
   fimConteudoCss = Number.POSITIVE_INFINITY,
   maxRecuoCss = 60,
 ): number[] {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)
+  // html2canvas já pode ter criado o contexto sem willReadFrequently — um único
+  // getImageData evita o aviso "Multiple readback operations".
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return pageBreaksCss
   const w = canvas.width
+  let pixels: Uint8ClampedArray | null = null
+  try {
+    pixels = ctx.getImageData(0, 0, w, canvas.height).data
+  } catch {
+    pixels = null
+  }
   const linhaEmBranco = (y: number): boolean => {
+    if (y < 0 || y >= canvas.height) return true
+    if (pixels) {
+      const row = y * w * 4
+      for (let i = 0; i < w * 4; i += 4) {
+        if (pixels[row + i] + pixels[row + i + 1] + pixels[row + i + 2] < LIMIAR_TINTA) return false
+      }
+      return true
+    }
     const d = ctx.getImageData(0, y, w, 1).data
     for (let i = 0; i < d.length; i += 4) {
       if (d[i] + d[i + 1] + d[i + 2] < LIMIAR_TINTA) return false

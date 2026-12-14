@@ -1,19 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { createBrowserClient } from '@supabase/ssr'
 import { Check, Loader2, PanelRight, Pencil, Save } from 'lucide-react'
-import { DownloadButtons } from '@/components/DownloadButtons'
+import { DownloadButtons, gerarPdfBlob } from '@/components/DownloadButtons'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
-import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
-import { PeticaoRichEditor } from '@/components/peticao/PeticaoRichEditor'
-import { PeticaoDadosCaso } from '@/components/peticao/PeticaoDadosCaso'
-import { PeticaoAssistente } from '@/components/peticao/PeticaoAssistente'
-import { PeticaoAvaliacao } from '@/components/peticao/PeticaoAvaliacao'
 import { PontosAtencaoRevisao } from '@/components/peticao/PontosAtencaoRevisao'
 import { SalvarAcessoPeticao } from '@/components/peticao/SalvarAcessoPeticao'
-import { VersoesPanel } from '@/components/editor/VersoesPanel'
 import { criarVersao } from '@/lib/editor/versoes'
 import type { RevisaoStatus } from '@/lib/documento-revisao'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
@@ -35,6 +30,54 @@ import {
   StatusAnimado,
   ETAPAS_GERAR_PETICAO,
 } from '@/components/ui/StatusAnimado'
+
+const PeticaoRichEditor = dynamic(
+  () =>
+    import('@/components/peticao/PeticaoRichEditor').then((m) => ({
+      default: m.PeticaoRichEditor,
+    })),
+  { ssr: false, loading: () => <div className="p-6 text-xs" style={{ color: '#888' }}>Carregando editor…</div> },
+)
+
+const PeticaoPreview = dynamic(
+  () =>
+    import('@/components/peticao/PeticaoPreview').then((m) => ({
+      default: m.PeticaoPreview,
+    })),
+  { ssr: false, loading: () => <div className="p-6 text-xs" style={{ color: '#888' }}>Carregando prévia…</div> },
+)
+
+const PeticaoDadosCaso = dynamic(
+  () =>
+    import('@/components/peticao/PeticaoDadosCaso').then((m) => ({
+      default: m.PeticaoDadosCaso,
+    })),
+  { ssr: false },
+)
+
+const PeticaoAssistente = dynamic(
+  () =>
+    import('@/components/peticao/PeticaoAssistente').then((m) => ({
+      default: m.PeticaoAssistente,
+    })),
+  { ssr: false },
+)
+
+const PeticaoAvaliacao = dynamic(
+  () =>
+    import('@/components/peticao/PeticaoAvaliacao').then((m) => ({
+      default: m.PeticaoAvaliacao,
+    })),
+  { ssr: false },
+)
+
+const VersoesPanel = dynamic(
+  () =>
+    import('@/components/editor/VersoesPanel').then((m) => ({
+      default: m.VersoesPanel,
+    })),
+  { ssr: false },
+)
 
 const supabase = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -169,6 +212,12 @@ export function PeticaoEditorComPreview({
   const [refreshVersoes, setRefreshVersoes] = useState(0)
   const [mostrarPrevia, setMostrarPrevia] = useState(false)
   const [painelDireitoAberto, setPainelDireitoAberto] = useState(false)
+  const [modoVisao, setModoVisao] = useState<'documento' | 'pdf'>('documento')
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null)
+  const [pdfGerando, setPdfGerando] = useState(false)
+  const [pdfErro, setPdfErro] = useState<string | null>(null)
+  const [pdfReloadKey, setPdfReloadKey] = useState(0)
+  const pdfUrlRef = useRef<string | null>(null)
   const [docIdLocal, setDocIdLocal] = useState<string | null>(documentId)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
@@ -524,6 +573,51 @@ export function PeticaoEditorComPreview({
     (abaPrevia && (!modoResultadoSd || mostrarPrevia))
   const previewTextStorage = ehSd ? toStorage(draft) : draft
 
+  useEffect(() => {
+    return () => {
+      if (pdfUrlRef.current) {
+        URL.revokeObjectURL(pdfUrlRef.current)
+        pdfUrlRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (modoVisao !== 'pdf') return
+    let cancel = false
+    setPdfGerando(true)
+    setPdfErro(null)
+    ;(async () => {
+      try {
+        const blob = await gerarPdfBlob(
+          previewTextStorage,
+          adv,
+          estilo,
+          agentType,
+        )
+        if (cancel) return
+        if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current)
+        const url = URL.createObjectURL(blob)
+        pdfUrlRef.current = url
+        setPdfUrl(url)
+      } catch (err) {
+        if (cancel) return
+        console.error('Falha ao gerar PDF na visão:', err)
+        setPdfErro(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível gerar o PDF.',
+        )
+        setPdfUrl(null)
+      } finally {
+        if (!cancel) setPdfGerando(false)
+      }
+    })()
+    return () => {
+      cancel = true
+    }
+  }, [modoVisao, previewTextStorage, adv, estilo, agentType, pdfReloadKey])
+
   return (
     <div
       className={
@@ -670,6 +764,36 @@ export function PeticaoEditorComPreview({
           >
             Copiar
           </button>
+          <div
+            className="inline-flex rounded-lg overflow-hidden text-xs font-bold"
+            role="group"
+            aria-label="Modo de visualização"
+            style={{ border: '1px solid rgba(212,175,55,0.35)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setModoVisao('documento')}
+              className="px-3 py-1.5 transition-colors"
+              style={{
+                background:
+                  modoVisao === 'documento' ? '#D4AF37' : 'transparent',
+                color: modoVisao === 'documento' ? '#18213A' : '#D4AF37',
+              }}
+            >
+              Documento
+            </button>
+            <button
+              type="button"
+              onClick={() => setModoVisao('pdf')}
+              className="px-3 py-1.5 transition-colors"
+              style={{
+                background: modoVisao === 'pdf' ? '#D4AF37' : 'transparent',
+                color: modoVisao === 'pdf' ? '#18213A' : '#D4AF37',
+              }}
+            >
+              PDF
+            </button>
+          </div>
           <DownloadButtons
             text={previewTextStorage}
             fileName={titleDraft}
@@ -677,11 +801,11 @@ export function PeticaoEditorComPreview({
             advOverride={adv}
             pedirConfirmacaoDados
             agentType={agentType}
-            previewFirst
+            previewFirst={false}
             documentId={docIdLocal}
             revisaoStatus={docIdLocal ? revisaoStatus : null}
             labelPdf="Baixar PDF"
-            labelDocx="Baixar .docx"
+            labelDocx="Baixar em Word (.docx)"
             onTentarDeNovo={() => {
               if (!docIdLocal) return
               void fetch('/api/revisao-documento', {
@@ -710,6 +834,52 @@ export function PeticaoEditorComPreview({
         </div>
       </div>
 
+      {modoVisao === 'pdf' ? (
+        <div
+          className={`rounded-xl overflow-hidden flex flex-col min-h-0 ${
+            fillHeight ? 'flex-1' : ''
+          }`}
+          style={{
+            background: '#1a1a16',
+            border: '1px solid rgba(212,175,55,0.15)',
+            minHeight: fillHeight ? 0 : 420,
+            height: fillHeight ? '100%' : undefined,
+          }}
+          data-testid="documento-modo-pdf"
+        >
+          {pdfGerando ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6">
+              <Loader2 size={28} className="animate-spin" color="#D4AF37" />
+              <p className="text-sm" style={{ color: '#bbb' }}>
+                Gerando preview do PDF…
+              </p>
+            </div>
+          ) : null}
+          {pdfErro && !pdfGerando ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-sm" style={{ color: '#EF4444' }}>
+                {pdfErro}
+              </p>
+              <button
+                type="button"
+                onClick={() => setPdfReloadKey((k) => k + 1)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold"
+                style={{ background: '#D4AF37', color: '#18213A' }}
+              >
+                Tentar de novo
+              </button>
+            </div>
+          ) : null}
+          {pdfUrl && !pdfErro && !pdfGerando ? (
+            <iframe
+              title={`PDF — ${titleDraft}`}
+              src={pdfUrl}
+              className="w-full h-full border-0 flex-1 min-h-0"
+              style={{ background: '#525659', minHeight: 420 }}
+            />
+          ) : null}
+        </div>
+      ) : (
       <div
         className={`grid gap-3 ${
           previewFixa && showPreviewPane ? 'grid-cols-2' : 'grid-cols-1'
@@ -1052,8 +1222,9 @@ export function PeticaoEditorComPreview({
           </div>
         )}
       </div>
+      )}
 
-      {!streaming && leftTab === 'texto' && !modoResultadoSd && !fillHeight && (
+      {!streaming && leftTab === 'texto' && !modoResultadoSd && !fillHeight && modoVisao === 'documento' && (
         <>
           <PontosAtencaoRevisao
             documentId={docIdLocal}

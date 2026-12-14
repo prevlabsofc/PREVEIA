@@ -93,6 +93,7 @@ function beneficioLabel(
 
 function tempoAtividade(form: Record<string, unknown>): string {
   return (
+    str(form.afastamento_gestacao) ||
     str(form.tempo_trabalho_parto) ||
     str(form.tempo_atividade) ||
     str(form.periodo_rural) ||

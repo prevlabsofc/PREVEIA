@@ -144,6 +144,8 @@ export function secaoDoCampo(
     autor_uf: 'endereco',
     subsecao_judiciaria: 'endereco',
     periodo_segurado: 'atividade_rural',
+    afastamento_gestacao: 'atividade_rural',
+    trabalho_fora_atividade_rural: 'atividade_rural',
     nome_crianca: 'filho',
     data_nascimento_crianca: 'filho',
     data_requerimento: 'processo',

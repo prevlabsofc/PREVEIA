@@ -1,7 +1,15 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useParams } from 'next/navigation'
-import { DocumentoTelaCheia } from '@/components/documentos/DocumentoTelaCheia'
+
+const DocumentoTelaCheia = dynamic(
+  () =>
+    import('@/components/documentos/DocumentoTelaCheia').then((m) => ({
+      default: m.DocumentoTelaCheia,
+    })),
+  { ssr: false },
+)
 
 export default function DocumentoPorIdPage() {
   const params = useParams()

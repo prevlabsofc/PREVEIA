@@ -1,3 +1,4 @@
+import { comLogRota } from '@/lib/api/log-rota'
 import {
   handleAvaliarPeticao,
   handleListarAvaliacoesPeticao,
@@ -5,12 +6,19 @@ import {
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-export const maxDuration = 120
+/** Hobby: teto 300s; avaliação com Sonnet costuma ficar < 2 min. */
+export const maxDuration = 300
+
+const ROTA = '/api/peticao-avaliar'
 
 export async function GET(req: Request) {
-  return handleListarAvaliacoesPeticao(req)
+  return comLogRota(ROTA, () => handleListarAvaliacoesPeticao(req), {
+    erroGenerico: 'Erro ao listar avaliações',
+  })
 }
 
 export async function POST(req: Request) {
-  return handleAvaliarPeticao(req)
+  return comLogRota(ROTA, () => handleAvaliarPeticao(req), {
+    erroGenerico: 'Erro na avaliação',
+  })
 }

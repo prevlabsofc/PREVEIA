@@ -26,7 +26,51 @@ import {
 } from '@/lib/ia/avaliacao-peca'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+/** Timeout da chamada Anthropic — abaixo do maxDuration 300s da rota (Hobby). */
+const TIMEOUT_AVALIACAO_MS = 240_000
+/** Limite de chars da peça enviada à IA (reduz risco de timeout / payload). */
+const MAX_CHARS_TEXTO_AVALIACAO = 40_000
+const MAX_CHARS_ANEXOS_AVALIACAO = 8_000
+
+function clienteAnthropic(): Anthropic {
+  const key = process.env.ANTHROPIC_API_KEY?.trim()
+  if (!key) {
+    throw new Error('ANTHROPIC_API_KEY ausente')
+  }
+  return new Anthropic({ apiKey: key, timeout: TIMEOUT_AVALIACAO_MS })
+}
+
+function erroIaParaResposta(e: unknown): Response {
+  const msg = e instanceof Error ? e.message : 'Erro na avaliação'
+  const nome = e instanceof Error ? e.name : ''
+  const statusSdk =
+    e && typeof e === 'object' && 'status' in e
+      ? Number((e as { status?: unknown }).status)
+      : NaN
+
+  if (
+    nome === 'AbortError' ||
+    /timeout|timed out|aborted|deadline/i.test(msg)
+  ) {
+    return Response.json(
+      { error: 'A avaliação demorou demais. Tente novamente.' },
+      { status: 504 },
+    )
+  }
+  if (msg.includes('ANTHROPIC_API_KEY')) {
+    return Response.json(
+      { error: 'Serviço de IA indisponível no momento.' },
+      { status: 503 },
+    )
+  }
+  if (Number.isFinite(statusSdk) && statusSdk >= 400 && statusSdk < 600) {
+    return Response.json(
+      { error: 'Falha na chamada à IA. Tente novamente.' },
+      { status: statusSdk === 429 ? 429 : 502 },
+    )
+  }
+  return Response.json({ error: 'Erro na avaliação' }, { status: 500 })
+}
 
 /**
  * POST — avalia a peça sob demanda.
@@ -56,7 +100,7 @@ export async function handleListarAvaliacoesPeticao(req: Request) {
       if (/document_avaliacoes|schema cache|does not exist/i.test(error.message)) {
         return Response.json({ historico: [] as HistoricoAvaliacaoResumo[], migrationPendente: true })
       }
-      return Response.json({ error: error.message }, { status: 500 })
+      return Response.json({ error: 'Falha ao listar avaliações' }, { status: 500 })
     }
 
     const historico: HistoricoAvaliacaoResumo[] = (data || []).map((r) => ({
@@ -81,9 +125,8 @@ export async function handleListarAvaliacoesPeticao(req: Request) {
     }
 
     return Response.json({ historico, comparacao })
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : 'Erro ao listar avaliações'
-    return Response.json({ error: msg }, { status: 500 })
+  } catch {
+    return Response.json({ error: 'Erro ao listar avaliações' }, { status: 500 })
   }
 }
 
@@ -110,9 +153,15 @@ export async function handleAvaliarPeticao(req: Request) {
     })
     if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
 
-    const body = await req.json()
+    let body: Record<string, unknown>
+    try {
+      body = (await req.json()) as Record<string, unknown>
+    } catch {
+      return Response.json({ error: 'JSON inválido' }, { status: 400 })
+    }
+
     const mensagem = String(body.mensagem || '').trim()
-    let modo: ModoAvaliacao =
+    const modo: ModoAvaliacao =
       body.modo === 'juiz' || body.modo === 'inss' || body.modo === 'avaliar'
         ? body.modo
         : detectaPedidoAvaliacao(mensagem) || 'avaliar'
@@ -147,12 +196,12 @@ export async function handleAvaliarPeticao(req: Request) {
 
     const versaoHash = hashVersaoConteudo(textoPeticao)
     const textoCtx =
-      textoPeticao.length > 52000
-        ? `${textoPeticao.slice(0, 52000)}\n\n[…texto truncado…]`
+      textoPeticao.length > MAX_CHARS_TEXTO_AVALIACAO
+        ? `${textoPeticao.slice(0, MAX_CHARS_TEXTO_AVALIACAO)}\n\n[…texto truncado…]`
         : textoPeticao
     const anexosCtx =
-      anexosTexto.length > 12000
-        ? `${anexosTexto.slice(0, 12000)}\n\n[…anexos truncados…]`
+      anexosTexto.length > MAX_CHARS_ANEXOS_AVALIACAO
+        ? `${anexosTexto.slice(0, MAX_CHARS_ANEXOS_AVALIACAO)}\n\n[…anexos truncados…]`
         : anexosTexto
 
     const userContent = `MODO: ${modo}
@@ -169,15 +218,30 @@ ${anexosCtx ? `RESUMO/TEXTO DE ANEXOS LIDOS:\n${anexosCtx}` : 'ANEXOS: nenhum te
 
 PEDIDO DO ADVOGADO: ${mensagem || `Avaliar a peça (modo ${modo}).`}`
 
-    const result = await anthropic.messages.create(
-      {
-        model: MODELO_PETICAO,
-        max_tokens: LIMITES_CHAMADA.maxTokensAnalise,
-        system: montarSystemComCache1h({ cacheable: systemPromptAvaliacao(modo) }),
-        messages: [{ role: 'user', content: userContent }],
-      },
-      { headers: headersCacheEstendido() },
-    )
+    const anthropic = clienteAnthropic()
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_AVALIACAO_MS)
+
+    let result
+    try {
+      result = await anthropic.messages.create(
+        {
+          model: MODELO_PETICAO,
+          max_tokens: Math.min(LIMITES_CHAMADA.maxTokensAnalise, 4500),
+          system: montarSystemComCache1h({ cacheable: systemPromptAvaliacao(modo) }),
+          messages: [{ role: 'user', content: userContent }],
+        },
+        {
+          headers: headersCacheEstendido(),
+          signal: controller.signal,
+          timeout: TIMEOUT_AVALIACAO_MS,
+        },
+      )
+    } catch (e: unknown) {
+      return erroIaParaResposta(e)
+    } finally {
+      clearTimeout(timer)
+    }
 
     const usage = usageDeRespostaAnthropic(result.usage)
     void registrarIaUsage({
@@ -246,8 +310,7 @@ PEDIDO DO ADVOGADO: ${mensagem || `Avaliar a peça (modo ${modo}).`}`
           : null,
     })
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : 'Erro na avaliação'
-    return Response.json({ error: msg }, { status: 500 })
+    return erroIaParaResposta(e)
   }
 }
 

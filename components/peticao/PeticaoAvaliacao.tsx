@@ -61,6 +61,7 @@ export function PeticaoAvaliacao({
   const [modo, setModo] = useState<ModoAvaliacao>(modoInicial)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const [erroHttp, setErroHttp] = useState<number | null>(null)
   const [avaliacao, setAvaliacao] = useState<AvaliacaoPeca | null>(null)
   const [comparacao, setComparacao] = useState<string | null>(null)
   const [historico, setHistorico] = useState<HistoricoAvaliacaoResumo[]>([])
@@ -73,8 +74,13 @@ export function PeticaoAvaliacao({
     if (!documentId) return
     try {
       const res = await fetch(`/api/peticao-avaliar?documentId=${encodeURIComponent(documentId)}`)
-      const data = await res.json()
-      if (res.ok && Array.isArray(data.historico)) {
+      const ct = res.headers.get('content-type') || ''
+      if (!res.ok || !ct.includes('application/json')) return
+      const data = (await res.json()) as {
+        historico?: HistoricoAvaliacaoResumo[]
+        comparacao?: string
+      }
+      if (Array.isArray(data.historico)) {
         setHistorico(data.historico)
         if (data.comparacao) setComparacao(data.comparacao)
       }
@@ -94,6 +100,7 @@ export function PeticaoAvaliacao({
       if ((!text.trim() && !documentId) || loading) return
       setLoading(true)
       setErro(null)
+      setErroHttp(null)
       try {
         const res = await fetch('/api/peticao-avaliar', {
           method: 'POST',
@@ -108,14 +115,29 @@ export function PeticaoAvaliacao({
             salvar: Boolean(documentId),
           }),
         })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || 'Falha na avaliação')
-        setAvaliacao(data.avaliacao as AvaliacaoPeca)
+        const ct = res.headers.get('content-type') || ''
+        if (!ct.includes('application/json')) {
+          setErro('Não consegui avaliar agora')
+          setErroHttp(res.status || null)
+          return
+        }
+        const data = (await res.json()) as {
+          avaliacao?: AvaliacaoPeca
+          comparacao?: string | null
+          error?: string
+        }
+        if (!res.ok || !data.avaliacao) {
+          setErro('Não consegui avaliar agora')
+          setErroHttp(res.status || null)
+          return
+        }
+        setAvaliacao(data.avaliacao)
         setComparacao(data.comparacao || null)
         setModo(m)
         void carregarHistorico()
-      } catch (e) {
-        setErro(e instanceof Error ? e.message : 'Erro ao avaliar')
+      } catch {
+        setErro('Não consegui avaliar agora')
+        setErroHttp(null)
       } finally {
         setLoading(false)
       }
@@ -239,6 +261,11 @@ export function PeticaoAvaliacao({
           <p className="text-[11px]" style={{ color: '#F87171' }}>
             {erro}
           </p>
+          {erroHttp != null && (
+            <p className="text-[10px]" style={{ color: muted }}>
+              HTTP {erroHttp}
+            </p>
+          )}
           <button
             type="button"
             onClick={() => void avaliar(modo)}

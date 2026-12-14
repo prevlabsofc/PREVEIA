@@ -29,7 +29,7 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   `connect-src 'self' ${supabaseHost} wss://*.supabase.co https://*.sentry.io https://*.ingest.sentry.io ${posthogHost} https://challenges.cloudflare.com https://servicodados.ibge.gov.br https://viacep.com.br https://brasilapi.com.br`,
-  "frame-src 'self' https://challenges.cloudflare.com",
+  "frame-src 'self' blob: https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
   "media-src 'self' blob:",
 ].join("; ");
@@ -45,6 +45,13 @@ const nextConfig: NextConfig = {
   },
   // sharp: rasterização opcional da timeline no DOCX SM Rural
   serverExternalPackages: ['sharp', '@resvg/resvg-js'],
+  // Modelos .docx lidos via fs em runtime — NFT não rastreia path.join dinâmico.
+  outputFileTracingIncludes: {
+    '/api/seguro-defeso/*': [
+      './templates/*.docx',
+      './assets/modelos/*.docx',
+    ],
+  },
   async headers() {
     return [
       {

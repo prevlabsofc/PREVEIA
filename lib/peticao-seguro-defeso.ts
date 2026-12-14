@@ -173,13 +173,15 @@ function demonstrativoHtml(c: ConteudoSeguroDefeso): string {
     .join('')
   const notas = d.notas.map((n) => paraHtml(n)).join('')
   const fund = d.fundamentacao
-    .map((f) => `<p class="sm-para" style="text-indent:0;">${escapar(f)}</p>`)
+    .map((f) => `<p class="sm-para" data-pdf-block="1" style="text-indent:0;">${escapar(f)}</p>`)
     .join('')
+  // Tabela quebrável por linhas (cabeçalho repetido): o anexo costuma passar de 1 página;
+  // nunca marcar o wrapper inteiro como atomic indivisível (gera página em branco).
   return `
-    <div class="sm-anexo keep-together" data-pdf-block="atomic">
-      <div class="sm-anexo-title">${escapar(d.titulo)}</div>
-      <p class="sm-para" style="text-indent:0;">${meta}</p>
-      <div class="sm-table-wrap">
+    <div class="sm-anexo">
+      <div class="sm-anexo-title keep-together" data-pdf-block="1" data-pdf-keep-with-next="1">${escapar(d.titulo)}</div>
+      <p class="sm-para" data-pdf-block="1" style="text-indent:0;">${meta}</p>
+      <div class="sm-table-wrap keep-together" data-pdf-block="atomic" data-pdf-quebra="linhas" data-pdf-nome="sm-anexo">
         <table class="sm-planilha" cellpadding="0" cellspacing="0" width="100%" border="1">
           <thead>
             <tr>
@@ -193,7 +195,7 @@ function demonstrativoHtml(c: ConteudoSeguroDefeso): string {
         </table>
       </div>
       ${notas}
-      <p class="sm-para" style="text-indent:0;font-weight:bold;">Fundamentação legal:</p>
+      <p class="sm-para" data-pdf-block="1" style="text-indent:0;font-weight:bold;">Fundamentação legal:</p>
       ${fund}
     </div>`
 }

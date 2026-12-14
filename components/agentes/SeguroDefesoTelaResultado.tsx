@@ -170,10 +170,21 @@ export function SeguroDefesoTelaResultado({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ formData, previewOnly: true }),
       })
+      const ct = res.headers.get('content-type') || ''
+      if (!ct.includes('application/json')) {
+        setFolha(null)
+        setFolhaErro(
+          `Não consegui montar a folha de rosto agora (HTTP ${res.status}).`,
+        )
+        return
+      }
       const data = (await res.json()) as FolhaPreview & { error?: string }
       if (!res.ok) {
         setFolha(null)
-        setFolhaErro(data.error || 'Falha ao montar prévia da folha')
+        setFolhaErro(
+          data.error ||
+            `Não consegui montar a folha de rosto agora (HTTP ${res.status}).`,
+        )
         return
       }
       const html = String(data.htmlPreview || '').trim()
@@ -190,7 +201,7 @@ export function SeguroDefesoTelaResultado({
       })
     } catch {
       setFolha(null)
-      setFolhaErro('Falha de rede ao montar a folha de rosto')
+      setFolhaErro('Não consegui montar a folha de rosto agora. Tente de novo.')
     } finally {
       setCarregandoFolha(false)
     }
@@ -233,9 +244,20 @@ export function SeguroDefesoTelaResultado({
   }, [formData])
 
   useEffect(() => {
+    if (Object.keys(formData).length === 0) {
+      setFolha(null)
+      setFolhaErro(
+        'Não há dados do caso salvos neste documento para montar a folha de rosto.',
+      )
+      setCarregandoFolha(false)
+      setRelatorio(null)
+      setRelErro(null)
+      setCarregandoRel(false)
+      return
+    }
     void atualizarFolha()
     void atualizarRelatorio()
-  }, [atualizarFolha, atualizarRelatorio])
+  }, [atualizarFolha, atualizarRelatorio, formData])
 
   // Conta páginas A4 na prévia
   useEffect(() => {
@@ -528,9 +550,11 @@ export function SeguroDefesoTelaResultado({
     { id: 'editar', label: 'Editar' },
   ]
 
+  const peticaoVazia = !(text || '').trim()
+
   return (
     <div
-      className="flex flex-col w-full h-full min-h-0"
+      className="flex flex-col w-full h-full min-h-0 flex-1"
       style={{ background: bg }}
       data-testid="sd-tela-resultado"
     >
@@ -712,21 +736,40 @@ export function SeguroDefesoTelaResultado({
               className="flex-1 min-h-0 overflow-auto flex justify-center p-4"
               style={{ background: isLight ? '#D1D5DB' : '#1a1a16' }}
             >
-              <div
-                style={{
-                  transform: `scale(${zoom})`,
-                  transformOrigin: 'top center',
-                  width: '210mm',
-                }}
-              >
-                <PeticaoPreview
-                  text={text}
-                  estilo={estilo}
-                  adv={adv || {}}
-                  agentType={AGENT_SEGURO_DEFESO}
-                  className="shadow-xl"
-                />
-              </div>
+              {peticaoVazia ? (
+                <div
+                  className="self-start w-full max-w-lg rounded-xl p-6 space-y-2 shadow-sm"
+                  style={{
+                    background: isLight ? '#fff' : '#14120E',
+                    border: `1px solid ${border}`,
+                    color: ink,
+                  }}
+                >
+                  <p className="text-sm font-semibold">
+                    Petição sem conteúdo salvo
+                  </p>
+                  <p className="text-sm" style={{ color: muted }}>
+                    Este documento não tem o texto da petição no banco. Gere de
+                    novo pela aba Editar ou volte e abra outro documento.
+                  </p>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    transform: `scale(${zoom})`,
+                    transformOrigin: 'top center',
+                    width: '210mm',
+                  }}
+                >
+                  <PeticaoPreview
+                    text={text}
+                    estilo={estilo}
+                    adv={adv || {}}
+                    agentType={AGENT_SEGURO_DEFESO}
+                    className="shadow-xl"
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -837,7 +880,34 @@ export function SeguroDefesoTelaResultado({
                     Tentar de novo
                   </button>
                 </div>
-              ) : relatorio ? (
+              ) : !relatorio ? (
+                <div
+                  className="rounded-xl p-6 space-y-3"
+                  style={{
+                    background: isLight ? '#fff' : '#14120E',
+                    border: `1px solid ${border}`,
+                  }}
+                >
+                  <p className="text-sm font-semibold" style={{ color: ink }}>
+                    Relatório de conferência não disponível
+                  </p>
+                  <p className="text-sm" style={{ color: muted }}>
+                    {Object.keys(formData).length === 0
+                      ? 'Não há dados do caso salvos neste documento para montar a conferência.'
+                      : 'O relatório ainda não foi gerado para este documento.'}
+                  </p>
+                  {Object.keys(formData).length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => void atualizarRelatorio()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold"
+                      style={{ background: '#D4AF37', color: '#18213A' }}
+                    >
+                      Rodar conferência
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
                 <>
                   <div
                     className="rounded-xl px-4 py-3 text-sm font-bold"
@@ -947,26 +1017,47 @@ export function SeguroDefesoTelaResultado({
                     )}
                   </section>
                 </>
-              ) : null}
+              )}
             </div>
           </div>
         )}
 
         {aba === 'editar' && (
           <div className="flex-1 min-h-0 overflow-hidden">
-            <SeguroDefesoAbaEditar
-              formData={formData}
-              estilo={estilo}
-              adv={adv}
-              isLight={isLight}
-              clientId={clientId}
-              officeId={adv?.office_id || null}
-              onAplicar={async ({ formData: nextForm, content }) => {
-                onFormDataChange?.(nextForm)
-                onChange(content)
-                await persist(titleDraft, content, nextForm)
-              }}
-            />
+            {Object.keys(formData).length === 0 ? (
+              <div className="h-full overflow-auto p-4 sm:p-6">
+                <div
+                  className="max-w-lg mx-auto rounded-xl p-6 space-y-2"
+                  style={{
+                    background: isLight ? '#fff' : '#14120E',
+                    border: `1px solid ${border}`,
+                  }}
+                >
+                  <p className="text-sm font-semibold" style={{ color: ink }}>
+                    Dados do caso não salvos
+                  </p>
+                  <p className="text-sm" style={{ color: muted }}>
+                    Este documento não tem o formulário (form_data) persistido.
+                    Não é possível editar os campos do Seguro-Defeso aqui. Gere a
+                    peça de novo para gravar os dados do caso.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <SeguroDefesoAbaEditar
+                formData={formData}
+                estilo={estilo}
+                adv={adv}
+                isLight={isLight}
+                clientId={clientId}
+                officeId={adv?.office_id || null}
+                onAplicar={async ({ formData: nextForm, content }) => {
+                  onFormDataChange?.(nextForm)
+                  onChange(content)
+                  await persist(titleDraft, content, nextForm)
+                }}
+              />
+            )}
           </div>
         )}
       </div>

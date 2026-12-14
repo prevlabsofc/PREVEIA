@@ -167,6 +167,22 @@ export function extrairDadosPeticaoDeTexto(texto: string): Record<string, string
   )
   if (periodo?.[1]) out.periodo_segurado = periodo[1].trim().slice(0, 120)
 
+  // Afastamento na gestação (sinônimos: afastamento, afastou)
+  const afastamento = raw.match(
+    /(?:afastou(?:-se)?|afastamento)\s+(?:do\s+trabalho\s+)?(?:durante\s+a\s+gesta[cç][aã]o\s+)?(?:quando\s+e\s+por\s+qu[eê]\s*)?[:\-]?\s*(.+?)(?:\.|$)/i,
+  )
+  if (afastamento?.[1]) {
+    out.afastamento_gestacao = afastamento[1].trim().slice(0, 200)
+  }
+
+  // Trabalho fora da atividade rural (sinônimos: trabalho fora, outra atividade)
+  const trabalhoFora = raw.match(
+    /(?:trabalhou\s+fora(?:\s+da\s+atividade\s+rural)?|trabalho\s+fora|outra\s+atividade)\s*(?:qual\s+per[ií]odo\s+e\s+em\s+qu[eê]\s*)?[:\-]?\s*(.+?)(?:\.|$)/i,
+  )
+  if (trabalhoFora?.[1]) {
+    out.trabalho_fora_atividade_rural = trabalhoFora[1].trim().slice(0, 200)
+  }
+
   return out
 }
 

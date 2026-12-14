@@ -6,6 +6,12 @@ import {
   tipoCasoSmFromForm,
   validarSexoBeneficiariaSmParto,
 } from '@/lib/agentes/salario-maternidade-sexo'
+import {
+  lerAfastamentoGestacao,
+  lerTrabalhoForaAtividadeRural,
+  validarAfastamentoGestacao,
+  validarTrabalhoForaAtividadeRural,
+} from '@/lib/agentes/sm-rural-campos'
 
 const VOGALS_RE = /[aeiouáéíóúâêôãõàüAEIOUÁÉÍÓÚÂÊÔÃÕÀÜ]/u
 
@@ -312,6 +318,8 @@ export type ErrosFormSm = {
   data_requerimento?: string
   data_indeferimento?: string
   periodo_segurado?: string
+  afastamento_gestacao?: string
+  trabalho_fora_atividade_rural?: string
   sexo_parte_autora?: string
   /** Endereço da parte autora (SM rural / competência JEF). */
   autor_logradouro?: string
@@ -376,6 +384,8 @@ const ORDEM_ERROS_SM: (keyof ErrosFormSm)[] = [
   'autor_uf',
   'subsecao_judiciaria',
   'periodo_segurado',
+  'afastamento_gestacao',
+  'trabalho_fora_atividade_rural',
   'nome_crianca',
   'cpf_crianca',
   'data_nascimento_crianca',
@@ -437,6 +447,16 @@ export function validarFormularioSm(
 
   const ePer = validarPeriodoSegurado(form.periodo_segurado || '')
   if (ePer) erros.periodo_segurado = ePer
+
+  if (opts?.rural) {
+    const eAfast = validarAfastamentoGestacao(lerAfastamentoGestacao(form))
+    if (eAfast) erros.afastamento_gestacao = eAfast
+
+    const eFora = validarTrabalhoForaAtividadeRural(
+      lerTrabalhoForaAtividadeRural(form),
+    )
+    if (eFora) erros.trabalho_fora_atividade_rural = eFora
+  }
 
   const eNome = validarNomeCrianca(form.nome_crianca || '')
   if (eNome) erros.nome_crianca = eNome

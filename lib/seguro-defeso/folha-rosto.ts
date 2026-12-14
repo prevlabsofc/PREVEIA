@@ -15,6 +15,7 @@ export {
   montarHtmlPreviewFolhaRosto,
   nomeArquivoFolhaRosto,
   nomeArquivoPeticaoInicial,
+  resolverCaminhoModeloFolhaRosto,
   textoPlanoFolhaDocx,
   tituloDocumentoSeguroDefeso,
   type ResultadoGeracaoFolha,

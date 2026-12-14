@@ -56,7 +56,7 @@ export function removerFundoBrancoDoCanvas(
   canvas: HTMLCanvasElement,
   threshold = 245,
 ): HTMLCanvasElement {
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return canvas
   const { width, height } = canvas
   const img = ctx.getImageData(0, 0, width, height)
@@ -78,7 +78,7 @@ export function cortarBordasVazias(
   canvas: HTMLCanvasElement,
   alphaMin = 8,
 ): HTMLCanvasElement {
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return canvas
   const { width, height } = canvas
   const data = ctx.getImageData(0, 0, width, height).data

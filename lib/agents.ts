@@ -30,6 +30,10 @@ import {
 } from '@/lib/formatar-endereco'
 import { buscarSubsecao, formatarSubsecaoUf } from '@/lib/jurisdicao/subsecoes'
 import { labelTrf, trfPorUf } from '@/lib/jurisdicao/trf'
+import {
+  PENDENTE_AFASTAMENTO_GESTACAO_PETICAO,
+  PENDENTE_TRABALHO_FORA_PETICAO,
+} from '@/lib/agentes/sm-rural-campos'
 
 function lerCampo(fd: Record<string, unknown>, ...keys: string[]): string {
   for (const k of keys) {
@@ -662,7 +666,8 @@ DA PRIORIDADE DE TRAMITAÇÃO:
 | Situação/Decisão INSS | [Indeferido/etc.] |
 | Data do Indef. Adm. | [dd/mm/aaaa] |
 | Motivo INSS | [motivo] |
-| Tempo de trabalho antes do parto | [campo tempo_trabalho_parto — omita a linha se vazio] |
+| Afastamento na gestação | [campo afastamento_gestacao — ${PENDENTE_AFASTAMENTO_GESTACAO_PETICAO}; omita a linha se vazio; legado tempo_trabalho_parto só se o novo estiver vazio] |
+| Trabalho fora da atividade rural | [campo trabalho_fora_atividade_rural — ${PENDENTE_TRABALHO_FORA_PETICAO}; omita a linha se vazio; legado local_atividade só se o novo estiver vazio] |
 | Período de Segurado Especial declarado | [campo periodo_segurado_especial — omita a linha se vazio] |
 | Período de atividade rural | [campo periodo_segurado — omita a linha se vazio] |
 | Ponto controvertido | [decorre do motivo do INSS informado — omita a linha se não houver motivo] |
@@ -673,8 +678,8 @@ DA PRIORIDADE DE TRAMITAÇÃO:
 [No quadro: cada valor vem das fontes (formulário, PDF importado, contexto/extras); omita linhas cujo dado não foi informado — nunca preencha por suposição. "Não informada" só para idade. Inclua sempre as linhas Nome, Município/UF e Pedido. Nunca invente CPF da criança.]
 
 <<<III_SINTESE_ANTES>>>
-[1–3 parágrafos narrando SOMENTE os fatos das fontes (formulário, PDF importado, contexto/observações/extras) sobre a parte autora e a atividade rural — respeitando o sexo informado. Use forma_exercicio e local_atividade se informados. Atividade, período, local, cultivo, composição e economia familiar só entram se informados. Com poucos dados, seja breve: apresente a parte autora como segurado(a) especial que pleiteia o benefício, reproduza os períodos informados e deixe o desenvolvimento para a fundamentação jurídica.]
-[OBRIGATÓRIO: cite o município/UF (e comunidade/zona se houver) de DADOS DESTA GERAÇÃO como domicílio da parte autora (só afirme que a atividade rural é exercida nesse local se as fontes indicarem o local da atividade). NÃO use genéricos como "no interior do Estado do Maranhão" sem nomear o município.]
+[1–3 parágrafos narrando SOMENTE os fatos das fontes (formulário, PDF importado, contexto/observações/extras) sobre a parte autora e a atividade rural — respeitando o sexo informado. Use forma_exercicio se informado. Campos afastamento_gestacao e trabalho_fora_atividade_rural: ${PENDENTE_AFASTAMENTO_GESTACAO_PETICAO} — NÃO invente redação jurídica com esses dados até definição. Atividade, período, cultivo, composição e economia familiar só entram se informados. Com poucos dados, seja breve: apresente a parte autora como segurado(a) especial que pleiteia o benefício, reproduza os períodos informados e deixe o desenvolvimento para a fundamentação jurídica.]
+[OBRIGATÓRIO: cite o município/UF (e comunidade/zona se houver) de DADOS DESTA GERAÇÃO como domicílio da parte autora (só afirme que a atividade rural é exercida nesse local se as fontes indicarem). NÃO use genéricos como "no interior do Estado do Maranhão" sem nomear o município.]
 [ENDEREÇO nas seções III/IV: a qualificação já trouxe o endereço completo. Nas demais menções use APENAS o município/UF — NÃO repita logradouro/nº/povoado/CEP em toda frase.]
 [Último parágrafo deve terminar com: A seguir, a linha do tempo dos fatos relevantes do caso:]
 <<<END_III_ANTES>>>
@@ -689,7 +694,7 @@ DA PRIORIDADE DE TRAMITAÇÃO:
 2) requerimento administrativo (data/NB se informados);
 3) resumo claro do indeferimento e do motivo informado pelo INSS (ver DADOS DESTA GERAÇÃO);
 4) crítica jurídica que ataque ESSE motivo (não outro).]
-[Período gestacional: só afirme trabalho durante a gestação ou nos meses anteriores ao parto se as fontes informarem (ex.: campo tempo_trabalho_parto, contexto). Não narre carência como fato se não estiver nas fontes.]
+[Período gestacional / afastamento: campo afastamento_gestacao (legado tempo_trabalho_parto) — ${PENDENTE_AFASTAMENTO_GESTACAO_PETICAO}. Trabalho fora da atividade rural (trabalho_fora_atividade_rural / legado local_atividade) — ${PENDENTE_TRABALHO_FORA_PETICAO}. Não narre carência como fato se não estiver nas fontes.]
 [PROIBIDO listar provas aqui. NÃO escreva linhas "Documento — explicação". Provas vão SOMENTE em <<<IV_PROVAS>>>]
 <<<END_III_DEPOIS>>>
 

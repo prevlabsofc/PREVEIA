@@ -71,20 +71,37 @@ export function SeguroDefesoPreviewConferencia({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ formData, previewOnly: true }),
       })
+      const ct = res.headers.get('content-type') || ''
+      if (!ct.includes('application/json')) {
+        setFolha(null)
+        setFolhaErro(
+          `Não consegui montar a folha de rosto agora (HTTP ${res.status}).`,
+        )
+        return
+      }
       const data = (await res.json()) as FolhaPreview & { error?: string }
       if (!res.ok) {
         setFolha(null)
-        setFolhaErro(data.error || 'Falha ao montar prévia da folha')
+        setFolhaErro(
+          data.error ||
+            `Não consegui montar a folha de rosto agora (HTTP ${res.status}).`,
+        )
+        return
+      }
+      const html = String(data.htmlPreview || '').trim()
+      if (!html) {
+        setFolha(null)
+        setFolhaErro('Prévia da folha de rosto veio vazia')
         return
       }
       setFolha({
-        htmlPreview: data.htmlPreview,
+        htmlPreview: html,
         pendencias: data.pendencias || [],
         divergencias: data.divergencias || [],
         fileName: data.fileName,
       })
     } catch {
-      setFolhaErro('Falha de rede ao montar a folha de rosto')
+      setFolhaErro('Não consegui montar a folha de rosto agora. Tente de novo.')
     } finally {
       setCarregandoFolha(false)
     }

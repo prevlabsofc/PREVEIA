@@ -40,6 +40,12 @@ import type { EstiloPeticao } from '@/lib/peticao-export'
 import { CampoSexoParteAutoraSm } from '@/components/agentes/CampoSexoParteAutoraSm'
 import { RegrasElegibilidadeResumo } from '@/components/peticao/RegrasElegibilidadeResumo'
 import type { ResultadoRegras } from '@/lib/peticoes/regras-elegibilidade'
+import {
+  CAMPO_AFASTAMENTO_GESTACAO,
+  LABEL_AFASTAMENTO_GESTACAO,
+  PLACEHOLDER_AFASTAMENTO_GESTACAO,
+  lerAfastamentoGestacao,
+} from '@/lib/agentes/sm-rural-campos'
 
 export type FormularioAgenteGenericoProps = {
   agentKey: string
@@ -500,16 +506,16 @@ export function FormularioAgenteGenerico({
               />
             </FormField>
             <div className="peticao-form-grid-2">
-              <FormField label="Tempo de trabalho antes do parto">
+              <FormField label={LABEL_AFASTAMENTO_GESTACAO}>
                 <input
                   type="text"
-                  placeholder="Ex.: 3 anos antes do parto"
+                  placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
                   className="input-glass w-full"
-                  value={formData.tempo_trabalho_parto || ''}
+                  value={lerAfastamentoGestacao(formData)}
                   onChange={e =>
                     setFormData(p => ({
                       ...p,
-                      tempo_trabalho_parto: e.target.value,
+                      [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value,
                     }))
                   }
                   spellCheck={true}

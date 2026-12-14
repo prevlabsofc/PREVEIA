@@ -43,6 +43,7 @@ export const NOTIFICATION_TYPES = [
   'portal_documento',
   'whatsapp_inbound',
   'whatsapp_limite',
+  'ia_pedido_acesso',
 ] as const
 
 export type NotifTipoCanonico = (typeof NOTIFICATION_TYPES)[number]
@@ -75,6 +76,7 @@ export const NOTIF_TIPO = {
   portalDocumento: 'portal_documento',
   whatsappInbound: 'whatsapp_inbound',
   whatsappLimite: 'whatsapp_limite',
+  iaPedidoAcesso: 'ia_pedido_acesso',
 } as const satisfies Record<string, NotifTipoCanonico>
 
 export function normalizarNotifTipo(tipo?: string | null): NotifTipoCanonico {

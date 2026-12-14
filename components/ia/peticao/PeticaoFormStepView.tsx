@@ -45,6 +45,16 @@ import {
 import { toDateInputValue } from '@/lib/to-date-input'
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
+import {
+  CAMPO_AFASTAMENTO_GESTACAO,
+  CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL,
+  LABEL_AFASTAMENTO_GESTACAO,
+  LABEL_TRABALHO_FORA_ATIVIDADE_RURAL,
+  PLACEHOLDER_AFASTAMENTO_GESTACAO,
+  PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL,
+  lerAfastamentoGestacao,
+  lerTrabalhoForaAtividadeRural,
+} from '@/lib/agentes/sm-rural-campos'
 
 type ClienteOpt = { id: string; name: string; cpf?: string | null }
 
@@ -802,8 +812,19 @@ function SecaoCampos({
             />
           </FormField>
           <div className="peticao-form-grid-2">
-            <FormField label="Tempo antes do parto">
-              <input className="input-glass w-full" value={form.tempo_trabalho_parto || ''} onChange={e => set({ tempo_trabalho_parto: e.target.value })} />
+            <FormField
+              label={LABEL_AFASTAMENTO_GESTACAO}
+              required
+              error={errors.afastamento_gestacao}
+              fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
+            >
+              <input
+                className="input-glass w-full"
+                value={lerAfastamentoGestacao(form)}
+                onChange={e => set({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })}
+                placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
+                style={errors.afastamento_gestacao ? { borderColor: '#ef4444' } : undefined}
+              />
             </FormField>
             <FormField label="Período segurado especial">
               <input className="input-glass w-full" value={form.periodo_segurado_especial || ''} onChange={e => set({ periodo_segurado_especial: e.target.value })} />
@@ -813,8 +834,19 @@ function SecaoCampos({
             <FormField label="Forma de exercício">
               <input className="input-glass w-full" value={form.forma_exercicio || ''} onChange={e => set({ forma_exercicio: e.target.value })} placeholder="Regime de economia familiar" />
             </FormField>
-            <FormField label="Local da atividade">
-              <input className="input-glass w-full" value={form.local_atividade || ''} onChange={e => set({ local_atividade: e.target.value })} />
+            <FormField
+              label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
+              required
+              error={errors.trabalho_fora_atividade_rural}
+              fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
+            >
+              <input
+                className="input-glass w-full"
+                value={lerTrabalhoForaAtividadeRural(form)}
+                onChange={e => set({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })}
+                placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
+                style={errors.trabalho_fora_atividade_rural ? { borderColor: '#ef4444' } : undefined}
+              />
             </FormField>
           </div>
         </>

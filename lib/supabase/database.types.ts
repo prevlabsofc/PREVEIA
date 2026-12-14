@@ -2361,6 +2361,67 @@ export type Database = {
       Update: { [key: string]: any }
       Relationships: []
     }
+      /** Migration 20270350 — compartilhamento Marple IA */
+      conversa_compartilhamentos: {
+        Row: {
+          id: string
+          conversa_id: string
+          usuario_id: string
+          papel: 'visualizador' | 'editor'
+          criado_por: string
+          criado_em: string
+        }
+        Insert: {
+          id?: string
+          conversa_id: string
+          usuario_id: string
+          papel: 'visualizador' | 'editor'
+          criado_por: string
+          criado_em?: string
+        }
+        Update: {
+          id?: string
+          conversa_id?: string
+          usuario_id?: string
+          papel?: 'visualizador' | 'editor'
+          criado_por?: string
+          criado_em?: string
+        }
+        Relationships: []
+      }
+      conversa_pedidos_acesso: {
+        Row: {
+          id: string
+          conversa_id: string
+          usuario_id: string
+          status: 'pendente' | 'aprovado' | 'recusado' | 'cancelado'
+          papel_sugerido: 'visualizador' | 'editor' | null
+          resolvido_por: string | null
+          resolvido_em: string | null
+          criado_em: string
+        }
+        Insert: {
+          id?: string
+          conversa_id: string
+          usuario_id: string
+          status?: 'pendente' | 'aprovado' | 'recusado' | 'cancelado'
+          papel_sugerido?: 'visualizador' | 'editor' | null
+          resolvido_por?: string | null
+          resolvido_em?: string | null
+          criado_em?: string
+        }
+        Update: {
+          id?: string
+          conversa_id?: string
+          usuario_id?: string
+          status?: 'pendente' | 'aprovado' | 'recusado' | 'cancelado'
+          papel_sugerido?: 'visualizador' | 'editor' | null
+          resolvido_por?: string | null
+          resolvido_em?: string | null
+          criado_em?: string
+        }
+        Relationships: []
+      }
       ia_usage: {
       Row: { [key: string]: any }
       Insert: { [key: string]: any }

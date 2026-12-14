@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect } from 'react'
-import { Download, FileText, Loader2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Download, ExternalLink, FileText, Loader2, X } from 'lucide-react'
 import { AVISO_RESPONSABILIDADE_IA } from '@/lib/documento-revisao'
 
 type Props = {
@@ -36,8 +36,13 @@ export function ModalVisualizarPeticao({
   onBaixarDocx,
   onClose,
 }: Props) {
+  const [previaBloqueada, setPreviaBloqueada] = useState(false)
+
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setPreviaBloqueada(false)
+      return
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
@@ -50,9 +55,27 @@ export function ModalVisualizarPeticao({
     }
   }, [open, onClose])
 
+  useEffect(() => {
+    if (!open || !pdfUrl) return
+    setPreviaBloqueada(false)
+    const onCsp = (e: SecurityPolicyViolationEvent) => {
+      const dir = `${e.violatedDirective || ''} ${e.effectiveDirective || ''}`
+      if (!dir.includes('frame-src') && !dir.includes('child-src') && !dir.includes('object-src')) {
+        return
+      }
+      const blocked = e.blockedURI || ''
+      if (blocked && !blocked.startsWith('blob:')) return
+      setPreviaBloqueada(true)
+    }
+    document.addEventListener('securitypolicyviolation', onCsp)
+    return () => document.removeEventListener('securitypolicyviolation', onCsp)
+  }, [open, pdfUrl])
+
   if (!open) return null
 
   const busy = gerando || baixando
+  const falhaPrevia = Boolean((erro || previaBloqueada) && !gerando)
+  const msgPrevia = erro?.trim() || 'Não foi possível exibir a prévia'
 
   return (
     <div
@@ -144,23 +167,42 @@ export function ModalVisualizarPeticao({
           </div>
         )}
 
-        {erro && !gerando && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center">
+        {falhaPrevia && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <p className="text-sm" style={{ color: '#EF4444' }}>
-              {erro}
+              {msgPrevia}
             </p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs"
-              style={{ border: '1px solid rgba(255,255,255,0.15)', color: '#aaa' }}
-            >
-              Fechar
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onBaixarPdf}
+                disabled={busy || !pdfUrl}
+                className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                style={{
+                  background: 'linear-gradient(135deg,#D4AF37,#F0D060)',
+                  color: '#000',
+                }}
+              >
+                {baixando ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                Baixar PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener,noreferrer')
+                }}
+                disabled={!pdfUrl}
+                className="px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
+                style={{ border: '1px solid rgba(255,255,255,0.2)', color: '#ddd' }}
+              >
+                <ExternalLink size={13} />
+                Abrir em nova aba
+              </button>
+            </div>
           </div>
         )}
 
-        {pdfUrl && !erro && (
+        {pdfUrl && !falhaPrevia && (
           <iframe
             title={`Preview — ${fileName}`}
             src={pdfUrl}

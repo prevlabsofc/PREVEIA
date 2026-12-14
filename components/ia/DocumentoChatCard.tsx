@@ -93,10 +93,11 @@ export function DocumentoChatCard({
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       )
+      // Metadados + pontos leves — sem content (editor fica em /documentos/[id]).
       const { data, error: qErr } = await supabase
         .from('documents')
         .select(
-          'title, content, agent_type, revisao_status, revisao_pontos, form_data, client_id, client_name',
+          'title, agent_type, revisao_status, revisao_pontos, client_id, client_name',
         )
         .eq('id', documentId)
         .maybeSingle()
@@ -105,14 +106,13 @@ export function DocumentoChatCard({
         if (/revisao_status|revisao_pontos|client_name/i.test(qErr.message)) {
           const fb = await supabase
             .from('documents')
-            .select('title, content, agent_type, client_id, client_name')
+            .select('title, agent_type, client_id, client_name')
             .eq('id', documentId)
             .maybeSingle()
           if (fb.error || !fb.data) {
             setErroLoad('Não foi possível carregar o documento.')
             return
           }
-          if (!textProp) setText(limparMetaDocumento(String(fb.data.content || '')))
           setTitleState(String(fb.data.title || title))
           setAgent((fb.data.agent_type as string) || agentType)
           if (fb.data.client_name || clientNameProp) {
@@ -128,14 +128,13 @@ export function DocumentoChatCard({
         setErroLoad('Documento não encontrado.')
         return
       }
-      if (!textProp) setText(limparMetaDocumento(String(data.content || '')))
       setTitleState(String(data.title || title))
       setAgent((data.agent_type as string) || agentType)
       setRevisaoStatus(normalizarRevisaoStatus(data.revisao_status) || 'revisado')
       setPontos(
         extrairPontosAtencao({
           revisaoPontos: data.revisao_pontos,
-          formData: data.form_data,
+          formData: null,
         }),
       )
       const nomeCliente = data.client_name || clientNameProp
@@ -145,7 +144,7 @@ export function DocumentoChatCard({
     } finally {
       setLoading(false)
     }
-  }, [documentId, textProp, title, agentType, clientNameProp])
+  }, [documentId, title, agentType, clientNameProp])
 
   useEffect(() => {
     if (statusProp) setRevisaoStatus(statusProp)
@@ -191,19 +190,6 @@ export function DocumentoChatCard({
           : isLight
             ? '#6B7280'
             : '#9CA3AF'
-
-  function abrirPainel() {
-    if (!documentId && !text) return
-    abrir({
-      documentId: documentId || `local-preview`,
-      title: titleState,
-      text,
-      agentType: agent,
-      clientName: clientName || null,
-      clientId,
-      revisaoStatus,
-    })
-  }
 
   // `done` no PeticaoChatCard reduz tipografia — mantemos false e usamos o próprio conteúdo.
   return (
@@ -306,36 +292,44 @@ export function DocumentoChatCard({
             </div>
           ) : !streaming && !loading ? (
             <p className="text-[11px]" style={{ color: '#888' }}>
-              Prévia indisponível — abra o documento no painel.
+              Abra o documento na rota própria para editar e baixar.
             </p>
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <button
-              type="button"
-              disabled={!documentId && !text}
-              onClick={abrirPainel}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-40"
-              style={{
-                background: 'var(--form-btn-primary-bg, #D9A21B)',
-                color: 'var(--form-btn-primary-text, #18213A)',
-              }}
-            >
-              <Eye size={12} /> Ver documento
-            </button>
-
             {documentId ? (
               <Link
                 href={`/documentos/${documentId}`}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold"
                 style={{
-                  border: '1px solid rgba(212,175,55,0.35)',
-                  color: '#D4AF37',
-                  background: 'rgba(212,175,55,0.08)',
+                  background: 'var(--form-btn-primary-bg, #D9A21B)',
+                  color: 'var(--form-btn-primary-text, #18213A)',
                 }}
               >
-                <ExternalLink size={11} /> Abrir no editor completo
+                <ExternalLink size={12} /> Ver documento
               </Link>
+            ) : text ? (
+              <button
+                type="button"
+                onClick={() =>
+                  abrir({
+                    documentId: 'local-preview',
+                    title: titleState,
+                    text,
+                    agentType: agent,
+                    clientName: clientName || null,
+                    clientId,
+                    revisaoStatus,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                style={{
+                  background: 'var(--form-btn-primary-bg, #D9A21B)',
+                  color: 'var(--form-btn-primary-text, #18213A)',
+                }}
+              >
+                <Eye size={12} /> Ver prévia
+              </button>
             ) : null}
 
             {text && documentId ? (

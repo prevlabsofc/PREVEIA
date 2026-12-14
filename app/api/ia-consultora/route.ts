@@ -280,6 +280,39 @@ export async function POST(req: Request) {
       typeof body.conversationId === 'string' && body.conversationId.trim()
         ? body.conversationId.trim()
         : null
+
+    if (conversationId && !conversationId.startsWith('local-')) {
+      const { obterPapelConversa, podeEnviarMensagem } = await import(
+        '@/lib/ia/conversa-acesso'
+      )
+      const acessoConv = await obterPapelConversa(
+        contexto.sessao.supabase,
+        conversationId,
+        userId,
+      )
+      if (!acessoConv.ok) {
+        return Response.json(
+          {
+            error: acessoConv.motivo === 'nao_encontrada' ? 'nao_encontrada' : 'sem_permissao',
+            message:
+              acessoConv.motivo === 'nao_encontrada'
+                ? 'Conversa não encontrada.'
+                : 'Sem permissão para enviar mensagens nesta conversa.',
+          },
+          { status: acessoConv.motivo === 'nao_encontrada' ? 404 : 403 },
+        )
+      }
+      if (!podeEnviarMensagem(acessoConv.papel)) {
+        return Response.json(
+          {
+            error: 'somente_visualizador',
+            message: 'Você está como visualizador e não pode enviar mensagens.',
+          },
+          { status: 403 },
+        )
+      }
+    }
+
     // Parecer/análise longos pedem teto maior; chat curto usa o default.
     const maxTokensPedido = Number(body.maxTokens)
     const maxTokens =

@@ -2,11 +2,10 @@
 import { showToast } from '@/lib/ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { FileText, Search, Eye, Plus, Trash2, X, Link2, FileSearch, Maximize2 } from 'lucide-react'
+import { FileText, Search, Plus, X, FileSearch } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
 import { TabTransition } from '@/components/motion/TabTransition'
-import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
 import { GlassCard } from '@/components/GlassCard'
@@ -14,13 +13,10 @@ import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { PageTitle } from '@/components/ui/PageTitle'
-import { MarpleModalPortal } from '@/components/ui/MarpleModalPortal'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
+import { DocListRow } from '@/components/documentos/DocListRow'
+import { DocumentoResumoModal } from '@/components/documentos/DocumentoResumoModal'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
-import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
-import { ListScopeSelector } from '@/components/office/ListScopeSelector'
-import { OfficeBadge } from '@/components/office/OfficeBadge'
-import { OfficeMultiFilter } from '@/components/office/OfficeMultiFilter'
 import { useOfficeScope } from '@/components/office/OfficeProvider'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 import { extrairNumeroProtocoloDoc, formatarCpfExibicao } from '@/lib/documentos-pastas'
@@ -31,13 +27,10 @@ import {
   normalizarExtracao,
   type ExtracaoDocumentoPdf,
 } from '@/lib/extracao-documento-pdf'
-import { normalizarEstiloPeticao, type EstiloPeticao } from '@/lib/peticao-export'
 import {
-  PERSONAL_OFFICE_ID,
   listScopeOfficeIds,
   readListScope,
   rotuloEscritorio,
-  writeListScope,
   type ListScopeMode,
 } from '@/lib/office-scope'
 import { filtrarPorEscritoriosSelecionados } from '@/lib/clients-scope'
@@ -47,6 +40,15 @@ import {
   isUndefinedColumnError,
   logUndefinedColumnOnce,
 } from '@/lib/supabase/query-errors'
+import {
+  buildDocsListSearch,
+  clearDocsListScroll,
+  logDocsPerf,
+  parseDocsListQuery,
+  readDocsListScroll,
+  saveDocsListReturnPath,
+  saveDocsListScroll,
+} from '@/lib/documentos-lista-url'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -60,6 +62,7 @@ interface Client {
   status?: string | null
 }
 
+/** Metadados da lista — sem content / form_data / extracao_json / .docx. */
 interface Doc {
   id: string
   title?: string
@@ -67,13 +70,12 @@ interface Doc {
   agent_type?: string
   client_id?: string | null
   client_name?: string | null
-  content?: string
   created_at: string
-  form_data?: Record<string, unknown> | null
+  updated_at?: string | null
+  status?: string | null
   processo_id?: string | null
   numero_processo?: string | null
   protocolo?: string | null
-  extracao_json?: ExtracaoDocumentoPdf | null
   office_id?: string | null
   lawyer_id?: string | null
   is_exemplo?: boolean | null
@@ -91,49 +93,40 @@ function docTypeLabel(d: Doc) {
 
 export default function DocumentosPage() {
   const router = useRouter()
+  const pathname = usePathname()
   const searchParams = useSearchParams()
   const { runWithPeticaoGate } = usePeticaoGate()
   const { accessible, selectedOfficeId, currentOffice } = useOfficeScope()
+  const initialQuery = useMemo(() => parseDocsListQuery(searchParams), [searchParams])
   const [docs, setDocs] = useState<Doc[]>([])
   const [clients, setClients] = useState<Client[]>([])
   const [processos, setProcessos] = useState<ProcessoParaPasta[]>([])
-  const [search, setSearch] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [search, setSearch] = useState(initialQuery.q)
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQuery.q)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreDocs, setHasMoreDocs] = useState(false)
-  const [docsOffset, setDocsOffset] = useState(0)
+  /** Cursor: created_at do último item (paginação por ordenação). */
+  const [docsCursor, setDocsCursor] = useState<string | null>(null)
   const [listScope, setListScope] = useState<ListScopeMode>('current')
   const [officeFilterIds, setOfficeFilterIds] = useState<string[]>([])
   const [scopeReady, setScopeReady] = useState(false)
-  const loadTimingRef = useRef<{ t0: number } | null>(null)
+  const urlSyncReady = useRef(false)
+  const prefetchedIds = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     setListScope(readListScope())
     setScopeReady(true)
   }, [])
-  const [selected, setSelected] = useState<Doc | null>(null)
   const [linkingDoc, setLinkingDoc] = useState<Doc | null>(null)
+  const [resumoDoc, setResumoDoc] = useState<Doc | null>(null)
 
-  useEscapeKey(Boolean(selected) && !linkingDoc, () => {
-    // Esc sai da tela cheia do editor antes de fechar o modal
-    if (document.querySelector('[data-editor-fullscreen="true"]')) return
-    setSelected(null)
-  })
   useEscapeKey(Boolean(linkingDoc), () => setLinkingDoc(null))
-
-  useEffect(() => {
-    if (!selected) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = prev
-    }
-  }, [selected])
+  useEscapeKey(Boolean(resumoDoc) && !linkingDoc, () => setResumoDoc(null))
   const [linkClientId, setLinkClientId] = useState('')
   const [linkManualName, setLinkManualName] = useState('')
   const [savingLink, setSavingLink] = useState(false)
-  const [mostrarArquivados, setMostrarArquivados] = useState(false)
+  const [mostrarArquivados, setMostrarArquivados] = useState(initialQuery.arquivados)
   const [extracaoSelecionada, setExtracaoSelecionada] = useState<{
     documentId: string
     extracao: ExtracaoDocumentoPdf
@@ -141,11 +134,16 @@ export default function DocumentosPage() {
     clientId?: string | null
     clientName?: string | null
   } | null>(null)
-  const [selectedContent, setSelectedContent] = useState('')
-  const [selectedTitle, setSelectedTitle] = useState('')
-  const [loadingDocContent, setLoadingDocContent] = useState(false)
-  const [estiloPeticao, setEstiloPeticao] = useState<EstiloPeticao>('moderno')
-  const [corPeticao, setCorPeticao] = useState('#1d4ed8')
+  const [docsExtracaoMeta, setDocsExtracaoMeta] = useState<
+    Array<{
+      id: string
+      title?: string | null
+      client_id?: string | null
+      client_name?: string | null
+      created_at: string
+      tem_extracao: boolean
+    }>
+  >([])
 
   const [isLight, setIsLight] = useState(false)
   useEffect(() => {
@@ -156,9 +154,9 @@ export default function DocumentosPage() {
     return () => observer.disconnect()
   }, [])
 
-  // Sem form_data na listagem (JSON pesado) — carrega só ao abrir o doc.
+  // Só metadados — sem content, form_data, extracao_json, file_url.
   const DOCS_LIST_COLS =
-    'id, title, agent_type, client_id, client_name, created_at, processo_id, numero_processo, protocolo, extracao_json, office_id, lawyer_id, status, is_exemplo' as const
+    'id, title, agent_type, client_id, client_name, created_at, updated_at, processo_id, numero_processo, protocolo, office_id, lawyer_id, status, is_exemplo' as const
   const DOCS_LIST_COLS_SAFE =
     'id, title, agent_type, client_id, client_name, created_at, office_id, lawyer_id, status, is_exemplo' as const
 
@@ -184,17 +182,15 @@ export default function DocumentosPage() {
     return next
   }
 
-  const load = useCallback(async (opts?: { append?: boolean; offset?: number }) => {
+  const load = useCallback(async (opts?: { append?: boolean; cursor?: string | null }) => {
     const append = Boolean(opts?.append)
-    const offset = opts?.offset ?? 0
+    const cursor = opts?.cursor ?? null
     const t0 = performance.now()
-    loadTimingRef.current = { t0 }
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
       const scope = listScopeOfficeIds(listScope, selectedOfficeId, accessible)
-      // Filtro multi-escritório no servidor (não só no client).
       const officeIdsForQuery =
         officeFilterIds.length > 0 ? officeFilterIds : scope.officeIds
       const officeForPerms = officeIdsForQuery[0] || currentOffice?.id || null
@@ -213,13 +209,6 @@ export default function DocumentosPage() {
       const lawyerIds = memberIds.length ? memberIds : [uid]
       const scopeOpts = { officeIds: officeIdsForQuery, lawyerIds, onlyOwn, uid }
 
-      // Causa do descompasso com o dashboard: dashboard_resumo (SECURITY DEFINER)
-      // conta docs do escritório E pessoais (office_id null); a listagem filtrava só
-      // por office_id no escopo "current" (includePersonal=false) e, se o SELECT
-      // quebrava por coluna opcional, ficava vazio sem fallback — daí "Nenhum
-      // documento" com o card mostrando 2 petições (ex.: rascunhos do cliente exemplo).
-      // Sem type/file_url/mime_type/qualidade_pendente/content/form_data (sob demanda).
-
       let clientsQuery = supabase.from('clients').select('id, name, cpf, status, office_id')
       clientsQuery = applyOfficeLawyerFilters(clientsQuery, scopeOpts)
 
@@ -227,8 +216,9 @@ export default function DocumentosPage() {
         .from('documents')
         .select(DOCS_LIST_COLS)
         .order('created_at', { ascending: false })
-        .range(offset, offset + DOCS_PAGE_SIZE - 1)
+        .limit(DOCS_PAGE_SIZE)
       docsQuery = applyOfficeLawyerFilters(docsQuery, scopeOpts)
+      if (cursor) docsQuery = docsQuery.lt('created_at', cursor)
 
       let procsQuery = supabase
         .from('processos')
@@ -247,15 +237,45 @@ export default function DocumentosPage() {
               .limit(DOCS_PAGE_SIZE)
           : Promise.resolve({ data: null as unknown, error: null })
 
-      // Clientes + docs + processos + pessoais + cor em paralelo (antes: waterfall).
-      const [clientsRes, docsFirst, procsRes, pessoaisRes, lawyerRes] = await Promise.all([
+      const pessoaisClientsPromise =
+        !append && scope.includePersonal
+          ? supabase
+              .from('clients')
+              .select('id, name, cpf, status, office_id')
+              .is('office_id', null)
+              .eq('lawyer_id', user.id)
+              .limit(100)
+          : Promise.resolve({ data: null as unknown })
+
+      // Extração PDF: só metadados (sem extracao_json) — JSON sob demanda no clique.
+      const extracaoMetaPromise =
+        !append
+          ? (() => {
+              let q = supabase
+                .from('documents')
+                .select('id, title, client_id, client_name, created_at')
+                .eq('agent_type', EXTRACAO_PDF_AGENT_TYPE)
+                .order('created_at', { ascending: false })
+                .limit(12)
+              q = applyOfficeLawyerFilters(q, scopeOpts)
+              return q
+            })()
+          : Promise.resolve({ data: null as unknown, error: null })
+
+      const [
+        clientsRes,
+        docsFirst,
+        procsRes,
+        pessoaisRes,
+        pessoaisClientsRes,
+        extracaoRes,
+      ] = await Promise.all([
         append ? Promise.resolve({ data: null }) : clientsQuery.order('name').limit(300),
         docsQuery,
         append ? Promise.resolve({ data: null }) : procsQuery,
         pessoaisPromise,
-        append
-          ? Promise.resolve({ data: null })
-          : supabase.from('lawyers').select('cor_peticao').eq('id', uid).maybeSingle(),
+        pessoaisClientsPromise,
+        extracaoMetaPromise,
       ])
 
       let clientList: Client[] = []
@@ -267,15 +287,10 @@ export default function DocumentosPage() {
             cpf: c.cpf ?? undefined,
             status: c.status ?? null,
           }))
-          if (scope.includePersonal) {
-            const { data: pessoais } = await supabase
-              .from('clients')
-              .select('id, name, cpf, status, office_id')
-              .is('office_id', null)
-              .eq('lawyer_id', user.id)
-              .limit(100)
+          const pessoaisCli = (pessoaisClientsRes as { data?: Array<{ id: string; name?: string | null; cpf?: string | null; status?: string | null }> | null }).data
+          if (pessoaisCli) {
             const ids = new Set(clientList.map((c) => c.id))
-            for (const c of pessoais || []) {
+            for (const c of pessoaisCli) {
               if (!ids.has(c.id)) {
                 clientList.push({
                   id: c.id,
@@ -301,11 +316,12 @@ export default function DocumentosPage() {
               .from('documents')
               .select(DOCS_LIST_COLS_SAFE)
               .order('created_at', { ascending: false })
-              .range(offset, offset + DOCS_PAGE_SIZE - 1)
+              .limit(DOCS_PAGE_SIZE)
             retryQ = applyOfficeLawyerFilters(retryQ, {
               ...scopeOpts,
               lawyerIds: memberIds.length ? memberIds : [uid],
             })
+            if (cursor) retryQ = retryQ.lt('created_at', cursor)
             const retry = await retryQ
             if (retry.error) {
               console.error('[documentos] documents fallback:', retry.error.message)
@@ -320,10 +336,8 @@ export default function DocumentosPage() {
         }
       }
 
-      const pageLen = docsData.length
-      setHasMoreDocs(pageLen >= DOCS_PAGE_SIZE)
-      setDocsOffset(offset + pageLen)
-
+      // Pessoais entram só na 1ª tela, sem inflar o cursor da listagem principal.
+      let pageForCursor = docsData
       if (!append) {
         const pessoaisDocs = (pessoaisRes as { data?: unknown }).data
         if (pessoaisDocs) {
@@ -335,15 +349,41 @@ export default function DocumentosPage() {
         docsData.sort(
           (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
         )
+        // Cursor segue a página do escritório (não o merge).
+        const lastMain = pageForCursor[pageForCursor.length - 1]
+        setHasMoreDocs(pageForCursor.length >= DOCS_PAGE_SIZE)
+        setDocsCursor(lastMain?.created_at ?? null)
         setDocs(docsData)
         setClients(clientList)
         setProcessos(((procsRes as { data?: ProcessoParaPasta[] | null }).data) || [])
-        const lawyer = (lawyerRes as { data?: { cor_peticao?: string } | null }).data
-        if (lawyer) {
-          setEstiloPeticao('moderno')
-          setCorPeticao(lawyer.cor_peticao || '#1d4ed8')
+
+        const extrRows = (extracaoRes as {
+          data?: Array<{
+            id: string
+            title?: string | null
+            client_id?: string | null
+            client_name?: string | null
+            created_at: string
+          }> | null
+        }).data
+        if (extrRows) {
+          setDocsExtracaoMeta(
+            extrRows.map((d) => ({
+              id: d.id,
+              title: d.title,
+              client_id: d.client_id,
+              client_name: d.client_name,
+              created_at: d.created_at,
+              tem_extracao: true,
+            })),
+          )
+        } else {
+          setDocsExtracaoMeta([])
         }
       } else {
+        const last = docsData[docsData.length - 1]
+        setHasMoreDocs(docsData.length >= DOCS_PAGE_SIZE)
+        setDocsCursor(last?.created_at ?? null)
         setDocs((prev) => {
           const ids = new Set(prev.map((d) => d.id))
           const merged = [...prev]
@@ -354,9 +394,10 @@ export default function DocumentosPage() {
         })
       }
 
-      const ms = Math.round(performance.now() - t0)
-      console.info(
-        `[documentos] load ${append ? 'append' : 'initial'}: ${ms}ms · ${docsData.length} docs · offset=${offset}`,
+      logDocsPerf(
+        append ? 'load append' : 'load initial',
+        performance.now() - t0,
+        `${docsData.length} docs`,
       )
     } catch (err) {
       console.error('[documentos] load:', err)
@@ -375,79 +416,127 @@ export default function DocumentosPage() {
   useEffect(() => {
     if (!scopeReady) return
     setLoading(true)
-    setDocsOffset(0)
+    setDocsCursor(null)
     setHasMoreDocs(false)
-    void load({ append: false, offset: 0 })
+    void load({ append: false, cursor: null })
   }, [load, scopeReady])
 
   const carregarMaisDocs = useCallback(() => {
-    if (loadingMore || !hasMoreDocs) return
+    if (loadingMore || !hasMoreDocs || !docsCursor) return
     setLoadingMore(true)
-    void load({ append: true, offset: docsOffset })
-  }, [docsOffset, hasMoreDocs, load, loadingMore])
+    void load({ append: true, cursor: docsCursor })
+  }, [docsCursor, hasMoreDocs, load, loadingMore])
 
-  const docAbrirId = searchParams.get('doc')
-  const docAbertoPorUrl = useRef<string | null>(null)
-  useEffect(() => {
-    if (!docAbrirId || loading || docs.length === 0) return
-    if (docAbertoPorUrl.current === docAbrirId) return
-    const alvo = docs.find((d) => d.id === docAbrirId)
-    if (alvo) {
-      docAbertoPorUrl.current = docAbrirId
-      void abrirDocumento(alvo)
-    }
-  }, [docAbrirId, docs, loading])
-
+  // Sync busca/arquivados → query string (voltar do navegador restaura filtros).
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
     return () => clearTimeout(timer)
   }, [search])
+
+  useEffect(() => {
+    if (!urlSyncReady.current) {
+      urlSyncReady.current = true
+      return
+    }
+    const next = buildDocsListSearch({
+      q: debouncedSearch,
+      arquivados: mostrarArquivados,
+    })
+    const current = searchParams.toString()
+      ? `?${searchParams.toString()}`
+      : ''
+    if (next === current) return
+    // Remove ?doc= legado; lista não abre modal.
+    router.replace(`${pathname}${next}`, { scroll: false })
+  }, [debouncedSearch, mostrarArquivados, pathname, router, searchParams])
+
+  // Legado ?doc=id → rota própria.
+  useEffect(() => {
+    const legacyId = searchParams.get('doc')
+    if (!legacyId) return
+    router.replace(`/documentos/${legacyId}`)
+  }, [router, searchParams])
+
+  // Restaura posição de rolagem ao voltar da rota /documentos/[id].
+  useEffect(() => {
+    if (loading) return
+    const y = readDocsListScroll()
+    if (y == null) return
+    clearDocsListScroll()
+    requestAnimationFrame(() => {
+      window.scrollTo(0, y)
+    })
+  }, [loading])
+
+  const prefetchDocumento = useCallback(
+    (id: string) => {
+      if (!id || prefetchedIds.current.has(id)) return
+      prefetchedIds.current.add(id)
+      router.prefetch(`/documentos/${id}`)
+      // Metadados leves (sem content) — aquece cache HTTP do PostgREST.
+      void (async () => {
+        try {
+          await supabase
+            .from('documents')
+            .select('id, title, agent_type, client_id, client_name, status, updated_at')
+            .eq('id', id)
+            .maybeSingle()
+        } catch {
+          /* prefetch best-effort */
+        }
+      })()
+    },
+    [router],
+  )
+
+  const abrirDocumentoNaRota = useCallback(
+    (doc: Doc) => {
+      saveDocsListScroll(window.scrollY || window.pageYOffset || 0)
+      const ret = `${pathname}${buildDocsListSearch({
+        q: debouncedSearch,
+        arquivados: mostrarArquivados,
+      })}`
+      saveDocsListReturnPath(ret)
+      router.push(`/documentos/${doc.id}`)
+    },
+    [debouncedSearch, mostrarArquivados, pathname, router],
+  )
+
+  async function abrirExtracao(docId: string, meta: {
+    title?: string | null
+    clientId?: string | null
+    clientName?: string | null
+  }) {
+    const { data, error } = await supabase
+      .from('documents')
+      .select('extracao_json, title, client_id, client_name')
+      .eq('id', docId)
+      .maybeSingle()
+    if (error || !data) {
+      showToast('Não foi possível carregar a extração.')
+      return
+    }
+    const extr = normalizarExtracao(data.extracao_json)
+    if (!extr) {
+      showToast('Extração ainda não disponível.')
+      return
+    }
+    setExtracaoSelecionada({
+      documentId: docId,
+      extracao: extr,
+      title: data.title || meta.title,
+      clientId: data.client_id || meta.clientId,
+      clientName: data.client_name || meta.clientName,
+    })
+  }
 
   async function excluirDoc(id: string, e: React.MouseEvent) {
     e.stopPropagation()
     if (!confirm('Tem certeza que deseja excluir este documento?')) return
     await supabase.from('documents').delete().eq('id', id)
     setDocs(prev => prev.filter(d => d.id !== id))
-    if (selected?.id === id) setSelected(null)
+    setDocsExtracaoMeta((prev) => prev.filter((d) => d.id !== id))
     if (linkingDoc?.id === id) setLinkingDoc(null)
-  }
-
-  async function abrirDocumento(doc: Doc) {
-    setSelected(doc)
-    setSelectedTitle(doc.title || doc.agent_type || doc.type || 'Petição')
-    setSelectedContent(doc.content || '')
-    setLoadingDocContent(true)
-    // Garante conteúdo completo (listagens às vezes vêm só com metadados).
-    const { data, error } = await supabase
-      .from('documents')
-      .select('content, title, agent_type, client_id, client_name, form_data')
-      .eq('id', doc.id)
-      .maybeSingle()
-    setLoadingDocContent(false)
-    if (error || !data) return
-    const full = { ...doc, ...data } as Doc
-    setSelected(full)
-    setSelectedTitle(full.title || full.agent_type || full.type || 'Petição')
-    setSelectedContent(full.content || '')
-    // LGPD: registra acesso a laudos / perícias / CNIS (soft-fail na API).
-    const fd =
-      full.form_data && typeof full.form_data === 'object'
-        ? (full.form_data as Record<string, unknown>)
-        : {}
-    void fetch('/api/lgpd/acessos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        documentId: full.id,
-        clientId: full.client_id || null,
-        officeId: full.office_id || null,
-        titulo: full.title,
-        agentType: full.agent_type,
-        nomeArquivo: typeof fd.file_name === 'string' ? fd.file_name : null,
-        storagePath: typeof fd.storage_path === 'string' ? fd.storage_path : null,
-        acao: 'visualizacao',
-      }),
-    }).catch(() => {})
   }
 
   function abrirVinculo(doc: Doc, e: React.MouseEvent) {
@@ -477,7 +566,6 @@ export default function DocumentosPage() {
       return
     }
     setDocs(prev => prev.map(d => d.id === linkingDoc.id ? { ...d, ...updates } : d))
-    if (selected?.id === linkingDoc.id) setSelected(prev => prev ? { ...prev, ...updates } : prev)
     setLinkingDoc(null)
   }
 
@@ -553,15 +641,6 @@ export default function DocumentosPage() {
   const hasActiveSearch = debouncedSearch.trim().length > 0
   const isEmptyLibrary = docs.length === 0
   const isEmptySearch = !isEmptyLibrary && filtered.length === 0
-  const docsExtracao = useMemo(
-    () =>
-      docs.filter(
-        (d) =>
-          d.agent_type === EXTRACAO_PDF_AGENT_TYPE ||
-          Boolean(normalizarExtracao(d.extracao_json))
-      ),
-    [docs]
-  )
 
   if (loading) return <ContentAreaLoading label="Carregando documentos" />
 
@@ -602,25 +681,31 @@ export default function DocumentosPage() {
                 id: documentId,
                 title,
                 agent_type: EXTRACAO_PDF_AGENT_TYPE,
-                content: extracao.resumo || '',
                 created_at: new Date().toISOString(),
-                extracao_json: extracao,
               },
               ...prev,
+            ])
+            setDocsExtracaoMeta((prev) => [
+              {
+                id: documentId,
+                title,
+                created_at: new Date().toISOString(),
+                tem_extracao: true,
+              },
+              ...prev.filter((d) => d.id !== documentId),
             ])
             setExtracaoSelecionada({ documentId, extracao, title })
           }}
         />
       </div>
 
-      {docsExtracao.length > 0 && (
+      {docsExtracaoMeta.length > 0 && (
         <div className="mb-8">
           <h2 className="text-sm font-bold mb-3 flex items-center gap-2" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
-            <FileSearch size={16} color="#D4AF37" /> PDFs com extração ({docsExtracao.length})
+            <FileSearch size={16} color="#D4AF37" /> PDFs com extração ({docsExtracaoMeta.length})
           </h2>
           <div className="space-y-2 mb-4">
-            {docsExtracao.slice(0, 12).map((d, i) => {
-              const extr = normalizarExtracao(d.extracao_json)
+            {docsExtracaoMeta.map((d, i) => {
               return (
                 <FadeUp key={`ex-${d.id}`} index={i}>
                   <GlassCard intensity={0.35} style={{ padding: 14 }}>
@@ -630,30 +715,24 @@ export default function DocumentosPage() {
                           {formatarTituloDocumento(d.title) || 'PDF jurídico'}
                         </div>
                         <div className="text-xs mt-0.5" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-                          {extr?.numero_processo ? `Proc. ${extr.numero_processo} · ` : ''}
                           {d.client_name ? `${formatarNome(d.client_name)} · ` : ''}
                           {new Date(d.created_at).toLocaleDateString('pt-BR')}
-                          {!extr ? ' · aguardando extração' : ''}
                         </div>
                       </div>
-                      {extr && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExtracaoSelecionada({
-                              documentId: d.id,
-                              extracao: extr,
-                              title: d.title,
-                              clientId: d.client_id,
-                              clientName: d.client_name,
-                            })
-                          }
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)]"
-                          style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                        >
-                          Ver extração
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void abrirExtracao(d.id, {
+                            title: d.title,
+                            clientId: d.client_id,
+                            clientName: d.client_name,
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-[rgba(212,175,55,0.08)]"
+                        style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
+                      >
+                        Ver extração
+                      </button>
                     </div>
                   </GlassCard>
                 </FadeUp>
@@ -767,82 +846,19 @@ export default function DocumentosPage() {
           buscaAtiva={hasActiveSearch}
           emptyMessage="Nenhum documento nestas pastas"
           renderDocumento={(d) => {
-            const hasLinkedClient = Boolean(d.client_id)
-            const clientLabel = d.client_name
-              ? formatarNome(d.client_name)
-              : hasLinkedClient
-                ? 'Cliente'
-                : null
-            const arquivado = Boolean(d.client_id && archivedClientIds.has(d.client_id))
-            const ehExemplo =
-              Boolean((d as Doc).is_exemplo) ||
-              /^\[exemplo\]/i.test(String(d.title || '').trim())
+            const doc = d as Doc
+            const arquivado = Boolean(doc.client_id && archivedClientIds.has(doc.client_id))
             return (
-              <div
-                className="flex items-center gap-2 px-2.5 min-h-[40px] rounded-lg"
-                style={{
-                  background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.06)',
-                }}
-              >
-                <FileText size={14} color="#D4AF37" className="flex-shrink-0" />
-                <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
-                  <span
-                    className="text-sm font-medium truncate"
-                    style={{ color: isLight ? '#1E1E1E' : '#fff' }}
-                  >
-                    {docTypeLabel(d as Doc)}
-                  </span>
-                  <span className="text-[11px] truncate flex-shrink-0" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-                    {d.agent_type || d.type || 'Petição'}
-                    {' · '}
-                    {new Date(d.created_at).toLocaleDateString('pt-BR')}
-                    {ehExemplo ? ' · Exemplo' : ''}
-                    {arquivado ? ' · Arquivado' : ''}
-                    {!hasLinkedClient ? ' · Sem cliente' : clientLabel ? ` · ${clientLabel}` : ''}
-                  </span>
-                </div>
-                {!hasLinkedClient && (
-                  <button
-                    type="button"
-                    onClick={(e) => abrirVinculo(d as Doc, e)}
-                    className="p-1.5 rounded-md flex-shrink-0 hover:bg-[rgba(212,175,55,0.08)]"
-                    style={{ color: '#D4AF37' }}
-                    title="Vincular cliente"
-                  >
-                    <Link2 size={14} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => router.push(`/documentos/${d.id}`)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold flex-shrink-0 hover:opacity-90"
-                  style={{ background: '#D4AF37', color: '#18213A' }}
-                  title="Abrir em tela cheia"
-                  data-testid="btn-abrir-documento"
-                >
-                  <Maximize2 size={13} />
-                  Abrir
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void abrirDocumento(d as Doc)}
-                  className="p-1.5 rounded-md flex-shrink-0 hover:bg-white/5"
-                  style={{ color: '#D4AF37' }}
-                  title="Prévia rápida"
-                >
-                  <Eye size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => excluirDoc(d.id, e)}
-                  className="p-1.5 rounded-md flex-shrink-0 hover:bg-red-500/10"
-                  style={{ color: '#EF4444' }}
-                  title="Excluir"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
+              <DocListRow
+                doc={doc}
+                isLight={isLight}
+                arquivado={arquivado}
+                onResumo={setResumoDoc}
+                onAbrirPagina={abrirDocumentoNaRota}
+                onPrefetch={prefetchDocumento}
+                onVincular={abrirVinculo}
+                onExcluir={excluirDoc}
+              />
             )
           }}
         />
@@ -863,146 +879,21 @@ export default function DocumentosPage() {
         </div>
       )}
 
-      <MarpleModalPortal open={Boolean(selected)}>
-        {selected ? (
-          <div
-            className="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden p-2 sm:p-[2.5vh]"
-            style={{
-              height: '100dvh',
-              background: 'rgba(0,0,0,0.8)',
-              backdropFilter: 'blur(8px)',
-            }}
-            data-modal-open="true"
-            onClick={() => setSelected(null)}
-            role="presentation"
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Documento"
-              className="flex w-[95vw] max-w-[95vw] flex-col overflow-hidden rounded-2xl"
-              style={{
-                height: '95dvh',
-                maxHeight: '95dvh',
-                background: isLight ? '#FFFFFF' : '#0A0A0A',
-                border: '1px solid rgba(212,175,55,0.2)',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div
-                className="flex flex-shrink-0 items-start justify-between gap-3 border-b px-4 py-3 sm:px-5"
-                style={{
-                  borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.08)',
-                }}
-              >
-                <div className="min-w-0">
-                  <p className="text-xs" style={{ color: '#888' }}>
-                    {selected.client_name
-                      ? `Cliente: ${formatarNome(selected.client_name)}`
-                      : 'Sem cliente vinculado'}
-                    {!selected.client_id && selected.client_name ? ' (nome manual)' : ''}
-                    {' · '}
-                    {selected.agent_type || selected.type || 'Petição'}
-                  </p>
-                </div>
-                <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
-                  {!selected.client_id && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLinkingDoc(selected)
-                        setLinkClientId('')
-                        setLinkManualName(selected.client_name || '')
-                      }}
-                      className="rounded-lg px-3 py-1.5 text-xs"
-                      style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                    >
-                      Vincular cliente
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const id = selected.id
-                      setSelected(null)
-                      router.push(`/documentos/${id}`)
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm"
-                    style={{ background: '#D4AF37', color: '#18213A' }}
-                    title="Abrir em tela cheia"
-                    data-testid="btn-tela-cheia-modal"
-                  >
-                    <Maximize2 size={16} />
-                    Abrir em tela cheia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(null)}
-                    className="rounded-lg px-3 py-1.5 text-xs font-medium"
-                    style={{ border: '1px solid rgba(255,255,255,0.12)', color: '#888' }}
-                  >
-                    Fechar
-                  </button>
-                </div>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3 pt-2 sm:px-4">
-                {loadingDocContent ? (
-                  <div className="flex h-full items-center justify-center py-16">
-                    <div
-                      className="h-8 w-8 animate-spin rounded-full border-2"
-                      style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
-                    />
-                  </div>
-                ) : (
-                  <PeticaoEditorComPreview
-                    text={selectedContent}
-                    onChange={setSelectedContent}
-                    fileName={selectedTitle}
-                    onFileNameChange={setSelectedTitle}
-                    estilo={estiloPeticao}
-                    editable
-                    isLight={isLight}
-                    corPeticao={corPeticao}
-                    agentType={selected.agent_type || null}
-                    clientId={selected.client_id || null}
-                    clientName={selected.client_name || null}
-                    documentId={selected.id}
-                    layoutMode="split"
-                    fillHeight
-                    formSnapshot={selected.form_data || null}
-                    formData={
-                      selected.form_data
-                        ? Object.fromEntries(
-                            Object.entries(selected.form_data)
-                              .filter(
-                                ([, v]) =>
-                                  v != null &&
-                                  (typeof v === 'string' ||
-                                    typeof v === 'number' ||
-                                    typeof v === 'boolean'),
-                              )
-                              .map(([k, v]) => [k, String(v)]),
-                          )
-                        : null
-                    }
-                    onSaved={({ title, content }) => {
-                      setDocs((prev) =>
-                        prev.map((d) =>
-                          d.id === selected.id ? { ...d, title, content } : d,
-                        ),
-                      )
-                      setSelected((prev) =>
-                        prev ? { ...prev, title, content } : prev,
-                      )
-                    }}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </MarpleModalPortal>
+      <DocumentoResumoModal
+        doc={resumoDoc}
+        isLight={isLight}
+        onClose={() => setResumoDoc(null)}
+        onAbrir={(d) => {
+          setResumoDoc(null)
+          abrirDocumentoNaRota(d as Doc)
+        }}
+        onVincular={(d) => {
+          setResumoDoc(null)
+          setLinkingDoc(d as Doc)
+          setLinkClientId(d.client_id || '')
+          setLinkManualName(d.client_name || '')
+        }}
+      />
 
       {linkingDoc && (
         <div

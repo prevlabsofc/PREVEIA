@@ -50,20 +50,33 @@ export const TEXTOS_FIXOS_FOLHA_ROSTO = [
   '02 — INFORMAÇÕES PARA TRAMITAÇÃO',
 ] as const
 
-export const CAMINHO_MODELO_FOLHA_ROSTO = (() => {
+/** Resolve o modelo em runtime (cwd/NFT podem diferir do momento do build). */
+export function resolverCaminhoModeloFolhaRosto(): string {
   const oficial = path.join(
     process.cwd(),
     'templates',
     'Folha_de_Rosto_Matriz_Marple_Rural_V1.docx',
   )
   if (fs.existsSync(oficial)) return oficial
-  return path.join(
+  const fallback = path.join(
     process.cwd(),
     'assets',
     'modelos',
     'folha-rosto-seguro-defeso-v1.docx',
   )
-})()
+  if (fs.existsSync(fallback)) return fallback
+  return oficial
+}
+
+/**
+ * Caminho preferencial (templates/). Preferir `resolverCaminhoModeloFolhaRosto()`
+ * em runtime — esta constante aponta ao oficial para scripts locais.
+ */
+export const CAMINHO_MODELO_FOLHA_ROSTO = path.join(
+  process.cwd(),
+  'templates',
+  'Folha_de_Rosto_Matriz_Marple_Rural_V1.docx',
+)
 
 /**
  * Seção 05: documento apresentado → mantém item (texto + ícone drawing).
@@ -170,24 +183,26 @@ export type ResultadoGeracaoFolha = {
 }
 
 export function modeloFolhaRostoDisponivel(
-  caminho: string = CAMINHO_MODELO_FOLHA_ROSTO,
+  caminho?: string,
 ): boolean {
   try {
-    return fs.existsSync(caminho)
+    const p = caminho || resolverCaminhoModeloFolhaRosto()
+    return fs.existsSync(p)
   } catch {
     return false
   }
 }
 
 export function carregarModeloFolhaRosto(
-  caminho: string = CAMINHO_MODELO_FOLHA_ROSTO,
+  caminho?: string,
 ): Buffer {
-  if (!fs.existsSync(caminho)) {
+  const p = caminho || resolverCaminhoModeloFolhaRosto()
+  if (!fs.existsSync(p)) {
     throw new Error(
       'Modelo oficial de folha de rosto não disponível. Sinalizar pendência; não inventar substituto.',
     )
   }
-  return fs.readFileSync(caminho)
+  return fs.readFileSync(p)
 }
 
 /**
@@ -211,7 +226,7 @@ export function gerarFolhaRostoDocx(
   try {
     modelo =
       opts?.modeloBuffer ||
-      carregarModeloFolhaRosto(opts?.caminhoModelo || CAMINHO_MODELO_FOLHA_ROSTO)
+      carregarModeloFolhaRosto(opts?.caminhoModelo)
   } catch (err) {
     return {
       buffer: Buffer.alloc(0),

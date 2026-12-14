@@ -30,6 +30,7 @@ import {
 // Anexo V2: system prompt do fluxo (relatório / conferência). Nunca entra na peça/folha/downloads.
 import { INSTRUCOES_IA_SEGURO_DEFESO_V2 } from '@/lib/seguro-defeso/instrucoes-ia'
 import { isAgenteSalarioMaternidade } from '@/lib/agentes/catalogo'
+import { normalizarCamposSmRuralLegados } from '@/lib/agentes/sm-rural-campos'
 import {
   sexoBeneficiariaSmDeForm,
   sexoEfetivoBeneficiariaSm,
@@ -743,11 +744,11 @@ export async function handleGerarDocumento(
           let resolvedClientName =
             cliForPrompt?.name || manualClientName || 'Cliente não informado'
 
-          const formComSexo: Record<string, unknown> = {
+          const formComSexo: Record<string, unknown> = normalizarCamposSmRuralLegados({
             ...(normalizedFormData && typeof normalizedFormData === 'object'
               ? (normalizedFormData as Record<string, unknown>)
               : {}),
-          }
+          })
           if (
             !String(
               formComSexo.sexo_parte_autora ||

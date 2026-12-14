@@ -56,7 +56,8 @@ A autora declara hipossuficiência nos termos do art. 5º, LXXIV, da CF/88 e da 
 | Situação/Decisão INSS | Indeferido |
 | Data do Indef. Adm. | 15/03/2025 |
 | Motivo INSS | Ausência de qualidade de segurado especial |
-| Tempo de trabalho antes do parto | Mais de 12 meses |
+| Afastamento na gestação | [PENDENTE – definir com o Fernando como as respostas de "afastamento na gestação" e "trabalho fora da atividade rural" entram no texto da petição] |
+| Trabalho fora da atividade rural | [PENDENTE – definir com o Fernando como as respostas de "afastamento na gestação" e "trabalho fora da atividade rural" entram no texto da petição] |
 | Período de Segurado Especial declarado | 2018 a 2025 |
 | Ponto controvertido | Qualidade de segurada especial |
 | Benefício anterior | Não consta |

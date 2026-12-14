@@ -55,6 +55,18 @@ import {
   type ClienteComboboxHandle,
 } from '@/components/clientes/ClienteCombobox'
 import { CampoSexoParteAutoraSm } from '@/components/agentes/CampoSexoParteAutoraSm'
+import {
+  CAMPO_AFASTAMENTO_GESTACAO,
+  CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL,
+  LABEL_AFASTAMENTO_GESTACAO,
+  LABEL_TRABALHO_FORA_ATIVIDADE_RURAL,
+  PLACEHOLDER_AFASTAMENTO_GESTACAO,
+  PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL,
+  lerAfastamentoGestacao,
+  lerTrabalhoForaAtividadeRural,
+  validarAfastamentoGestacao,
+  validarTrabalhoForaAtividadeRural,
+} from '@/lib/agentes/sm-rural-campos'
 
 function chaveProfissao(v: string): string {
   const s = v.toLowerCase()
@@ -650,13 +662,28 @@ export function FormularioSmRural({
           />
         </FormField>
         <div className="peticao-form-grid-2">
-          <FormField label="Tempo de trabalho antes do parto">
+          <FormField
+            label={LABEL_AFASTAMENTO_GESTACAO}
+            required
+            error={formErrors.afastamento_gestacao}
+            fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
+          >
             <input
               type="text"
-              placeholder="Ex.: 3 anos antes do parto"
+              placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
               className="input-glass w-full"
-              value={formData.tempo_trabalho_parto || ''}
-              onChange={e => setCampo({ tempo_trabalho_parto: e.target.value })}
+              value={lerAfastamentoGestacao(formData)}
+              onChange={e =>
+                setCampo({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })
+              }
+              onBlur={e => {
+                const msg = validarAfastamentoGestacao(e.target.value)
+                setFormErrors(p => ({
+                  ...p,
+                  afastamento_gestacao: msg || undefined,
+                }))
+              }}
+              style={errBorder(formErrors.afastamento_gestacao)}
               spellCheck={true}
             />
           </FormField>
@@ -682,13 +709,28 @@ export function FormularioSmRural({
               spellCheck={true}
             />
           </FormField>
-          <FormField label="Local onde exercia a atividade">
+          <FormField
+            label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
+            required
+            error={formErrors.trabalho_fora_atividade_rural}
+            fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
+          >
             <input
               type="text"
-              placeholder="Ex.: sítio da família no povoado X"
+              placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
               className="input-glass w-full"
-              value={formData.local_atividade || ''}
-              onChange={e => setCampo({ local_atividade: e.target.value })}
+              value={lerTrabalhoForaAtividadeRural(formData)}
+              onChange={e =>
+                setCampo({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })
+              }
+              onBlur={e => {
+                const msg = validarTrabalhoForaAtividadeRural(e.target.value)
+                setFormErrors(p => ({
+                  ...p,
+                  trabalho_fora_atividade_rural: msg || undefined,
+                }))
+              }}
+              style={errBorder(formErrors.trabalho_fora_atividade_rural)}
               spellCheck={true}
             />
           </FormField>
