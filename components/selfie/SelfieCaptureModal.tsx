@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Camera, Loader2, RefreshCw, X } from 'lucide-react'
+import { Camera, Loader2, RefreshCw, Upload, X } from 'lucide-react'
 import { useEscapeKey } from '@/lib/use-escape-key'
+import { captureException } from '@/lib/monitoring/sentry'
 
 type Props = {
   open: boolean
@@ -11,17 +12,58 @@ type Props = {
   onCancel: () => void
   /** Data URL ou object URL da foto capturada. */
   onCaptured: (imageSrc: string) => void
+  /** Abre o seletor de arquivo (fallback sem webcam). */
+  onEscolherArquivo?: () => void
 }
 
-type Fase = 'loading' | 'live' | 'preview' | 'denied' | 'error'
+type Fase = 'loading' | 'live' | 'preview' | 'denied' | 'policy' | 'error'
 
 const RING = 260
+const MSG_POLICY =
+  'Este recurso está indisponível no momento. Tente escolher um arquivo.'
+
+function cameraPermitidaPelaPolitica(): boolean {
+  const doc = document as Document & {
+    permissionsPolicy?: { allowsFeature: (feature: string) => boolean }
+    featurePolicy?: { allowsFeature: (feature: string) => boolean }
+  }
+  if (typeof doc.permissionsPolicy?.allowsFeature === 'function') {
+    return doc.permissionsPolicy.allowsFeature('camera')
+  }
+  if (typeof doc.featurePolicy?.allowsFeature === 'function') {
+    return doc.featurePolicy.allowsFeature('camera')
+  }
+  return true
+}
+
+function pareceErroPermissionsPolicy(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  return /permissions?\s*policy/i.test(msg)
+}
+
+async function estadoPermissaoCamera(): Promise<PermissionState | null> {
+  try {
+    if (!navigator.permissions?.query) return null
+    const status = await navigator.permissions.query({
+      name: 'camera' as PermissionName,
+    })
+    return status.state
+  } catch {
+    return null
+  }
+}
 
 /**
  * Webcam no desktop: prévia ao vivo com contorno circular,
  * Tirar foto / Tirar de novo / Usar esta foto.
  */
-export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured }: Props) {
+export function SelfieCaptureModal({
+  open,
+  isLight = false,
+  onCancel,
+  onCaptured,
+  onEscolherArquivo,
+}: Props) {
   const [mounted, setMounted] = useState(false)
   const [fase, setFase] = useState<Fase>('loading')
   const [erroMsg, setErroMsg] = useState('')
@@ -37,6 +79,13 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
     if (videoRef.current) videoRef.current.srcObject = null
   }, [])
 
+  const registrarBloqueioPolitica = useCallback((err: unknown) => {
+    console.error('[selfie] câmera bloqueada por Permissions-Policy', err)
+    captureException(err instanceof Error ? err : new Error(String(err)), {
+      tags: { feature: 'selfie_camera', cause: 'permissions_policy' },
+    })
+  }, [])
+
   const iniciarCamera = useCallback(async () => {
     setFase('loading')
     setErroMsg('')
@@ -46,6 +95,15 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
     if (!navigator.mediaDevices?.getUserMedia) {
       setFase('error')
       setErroMsg('Este navegador não oferece acesso à webcam. Use “Escolher arquivo” ou arraste uma imagem.')
+      return
+    }
+
+    if (!cameraPermitidaPelaPolitica()) {
+      setFase('policy')
+      setErroMsg(MSG_POLICY)
+      registrarBloqueioPolitica(
+        new Error('Permissions-Policy: camera não permitida neste documento'),
+      )
       return
     }
 
@@ -67,18 +125,34 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
       setFase('live')
     } catch (err) {
       const name = err instanceof DOMException ? err.name : ''
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      const deniedLike =
+        name === 'NotAllowedError' || name === 'PermissionDeniedError'
+
+      if (deniedLike) {
+        const estado = await estadoPermissaoCamera()
+        // Política do site, ou NotAllowedError sem o usuário ter negado (sem prompt).
+        const bloqueioPolitica =
+          !cameraPermitidaPelaPolitica() ||
+          pareceErroPermissionsPolicy(err) ||
+          estado === 'prompt'
+        if (bloqueioPolitica) {
+          setFase('policy')
+          setErroMsg(MSG_POLICY)
+          registrarBloqueioPolitica(err)
+          return
+        }
         setFase('denied')
-      } else {
-        setFase('error')
-        setErroMsg(
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível abrir a câmera. Use arrastar ou escolher arquivo.',
-        )
+        return
       }
+
+      setFase('error')
+      setErroMsg(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível abrir a câmera. Use arrastar ou escolher arquivo.',
+      )
     }
-  }, [pararStream])
+  }, [pararStream, registrarBloqueioPolitica])
 
   useEffect(() => {
     if (!open) {
@@ -131,6 +205,7 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
   const muted = isLight ? '#6B7280' : '#9ca3af'
   const shell = isLight ? '#fff' : '#141410'
   const border = isLight ? '#E8E8E8' : 'rgba(255,255,255,0.1)'
+  const falha = fase === 'denied' || fase === 'policy' || fase === 'error'
 
   return createPortal(
     <div
@@ -161,12 +236,14 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
           </button>
         </div>
 
-        {(fase === 'denied' || fase === 'error') && (
+        {falha && (
           <div className="space-y-3 mb-4">
             <p className="text-sm" style={{ color: title }}>
               {fase === 'denied'
                 ? 'Permissão da câmera negada'
-                : 'Não foi possível usar a webcam'}
+                : fase === 'policy'
+                  ? 'Câmera indisponível'
+                  : 'Não foi possível usar a webcam'}
             </p>
             <div
               className="rounded-xl p-3 text-xs leading-relaxed space-y-2"
@@ -190,10 +267,10 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
                   </p>
                 </>
               ) : (
-                <p>{erroMsg}</p>
+                <p>{fase === 'policy' ? MSG_POLICY : erroMsg}</p>
               )}
             </div>
-            <div className="flex gap-2 justify-end">
+            <div className="flex flex-wrap gap-2 justify-end">
               <button
                 type="button"
                 onClick={onCancel}
@@ -202,13 +279,25 @@ export function SelfieCaptureModal({ open, isLight = false, onCancel, onCaptured
               >
                 Fechar
               </button>
-              <button
-                type="button"
-                onClick={() => void iniciarCamera()}
-                className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
-              >
-                <RefreshCw size={14} /> Tentar de novo
-              </button>
+              {onEscolherArquivo ? (
+                <button
+                  type="button"
+                  onClick={onEscolherArquivo}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
+                  style={{ color: title, border: `1px solid ${border}` }}
+                >
+                  <Upload size={14} /> Escolher um arquivo
+                </button>
+              ) : null}
+              {fase !== 'policy' ? (
+                <button
+                  type="button"
+                  onClick={() => void iniciarCamera()}
+                  className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm"
+                >
+                  <RefreshCw size={14} /> Tentar de novo
+                </button>
+              ) : null}
             </div>
           </div>
         )}

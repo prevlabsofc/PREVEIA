@@ -59,6 +59,7 @@ export function SelfieField({
   )
   const sourceForRecropRef = useRef<string | null>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
+  const filePickerRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -243,10 +244,26 @@ export function SelfieField({
         }}
       />
 
+      <input
+        ref={filePickerRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f && acceptFile(f)) void handleFile(f)
+        }}
+      />
+
       <SelfieCaptureModal
         open={webcamOpen}
         isLight={isLight}
         onCancel={() => setWebcamOpen(false)}
+        onEscolherArquivo={() => {
+          setWebcamOpen(false)
+          filePickerRef.current?.click()
+        }}
         onCaptured={(src) => {
           setWebcamOpen(false)
           keepSource(src)

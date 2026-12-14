@@ -106,13 +106,14 @@ export async function salvarConteudoPeticao(
       ? opts.edicoesAnteriores + 1
       : 1
 
+  // Sem updated_at no patch até a migration 20270351 (produção: coluna inexistente).
+  // Após aplicar a migration, o trigger BEFORE UPDATE preenche updated_at.
   const { error } = await supabase
     .from('documents')
     .update(
       asDbPatch<'documents'>({
         content: opts.content,
         edicoes_pos_geracao: edicoes,
-        updated_at: new Date().toISOString(),
       }),
     )
     .eq('id', opts.documentId)

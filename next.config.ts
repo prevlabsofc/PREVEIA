@@ -70,7 +70,7 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value:
-              "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)",
+              "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()",
           },
           { key: "X-Frame-Options", value: "DENY" },
         ],

@@ -155,8 +155,10 @@ export default function DocumentosPage() {
   }, [])
 
   // Só metadados — sem content, form_data, extracao_json, file_url.
+  // Sem updated_at no SELECT até a migration 20270351 (produção: coluna inexistente → 400).
+  // Ordenação/cursor usam created_at (fallback estável).
   const DOCS_LIST_COLS =
-    'id, title, agent_type, client_id, client_name, created_at, updated_at, processo_id, numero_processo, protocolo, office_id, lawyer_id, status, is_exemplo' as const
+    'id, title, agent_type, client_id, client_name, created_at, processo_id, numero_processo, protocolo, office_id, lawyer_id, status, is_exemplo' as const
   const DOCS_LIST_COLS_SAFE =
     'id, title, agent_type, client_id, client_name, created_at, office_id, lawyer_id, status, is_exemplo' as const
 
@@ -339,16 +341,49 @@ export default function DocumentosPage() {
       // Pessoais entram só na 1ª tela, sem inflar o cursor da listagem principal.
       let pageForCursor = docsData
       if (!append) {
-        const pessoaisDocs = (pessoaisRes as { data?: unknown }).data
-        if (pessoaisDocs) {
+        let pessoaisDocs: Doc[] = []
+        {
+          const pr = pessoaisRes as {
+            data?: unknown
+            error?: { message?: string } | null
+          }
+          if (pr.error) {
+            if (isUndefinedColumnError(pr.error)) {
+              logUndefinedColumnOnce('documentos.documents.pessoais', pr.error)
+              const retryP = await supabase
+                .from('documents')
+                .select(DOCS_LIST_COLS_SAFE)
+                .is('office_id', null)
+                .eq('lawyer_id', uid)
+                .order('created_at', { ascending: false })
+                .limit(DOCS_PAGE_SIZE)
+              if (retryP.error) {
+                console.error(
+                  '[documentos] pessoais fallback:',
+                  retryP.error.message,
+                )
+              } else {
+                pessoaisDocs = (retryP.data as unknown as Doc[]) || []
+              }
+            } else {
+              console.error('[documentos] pessoais:', pr.error.message)
+            }
+          } else if (pr.data) {
+            pessoaisDocs = (pr.data as Doc[]) || []
+          }
+        }
+        if (pessoaisDocs.length) {
           const ids = new Set(docsData.map((d) => d.id))
-          for (const d of (pessoaisDocs as Doc[]) || []) {
+          for (const d of pessoaisDocs) {
             if (!ids.has(d.id)) docsData.push(d)
           }
         }
-        docsData.sort(
-          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-        )
+        // Mais recente primeiro: updated_at quando vier do banco; senão created_at.
+        docsData.sort((a, b) => {
+          const tb = new Date(b.updated_at || b.created_at).getTime()
+          const ta = new Date(a.updated_at || a.created_at).getTime()
+          return tb - ta
+        })
         // Cursor segue a página do escritório (não o merge).
         const lastMain = pageForCursor[pageForCursor.length - 1]
         setHasMoreDocs(pageForCursor.length >= DOCS_PAGE_SIZE)
@@ -478,7 +513,7 @@ export default function DocumentosPage() {
         try {
           await supabase
             .from('documents')
-            .select('id, title, agent_type, client_id, client_name, status, updated_at')
+            .select('id, title, agent_type, client_id, client_name, status, created_at')
             .eq('id', id)
             .maybeSingle()
         } catch {

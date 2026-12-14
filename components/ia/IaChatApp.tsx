@@ -184,8 +184,9 @@ interface Conversa {
 }
 
 const MSG_PAGE_SIZE = 30
-const LIST_SELECT =
-  'id, title, updated_at, pasta, client_id, title_locked, pinned, pinned_at, conversation_type, document_generated, lawyer_id'
+/** Clientes no histórico — select mínimo (evita 400 se coluna extra faltar). */
+const CLIENTES_HISTORICO_SELECT = 'id, name, cpf' as const
+const CLIENTES_HISTORICO_SELECT_MIN = 'id, name' as const
 interface Cliente {
   id: string
   name: string
@@ -375,6 +376,9 @@ function IAPageInner({
   /** local-* → uuid real após 1ª persistência */
   const localToRealRef = useRef<Record<string, string>>({})
   const activeIdRef = useRef<string | null>(null)
+  const initialConversationIdRef = useRef<string | null>(initialConversationId ?? null)
+  const carregarConversaAbortRef = useRef<AbortController | null>(null)
+  const carregarConversaSeqRef = useRef(0)
   /** Evita double-click em Editar gerando mensagens duplicadas. */
   const editLockRef = useRef(false)
   /** Evita reentrada em Gerar enquanto a cota/API ainda responde. */
@@ -487,9 +491,9 @@ function IAPageInner({
 
   const active = conversas.find(c => c.id === activeId)
   const messages = active?.messages || []
-  useEffect(() => {
-    activeIdRef.current = activeId
-  }, [activeId])
+  // Refs sincronizados no render — evita janela em que a URL já mudou e o efeito ainda não.
+  activeIdRef.current = activeId
+  initialConversationIdRef.current = initialConversationId ?? null
   const fluxoAtivo = useMemo(() => ultimoFluxoAtivo(messages), [messages])
   const checklistItems = useMemo(
     () => secoesDoAgente(agentMeta?.key || fluxoAtivo?.agentKey),
@@ -693,6 +697,7 @@ function IAPageInner({
 
   useEffect(() => {
     let cancelled = false
+    const abort = new AbortController()
     async function loadConversas() {
       const t0 = performance.now()
       try {
@@ -702,20 +707,63 @@ function IAPageInner({
           return
         }
         setUserId(user.id)
-        const [{ data }, { data: cli }] = await Promise.all([
-          // Lista leve — sem messages (paginação; RLS inclui compartilhadas)
-          supabase
-            .from('ia_conversations')
-            .select(LIST_SELECT)
-            .order('updated_at', { ascending: false })
-            .range(0, 39),
-          supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name'),
-        ])
+
+        // Lista via API (fallback de colunas no servidor) — evita 400 no REST do browser.
+        const listPromise = fetch('/api/ia-conversas?limit=40&offset=0', {
+          cache: 'no-store',
+          signal: abort.signal,
+        }).then(async (res) => {
+          if (!res.ok) return [] as Conversa[]
+          const body = (await res.json()) as {
+            items?: Array<{
+              id: string
+              title: string
+              updated_at: string
+              pasta?: string | null
+              client_id?: string | null
+              title_locked?: boolean
+              pinned?: boolean
+              pinned_at?: string | null
+              conversation_type?: ConversationType | null
+              document_generated?: boolean
+              lawyer_id?: string | null
+            }>
+          }
+          return (body.items || []).map(
+            (c): Conversa => ({
+              id: c.id,
+              title: c.title || 'Nova conversa',
+              updated_at: c.updated_at,
+              pasta: c.pasta ?? null,
+              client_id: c.client_id ?? null,
+              messages: [],
+              title_locked: c.title_locked ?? false,
+              pinned: c.pinned ?? false,
+              pinned_at: c.pinned_at ?? null,
+              conversation_type: c.conversation_type ?? null,
+              document_generated: c.document_generated ?? false,
+              lawyer_id: c.lawyer_id ?? null,
+            }),
+          )
+        })
+
+        const cliFull = await supabase
+          .from('clients')
+          .select(CLIENTES_HISTORICO_SELECT)
+          .eq('lawyer_id', user.id)
+          .order('name')
+        const cliRes = cliFull.error
+          ? await supabase
+              .from('clients')
+              .select(CLIENTES_HISTORICO_SELECT_MIN)
+              .eq('lawyer_id', user.id)
+              .order('name')
+          : cliFull
+
+        const listaRaw = await listPromise
         if (cancelled) return
-        const lista = ((data as Conversa[]) || [])
-          .map((c) => ({ ...c, messages: Array.isArray(c.messages) ? c.messages : [] }))
-          .slice()
-          .sort((a, b) => {
+
+        const lista = listaRaw.slice().sort((a, b) => {
           const ap = a.pinned ? 1 : 0
           const bp = b.pinned ? 1 : 0
           if (ap !== bp) return bp - ap
@@ -727,8 +775,9 @@ function IAPageInner({
           return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
         })
         setConversas(lista)
-        setClientes((cli as Cliente[]) || [])
+        setClientes((cliRes.data as Cliente[] | null) || [])
         if (process.env.NODE_ENV === 'development') {
+          if (cliRes.error) console.warn('[ia] load clientes:', cliRes.error.message)
           console.info(
             `[ia] load lista: ${Math.round(performance.now() - t0)}ms · ${lista.length} conversas`,
           )
@@ -743,7 +792,10 @@ function IAPageInner({
           /* ignore */
         }
       } catch (e) {
-        console.error('[ia] loadConversas:', e)
+        if (e instanceof DOMException && e.name === 'AbortError') return
+        if (process.env.NODE_ENV === 'development') {
+          console.error('[ia] loadConversas:', e)
+        }
       } finally {
         if (!cancelled) setLoadingConversas(false)
       }
@@ -751,13 +803,30 @@ function IAPageInner({
     void loadConversas()
     return () => {
       cancelled = true
+      abort.abort()
     }
   }, [router])
 
   const carregarConversaAberta = useCallback(
     async (id: string, opts?: { before?: number | null; prepend?: boolean }) => {
       if (ehIdLocalConversa(id)) return
+      // Nunca buscar id que já não é o alvo atual (troca rápida de conversa).
+      const alvoAtual =
+        activeIdRef.current === id || initialConversationIdRef.current === id
+      if (!alvoAtual && !opts?.prepend) return
+      if (opts?.prepend && activeIdRef.current !== id) return
+
+      const seq = ++carregarConversaSeqRef.current
+      const obsoleto = () => seq !== carregarConversaSeqRef.current
+      const aindaAlvo = () =>
+        !obsoleto() &&
+        (activeIdRef.current === id || initialConversationIdRef.current === id)
+
       const t0 = performance.now()
+      carregarConversaAbortRef.current?.abort()
+      const abortController = new AbortController()
+      carregarConversaAbortRef.current = abortController
+
       if (!opts?.prepend) {
         setLoadingConversaAtiva(true)
         setAcessoEstado('carregando')
@@ -769,19 +838,28 @@ function IAPageInner({
         if (opts?.before != null) qs.set('before', String(opts.before))
         const res = await fetch(`/api/ia-conversas/${id}?${qs.toString()}`, {
           cache: 'no-store',
+          signal: abortController.signal,
         })
+        if (obsoleto() || abortController.signal.aborted) return
         if (res.status === 403) {
-          setAcessoEstado('sem_permissao')
-          setMeuPapel(null)
+          if (!opts?.prepend && aindaAlvo()) {
+            setAcessoEstado('sem_permissao')
+            setMeuPapel(null)
+          }
           return
         }
         if (res.status === 404) {
-          setAcessoEstado('nao_encontrada')
-          setMeuPapel(null)
+          // Silencioso fora da página desta conversa; na própria → "não encontrada".
+          if (!opts?.prepend && aindaAlvo()) {
+            setAcessoEstado('nao_encontrada')
+            setMeuPapel(null)
+          }
           return
         }
         if (!res.ok) {
-          setAcessoEstado('sem_permissao')
+          if (!opts?.prepend && aindaAlvo()) {
+            setAcessoEstado('sem_permissao')
+          }
           return
         }
         const data = (await res.json()) as {
@@ -792,6 +870,7 @@ function IAPageInner({
           hasMore: boolean
           total: number
         }
+        if (!aindaAlvo()) return
         setMeuPapel(data.papel)
         setAcessoEstado('ok')
         setMsgsStartIndex(data.startIndex)
@@ -812,19 +891,29 @@ function IAPageInner({
           if (!exists) return [base, ...prev]
           return prev.map((c) => (c.id === id ? base : c))
         })
-        setActiveId(id)
-        activeIdRef.current = id
+        if (!opts?.prepend) {
+          setActiveId(id)
+          activeIdRef.current = id
+        }
         if (process.env.NODE_ENV === 'development' && !opts?.prepend) {
           console.info(
             `[ia] rota /ia/c/[id]: ${Math.round(performance.now() - t0)}ms · ${data.messages.length} msgs`,
           )
         }
       } catch (e) {
-        console.error('[ia] carregarConversaAberta:', e)
-        setAcessoEstado('sem_permissao')
+        if (e instanceof DOMException && e.name === 'AbortError') return
+        if (obsoleto()) return
+        if (process.env.NODE_ENV === 'development') {
+          console.error('[ia] carregarConversaAberta:', e)
+        }
+        if (!opts?.prepend && aindaAlvo()) {
+          setAcessoEstado('sem_permissao')
+        }
       } finally {
-        setLoadingConversaAtiva(false)
-        setCarregandoAnteriores(false)
+        if (!obsoleto()) {
+          if (!opts?.prepend) setLoadingConversaAtiva(false)
+          setCarregandoAnteriores(false)
+        }
       }
     },
     [],
@@ -855,6 +944,11 @@ function IAPageInner({
       return
     }
     void carregarConversaAberta(initialConversationId)
+    return () => {
+      carregarConversaSeqRef.current += 1
+      carregarConversaAbortRef.current?.abort()
+      carregarConversaAbortRef.current = null
+    }
   }, [initialConversationId, carregarConversaAberta]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -900,10 +994,12 @@ function IAPageInner({
         return
       }
       const prevHeight = el.scrollHeight
-      void carregarConversaAberta(activeId, {
+      const alvoId = activeId
+      void carregarConversaAberta(alvoId, {
         before: msgsStartIndex,
         prepend: true,
       }).then(() => {
+        if (activeIdRef.current !== alvoId) return
         requestAnimationFrame(() => {
           const node = messagesScrollRef.current
           if (!node) return
@@ -994,11 +1090,23 @@ function IAPageInner({
   }
 
   function selecionarConversa(id: string) {
+    carregarConversaSeqRef.current += 1
+    carregarConversaAbortRef.current?.abort()
+    carregarConversaAbortRef.current = null
+    cancelarGeracao()
     if (ehIdLocalConversa(id)) {
       setActiveId(id)
       activeIdRef.current = id
+      setAcessoEstado('ok')
+      setMeuPapel('dono')
       return
     }
+    setActiveId(id)
+    activeIdRef.current = id
+    setAcessoEstado('carregando')
+    setLoadingConversaAtiva(true)
+    setCarregandoAnteriores(false)
+    setMeuPapel(null)
     router.push(`/ia/c/${id}`)
   }
 
@@ -4274,7 +4382,13 @@ function IAPageInner({
     return { uploaded, partesConteudo, cardsExtra }
   }
 
-  const isEmptyState = !activeId || messages.length === 0
+  const aguardandoMensagensConversa =
+    Boolean(initialConversationId) &&
+    loadingConversaAtiva &&
+    !ehIdLocalConversa(activeId || '') &&
+    messages.length === 0
+  const isEmptyState =
+    !activeId || (messages.length === 0 && !aguardandoMensagensConversa)
   const showChecklist = Boolean(
     fluxoAtivo &&
     agentMeta?.key &&
@@ -4362,31 +4476,22 @@ function IAPageInner({
         </div>
       </div>
 
-      {/* CENTRO — conversa (tela cheia, sem cartão); min-h-0 + overflow p/ scroll interno */}
-      <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-        {acessoEstado === 'sem_permissao' || acessoEstado === 'nao_encontrada' ? (
+      {/* CENTRO — coluna flex: lista flex-1 rolável + composer no rodapé */}
+      <div className="flex flex-1 flex-col min-h-0 min-w-0 overflow-hidden">
+        {acessoEstado === 'sem_permissao' ||
+        acessoEstado === 'nao_encontrada' ? (
           <ConversaSemAcesso
             conversaId={initialConversationId || activeId || ''}
             isLight={isLight}
-            motivo={acessoEstado === 'nao_encontrada' ? 'nao_encontrada' : 'sem_permissao'}
+            motivo={
+              acessoEstado === 'nao_encontrada'
+                ? 'nao_encontrada'
+                : 'sem_permissao'
+            }
           />
-        ) : loadingConversaAtiva && initialConversationId ? (
-          <div className="flex-1 flex flex-col gap-3 px-6 py-8 max-w-[760px] w-full mx-auto min-h-0" aria-busy aria-label="Carregando conversa">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="h-16 rounded-2xl animate-pulse"
-                style={{
-                  background: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
-                  width: i % 2 === 0 ? '70%' : '88%',
-                  marginLeft: i % 2 === 0 ? 'auto' : 0,
-                }}
-              />
-            ))}
-          </div>
         ) : (
         <FileDropZone
-          className="relative flex-1 flex flex-col min-h-0 overflow-hidden"
+          className="relative flex flex-1 flex-col min-h-0 overflow-hidden"
           disabled={loading || petStreaming || soLeitura}
           onFiles={(files) => void anexos.addFiles(files)}
         >
@@ -4503,8 +4608,8 @@ function IAPageInner({
             </div>
           </div>
 
-          {/* absolute inset-0: altura limitada mesmo se algum ancestral flex falhar */}
-          <div className="relative flex-1 min-h-0 min-w-0">
+          {/* flex:1 1 0 + min-h-0; lista overflow-y; composer irmão com flex-shrink-0 */}
+          <div className="relative flex flex-[1_1_0%] min-h-0 min-w-0 flex-col">
           <div
             ref={messagesScrollRef}
             tabIndex={0}
@@ -4512,13 +4617,34 @@ function IAPageInner({
             aria-label="Mensagens da conversa"
             aria-relevant="additions"
             className={[
-              'absolute inset-0 overflow-y-auto overscroll-contain outline-none',
+              'min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none',
               isEmptyState
                 ? 'flex flex-col items-center justify-center px-4 py-6'
                 : 'px-4 md:px-6 pt-4 pb-6 md:pb-8',
             ].join(' ')}
           >
-            {!isEmptyState && (msgsHasMore || carregandoAnteriores) && (
+            {aguardandoMensagensConversa && (
+              <div
+                className="flex flex-col gap-3 w-full max-w-[760px] mx-auto min-h-0 flex-1 py-4"
+                aria-busy
+                aria-label="Carregando conversa"
+              >
+                {[1, 2, 3, 4].map((i) => (
+                  <div
+                    key={i}
+                    className="h-16 rounded-2xl animate-pulse"
+                    style={{
+                      background: isLight
+                        ? 'rgba(0,0,0,0.06)'
+                        : 'rgba(255,255,255,0.06)',
+                      width: i % 2 === 0 ? '70%' : '88%',
+                      marginLeft: i % 2 === 0 ? 'auto' : 0,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+            {!aguardandoMensagensConversa && !isEmptyState && (msgsHasMore || carregandoAnteriores) && (
               <div className="flex justify-center py-2 mb-2">
                 {carregandoAnteriores ? (
                   <Loader2 size={16} className="animate-spin opacity-50" />
@@ -4539,7 +4665,7 @@ function IAPageInner({
                 )}
               </div>
             )}
-            {isEmptyState ? (
+            {!aguardandoMensagensConversa && isEmptyState ? (
               <div className="w-full max-w-[760px] mx-auto flex flex-col items-center text-center">
                 <motion.h2
                   initial={reduceMotion ? false : { opacity: 0, y: 8 }}
@@ -4719,7 +4845,7 @@ function IAPageInner({
                   slashAberto={slashAtalhos.length > 0}
                 />
               </div>
-            ) : (
+            ) : !aguardandoMensagensConversa ? (
               <div className="w-full max-w-[760px] mx-auto min-w-0 space-y-4 max-md:space-y-5">
                 {messages.map((msg, i) => (
                   <motion.div
@@ -4990,7 +5116,7 @@ function IAPageInner({
                   </div>
                 )}
               </div>
-            )}
+            ) : null}
           </div>
 
           {!isEmptyState && !atBottom && (

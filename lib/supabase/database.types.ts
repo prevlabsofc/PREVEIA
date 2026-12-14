@@ -257,6 +257,7 @@ export type Database = {
         primeira_geracao_em: string | null
         lawyer_snapshot: Json | null
         created_at: string | null
+        /** Migration 20270351 — até aplicar em produção, listagens usam created_at. */
         updated_at: string | null
         /** PROMPT Y — documento fictício de exemplo */
         is_exemplo: boolean | null
