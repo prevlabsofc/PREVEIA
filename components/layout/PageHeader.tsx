@@ -26,6 +26,8 @@ type Props = {
   actions?: ReactNode
   isApp?: boolean
   isLight?: boolean
+  /** Classes extras no h1 (ex.: título menor em listas densas). */
+  titleClassName?: string
 }
 
 /**
@@ -43,6 +45,7 @@ export function PageHeader({
   actions,
   isApp = false,
   isLight = false,
+  titleClassName = '',
 }: Props) {
   const showHeader =
     Boolean(title) ||
@@ -69,7 +72,12 @@ export function PageHeader({
         )}
         {title != null && (
           <h1
-            className="flex-1 min-w-0 text-xl md:text-3xl font-black leading-tight overflow-visible whitespace-normal"
+            className={[
+              'flex-1 min-w-0 font-black leading-tight overflow-visible whitespace-normal',
+              titleClassName || 'text-xl md:text-3xl',
+            ]
+              .filter(Boolean)
+              .join(' ')}
             style={{ color: titleColor }}
             title={typeof title === 'string' ? title : undefined}
           >

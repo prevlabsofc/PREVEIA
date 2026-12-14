@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { createBrowserClient } from '@supabase/ssr'
 import { PeticaoPreview } from '@/components/peticao/PeticaoPreview'
-import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
+import { SeguroDefesoAbaEditar } from '@/components/agentes/SeguroDefesoAbaEditar'
 import {
   StatusAnimado,
   ETAPAS_GERAR_PETICAO,
@@ -43,6 +43,7 @@ import {
 } from '@/lib/seguro-defeso/nomes'
 import { pendenciasQuestionarioDoForm } from '@/lib/seguro-defeso/questionario-gaps'
 import { showToast, showToastComLink } from '@/lib/ui/toast'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import type { Database } from '@/lib/supabase/database.types'
 
 type AbaResultado = 'peticao' | 'folha' | 'relatorio' | 'editar'
@@ -74,6 +75,8 @@ type Props = {
   onFechar: () => void
   onGerarDeNovo: () => void
   gerandoDeNovo?: boolean
+  /** Rótulo do botão Voltar (padrão: formulário). */
+  voltarLabel?: string
 }
 
 function formatarHora(d: Date): string {
@@ -103,6 +106,7 @@ export function SeguroDefesoTelaResultado({
   onFechar,
   onGerarDeNovo,
   gerandoDeNovo = false,
+  voltarLabel = 'Voltar ao formulário',
 }: Props) {
   const [aba, setAba] = useState<AbaResultado>('peticao')
   const [titleDraft, setTitleDraft] = useState(fileName)
@@ -172,13 +176,20 @@ export function SeguroDefesoTelaResultado({
         setFolhaErro(data.error || 'Falha ao montar prévia da folha')
         return
       }
+      const html = String(data.htmlPreview || '').trim()
+      if (!html) {
+        setFolha(null)
+        setFolhaErro('Prévia da folha de rosto veio vazia')
+        return
+      }
       setFolha({
-        htmlPreview: data.htmlPreview || '',
+        htmlPreview: html,
         pendencias: data.pendencias || [],
         divergencias: data.divergencias || [],
         fileName: data.fileName,
       })
     } catch {
+      setFolha(null)
       setFolhaErro('Falha de rede ao montar a folha de rosto')
     } finally {
       setCarregandoFolha(false)
@@ -240,16 +251,28 @@ export function SeguroDefesoTelaResultado({
     return () => window.clearTimeout(t)
   }, [aba, text, zoom])
 
-  async function persist(title: string, content: string) {
+  async function persist(
+    title: string,
+    content: string,
+    formOverride?: Record<string, string>,
+  ) {
     setSaveStatus('saving')
     const titulo =
       title.trim() || tituloDocumentoSeguroDefeso(nomeCliente)
+    const formToSave = formOverride || formData
 
+    let idPersistido = docId
     try {
       if (docId) {
         const { error } = await supabase
           .from('documents')
-          .update({ title: titulo, content })
+          .update(
+            asDbPatch<'documents'>({
+              title: titulo,
+              content,
+              form_data: formToSave,
+            }),
+          )
           .eq('id', docId)
         if (error) throw error
       } else {
@@ -279,6 +302,7 @@ export function SeguroDefesoTelaResultado({
         if (!res.ok || !data.document_id) {
           throw new Error(data.detalhe || data.error || 'Falha ao salvar')
         }
+        idPersistido = data.document_id
         setDocId(data.document_id)
         onDocumentIdChange?.(data.document_id)
       }
@@ -289,7 +313,7 @@ export function SeguroDefesoTelaResultado({
       showToastComLink({
         msg: 'Salvo em Meus documentos',
         linkLabel: 'Abrir',
-        href: '/documentos',
+        href: idPersistido ? `/documentos/${idPersistido}` : '/documentos',
         tipo: 'ok',
       })
       window.setTimeout(
@@ -329,11 +353,15 @@ export function SeguroDefesoTelaResultado({
         e.preventDefault()
         void salvarAgora()
       }
+      if (e.key === 'Escape' && !editingTitle) {
+        e.preventDefault()
+        onFechar()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- salvarAgora usa state atual
-  }, [titleDraft, text, docId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers usam state atual
+  }, [titleDraft, text, docId, editingTitle])
 
   async function baixarPeticao() {
     setBaixando('peticao')
@@ -579,7 +607,7 @@ export function SeguroDefesoTelaResultado({
           className="inline-flex items-center px-3 py-2 rounded-xl text-xs font-medium"
           style={{ color: muted, border: `1px solid ${border}` }}
         >
-          Voltar ao formulário
+          {voltarLabel}
         </button>
 
         <button
@@ -704,9 +732,12 @@ export function SeguroDefesoTelaResultado({
         )}
 
         {aba === 'folha' && (
-          <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6">
+          <div
+            className="flex-1 min-h-0 overflow-auto p-4 sm:p-6"
+            style={{ background: isLight ? '#D1D5DB' : '#1a1a16' }}
+          >
             <div className="max-w-3xl mx-auto space-y-3">
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => void baixarFolha()}
@@ -718,26 +749,30 @@ export function SeguroDefesoTelaResultado({
                   Baixar folha de rosto
                 </button>
               </div>
-              <div
-                className="rounded-xl p-6 shadow-sm"
-                style={{
-                  background: '#fff',
-                  border: `1px solid ${border}`,
-                  minHeight: 400,
-                  color: '#111',
-                }}
-              >
-                {carregandoFolha ? (
+              {carregandoFolha ? (
+                <div
+                  className="rounded-xl p-8 shadow-sm"
+                  style={{ background: '#fff', color: '#111' }}
+                >
                   <StatusAnimado
                     ativo
                     variante="bloco"
                     etapas={ETAPAS_GERAR_PETICAO}
                   />
-                ) : folhaErro ? (
-                  <div className="space-y-3 text-sm">
-                    <p className="text-red-600">
-                      Não foi possível montar a prévia: {folhaErro}
-                    </p>
+                </div>
+              ) : folhaErro || !folha?.htmlPreview ? (
+                <div
+                  className="rounded-xl p-6 shadow-sm space-y-3"
+                  style={{
+                    background: isLight ? '#fff' : '#14120E',
+                    border: `1px solid ${border}`,
+                  }}
+                >
+                  <p className="text-sm" style={{ color: '#EF4444' }}>
+                    {folhaErro ||
+                      'Não foi possível exibir a prévia da folha de rosto.'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => void atualizarFolha()}
@@ -746,29 +781,37 @@ export function SeguroDefesoTelaResultado({
                     >
                       Tentar de novo
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => void baixarFolha()}
+                      disabled={baixando != null}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold"
+                      style={{ border: `1px solid ${border}`, color: ink }}
+                    >
+                      <Download size={14} />
+                      Baixar folha de rosto
+                    </button>
                   </div>
-                ) : folha?.htmlPreview ? (
+                </div>
+              ) : (
+                <div
+                  className="rounded-sm shadow-xl mx-auto"
+                  style={{
+                    background: 'var(--folha-bg, #ffffff)',
+                    color: 'var(--folha-texto, #000000)',
+                    width: '210mm',
+                    maxWidth: '100%',
+                    minHeight: '297mm',
+                    padding: '18mm 16mm',
+                    boxSizing: 'border-box',
+                  }}
+                  data-testid="sd-folha-previa"
+                >
                   <div
                     dangerouslySetInnerHTML={{ __html: folha.htmlPreview }}
                   />
-                ) : (
-                  <div className="space-y-3 text-sm text-slate-600">
-                    <p>
-                      Prévia HTML indisponível no momento. O download do .docx
-                      continua disponível.
-                    </p>
-                    {/* TODO-INTEGRACAO: converter .docx preenchido para PDF/imagem no servidor */}
-                    <button
-                      type="button"
-                      onClick={() => void atualizarFolha()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold"
-                      style={{ background: '#D4AF37', color: '#18213A' }}
-                    >
-                      Tentar de novo
-                    </button>
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -910,35 +953,18 @@ export function SeguroDefesoTelaResultado({
         )}
 
         {aba === 'editar' && (
-          <div className="flex-1 min-h-0 overflow-auto p-2 sm:p-4">
-            <PeticaoEditorComPreview
-              text={text}
-              onChange={handleTextChange}
-              fileName={titleDraft}
-              onFileNameChange={(n) => {
-                setTitleDraft(n)
-                onFileNameChange(n)
-              }}
-              estilo={estilo}
-              editable
-              isLight={isLight}
-              adv={adv}
-              agentType={AGENT_SEGURO_DEFESO}
-              clientId={clientId}
-              clientName={nomeCliente}
-              documentId={docId}
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <SeguroDefesoAbaEditar
               formData={formData}
-              onFormDataChange={onFormDataChange}
-              onGerarDeNovo={onGerarDeNovo}
-              gerandoDeNovo={gerandoDeNovo}
-              layoutMode="tabs"
-              modoResultadoSd
-              onSaved={({ title: t }) => {
-                setTitleDraft(t)
-                onFileNameChange(t)
-                const agora = new Date()
-                setSalvoEm(agora)
-                setSaveStatus('saved')
+              estilo={estilo}
+              adv={adv}
+              isLight={isLight}
+              clientId={clientId}
+              officeId={adv?.office_id || null}
+              onAplicar={async ({ formData: nextForm, content }) => {
+                onFormDataChange?.(nextForm)
+                onChange(content)
+                await persist(titleDraft, content, nextForm)
               }}
             />
           </div>

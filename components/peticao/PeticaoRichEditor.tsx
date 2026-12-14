@@ -75,6 +75,8 @@ type Props = {
   ajustandoIndice?: number | null
   /** Layout tipo Word (A4, toolbar completa, fullscreen). */
   modoWord?: boolean
+  /** Ocupa o pai (modal): sem max-height 70vh; scroll só na mesa. */
+  fillParent?: boolean
 }
 
 /**
@@ -93,6 +95,7 @@ export function PeticaoRichEditor({
   onAjustarTrecho,
   ajustandoIndice = null,
   modoWord = false,
+  fillParent = false,
 }: Props) {
   const [promptIdx, setPromptIdx] = useState<number | null>(null)
   const [promptTxt, setPromptTxt] = useState('')
@@ -137,6 +140,7 @@ export function PeticaoRichEditor({
       }
       if (e.key === 'Escape' && fullscreen) {
         e.preventDefault()
+        e.stopImmediatePropagation()
         setFullscreen(false)
       }
     }
@@ -525,6 +529,7 @@ export function PeticaoRichEditor({
       ref={rootRef}
       className={shellClass}
       style={{ background: shellBg }}
+      data-editor-fullscreen={fullscreen ? 'true' : undefined}
     >
       {!readOnly && !streaming && (
         <div
@@ -803,8 +808,9 @@ export function PeticaoRichEditor({
           modoWord ? 'p-4 sm:p-6' : 'p-3'
         }`}
         style={{
-          minHeight: modoWord ? undefined : minHeight,
-          maxHeight: modoWord && !fullscreen ? '70vh' : undefined,
+          minHeight: modoWord || fillParent ? undefined : minHeight,
+          maxHeight:
+            modoWord && !fullscreen && !fillParent ? '70vh' : undefined,
           background: 'var(--folha-mesa)',
         }}
         aria-label={ariaLabel}
@@ -927,13 +933,19 @@ export function PeticaoRichEditor({
               }
 
               const travado = segmentoTravado(idx)
+              const tagAntes = marcadorAntesDoTexto(idx) || ''
+              const tagAntesU = tagAntes.replace(/^\//, '').toUpperCase()
+              const ehTituloSecao =
+                tagAntesU.startsWith('SD_SECAO_') ||
+                tagAntesU === 'SD_TITULO' ||
+                tagAntesU.startsWith('SD_SUB_')
               if (travado) {
-                const tag = marcadorAntesDoTexto(idx) || ''
-                const ehAdv = isTagLockAdvogado(tag)
+                const ehAdv = isTagLockAdvogado(tagAntes)
                 return (
                   <div
                     key={`t-${idx}`}
                     className="folha-paragrafo"
+                    data-folha-titulo={ehTituloSecao ? 'secao' : undefined}
                     style={{
                       background: ehAdv ? 'rgba(245,158,11,0.08)' : 'transparent',
                       border: ehAdv ? '1px solid rgba(245,158,11,0.35)' : 'none',
@@ -966,7 +978,11 @@ export function PeticaoRichEditor({
               }
 
               return (
-                <div key={`t-${idx}`} className="relative folha-paragrafo">
+                <div
+                  key={`t-${idx}`}
+                  className="relative folha-paragrafo"
+                  data-folha-titulo={ehTituloSecao ? 'secao' : undefined}
+                >
                   {!readOnly &&
                     !streaming &&
                     onAjustarTrecho &&
@@ -1009,7 +1025,8 @@ export function PeticaoRichEditor({
                       fontFamily: '"Times New Roman", Times, serif',
                       fontSize: '12pt',
                       lineHeight: 1.5,
-                      textAlign: 'justify',
+                      textAlign: ehTituloSecao ? 'left' : 'justify',
+                      fontWeight: ehTituloSecao ? 700 : undefined,
                     }}
                     spellCheck={true}
                     rows={1}

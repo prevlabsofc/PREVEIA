@@ -101,10 +101,16 @@ html.dark,
   color: var(--folha-placeholder) !important;
 }
 
-/* Parágrafos do editor segmentado: vão igual ao PDF (10px) */
+/* Parágrafos do editor segmentado: vão igual ao PDF/docx (10px) */
 .folha-pagina .folha-paragrafo {
   margin: 0 0 10px;
   padding: 0;
+}
+
+/* Títulos de seção (II – DOS FATOS etc.): sem vão extra até o parágrafo seguinte */
+.folha-pagina .folha-paragrafo[data-folha-titulo='secao'] {
+  margin: 12px 0 4px;
+  font-weight: bold;
 }
 
 .folha-pagina .folha-paragrafo textarea {

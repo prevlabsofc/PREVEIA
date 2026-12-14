@@ -34,6 +34,14 @@ function requestComBearer(
   })
 }
 
+function requestJson(path: string, body: Record<string, unknown>): Request {
+  return new Request(`http://chat-acoes.local${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 type RotaPeticao =
   | '/api/peticao-assistente'
   | '/api/peticao-avaliar'
@@ -52,8 +60,10 @@ export async function chamarRotaPeticaoJson<T>(opts: {
   supabase: ChatAcoesSupabase
   path: RotaPeticao
   body: Record<string, unknown>
+  /** Token da requisição original do chat (Bearer) — getSession falha com persistSession:false. */
+  accessToken?: string | null
 }): Promise<{ ok: true; data: T } | { ok: false; status: number; mensagem: string }> {
-  const token = await tokenDaSessao(opts.supabase)
+  const token = opts.accessToken?.trim() || (await tokenDaSessao(opts.supabase))
   if (!token) {
     return { ok: false, status: 401, mensagem: 'Sessão expirada. Faça login de novo.' }
   }
@@ -96,9 +106,13 @@ export type EventoGerarDocumento =
       label?: string
     }
 
-/** Consome o stream NDJSON de handleGerarDocumento. */
+/**
+ * Gera documento com o mesmo supabase/user já autenticados do chat.
+ * Sem fetch HTTP interno e sem getSession (que falha em client Bearer).
+ */
 export async function chamarGerarDocumento(opts: {
   supabase: ChatAcoesSupabase
+  userId: string
   body: Record<string, unknown>
 }): Promise<
   | {
@@ -110,27 +124,39 @@ export async function chamarGerarDocumento(opts: {
     }
   | { ok: false; mensagem: string; codigo?: string }
 > {
-  const token = await tokenDaSessao(opts.supabase)
-  if (!token) {
-    return { ok: false, mensagem: 'Sessão expirada. Faça login de novo.', codigo: 'unauthorized' }
-  }
-
   let res: Response
   try {
     res = await handleGerarDocumento(
-      requestComBearer('/api/gerar-documento', token, opts.body),
+      requestJson('/api/gerar-documento', opts.body),
+      {
+        supabase: opts.supabase,
+        user: { id: opts.userId },
+      },
     )
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Falha interna'
+    console.log('[chat-acoes] rota=gerar-documento status=exception')
     return { ok: false, mensagem: `Falha ao gerar petição: ${msg}` }
   }
 
+  console.log(`[chat-acoes] rota=gerar-documento status=${res.status}`)
+
   if (!res.ok || !res.body) {
     const err = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    const status = res.status
+    const codigo =
+      status === 401 || err.error === 'unauthorized'
+        ? 'unauthorized'
+        : err.codigo
+          ? String(err.codigo)
+          : undefined
     return {
       ok: false,
-      mensagem: String(err.message || err.error || err.erro || `Erro HTTP ${res.status}`),
-      codigo: err.codigo ? String(err.codigo) : undefined,
+      mensagem:
+        status === 401
+          ? 'Sessão expirada. Faça login de novo.'
+          : String(err.message || err.error || err.erro || `Erro HTTP ${status}`),
+      codigo,
     }
   }
 

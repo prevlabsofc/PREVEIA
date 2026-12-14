@@ -91,6 +91,8 @@ type Props = {
   modoResultadoSd?: boolean
   /** Notifica o pai quando um documentId é criado no Salvar. */
   onDocumentIdChange?: (id: string) => void
+  /** Preenche a altura do container (modal tela cheia): cabeçalho fixo, scroll só no editor/prévia. */
+  fillHeight?: boolean
 }
 
 function formatarHoraSalvo(d: Date): string {
@@ -139,6 +141,7 @@ export function PeticaoEditorComPreview({
   revisaoStatus: revisaoStatusProp = null,
   modoResultadoSd = false,
   onDocumentIdChange,
+  fillHeight = false,
 }: Props) {
   const [revisaoStatus, setRevisaoStatus] = useState<RevisaoStatus | null>(
     revisaoStatusProp,
@@ -522,8 +525,14 @@ export function PeticaoEditorComPreview({
   const previewTextStorage = ehSd ? toStorage(draft) : draft
 
   return (
-    <div className="mt-4">
-      <div className="mb-3 space-y-2">
+    <div
+      className={
+        fillHeight
+          ? 'flex flex-col h-full min-h-0 mt-0'
+          : 'mt-4'
+      }
+    >
+      <div className={`mb-3 space-y-2 ${fillHeight ? 'flex-shrink-0' : ''}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             {editingTitle && editable && !streaming ? (
@@ -661,34 +670,27 @@ export function PeticaoEditorComPreview({
           >
             Copiar
           </button>
-          {agentType === AGENT_SEGURO_DEFESO ? (
-            <span
-              className="text-[11px] px-2 opacity-70"
-              title="Use Confirmar geração definitiva no painel acima"
-            >
-              Downloads via conferência SD
-            </span>
-          ) : (
-            <DownloadButtons
-              text={draft}
-              fileName={titleDraft}
-              estiloOverride={estilo}
-              advOverride={adv}
-              pedirConfirmacaoDados
-              agentType={agentType}
-              previewFirst
-              documentId={docIdLocal}
-              revisaoStatus={docIdLocal ? revisaoStatus : null}
-              onTentarDeNovo={() => {
-                if (!docIdLocal) return
-                void fetch('/api/revisao-documento', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ documentId: docIdLocal }),
-                }).then(() => setRevisaoStatus('em_revisao'))
-              }}
-            />
-          )}
+          <DownloadButtons
+            text={previewTextStorage}
+            fileName={titleDraft}
+            estiloOverride={estilo}
+            advOverride={adv}
+            pedirConfirmacaoDados
+            agentType={agentType}
+            previewFirst
+            documentId={docIdLocal}
+            revisaoStatus={docIdLocal ? revisaoStatus : null}
+            labelPdf="Baixar PDF"
+            labelDocx="Baixar .docx"
+            onTentarDeNovo={() => {
+              if (!docIdLocal) return
+              void fetch('/api/revisao-documento', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ documentId: docIdLocal }),
+              }).then(() => setRevisaoStatus('em_revisao'))
+            }}
+          />
           {onGerarDeNovo && (
             <button
               type="button"
@@ -711,15 +713,16 @@ export function PeticaoEditorComPreview({
       <div
         className={`grid gap-3 ${
           previewFixa && showPreviewPane ? 'grid-cols-2' : 'grid-cols-1'
-        }`}
+        } ${fillHeight ? 'flex-1 min-h-0 overflow-hidden' : ''}`}
       >
         {showEditorPane && (
           <div
-            className="rounded-xl overflow-hidden flex flex-col"
+            className="rounded-xl overflow-hidden flex flex-col min-h-0"
             style={{
               background: isLight ? '#fff' : '#050300',
               border: '1px solid rgba(212,175,55,0.15)',
-              minHeight: 320,
+              minHeight: fillHeight ? 0 : 320,
+              height: fillHeight ? '100%' : undefined,
             }}
           >
             {alertaAmarelo ? (
@@ -780,6 +783,7 @@ export function PeticaoEditorComPreview({
 
             {leftTab === 'texto' && (
               editable ? (
+                <div className={fillHeight ? 'flex-1 min-h-0 overflow-hidden' : undefined}>
                 <PeticaoRichEditor
                   value={draft}
                   onChange={handleEdit}
@@ -788,6 +792,7 @@ export function PeticaoEditorComPreview({
                   isLight={isLight}
                   minHeight={420}
                   modoWord={true}
+                  fillParent={fillHeight}
                   ajustandoIndice={ajustandoIndice}
                   onAjustarTrecho={async ({
                     trecho,
@@ -846,9 +851,12 @@ export function PeticaoEditorComPreview({
                     }
                   }}
                 />
+                </div>
               ) : (
                 <div
-                  className="p-4 font-mono text-xs leading-relaxed overflow-auto max-h-[70vh] whitespace-pre-wrap"
+                  className={`p-4 font-mono text-xs leading-relaxed overflow-auto whitespace-pre-wrap ${
+                    fillHeight ? 'flex-1 min-h-0' : 'max-h-[70vh]'
+                  }`}
                   style={{ color: isLight ? '#374151' : '#ccc' }}
                 >
                   {draft}
@@ -860,6 +868,7 @@ export function PeticaoEditorComPreview({
             )}
 
             {leftTab === 'dados' && ehSm && (
+              <div className={fillHeight ? 'flex-1 min-h-0 overflow-auto' : undefined}>
               <PeticaoDadosCaso
                 text={draft}
                 onTextChange={handleEdit}
@@ -870,18 +879,22 @@ export function PeticaoEditorComPreview({
                 isLight={isLight}
                 onDirtyChange={setDadosDirty}
               />
+              </div>
             )}
 
             {leftTab === 'assistente' && (
+              <div className={fillHeight ? 'flex-1 min-h-0 overflow-auto' : undefined}>
               <PeticaoAssistente
                 text={draft}
                 onTextChange={handleEdit}
                 dadosCaso={dadosLocais}
                 isLight={isLight}
               />
+              </div>
             )}
 
             {leftTab === 'avaliar' && (
+              <div className={fillHeight ? 'flex-1 min-h-0 overflow-auto' : undefined}>
               <PeticaoAvaliacao
                 text={previewTextStorage}
                 onTextChange={handleEdit}
@@ -890,10 +903,15 @@ export function PeticaoEditorComPreview({
                 dadosCaso={dadosLocais}
                 isLight={isLight}
               />
+              </div>
             )}
 
             {leftTab === 'versoes' && (
-              <div className="p-3 overflow-auto max-h-[70vh]">
+              <div
+                className={`p-3 overflow-auto ${
+                  fillHeight ? 'flex-1 min-h-0' : 'max-h-[70vh]'
+                }`}
+              >
                 <VersoesPanel
                   documentId={docIdLocal}
                   lawyerId={lawyerId}
@@ -943,12 +961,13 @@ export function PeticaoEditorComPreview({
 
         {showPreviewPane && (
           <div
-            className="folha-mesa rounded-xl overflow-hidden flex flex-col"
+            className="folha-mesa rounded-xl overflow-hidden flex flex-col min-h-0"
             style={{
               background: 'var(--folha-mesa)',
               border: '1px solid rgba(212,175,55,0.15)',
-              minHeight: 320,
-              maxHeight: '70vh',
+              minHeight: fillHeight ? 0 : 320,
+              maxHeight: fillHeight ? 'none' : '70vh',
+              height: fillHeight ? '100%' : undefined,
               contain: 'content',
             }}
           >
@@ -1023,14 +1042,18 @@ export function PeticaoEditorComPreview({
                 streaming={Boolean(streaming)}
                 debounceMs={150}
                 streamingDebounceMs={80}
-                className="h-full max-h-[calc(70vh-48px)]"
+                className={
+                  fillHeight
+                    ? 'h-full max-h-full'
+                    : 'h-full max-h-[calc(70vh-48px)]'
+                }
               />
             </div>
           </div>
         )}
       </div>
 
-      {!streaming && leftTab === 'texto' && !modoResultadoSd && (
+      {!streaming && leftTab === 'texto' && !modoResultadoSd && !fillHeight && (
         <>
           <PontosAtencaoRevisao
             documentId={docIdLocal}
@@ -1049,7 +1072,7 @@ export function PeticaoEditorComPreview({
         </>
       )}
 
-      {!streaming && draft.trim().length > 40 && !modoResultadoSd && (
+      {!streaming && draft.trim().length > 40 && !modoResultadoSd && !fillHeight && (
         <SalvarAcessoPeticao
           text={previewTextStorage}
           fileName={titleDraft}

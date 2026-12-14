@@ -851,7 +851,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         .map((d) => ({
           type: 'Documento',
           label: d.title || d.type || 'Documento',
-          href: `/documentos?doc=${encodeURIComponent(d.id)}`,
+          href: `/documentos/${encodeURIComponent(d.id)}`,
           clienteNome: d.client_name || undefined,
           trecho:
             !d.encontradoNoTitulo && d.encontradoNoConteudo

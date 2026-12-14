@@ -32,6 +32,7 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
   supabase: ChatAcoesSupabase,
   opts: {
     input: InputGerarPeticaoSeguroDefeso
+    userId: string
     conversationId?: string | null
     pedidoGerar?: boolean
   },
@@ -60,7 +61,13 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
       mensagem: string
       hrefResultado: string
     }
-  | { ok: false; codigo: 'validacao' | 'erro'; mensagem: string }
+  | {
+      ok: false
+      codigo: 'validacao' | 'erro' | 'unauthorized'
+      mensagem: string
+      formData?: Record<string, string>
+      resumo?: { nome: string; der: string; valor: string }
+    }
 > {
   const prep = prepararGeracaoSeguroDefesoChat(opts.input, {
     pedidoGerar: opts.pedidoGerar,
@@ -81,6 +88,7 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
   const merged = prep.form
   const gerado = await chamarGerarDocumento({
     supabase,
+    userId: opts.userId,
     body: {
       agentType: AGENT_SEGURO_DEFESO,
       formData: merged,
@@ -94,7 +102,19 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
   })
 
   if (!gerado.ok) {
-    return { ok: false, codigo: 'erro', mensagem: gerado.mensagem }
+    const codigo =
+      gerado.codigo === 'unauthorized' ? 'unauthorized' : 'erro'
+    const mensagem =
+      codigo === 'unauthorized'
+        ? 'Sessão expirada. Faça login de novo.'
+        : 'Não consegui gerar a petição. Tente de novo.'
+    return {
+      ok: false,
+      codigo,
+      mensagem,
+      formData: merged,
+      resumo: prep.resumo,
+    }
   }
 
   const title =

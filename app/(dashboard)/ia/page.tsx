@@ -672,6 +672,18 @@ function IAPageInner() {
         }
         setConversas(comMsgs)
         setClientes((cli as Cliente[]) || [])
+        try {
+          const retomar = sessionStorage.getItem('marple_ia_retomar')
+          if (retomar) {
+            sessionStorage.removeItem('marple_ia_retomar')
+            if (comMsgs.some((c) => c.id === retomar)) {
+              setActiveId(retomar)
+              activeIdRef.current = retomar
+            }
+          }
+        } catch {
+          /* ignore */
+        }
       } catch (e) {
         console.error('[ia] loadConversas:', e)
       } finally {
@@ -2787,20 +2799,34 @@ function IAPageInner() {
               if (card.kind === 'seguro_defeso_faltando') {
                 seguroDefesoRascunhoRef.current = card.rascunho
               } else if (card.kind === 'seguro_defeso_gerado') {
-                seguroDefesoRascunhoRef.current = null
-                if (card.documentId) {
-                  memoria.documentoIds = [
-                    card.documentId,
-                    ...(memoria.documentoIds || []).filter(
-                      (id) => id !== card.documentId,
-                    ),
-                  ]
+                if (card.status === 'error') {
+                  if (card.formData && Object.keys(card.formData).length) {
+                    seguroDefesoRascunhoRef.current = {
+                      ...(seguroDefesoRascunhoRef.current || {}),
+                      ...card.formData,
+                    }
+                  }
+                } else {
+                  seguroDefesoRascunhoRef.current = null
+                  if (card.documentId) {
+                    memoria.documentoIds = [
+                      card.documentId,
+                      ...(memoria.documentoIds || []).filter(
+                        (id) => id !== card.documentId,
+                      ),
+                    ]
+                  }
                 }
               }
               const cardMsg: IaMessage = {
                 role: 'assistant',
                 type: 'tool_card',
-                content: 'prompt' in card ? String(card.prompt || evt.name) : String(evt.name),
+                content:
+                  card.kind === 'seguro_defeso_gerado' && card.status === 'error'
+                    ? String(card.erro || card.prompt || 'Não consegui gerar.')
+                    : 'prompt' in card
+                      ? String(card.prompt || evt.name)
+                      : String(evt.name),
                 toolCard: card,
                 memoria,
               }
@@ -3638,6 +3664,19 @@ function IAPageInner() {
             clienteId,
           }) as typeof card,
       )
+    },
+    onTentarGerarSeguroDefeso: () => {
+      void enviar('Gerar')
+    },
+    onEntrarDeNovoSeguroDefeso: () => {
+      // Conversa já persistida em ia_conversations; volta ao /ia após login.
+      try {
+        const convId = activeIdRef.current || activeId
+        if (convId) sessionStorage.setItem('marple_ia_retomar', convId)
+      } catch {
+        /* ignore */
+      }
+      window.location.href = `/login?next=${encodeURIComponent('/ia')}`
     },
   }
 

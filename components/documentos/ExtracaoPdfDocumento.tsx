@@ -37,6 +37,8 @@ type Props = {
   clientName?: string | null
   clientCpf?: string | null
   isLight?: boolean
+  /** Barra de uma linha (ícone + título + Enviar PDF); descrição no tooltip. */
+  compacto?: boolean
   /** Extração já persistida (ex.: reabrir na lista de documentos). */
   extracaoInicial?: ExtracaoDocumentoPdf | null
   documentIdInicial?: string | null
@@ -146,6 +148,7 @@ export function ExtracaoPdfDocumento({
   clientName,
   clientCpf,
   isLight = false,
+  compacto = false,
   extracaoInicial = null,
   documentIdInicial = null,
   onConcluido,
@@ -352,67 +355,114 @@ export function ExtracaoPdfDocumento({
     router.push('/newsletter')
   }
 
+  const descTooltip = `Sentenças, acórdãos e petições (até ${EXTRACAO_PDF_MAX_PAGINAS} páginas / ${EXTRACAO_PDF_MAX_BYTES / (1024 * 1024)} MB). A IA lê o PDF nativo e devolve partes, processo, teses, decisão e datas.`
+
   return (
-    <GlassCard intensity={0.4} style={{ padding: 24 }}>
-      <div className="flex items-start gap-3 mb-4">
+    <GlassCard intensity={0.4} style={{ padding: compacto ? '8px 12px' : 24 }}>
+      {compacto ? (
         <div
-          className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: 'rgba(212,175,55,0.12)' }}
+          className="flex items-center gap-3 min-h-[44px]"
+          title={descTooltip}
         >
-          <FileSearch size={18} color="#D4AF37" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="font-bold" style={{ color: corTexto }}>
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+            style={{ background: 'rgba(212,175,55,0.12)' }}
+          >
+            <FileSearch size={16} color="#D4AF37" />
+          </div>
+          <h3 className="font-semibold text-sm flex-1 min-w-0 truncate" style={{ color: corTexto }}>
             Extrair PDF jurídico
           </h3>
-          <p className="text-xs mt-0.5" style={{ color: corMuted }}>
-            Sentenças, acórdãos e petições (até {EXTRACAO_PDF_MAX_PAGINAS} páginas /{' '}
-            {EXTRACAO_PDF_MAX_BYTES / (1024 * 1024)} MB). A IA lê o PDF nativo e devolve partes,
-            processo, teses, decisão e datas.
-          </p>
+          {nomeArquivo ? (
+            <span className="text-xs truncate max-w-[140px] hidden sm:inline" style={{ color: corMuted }}>
+              {nomeArquivo}
+            </span>
+          ) : null}
+          <input
+            ref={inputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={onPick}
+          />
+          <button
+            type="button"
+            disabled={ocupado}
+            onClick={() => inputRef.current?.click()}
+            className="btn-gold flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs disabled:opacity-50 flex-shrink-0"
+          >
+            {ocupado ? (
+              <>
+                <Loader2 size={14} className="animate-spin" /> Processando…
+              </>
+            ) : (
+              <>
+                <Upload size={14} /> Enviar PDF
+              </>
+            )}
+          </button>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="flex items-start gap-3 mb-4">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+              style={{ background: 'rgba(212,175,55,0.12)' }}
+            >
+              <FileSearch size={18} color="#D4AF37" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="font-bold" style={{ color: corTexto }}>
+                Extrair PDF jurídico
+              </h3>
+              <p className="text-xs mt-0.5" style={{ color: corMuted }}>
+                {descTooltip}
+              </p>
+            </div>
+          </div>
 
-      <input
-        ref={inputRef}
-        type="file"
-        accept="application/pdf,.pdf"
-        className="hidden"
-        onChange={onPick}
-      />
+          <input
+            ref={inputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={onPick}
+          />
 
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        <button
-          type="button"
-          disabled={ocupado}
-          onClick={() => inputRef.current?.click()}
-          className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm disabled:opacity-50"
-        >
-          {ocupado ? (
-            <>
-              <Loader2 size={15} className="animate-spin" /> Processando…
-            </>
-          ) : (
-            <>
-              <Upload size={15} /> Enviar PDF
-            </>
-          )}
-        </button>
-        {nomeArquivo && (
-          <span className="text-xs truncate max-w-[220px]" style={{ color: corMuted }}>
-            <FileText size={12} className="inline mr-1" />
-            {nomeArquivo}
-          </span>
-        )}
-        {documentId && (
-          <span className="text-[10px]" style={{ color: '#666' }}>
-            id: {documentId.slice(0, 8)}…
-          </span>
-        )}
-      </div>
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <button
+              type="button"
+              disabled={ocupado}
+              onClick={() => inputRef.current?.click()}
+              className="btn-gold flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm disabled:opacity-50"
+            >
+              {ocupado ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" /> Processando…
+                </>
+              ) : (
+                <>
+                  <Upload size={15} /> Enviar PDF
+                </>
+              )}
+            </button>
+            {nomeArquivo && (
+              <span className="text-xs truncate max-w-[220px]" style={{ color: corMuted }}>
+                <FileText size={12} className="inline mr-1" />
+                {nomeArquivo}
+              </span>
+            )}
+            {documentId && (
+              <span className="text-[10px]" style={{ color: '#666' }}>
+                id: {documentId.slice(0, 8)}…
+              </span>
+            )}
+          </div>
+        </>
+      )}
 
       {(fase === 'upload' || fase === 'extracao') && (
-        <div className="mb-4">
+        <div className={compacto ? 'mt-2 mb-1' : 'mb-4'}>
           <ProgressBar
             pct={progresso}
             label={fase === 'upload' ? 'Enviando para o armazenamento…' : 'Analisando com Claude (pode levar 1–3 min em PDFs longos)…'}
@@ -422,7 +472,7 @@ export function ExtracaoPdfDocumento({
 
       {erro && (
         <div
-          className="flex items-start gap-2 text-xs rounded-xl px-3 py-2.5 mb-3"
+          className={`flex items-start gap-2 text-xs rounded-xl px-3 py-2.5 mb-3 ${compacto ? 'mt-2' : ''}`}
           style={{ background: 'rgba(239,68,68,0.1)', color: '#F87171', border: '1px solid rgba(239,68,68,0.25)' }}
         >
           <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />

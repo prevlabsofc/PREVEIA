@@ -1,15 +1,17 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 
 const OURO = '#D4AF37'
+const VERMELHO = '#EF4444'
 
 export function PeticaoChatCard({
   isLight,
   title,
   subtitle,
   done,
+  error,
   children,
   footer,
 }: {
@@ -17,29 +19,56 @@ export function PeticaoChatCard({
   title: string
   subtitle?: string
   done?: boolean
+  /** Cabeçalho vermelho de falha (prioridade sobre done). */
+  error?: boolean
   children?: ReactNode
   footer?: ReactNode
 }) {
+  const border = error
+    ? 'rgba(239,68,68,0.4)'
+    : done
+      ? 'rgba(34,197,94,0.35)'
+      : isLight
+        ? 'rgba(0,0,0,0.08)'
+        : 'rgba(255,255,255,0.1)'
+  const headerBg = error
+    ? 'rgba(239,68,68,0.1)'
+    : done
+      ? 'rgba(34,197,94,0.08)'
+      : isLight
+        ? 'rgba(0,0,0,0.02)'
+        : 'rgba(255,255,255,0.03)'
+  const titleColor = error
+    ? VERMELHO
+    : done
+      ? '#22C55E'
+      : isLight
+        ? '#1E1E1E'
+        : '#F5F0E6'
+
   return (
     <div
       className="w-full rounded-2xl overflow-hidden"
       style={{
         background: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)',
-        border: `1px solid ${done ? 'rgba(34,197,94,0.35)' : isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'}`,
+        border: `1px solid ${border}`,
       }}
     >
       <div
         className="flex items-start gap-2 px-4 py-2.5"
         style={{
           borderBottom: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}`,
-          background: done
-            ? 'rgba(34,197,94,0.08)'
-            : isLight
-              ? 'rgba(0,0,0,0.02)'
-              : 'rgba(255,255,255,0.03)',
+          background: headerBg,
         }}
       >
-        {done ? (
+        {error ? (
+          <span
+            className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
+            style={{ background: 'rgba(239,68,68,0.2)', color: VERMELHO }}
+          >
+            <X size={12} strokeWidth={3} />
+          </span>
+        ) : done ? (
           <span
             className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
             style={{ background: 'rgba(34,197,94,0.2)', color: '#22C55E' }}
@@ -56,7 +85,7 @@ export function PeticaoChatCard({
         <div className="min-w-0 flex-1">
           <h3
             className="font-bold leading-tight"
-            style={{ color: done ? '#22C55E' : isLight ? '#1E1E1E' : '#F5F0E6', fontSize: 15 }}
+            style={{ color: titleColor, fontSize: 15 }}
           >
             {title}
           </h3>
@@ -67,13 +96,13 @@ export function PeticaoChatCard({
           ) : null}
         </div>
       </div>
-      {!done && children ? <div className="p-4 space-y-3">{children}</div> : null}
-      {done && children ? (
+      {(!done || error) && children ? <div className="p-4 space-y-3">{children}</div> : null}
+      {done && !error && children ? (
         <div className="px-4 py-2 text-[11px] opacity-70" style={{ color: isLight ? '#555' : '#999' }}>
           {children}
         </div>
       ) : null}
-      {!done && footer ? (
+      {(!done || error) && footer ? (
         <div
           className="px-4 py-3"
           style={{ borderTop: `1px solid ${isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)'}` }}

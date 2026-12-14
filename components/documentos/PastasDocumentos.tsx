@@ -50,18 +50,18 @@ function CabecalhoPasta({
     <button
       type="button"
       onClick={onToggle}
-      className="w-full flex items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-white/5 rounded-xl"
+      className="w-full flex items-center gap-2.5 px-2.5 min-h-[56px] py-1.5 text-left transition-colors hover:bg-white/5 rounded-xl"
       aria-expanded={aberto}
     >
       <span className="flex-shrink-0" style={{ color: '#D4AF37' }}>
         {icon}
       </span>
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm font-semibold truncate" style={{ color: corTexto }}>
+      <span className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
+        <span className="text-sm font-semibold truncate" style={{ color: corTexto }}>
           {titulo}
         </span>
         {subtitulo ? (
-          <span className="block text-xs truncate mt-0.5" style={{ color: corMuted }}>
+          <span className="text-xs truncate flex-shrink-0" style={{ color: corMuted }}>
             {subtitulo}
           </span>
         ) : null}
@@ -226,16 +226,13 @@ export function PastasDocumentos({
                     isLight={isLight}
                   />
                   {abertoP && (
-                    <div className="px-2 pb-2 space-y-2">
+                    <div className="px-1.5 pb-1.5 space-y-1">
                       {prot.documentos.length === 0 ? (
                         <p className="text-xs px-3 py-2" style={{ color: corMuted }}>
                           Nenhum documento neste protocolo ainda
                         </p>
                       ) : (
-                        <div
-                          className="grid gap-2"
-                          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}
-                        >
+                        <div className="flex flex-col gap-1">
                           {prot.documentos.map((doc, i) => (
                             <div key={doc.id}>{renderDocumento(doc, i)}</div>
                           ))}
@@ -258,15 +255,15 @@ export function PastasDocumentos({
         }
 
         return (
-          <GlassCard key={pastaCliente.chave} intensity={0.45} style={{ padding: 8 }}>
+          <GlassCard key={pastaCliente.chave} intensity={0.45} style={{ padding: 4 }}>
             <CabecalhoPasta
               aberto={abertoCli}
               onToggle={() => toggleCliente(pastaCliente.chave)}
               icon={
                 abertoCli ? (
-                  <FolderOpen size={18} color="#D4AF37" />
+                  <FolderOpen size={16} color="#D4AF37" />
                 ) : (
-                  <Folder size={18} color="#D4AF37" />
+                  <Folder size={16} color="#D4AF37" />
                 )
               }
               titulo={pastaCliente.nome}
@@ -274,7 +271,7 @@ export function PastasDocumentos({
               contagem={pastaCliente.documentosTotal}
               isLight={isLight}
             />
-            {abertoCli && <div className="px-1 pb-2">{corpoProtocolos}</div>}
+            {abertoCli && <div className="px-1 pb-1">{corpoProtocolos}</div>}
           </GlassCard>
         )
       })}

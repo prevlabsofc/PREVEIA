@@ -63,6 +63,10 @@ export type ToolCardHandlers = {
     dados: Record<string, string>,
     clienteId: string | null,
   ) => void
+  /** Repete geração Seguro-Defeso sem o usuário reenviar os dados. */
+  onTentarGerarSeguroDefeso?: () => void
+  /** 401 real — login preservando a conversa atual. */
+  onEntrarDeNovoSeguroDefeso?: () => void
 }
 
 export function ToolCardView({
@@ -200,7 +204,7 @@ export function ToolCardView({
                     <Eye size={11} /> Ver documento
                   </button>
                   <Link
-                    href={`/documentos?id=${d.id}`}
+                    href={`/documentos/${d.id}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold"
                     style={{ background: 'rgba(255,255,255,0.06)', color: '#aaa' }}
                   >
@@ -865,6 +869,9 @@ export function ToolCardView({
         formDataProp={card.formData}
         textoProp={card.texto}
         erro={card.erro}
+        codigo={card.codigo}
+        onTentarDeNovo={handlers.onTentarGerarSeguroDefeso}
+        onEntrarDeNovo={handlers.onEntrarDeNovoSeguroDefeso}
         onAnexarFiguras={
           handlers.onAbrirFormularioSeguroDefeso
             ? () =>

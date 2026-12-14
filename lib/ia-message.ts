@@ -230,6 +230,8 @@ export type IaToolCard =
       hrefResultado?: string | null
       status?: 'active' | 'done' | 'error'
       erro?: string | null
+      /** 401 real — UI mostra «Entrar de novo». */
+      codigo?: 'unauthorized' | null
     }
 
 export type IaMessage = {

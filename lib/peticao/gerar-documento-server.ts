@@ -2,6 +2,7 @@ import 'server-only'
 
 import Anthropic from '@anthropic-ai/sdk'
 import { createServerClient } from '@supabase/ssr'
+import { createClient } from '@supabase/supabase-js'
 import { getSupabaseServiceRoleKey, getSupabaseUrl, normalizeAdminSupabaseError, supabaseAdmin } from '@/lib/supabase/admin'
 import { cookies } from 'next/headers'
 import { getSystemPromptParts } from '@/lib/agents'
@@ -89,7 +90,25 @@ import {
 } from '@/lib/planos/cota'
 import { resumoMemoriaParaGeracao } from '@/lib/ia/memoria'
 import type { Database } from '@/lib/supabase/database.types'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { after } from 'next/server'
+
+/** Sessão já validada (ex.: tool do chat) — evita reauth por cookie/Bearer. */
+export type AuthGerarDocumento = {
+  supabase: SupabaseClient<Database>
+  user: { id: string }
+}
+
+function createClientComBearer(
+  url: string,
+  anonKey: string,
+  token: string,
+): SupabaseClient<Database> {
+  return createClient<Database>(url, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+}
 
 export type ProgressStage = 'analisando' | 'redigindo' | 'montando_pdf' | 'persistindo'
 
@@ -191,14 +210,17 @@ async function logoUrlToDataUrl(url: string | null | undefined): Promise<string 
   }
 }
 
-export async function handleGerarDocumento(request: Request) {
+export async function handleGerarDocumento(
+  request: Request,
+  authExterna?: AuthGerarDocumento,
+) {
   const wall0 = nowMs()
   console.time('[GERAR_DOCUMENTO] request_total')
 
   try {
-    let body: any
+    let body: Record<string, unknown>
     try {
-      body = await request.json()
+      body = (await request.json()) as Record<string, unknown>
     } catch {
       return Response.json(
         {
@@ -209,23 +231,24 @@ export async function handleGerarDocumento(request: Request) {
       )
     }
 
-    console.log('BODY RECEBIDO:', JSON.stringify(body))
+    console.log(
+      '[GERAR_DOCUMENTO] rota=/api/gerar-documento auth=',
+      authExterna ? 'externa' : 'http',
+    )
     console.log('API KEY existe:', !!process.env.ANTHROPIC_API_KEY)
 
-    const {
-      agentType: rawAgentType,
-      formData = {},
-      clientId = null,
-      clientName = null,
-      observacoes: rawObservacoes = null,
-      forcarHibrida = false,
-      modoComparacao = false,
-      regeneracaoDe = null,
-      usarMemoria = true,
-      semMemoria = false,
-      ignorarAvisos = false,
-      cienciaAlertas = false,
-    } = body ?? {}
+    const rawAgentType = body.agentType
+    const formData = body.formData
+    const clientId = body.clientId
+    const clientName = body.clientName
+    const rawObservacoes = body.observacoes
+    const forcarHibrida = body.forcarHibrida
+    const modoComparacao = body.modoComparacao
+    const regeneracaoDe = body.regeneracaoDe
+    const usarMemoria = body.usarMemoria
+    const semMemoria = body.semMemoria
+    const ignorarAvisos = body.ignorarAvisos
+    const cienciaAlertas = body.cienciaAlertas
     const ignorarAvisosRegras = Boolean(ignorarAvisos || cienciaAlertas)
 
     const agentType =
@@ -237,21 +260,21 @@ export async function handleGerarDocumento(request: Request) {
     const aplicarMemoriaIa = usarMemoria !== false && semMemoria !== true
 
     const normalizedFormData = (
-      formData && typeof formData === 'object' ? formData : {}
+      formData && typeof formData === 'object' && !Array.isArray(formData)
+        ? formData
+        : {}
     ) as Record<string, unknown>
     const normalizedClientId =
-      typeof clientId === 'string' && clientId.trim()
-        ? clientId.trim()
-        : clientId || null
+      typeof clientId === 'string' && clientId.trim() ? clientId.trim() : null
     const normalizedClientName =
       typeof clientName === 'string' && clientName.trim()
         ? clientName.trim()
-        : clientName || null
+        : null
     const observacoesCliente =
       typeof rawObservacoes === 'string' ? rawObservacoes.trim() : ''
 
     const ip = request.headers.get('x-forwarded-for') || 'unknown'
-    if (!rateLimit(ip, 20, 60000)) {
+    if (!authExterna && !rateLimit(ip, 20, 60000)) {
       return Response.json(
         { error: 'Muitas requisições. Tente novamente em 1 minuto.' },
         { status: 429 },
@@ -277,28 +300,43 @@ export async function handleGerarDocumento(request: Request) {
 
     const tAuth0 = nowMs()
     console.time('[GERAR_DOCUMENTO] auth')
-    const cookieStore = await cookies()
-    const supabase = createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: () => {
-          /* read-only em Route Handler */
-        },
-      },
-    })
-
+    let supabase: SupabaseClient<Database>
     let user: { id: string } | null = null
-    const { data: sessionData } = await supabase.auth.getUser()
-    if (sessionData?.user) {
-      user = sessionData.user
+
+    if (authExterna) {
+      supabase = authExterna.supabase
+      user = authExterna.user
     } else {
-      const token = (request.headers.get('Authorization') || '')
-        .replace('Bearer ', '')
-        .trim()
-      if (token) {
-        const adminClient = supabaseAdmin
-        const { data: ud } = await adminClient.auth.getUser(token)
-        user = ud?.user ?? null
+      const cookieStore = await cookies()
+      supabase = createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
+        cookies: {
+          getAll: () => cookieStore.getAll(),
+          setAll: () => {
+            /* read-only em Route Handler */
+          },
+        },
+      })
+
+      const { data: sessionData } = await supabase.auth.getUser()
+      if (sessionData?.user) {
+        user = sessionData.user
+      } else {
+        const token = (request.headers.get('Authorization') || '')
+          .replace('Bearer ', '')
+          .trim()
+        if (token) {
+          const adminClient = supabaseAdmin
+          const { data: ud } = await adminClient.auth.getUser(token)
+          user = ud?.user ?? null
+          if (user) {
+            // Mesmo usuário do Bearer: client com JWT para RLS (igual ao chat).
+            supabase = createClientComBearer(
+              supabaseUrl,
+              supabaseAnonKey,
+              token,
+            )
+          }
+        }
       }
     }
     console.timeEnd('[GERAR_DOCUMENTO] auth')

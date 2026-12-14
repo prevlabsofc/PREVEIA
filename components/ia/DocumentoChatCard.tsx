@@ -326,7 +326,7 @@ export function DocumentoChatCard({
 
             {documentId ? (
               <Link
-                href={`/documentos?id=${documentId}`}
+                href={`/documentos/${documentId}`}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
                 style={{
                   border: '1px solid rgba(212,175,55,0.35)',

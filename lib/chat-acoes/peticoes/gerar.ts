@@ -79,6 +79,7 @@ export async function gerarPeticaoPeloChat(
   supabase: ChatAcoesSupabase,
   opts: {
     input: InputGerarPeticaoChat
+    userId: string
     conversationId?: string | null
   },
 ): Promise<
@@ -89,7 +90,7 @@ export async function gerarPeticaoPeloChat(
       agentType: string
       mensagem: string
     }
-  | { ok: false; codigo: 'validacao' | 'erro'; mensagem: string }
+  | { ok: false; codigo: 'validacao' | 'erro' | 'unauthorized'; mensagem: string }
 > {
   const faltam = camposFaltandoGerarPeticao(opts.input)
   if (faltam.length) {
@@ -197,6 +198,7 @@ export async function gerarPeticaoPeloChat(
 
   const gerado = await chamarGerarDocumento({
     supabase,
+    userId: opts.userId,
     body: {
       agentType,
       formData,
@@ -210,7 +212,14 @@ export async function gerarPeticaoPeloChat(
   })
 
   if (!gerado.ok) {
-    return { ok: false, codigo: 'erro', mensagem: gerado.mensagem }
+    return {
+      ok: false,
+      codigo: gerado.codigo === 'unauthorized' ? 'unauthorized' : 'erro',
+      mensagem:
+        gerado.codigo === 'unauthorized'
+          ? 'Sessão expirada. Faça login de novo.'
+          : gerado.mensagem,
+    }
   }
 
   const titulo = gerado.title || agentType

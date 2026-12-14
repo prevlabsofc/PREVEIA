@@ -286,7 +286,7 @@ function DocumentoChatPanelInner({
       >
         {!isLocalId ? (
           <Link
-            href={`/documentos?id=${doc.documentId}`}
+            href={`/documentos/${doc.documentId}`}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
             style={{
               border: '1px solid rgba(212,175,55,0.35)',

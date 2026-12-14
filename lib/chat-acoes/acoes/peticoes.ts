@@ -108,19 +108,25 @@ export const gerarPeticao: ChatAcaoDefinicao<typeof schemaGerarPeticao> = {
   async handler(ctx, input) {
     const r = await gerarPeticaoPeloChat(ctx.supabase, {
       input,
+      userId: ctx.userId,
       conversationId: ctx.conversationId,
     })
     if (!r.ok) {
       return {
         ok: false,
-        codigo: r.codigo === 'validacao' ? 'validacao' : 'erro',
+        codigo:
+          r.codigo === 'validacao'
+            ? 'validacao'
+            : r.codigo === 'unauthorized'
+              ? 'unauthorized'
+              : 'erro',
         mensagem: r.mensagem,
       }
     }
     return {
       ok: true,
       mensagem: r.mensagem,
-      href: r.documentId ? `/documentos?id=${r.documentId}` : '/ia',
+      href: r.documentId ? `/documentos/${r.documentId}` : '/ia',
       hrefLabel: r.documentId ? 'Abrir documento' : 'Ir à IA',
       dados: {
         documentId: r.documentId,
@@ -166,7 +172,7 @@ export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = 
       ok: true,
       mensagem: resultado.textoResposta,
       href: resultado.documento.id
-        ? `/documentos?id=${resultado.documento.id}`
+        ? `/documentos/${resultado.documento.id}`
         : null,
       hrefLabel: resultado.documento.id ? 'Abrir petição' : null,
       dados: {
@@ -225,7 +231,7 @@ export const corrigirPeticao: ChatAcaoDefinicao<typeof schemaCorrigirPeticao> = 
     return {
       ok: true,
       mensagem: r.mensagem,
-      href: `/documentos?id=${r.documentId}`,
+      href: `/documentos/${r.documentId}`,
       hrefLabel: 'Abrir documento',
       dados: {
         documentId: r.documentId,
@@ -268,7 +274,7 @@ export const avaliarPeticao: ChatAcaoDefinicao<typeof schemaAvaliarPeticao> = {
     return {
       ok: true,
       mensagem: r.mensagem,
-      href: `/documentos?id=${r.documentId}`,
+      href: `/documentos/${r.documentId}`,
       hrefLabel: 'Abrir petição',
       dados: {
         documentId: r.documentId,
@@ -477,14 +483,27 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
   async handler(ctx, input) {
     const r = await gerarPeticaoSeguroDefesoPeloChat(ctx.supabase, {
       input,
+      userId: ctx.userId,
       conversationId: ctx.conversationId,
       pedidoGerar: ctx.pedidoGerar,
     })
     if (!r.ok) {
       return {
         ok: false,
-        codigo: r.codigo === 'validacao' ? 'validacao' : 'erro',
+        codigo:
+          r.codigo === 'validacao'
+            ? 'validacao'
+            : r.codigo === 'unauthorized'
+              ? 'unauthorized'
+              : 'erro',
         mensagem: r.mensagem,
+        dados: {
+          status: 'erro',
+          ui: 'seguro_defeso_gerado',
+          formData: r.formData || {},
+          resumo: r.resumo || null,
+          title: 'Seguro-Defeso',
+        },
       }
     }
     if (r.status === 'faltando') {

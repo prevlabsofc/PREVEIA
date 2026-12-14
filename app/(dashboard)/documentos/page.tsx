@@ -2,7 +2,7 @@
 import { showToast } from '@/lib/ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { FileText, Search, Eye, Plus, Trash2, X, Link2, User, FileSearch } from 'lucide-react'
+import { FileText, Search, Eye, Plus, Trash2, X, Link2, FileSearch, Maximize2 } from 'lucide-react'
 import { FadeUp } from '@/components/motion/Stagger'
 import { TabTransition } from '@/components/motion/TabTransition'
 import Link from 'next/link'
@@ -14,6 +14,7 @@ import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { PageTitle } from '@/components/ui/PageTitle'
+import { MarpleModalPortal } from '@/components/ui/MarpleModalPortal'
 import { PastasDocumentos } from '@/components/documentos/PastasDocumentos'
 import { ExtracaoPdfDocumento } from '@/components/documentos/ExtracaoPdfDocumento'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
@@ -114,8 +115,21 @@ export default function DocumentosPage() {
   const [selected, setSelected] = useState<Doc | null>(null)
   const [linkingDoc, setLinkingDoc] = useState<Doc | null>(null)
 
-  useEscapeKey(Boolean(selected) && !linkingDoc, () => setSelected(null))
+  useEscapeKey(Boolean(selected) && !linkingDoc, () => {
+    // Esc sai da tela cheia do editor antes de fechar o modal
+    if (document.querySelector('[data-editor-fullscreen="true"]')) return
+    setSelected(null)
+  })
   useEscapeKey(Boolean(linkingDoc), () => setLinkingDoc(null))
+
+  useEffect(() => {
+    if (!selected) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [selected])
   const [linkClientId, setLinkClientId] = useState('')
   const [linkManualName, setLinkManualName] = useState('')
   const [savingLink, setSavingLink] = useState(false)
@@ -553,7 +567,15 @@ export default function DocumentosPage() {
 
   return (
     <PageContainer
-      title={<PageTitle icon={FileText} lead="Meus" accent="Documentos" />}
+      title={
+        <PageTitle
+          icon={FileText}
+          lead="Meus"
+          accent="Documentos"
+          iconSize={18}
+        />
+      }
+      titleClassName="text-lg md:text-xl"
       subtitle="Organizados por cliente (CPF) e protocolo de processo"
       actions={
         <button
@@ -563,16 +585,17 @@ export default function DocumentosPage() {
               router.push('/agentes')
             })
           }}
-          className="btn-gold flex items-center gap-2 px-5 py-3 rounded-xl text-sm"
+          className="btn-gold flex items-center gap-2 px-4 py-2 rounded-xl text-sm"
         >
           <Plus size={16}/> Novo Documento
         </button>
       }
     >
 
-      <div className="mb-8">
+      <div className="mb-4">
         <ExtracaoPdfDocumento
           isLight={isLight}
+          compacto
           onConcluido={({ documentId, extracao, title }) => {
             setDocs((prev) => [
               {
@@ -755,65 +778,71 @@ export default function DocumentosPage() {
               Boolean((d as Doc).is_exemplo) ||
               /^\[exemplo\]/i.test(String(d.title || '').trim())
             return (
-              <GlassCard intensity={0.6} style={{ padding: 16 }}>
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(212,175,55,0.12)' }}>
-                    <FileText size={18} color="#D4AF37"/>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium truncate" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>{docTypeLabel(d as Doc)}</div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                      {clientLabel ? (
-                        <span className="inline-flex items-center gap-1 text-xs" style={{ color: isLight ? '#1E1E1E' : '#ddd' }}>
-                          <User size={11} style={{ color: '#D4AF37' }}/>
-                          {clientLabel}
-                        </span>
-                      ) : null}
-                      {ehExemplo && (
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded-full font-bold tracking-wide uppercase"
-                          style={{
-                            background: isLight ? 'rgba(168,119,15,0.12)' : 'rgba(212,175,55,0.15)',
-                            color: '#D4AF37',
-                            border: '1px solid rgba(212,175,55,0.35)',
-                          }}
-                        >
-                          Exemplo
-                        </span>
-                      )}
-                      {arquivado && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(136,136,136,0.15)', color: '#888' }}>
-                          Arquivado
-                        </span>
-                      )}
-                      {!hasLinkedClient && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(245,158,11,0.12)', color: '#F59E0B', border: '1px solid rgba(245,158,11,0.25)' }}>
-                          Sem cliente vinculado
-                        </span>
-                      )}
-                      <span className="text-xs" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
-                        · {d.agent_type || d.type || 'Petição'} · {new Date(d.created_at).toLocaleDateString('pt-BR')}
-                      </span>
-                    </div>
-                  </div>
-                  {!hasLinkedClient && (
-                    <button
-                      onClick={(e) => abrirVinculo(d as Doc, e)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-[rgba(212,175,55,0.08)]"
-                      style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
-                      title="Vincular cliente"
-                    >
-                      <Link2 size={14}/>
-                    </button>
-                  )}
-                  <button onClick={() => void abrirDocumento(d as Doc)} className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5" style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}>
-                    <Eye size={14}/>
-                  </button>
-                  <button onClick={(e) => excluirDoc(d.id, e)} className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-red-500/10" style={{ border: '1px solid rgba(239,68,68,0.3)', color: '#EF4444' }}>
-                    <Trash2 size={14}/>
-                  </button>
+              <div
+                className="flex items-center gap-2 px-2.5 min-h-[40px] rounded-lg"
+                style={{
+                  background: isLight ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.03)',
+                  border: '1px solid rgba(255,255,255,0.06)',
+                }}
+              >
+                <FileText size={14} color="#D4AF37" className="flex-shrink-0" />
+                <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
+                  <span
+                    className="text-sm font-medium truncate"
+                    style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+                  >
+                    {docTypeLabel(d as Doc)}
+                  </span>
+                  <span className="text-[11px] truncate flex-shrink-0" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                    {d.agent_type || d.type || 'Petição'}
+                    {' · '}
+                    {new Date(d.created_at).toLocaleDateString('pt-BR')}
+                    {ehExemplo ? ' · Exemplo' : ''}
+                    {arquivado ? ' · Arquivado' : ''}
+                    {!hasLinkedClient ? ' · Sem cliente' : clientLabel ? ` · ${clientLabel}` : ''}
+                  </span>
                 </div>
-              </GlassCard>
+                {!hasLinkedClient && (
+                  <button
+                    type="button"
+                    onClick={(e) => abrirVinculo(d as Doc, e)}
+                    className="p-1.5 rounded-md flex-shrink-0 hover:bg-[rgba(212,175,55,0.08)]"
+                    style={{ color: '#D4AF37' }}
+                    title="Vincular cliente"
+                  >
+                    <Link2 size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => router.push(`/documentos/${d.id}`)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold flex-shrink-0 hover:opacity-90"
+                  style={{ background: '#D4AF37', color: '#18213A' }}
+                  title="Abrir em tela cheia"
+                  data-testid="btn-abrir-documento"
+                >
+                  <Maximize2 size={13} />
+                  Abrir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void abrirDocumento(d as Doc)}
+                  className="p-1.5 rounded-md flex-shrink-0 hover:bg-white/5"
+                  style={{ color: '#D4AF37' }}
+                  title="Prévia rápida"
+                >
+                  <Eye size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => excluirDoc(d.id, e)}
+                  className="p-1.5 rounded-md flex-shrink-0 hover:bg-red-500/10"
+                  style={{ color: '#EF4444' }}
+                  title="Excluir"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             )
           }}
         />
@@ -834,95 +863,146 @@ export default function DocumentosPage() {
         </div>
       )}
 
-      {selected && (
-        <div
-          className="marple-modal-overlay !p-3 sm:!p-4"
-          data-modal-open="true"
-          style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }}
-          onClick={() => setSelected(null)}
-        >
+      <MarpleModalPortal open={Boolean(selected)}>
+        {selected ? (
           <div
-            className="w-full max-w-6xl max-h-[92vh] overflow-auto rounded-2xl p-4 sm:p-6"
+            className="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden p-2 sm:p-[2.5vh]"
             style={{
-              background: isLight ? '#FFFFFF' : '#0A0A0A',
-              border: '1px solid rgba(212,175,55,0.2)',
+              height: '100dvh',
+              background: 'rgba(0,0,0,0.8)',
+              backdropFilter: 'blur(8px)',
             }}
-            onClick={e => e.stopPropagation()}
+            data-modal-open="true"
+            onClick={() => setSelected(null)}
+            role="presentation"
           >
-            <div className="flex items-start justify-between gap-3 mb-2">
-              <div className="min-w-0">
-                <p className="text-xs" style={{ color: '#888' }}>
-                  {selected.client_name
-                    ? `Cliente: ${formatarNome(selected.client_name)}`
-                    : 'Sem cliente vinculado'}
-                  {!selected.client_id && selected.client_name ? ' (nome manual)' : ''}
-                  {' · '}
-                  {selected.agent_type || selected.type || 'Petição'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                {!selected.client_id && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Documento"
+              className="flex w-[95vw] max-w-[95vw] flex-col overflow-hidden rounded-2xl"
+              style={{
+                height: '95dvh',
+                maxHeight: '95dvh',
+                background: isLight ? '#FFFFFF' : '#0A0A0A',
+                border: '1px solid rgba(212,175,55,0.2)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className="flex flex-shrink-0 items-start justify-between gap-3 border-b px-4 py-3 sm:px-5"
+                style={{
+                  borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.08)',
+                }}
+              >
+                <div className="min-w-0">
+                  <p className="text-xs" style={{ color: '#888' }}>
+                    {selected.client_name
+                      ? `Cliente: ${formatarNome(selected.client_name)}`
+                      : 'Sem cliente vinculado'}
+                    {!selected.client_id && selected.client_name ? ' (nome manual)' : ''}
+                    {' · '}
+                    {selected.agent_type || selected.type || 'Petição'}
+                  </p>
+                </div>
+                <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
+                  {!selected.client_id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkingDoc(selected)
+                        setLinkClientId('')
+                        setLinkManualName(selected.client_name || '')
+                      }}
+                      className="rounded-lg px-3 py-1.5 text-xs"
+                      style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
+                    >
+                      Vincular cliente
+                    </button>
+                  )}
                   <button
-                    onClick={() => { setLinkingDoc(selected); setLinkClientId(''); setLinkManualName(selected.client_name || '') }}
-                    className="text-xs px-3 py-1.5 rounded-lg"
-                    style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
+                    type="button"
+                    onClick={() => {
+                      const id = selected.id
+                      setSelected(null)
+                      router.push(`/documentos/${id}`)
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm"
+                    style={{ background: '#D4AF37', color: '#18213A' }}
+                    title="Abrir em tela cheia"
+                    data-testid="btn-tela-cheia-modal"
                   >
-                    Vincular cliente
+                    <Maximize2 size={16} />
+                    Abrir em tela cheia
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium"
+                    style={{ border: '1px solid rgba(255,255,255,0.12)', color: '#888' }}
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3 pt-2 sm:px-4">
+                {loadingDocContent ? (
+                  <div className="flex h-full items-center justify-center py-16">
+                    <div
+                      className="h-8 w-8 animate-spin rounded-full border-2"
+                      style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }}
+                    />
+                  </div>
+                ) : (
+                  <PeticaoEditorComPreview
+                    text={selectedContent}
+                    onChange={setSelectedContent}
+                    fileName={selectedTitle}
+                    onFileNameChange={setSelectedTitle}
+                    estilo={estiloPeticao}
+                    editable
+                    isLight={isLight}
+                    corPeticao={corPeticao}
+                    agentType={selected.agent_type || null}
+                    clientId={selected.client_id || null}
+                    clientName={selected.client_name || null}
+                    documentId={selected.id}
+                    layoutMode="split"
+                    fillHeight
+                    formSnapshot={selected.form_data || null}
+                    formData={
+                      selected.form_data
+                        ? Object.fromEntries(
+                            Object.entries(selected.form_data)
+                              .filter(
+                                ([, v]) =>
+                                  v != null &&
+                                  (typeof v === 'string' ||
+                                    typeof v === 'number' ||
+                                    typeof v === 'boolean'),
+                              )
+                              .map(([k, v]) => [k, String(v)]),
+                          )
+                        : null
+                    }
+                    onSaved={({ title, content }) => {
+                      setDocs((prev) =>
+                        prev.map((d) =>
+                          d.id === selected.id ? { ...d, title, content } : d,
+                        ),
+                      )
+                      setSelected((prev) =>
+                        prev ? { ...prev, title, content } : prev,
+                      )
+                    }}
+                  />
                 )}
-                <button
-                  type="button"
-                  onClick={() => setSelected(null)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium"
-                  style={{ border: '1px solid rgba(255,255,255,0.12)', color: '#888' }}
-                >
-                  Fechar
-                </button>
               </div>
             </div>
-
-            {loadingDocContent ? (
-              <div className="py-16 flex items-center justify-center">
-                <div className="w-8 h-8 rounded-full border-2 animate-spin" style={{ borderColor: '#D4AF37', borderTopColor: 'transparent' }} />
-              </div>
-            ) : (
-              <PeticaoEditorComPreview
-                text={selectedContent}
-                onChange={setSelectedContent}
-                fileName={selectedTitle}
-                onFileNameChange={setSelectedTitle}
-                estilo={estiloPeticao}
-                editable
-                isLight={isLight}
-                corPeticao={corPeticao}
-                agentType={selected.agent_type || null}
-                clientId={selected.client_id || null}
-                clientName={selected.client_name || null}
-                documentId={selected.id}
-                layoutMode="split"
-                formSnapshot={selected.form_data || null}
-                formData={
-                  selected.form_data
-                    ? Object.fromEntries(
-                        Object.entries(selected.form_data)
-                          .filter(([, v]) => v != null && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
-                          .map(([k, v]) => [k, String(v)]),
-                      )
-                    : null
-                }
-                onSaved={({ title, content }) => {
-                  setDocs(prev =>
-                    prev.map(d =>
-                      d.id === selected.id ? { ...d, title, content } : d,
-                    ),
-                  )
-                  setSelected(prev => (prev ? { ...prev, title, content } : prev))
-                }}
-              />
-            )}
           </div>
-        </div>
-      )}
+        ) : null}
+      </MarpleModalPortal>
 
       {linkingDoc && (
         <div

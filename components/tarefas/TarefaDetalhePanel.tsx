@@ -460,7 +460,7 @@ export function TarefaDetalhePanel({
 
           {tarefa.document_id && (
             <a
-              href={`/documentos?id=${tarefa.document_id}`}
+              href={`/documentos/${tarefa.document_id}`}
               className="text-sm inline-block"
               style={{ color: '#D4AF37' }}
             >

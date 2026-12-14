@@ -36,7 +36,10 @@ export type SeguroDefesoGeradoCardProps = {
   isLight?: boolean
   onAnexarFiguras?: () => void
   onTentarDeNovo?: () => void
+  /** 401 real — link para login preservando a conversa. */
+  onEntrarDeNovo?: () => void
   erro?: string | null
+  codigo?: 'unauthorized' | null
 }
 
 function baixarBlob(blob: Blob, fileName: string) {
@@ -61,7 +64,9 @@ export function SeguroDefesoGeradoCard({
   isLight = false,
   onAnexarFiguras,
   onTentarDeNovo,
+  onEntrarDeNovo,
   erro = null,
+  codigo = null,
 }: SeguroDefesoGeradoCardProps) {
   const [texto, setTexto] = useState(textoProp || '')
   const [formData, setFormData] = useState<Record<string, string>>(
@@ -71,7 +76,9 @@ export function SeguroDefesoGeradoCard({
   const [baixando, setBaixando] = useState<
     'peticao' | 'folha' | 'tudo' | null
   >(null)
-  const [erroLocal, setErroLocal] = useState<string | null>(erro)
+  const [erroLocal, setErroLocal] = useState<string | null>(null)
+  /** Falha da geração (sem documento) — não confundir com erro de download. */
+  const geracaoFalhou = Boolean(erro) && !documentId
 
   useEffect(() => {
     if (!documentId) {
@@ -191,12 +198,65 @@ export function SeguroDefesoGeradoCard({
     }
   }, [baixarPeticao, baixarFolha])
 
-  const hrefEditor = documentId ? `/documentos?id=${documentId}` : null
+  const hrefEditor = documentId ? `/documentos/${documentId}` : null
   const hrefRes =
     hrefResultado ||
     (documentId
       ? `/gerar-peca?tab=fluxos&agent=${AGENT_SEGURO_DEFESO}&resultado=${encodeURIComponent(documentId)}`
       : `/gerar-peca?tab=fluxos&agent=${AGENT_SEGURO_DEFESO}`)
+
+  if (geracaoFalhou) {
+    const msgErro = erro || 'Não consegui gerar a petição. Tente de novo.'
+    const sessaoExpirada = codigo === 'unauthorized'
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title="Falha na geração"
+        error
+      >
+        <div className="space-y-3">
+          <p className="text-xs leading-relaxed" style={{ color: '#EF4444' }}>
+            {msgErro}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {sessaoExpirada && onEntrarDeNovo ? (
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                style={{ background: '#D4AF37', color: '#18213A' }}
+                onClick={onEntrarDeNovo}
+              >
+                Entrar de novo
+              </button>
+            ) : null}
+            {!sessaoExpirada && onTentarDeNovo ? (
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                style={{ background: '#D4AF37', color: '#18213A' }}
+                onClick={onTentarDeNovo}
+              >
+                Tentar de novo
+              </button>
+            ) : null}
+            {sessaoExpirada && onTentarDeNovo ? (
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                style={{
+                  border: '1px solid rgba(212,175,55,0.45)',
+                  color: '#D4AF37',
+                }}
+                onClick={onTentarDeNovo}
+              >
+                Tentar de novo
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </PeticaoChatCard>
+    )
+  }
 
   return (
     <PeticaoChatCard isLight={isLight} title={title || 'Seguro-Defeso'} done>
@@ -232,21 +292,11 @@ export function SeguroDefesoGeradoCard({
           </p>
         ) : null}
 
-        {(erroLocal || erro) && (
+        {erroLocal ? (
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-red-500">
-            <span>{erroLocal || erro}</span>
-            {onTentarDeNovo ? (
-              <button
-                type="button"
-                className="px-2 py-1 rounded-lg font-bold"
-                style={{ border: '1px solid rgba(212,175,55,0.45)', color: '#D4AF37' }}
-                onClick={onTentarDeNovo}
-              >
-                Tentar de novo
-              </button>
-            ) : null}
+            <span>{erroLocal}</span>
           </div>
-        )}
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button

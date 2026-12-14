@@ -2687,7 +2687,8 @@ export function cssSmRural(comMargens: boolean): string {
       font-weight: bold;
       font-size: 12px;
       padding: 8px 14px;
-      margin: 18px 0 12px;
+      /* after alinhado ao .docx / sm-para (sem vão extra título→texto) */
+      margin: 14px 0 6px;
       text-transform: uppercase;
       letter-spacing: 0.4px;
       width: 100%;
@@ -2712,7 +2713,7 @@ export function cssSmRural(comMargens: boolean): string {
       text-align: left !important;
       text-indent: 0 !important;
       text-transform: uppercase;
-      margin: 14px 0 6px;
+      margin: 10px 0 4px;
       padding: 0;
       background: none;
       background-color: transparent;

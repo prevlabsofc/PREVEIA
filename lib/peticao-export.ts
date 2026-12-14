@@ -532,9 +532,9 @@ export function cssPeticao(opts: {
     .pdf-header .office-name { font-weight:bold; font-size: 13px; color:#0A2540; text-transform:uppercase; }
     .pdf-header .office-sub { font-size: 10px; color:#555; margin-top:2px; }
     .pdf-header .office-mail { font-size: 10px; color:${moderno ? '#1d4ed8' : '#333'}; margin-top:1px; }
-    .section-bar { background: linear-gradient(135deg, ${corPeticao}, ${corPeticao}cc); color: #fff; font-weight: bold; font-size: 13px; padding: 8px 14px; margin: 22px 0 14px; border-left: 5px solid #D4AF37; text-transform: uppercase; letter-spacing: 0.5px; page-break-after: avoid; break-after: avoid; }
-    .section-classic { color: #000; font-weight: bold; font-size: 13px; padding: 4px 0; margin: 22px 0 10px; text-transform: uppercase; text-decoration: underline; letter-spacing: 0.3px; border: none; background: none; page-break-after: avoid; break-after: avoid; }
-    .sub-title { font-weight: bold; font-size: 12px; text-decoration: underline; margin: 14px 0 6px 16px; color:${moderno ? '#0A2540' : '#000'}; page-break-after: avoid; break-after: avoid; }
+    .section-bar { background: linear-gradient(135deg, ${corPeticao}, ${corPeticao}cc); color: #fff; font-weight: bold; font-size: 13px; padding: 8px 14px; margin: 14px 0 6px; border-left: 5px solid #D4AF37; text-transform: uppercase; letter-spacing: 0.5px; page-break-after: avoid; break-after: avoid; }
+    .section-classic { color: #000; font-weight: bold; font-size: 13px; padding: 4px 0; margin: 14px 0 6px; text-transform: uppercase; text-decoration: underline; letter-spacing: 0.3px; border: none; background: none; page-break-after: avoid; break-after: avoid; }
+    .sub-title { font-weight: bold; font-size: 12px; text-decoration: underline; margin: 10px 0 4px 16px; color:${moderno ? '#0A2540' : '#000'}; page-break-after: avoid; break-after: avoid; }
     .sub-sub-title { font-weight: bold; font-size: 11px; margin: 10px 0 4px 28px; color:#000; page-break-after: avoid; break-after: avoid; }
     .main-title { text-align:center; font-weight:bold; font-size:15px; text-transform:uppercase; margin: 18px 0; color:${moderno ? '#0A2540' : '#000'}; page-break-after: avoid; break-after: avoid; }
     p, .doc-para {

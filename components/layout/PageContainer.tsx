@@ -23,6 +23,8 @@ type Props = {
   backFallback?: string
   className?: string
   contentClassName?: string
+  /** Classes extras no h1 do PageHeader. */
+  titleClassName?: string
 }
 
 /**
@@ -45,6 +47,7 @@ export function PageContainer({
   backFallback,
   className = '',
   contentClassName = '',
+  titleClassName,
 }: Props) {
   const isApp = fullHeight || variant === 'app'
   const [isLight, setIsLight] = useState(false)
@@ -84,6 +87,7 @@ export function PageContainer({
         actions={actions}
         isApp={isApp}
         isLight={isLight}
+        titleClassName={titleClassName}
       />
 
       <div

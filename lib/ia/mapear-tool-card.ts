@@ -211,7 +211,8 @@ export function mapearToolResultParaCard(
       dadosUi === 'seguro_defeso_faltando' ||
       dadosUi === 'seguro_defeso_gerado' ||
       statusSd === 'faltando' ||
-      statusSd === 'gerado'
+      statusSd === 'gerado' ||
+      statusSd === 'erro'
     ) {
       if (statusSd === 'faltando' || dadosUi === 'seguro_defeso_faltando') {
         const faltantesRaw = Array.isArray(dados?.faltantes) ? dados!.faltantes : []
@@ -283,8 +284,15 @@ export function mapearToolResultParaCard(
           : r.href
             ? String(r.href)
             : null,
-        status: r.ok === false ? 'error' : 'done',
-        erro: r.ok === false ? String(r.prompt || r.mensagem || 'Erro') : null,
+        status: r.ok === false || statusSd === 'erro' ? 'error' : 'done',
+        erro:
+          r.ok === false || statusSd === 'erro'
+            ? String(r.prompt || r.mensagem || 'Erro')
+            : null,
+        codigo:
+          r.codigo === 'unauthorized' || String(r.codigo || '') === 'unauthorized'
+            ? 'unauthorized'
+            : null,
       }
     }
 

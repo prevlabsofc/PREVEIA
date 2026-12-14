@@ -24,7 +24,10 @@ import {
   textoDoParagrafoXml,
 } from '@/lib/seguro-defeso/docx-xml'
 import type { ProvasFolhaRosto } from '@/lib/seguro-defeso/folha-rosto-valores'
-import { inferirProvasFolha } from '@/lib/seguro-defeso/folha-rosto-valores'
+import {
+  inferirProvasFolha,
+  periodosAnterioresInformativos,
+} from '@/lib/seguro-defeso/folha-rosto-valores'
 import type {
   ConteudoSeguroDefeso,
   DadosSeguroDefeso,
@@ -130,12 +133,14 @@ export function montarMapaPlaceholdersMatriz(
   put(mapa, 'DATA INDEFERIMENTO', valorData(d.dataIndeferimento))
   put(mapa, 'DATA DECISÃO RECURSAL', valorData(d.dataDecisaoRecursal))
   put(mapa, 'DATA EXTRATO', valorData(d.dataExtratoPortal))
-  put(
-    mapa,
-    'PERÍODOS DE BENEFÍCIOS ANTERIORES',
-    t(d.periodosBeneficiosAnteriores),
-  )
-  put(mapa, 'PERÍODOS ANTERIORES', t(d.periodosBeneficiosAnteriores))
+  {
+    const periodosOk = periodosAnterioresInformativos(d.periodosBeneficiosAnteriores)
+    const periodosValor = periodosOk
+      ? t(d.periodosBeneficiosAnteriores)
+      : '[PENDENTE: variante sem benefício anterior]'
+    put(mapa, 'PERÍODOS DE BENEFÍCIOS ANTERIORES', periodosValor)
+    put(mapa, 'PERÍODOS ANTERIORES', periodosValor)
+  }
   putOpt(mapa, 'NÚMERO DE PARCELAS', t(d.numeroParcelasCicloAnterior))
   putOpt(mapa, 'VALOR UNITÁRIO', t(d.valorUnitarioCicloAnterior))
   putOpt(mapa, 'VALOR TOTAL', t(d.valorTotalCicloAnterior))
@@ -221,12 +226,15 @@ function adaptarParagrafosCondicionais(
       return colapsarTextoParagrafoXml(pXml, novo)
     }
 
-    // B2 — ciclo anterior
+    // B2 — ciclo anterior / períodos (matriz V3 sem variante “sem benefício”)
     if (
       texto.includes('Portal da Transparência') &&
       texto.includes('[DATA EXTRATO]')
     ) {
-      const base = `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em [DATA EXTRATO] e juntado em anexo, registra concessões nos períodos [PERÍODOS DE BENEFÍCIOS ANTERIORES], corroborando a continuidade da atividade pesqueira.`
+      const periodosOk = periodosAnterioresInformativos(d.periodosBeneficiosAnteriores)
+      const base = periodosOk
+        ? `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em [DATA EXTRATO] e juntado em anexo, registra concessões nos períodos [PERÍODOS DE BENEFÍCIOS ANTERIORES], corroborando a continuidade da atividade pesqueira.`
+        : `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em [DATA EXTRATO] e juntado em anexo, [PENDENTE: variante sem benefício anterior].`
       const extra = ciclo
         ? ` No ciclo imediatamente anterior, a parte autora recebeu [NÚMERO DE PARCELAS] parcelas de [VALOR UNITÁRIO], totalizando [VALOR TOTAL], conforme histórico oficial de pagamentos, reforçando a continuidade da atividade pesqueira reconhecida pela própria Administração Pública.`
         : ''

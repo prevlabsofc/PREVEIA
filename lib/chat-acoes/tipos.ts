@@ -58,8 +58,11 @@ export type ChatAcaoResultadoErro = {
     | 'confirmacao_necessaria'
     | 'documento_instrucoes'
     | 'nao_encontrado'
+    | 'unauthorized'
     | 'erro'
   mensagem: string
+  /** Payload mínimo para UI (ex.: retry Seguro-Defeso) — sem PII extra. */
+  dados?: Record<string, unknown>
 }
 
 export type ChatAcaoResultado = ChatAcaoResultadoOk | ChatAcaoResultadoErro

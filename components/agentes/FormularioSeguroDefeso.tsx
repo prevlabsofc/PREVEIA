@@ -99,6 +99,10 @@ export type FormularioSeguroDefesoProps = {
   /** Resumo pós-importação PDF: "N preenchidos, M para conferir". */
   resumoImportPdf?: { preenchidos: number; conferir: number; campos?: string[] } | null
   onDismissResumoImportPdf?: () => void
+  /** Aba Editar / tela de resultado: sem rascunho local nem prefs automáticas. */
+  desabilitarRascunho?: boolean
+  /** Esconde seção Cliente (combobox / limpar / fixar). */
+  ocultarSecaoCliente?: boolean
 }
 
 function setField(
@@ -135,6 +139,8 @@ export function FormularioSeguroDefeso({
   userId = null,
   resumoImportPdf = null,
   onDismissResumoImportPdf,
+  desabilitarRascunho = false,
+  ocultarSecaoCliente = false,
 }: FormularioSeguroDefesoProps) {
   const clienteRef = useRef<ClienteComboboxHandle>(null)
   const formRootRef = useRef<HTMLDivElement>(null)
@@ -157,6 +163,7 @@ export function FormularioSeguroDefeso({
 
   // Rascunho automático (sem CPF em texto aberto).
   useEffect(() => {
+    if (desabilitarRascunho) return
     if (!draftIdRef.current) {
       draftIdRef.current = formData._draft_id || novoDraftIdSd()
       if (!formData._draft_id) {
@@ -165,7 +172,7 @@ export function FormularioSeguroDefeso({
         )
       }
     }
-  }, [formData._draft_id, setFormData])
+  }, [desabilitarRascunho, formData._draft_id, setFormData])
 
   useEffect(() => {
     if (formData._preenchido_cadastro === '1') {
@@ -175,6 +182,7 @@ export function FormularioSeguroDefeso({
 
   // Restaurar rascunho ativo (aviso descartar).
   useEffect(() => {
+    if (desabilitarRascunho) return
     if (rascunhoChecadoRef.current) return
     rascunhoChecadoRef.current = true
     try {
@@ -194,10 +202,11 @@ export function FormularioSeguroDefeso({
       /* ignore */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem
-  }, [])
+  }, [desabilitarRascunho])
 
   // Prefs fixas do advogado (procuração, colônia, subseção…).
   useEffect(() => {
+    if (desabilitarRascunho) return
     if (prefsAplicadasRef.current || !userId) return
     prefsAplicadasRef.current = true
     const prefs = lerPrefsFixasSd(userId)
@@ -210,9 +219,10 @@ export function FormularioSeguroDefeso({
       }
       return next
     })
-  }, [userId, setFormData])
+  }, [desabilitarRascunho, userId, setFormData])
 
   useEffect(() => {
+    if (desabilitarRascunho) return
     const draftId = draftIdRef.current || formData._draft_id
     if (!draftId) return
     const t = window.setTimeout(() => {
@@ -228,7 +238,7 @@ export function FormularioSeguroDefeso({
       }
     }, 800)
     return () => window.clearTimeout(t)
-  }, [formData, selectedClientId])
+  }, [desabilitarRascunho, formData, selectedClientId])
 
   // Anos derivados das datas (não sobrescreve se o usuário editou o ano).
   useEffect(() => {
@@ -707,6 +717,7 @@ export function FormularioSeguroDefeso({
       className="space-y-4"
       onKeyDown={onEnterProximoCampo}
     >
+      {!ocultarSecaoCliente ? (
       <FormSection title="Cliente">
         <ClienteCombobox
           ref={clienteRef}
@@ -812,6 +823,7 @@ export function FormularioSeguroDefeso({
           subseção)
         </label>
       </FormSection>
+      ) : null}
 
       <FormSection title="Qualificação">
         <FormField

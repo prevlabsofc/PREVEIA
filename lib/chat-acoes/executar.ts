@@ -503,6 +503,7 @@ export function execucaoParaToolResult(exec: ChatAcaoExecucao): Record<string, u
       prompt: exec.resultado.mensagem,
       mensagem: exec.resultado.mensagem,
       codigo: exec.resultado.codigo,
+      dados: exec.resultado.dados ?? null,
       status: 'error',
     }
   }
