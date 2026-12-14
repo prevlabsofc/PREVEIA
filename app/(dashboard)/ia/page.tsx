@@ -3447,7 +3447,7 @@ function IAPageInner() {
                         setInput((v) => (v.endsWith('/') || v.endsWith('/ ') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                         requestAnimationFrame(() => desktopInputRef.current?.focus())
                       }}
-                      className="h-10 flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
+                      className="flex items-center justify-center flex-shrink-0 py-2.5 leading-6 text-sm font-semibold"
                       style={{ color: '#D4AF37' }}
                     >
                       /
@@ -3826,7 +3826,7 @@ function IAPageInner() {
                     setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                     requestAnimationFrame(() => desktopInputRef.current?.focus())
                   }}
-                  className="h-10 flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
+                  className="flex items-center justify-center flex-shrink-0 py-2.5 leading-6 text-sm font-semibold"
                   style={{ color: '#D4AF37' }}
                 >
                   /
@@ -4100,7 +4100,7 @@ function IAPageInner() {
                   setInput((v) => (v.endsWith('/') ? v : `${v}${v && !v.endsWith(' ') ? ' ' : ''}/`))
                   requestAnimationFrame(() => mobileInputRef.current?.focus())
                 }}
-                className="h-10 flex items-center justify-center flex-shrink-0 mb-0.5 text-sm font-semibold"
+                className="flex items-center justify-center flex-shrink-0 py-2.5 leading-6 text-sm font-semibold"
                 style={{ color: '#D4AF37' }}
               >
                 /
