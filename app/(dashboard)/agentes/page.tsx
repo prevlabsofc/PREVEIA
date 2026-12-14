@@ -770,76 +770,90 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         }) ||
         formatarEnderecoQualificacao(cli) ||
         ''
+      // Prioridade: mensagem/rascunho já no form (prev) sobrescreve cadastro.
+      // Cadastro só preenche o que ainda está vazio.
+      const pick = (prevVal: string | undefined, cadVal: string) =>
+        String(prevVal || '').trim() || cadVal || ''
       const next = {
         ...prev,
-        nome: cli.name || prev.nome,
-        cpf: cli.cpf || prev.cpf,
-        rg: cli.rg || prev.rg || '',
-        data_nascimento: nascCli || prev.data_nascimento || '',
+        nome: pick(prev.nome, cli.name || ''),
+        cpf: pick(prev.cpf, cli.cpf || ''),
+        rg: pick(prev.rg, cli.rg || ''),
+        data_nascimento: pick(prev.data_nascimento, nascCli),
         estado_civil: isSdAgente
-          ? flexionarEstadoCivilSd(
-              String(cli.estado_civil || prev.estado_civil || ''),
-              nascidoACadastro || prev.nascido_a || '',
-            ) ||
-            prev.estado_civil ||
-            ''
-          : cli.estado_civil || prev.estado_civil || '',
-        cpf_crianca: cli.cpf_crianca || prev.cpf_crianca || '',
-        telefone: cli.phone || prev.telefone,
-        email: cli.email || prev.email,
-        autor_cep: cli.cep || prev.autor_cep || '',
-        autor_logradouro: cli.rua || cli.address || prev.autor_logradouro || '',
-        autor_numero: cli.numero || prev.autor_numero || '',
-        autor_bairro: cli.bairro || prev.autor_bairro || '',
-        autor_municipio: mun || prev.autor_municipio || '',
-        autor_uf: uf || prev.autor_uf || '',
-        autor_zona: zonaCli || prev.autor_zona || 'rural',
-        subsecao_judiciaria: subMap || prev.subsecao_judiciaria || '',
-        trf: trfAuto || prev.trf || '',
-        ...(oabAuto
+          ? pick(
+              prev.estado_civil,
+              flexionarEstadoCivilSd(
+                String(cli.estado_civil || ''),
+                nascidoACadastro || prev.nascido_a || '',
+              ) || '',
+            )
+          : pick(prev.estado_civil, cli.estado_civil || ''),
+        cpf_crianca: pick(prev.cpf_crianca, cli.cpf_crianca || ''),
+        telefone: pick(prev.telefone, cli.phone || ''),
+        email: pick(prev.email, cli.email || ''),
+        autor_cep: pick(prev.autor_cep, cli.cep || ''),
+        autor_logradouro: pick(prev.autor_logradouro, cli.rua || cli.address || ''),
+        autor_numero: pick(prev.autor_numero, cli.numero || ''),
+        autor_bairro: pick(prev.autor_bairro, cli.bairro || ''),
+        autor_municipio: pick(prev.autor_municipio, mun),
+        autor_uf: pick(prev.autor_uf, uf),
+        // Não forçar zona do cadastro se a mensagem/rascunho já trouxe valor
+        autor_zona: pick(prev.autor_zona, zonaCli || 'rural'),
+        subsecao_judiciaria: pick(prev.subsecao_judiciaria, subMap || ''),
+        trf: pick(prev.trf, trfAuto || ''),
+        ...(oabAuto && !String(prev.oab_number || '').trim()
           ? {
               oab_number: oabAuto.numero,
               oab_uf: oabAuto.uf,
               ...(oabAuto.id ? { oab_id: oabAuto.id } : {}),
             }
           : {}),
-        // Linha de endereço formatada para a qualificação
-        endereco: enderecoFormatado || prev.endereco,
-        sexo_parte_autora: sexoParaForm,
-        profession: flexionarAtividadeTimeline(
-          cli.profession || prev.profession || '',
-          sexoParaForm,
+        endereco: pick(prev.endereco, enderecoFormatado),
+        sexo_parte_autora: pick(prev.sexo_parte_autora, sexoParaForm),
+        profession: pick(
+          prev.profession,
+          flexionarAtividadeTimeline(cli.profession || '', sexoParaForm),
         ),
-        atividade: flexionarAtividadeTimeline(
-          cli.profession || prev.atividade || '',
-          sexoParaForm,
+        atividade: pick(
+          prev.atividade,
+          flexionarAtividadeTimeline(cli.profession || '', sexoParaForm),
         ),
         profissao: isSdAgente
-          ? flexionarProfissaoSd(
-              String(cli.profession || prev.profissao || prev.profession || ''),
-              nascidoACadastro || prev.nascido_a || '',
+          ? pick(
+              prev.profissao,
+              flexionarProfissaoSd(
+                String(cli.profession || prev.profession || ''),
+                nascidoACadastro || prev.nascido_a || '',
+              ),
             )
-          : flexionarAtividadeTimeline(
-              cli.profession || prev.profissao || prev.profession || '',
-              sexoParaForm,
+          : pick(
+              prev.profissao,
+              flexionarAtividadeTimeline(
+                cli.profession || prev.profession || '',
+                sexoParaForm,
+              ),
             ),
-        motivo_inss: caso.motivo_inss || prev.motivo_inss || '',
+        motivo_inss: pick(prev.motivo_inss, caso.motivo_inss || ''),
         clienteId,
         ...(isSdAgente
           ? {
-              nascimento:
-                isoParaDataBr(nascCli) || prev.nascimento || '',
-              endereco_completo: enderecoFormatado || prev.endereco_completo || '',
-              nacionalidade: flexionarNacionalidadeSd(
-                String(
-                  (cli as { nacionalidade?: string | null }).nacionalidade ||
-                    prev.nacionalidade ||
-                    'brasileiro(a)',
+              nascimento: pick(prev.nascimento, isoParaDataBr(nascCli) || ''),
+              endereco_completo: pick(prev.endereco_completo, enderecoFormatado),
+              nacionalidade: pick(
+                prev.nacionalidade,
+                flexionarNacionalidadeSd(
+                  String(
+                    (cli as { nacionalidade?: string | null }).nacionalidade ||
+                      'brasileiro(a)',
+                  ),
+                  nascidoACadastro || prev.nascido_a || '',
                 ),
-                nascidoACadastro || prev.nascido_a || '',
               ),
-              // Só preenche nascido/a se o cadastro tiver sexo; senão mantém Selecionar…
-              ...(nascidoACadastro ? { nascido_a: nascidoACadastro } : {}),
+              // Só preenche nascido/a do cadastro se a mensagem não trouxe
+              ...(nascidoACadastro && !String(prev.nascido_a || '').trim()
+                ? { nascido_a: nascidoACadastro }
+                : {}),
               _preenchido_cadastro: '1',
             }
           : {}),

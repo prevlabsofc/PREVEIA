@@ -72,6 +72,9 @@ const ALIASES_CAMPO: Record<string, string> = {
   'data de nascimento': 'nascimento',
   'nascido/a': 'nascido_a',
   nascido_a: 'nascido_a',
+  genero: 'nascido_a',
+  gênero: 'nascido_a',
+  sexo: 'nascido_a',
   endereco: 'endereco_completo',
   endereço: 'endereco_completo',
   'endereco completo': 'endereco_completo',
@@ -84,8 +87,10 @@ const ALIASES_CAMPO: Record<string, string> = {
   protocolo: 'protocolo',
   'houve recurso': 'houve_recurso',
   'houve recurso?': 'houve_recurso',
-  recurso: 'houve_recurso',
+  // "recurso" sozinho: sim/não → houve_recurso; número → numero_recurso (ver normalizar)
+  recurso: 'recurso',
   'numero do recurso': 'numero_recurso',
+  'número do recurso': 'numero_recurso',
   'nº do recurso': 'numero_recurso',
   'data do recurso': 'data_recurso',
   'data da decisao recursal': 'data_decisao_recursal',
@@ -96,6 +101,9 @@ const ALIASES_CAMPO: Record<string, string> = {
   'data extrato portal da transparencia': 'data_extrato_portal',
   'periodos de beneficios anteriores': 'periodos_beneficios_anteriores',
   'períodos de benefícios anteriores': 'periodos_beneficios_anteriores',
+  'beneficios anteriores': 'periodos_beneficios_anteriores',
+  'benefícios anteriores': 'periodos_beneficios_anteriores',
+  beneficios_anteriores: 'periodos_beneficios_anteriores',
   'nº de parcelas (ciclo anterior)': 'numero_parcelas_ciclo_anterior',
   'numero de parcelas': 'numero_parcelas_ciclo_anterior',
   parcelas: 'numero_parcelas_ciclo_anterior',
@@ -137,6 +145,7 @@ const ALIASES_CAMPO: Record<string, string> = {
   'data retorno': 'data_retorno',
   'notificacao orcamentaria': 'tem_notificacao_orcamentaria',
   'notificação orçamentária': 'tem_notificacao_orcamentaria',
+  notificacao_orcamentaria: 'tem_notificacao_orcamentaria',
   'tem notificacao orcamentaria': 'tem_notificacao_orcamentaria',
   'data notificacao orcamentaria': 'data_notificacao_orcamentaria',
   'data notificação orçamentária': 'data_notificacao_orcamentaria',
@@ -144,15 +153,46 @@ const ALIASES_CAMPO: Record<string, string> = {
   'percentual de honorarios': 'percentual_honorarios',
   'percentual honorários': 'percentual_honorarios',
   honorarios: 'percentual_honorarios',
+  'destaque honorarios': 'destaque_contrato',
+  'destaque de honorarios': 'destaque_contrato',
+  'destaque honorários': 'destaque_contrato',
+  destaque_honorarios: 'destaque_contrato',
   'entrevista integral': 'entrevista_integral',
+  entrevista: 'entrevista_integral',
   'teses individualizadas': 'teses_individualizadas',
   'sintese das respostas favoraveis': 'sintese_respostas_favoraveis',
   'síntese das respostas favoráveis': 'sintese_respostas_favoraveis',
   sintese: 'sintese_respostas_favoraveis',
+  'respostas desfavoraveis': 'respostas_desfavoraveis',
+  'respostas desfavoráveis': 'respostas_desfavoraveis',
+  respostas_desfavoraveis: 'respostas_desfavoraveis',
   'perfil escolaridade': 'perfil_escolaridade',
+  escolaridade: 'perfil_escolaridade',
+  'limitacao de leitura': 'limitacao_leitura',
+  'limitação de leitura': 'limitacao_leitura',
+  limitacao_leitura: 'limitacao_leitura',
   'sintese indeferimentos': 'sintese_indeferimentos',
+  'síntese dos indeferimentos': 'sintese_indeferimentos',
+  'síntese indeferimentos': 'sintese_indeferimentos',
   'poderes procuracao': 'poderes_procuracao',
+  'poderes da procuracao': 'poderes_procuracao',
+  'poderes da procuração': 'poderes_procuracao',
   'renuncia excedente': 'renuncia_excedente',
+  territorio: 'territorio',
+  território: 'territorio',
+  vinculos: 'vinculos',
+  vínculos: 'vinculos',
+  provas_juntadas: 'provas_juntadas',
+  'provas juntadas': 'provas_juntadas',
+  questionario: 'questionario',
+  questionário: 'questionario',
+  'auxilio de terceiros': 'auxilio_terceiros_entrevista',
+  'auxílio de terceiros': 'auxilio_terceiros_entrevista',
+  auxilio_terceiros: 'auxilio_terceiros_entrevista',
+  'celular proprio': 'celular_proprio',
+  'celular próprio': 'celular_proprio',
+  'economia familiar': 'economia_familiar',
+  'atividades complementares': 'atividades_complementares',
 }
 
 function normChave(s: string): string {
@@ -209,10 +249,83 @@ export function normalizarVariante(raw: string): string {
   return m ? m[1] : t
 }
 
+/** Gênero/sexo livre → nascido | nascida (sem "(a)"). */
+export function normalizarGeneroParaNascidoA(raw: string): string {
+  const t = normChave(raw)
+  if (!t) return ''
+  if (
+    t === 'nascido' ||
+    t === 'masculino' ||
+    t === 'm' ||
+    t === 'homem' ||
+    t === 'pescador' ||
+    t === 'male'
+  ) {
+    return 'nascido'
+  }
+  if (
+    t === 'nascida' ||
+    t === 'feminino' ||
+    t === 'f' ||
+    t === 'mulher' ||
+    t === 'pescadora' ||
+    t === 'female'
+  ) {
+    return 'nascida'
+  }
+  return String(raw || '').trim()
+}
+
+/** "nenhum" / "primeiro pedido" / array vazio → sentinel "nenhum". */
+export function normalizarBeneficiosAnteriores(raw: string): string {
+  const v = String(raw ?? '').trim()
+  if (!v) return ''
+  if (v.startsWith('[') && v.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(v) as unknown
+      if (Array.isArray(parsed) && parsed.length === 0) return 'nenhum'
+    } catch {
+      /* texto livre */
+    }
+  }
+  const n = normChave(v)
+  if (
+    n === 'nenhum' ||
+    n === 'nenhuma' ||
+    n === 'nao' ||
+    n === 'nao houve' ||
+    n === 'nao houve beneficios' ||
+    n === 'sem beneficios' ||
+    n === 'sem beneficio' ||
+    n === 'primeiro pedido' ||
+    n === '1o pedido' ||
+    n === 'n/a' ||
+    n === '[]'
+  ) {
+    return 'nenhum'
+  }
+  return v
+}
+
+/** Recurso: sim/não → houve_recurso; senão número → numero_recurso. */
+function resolverCampoRecurso(
+  valor: string,
+): { chave: string; valor: string } {
+  const sn = normalizarSimNao(valor)
+  if (sn === 'sim' || sn === 'nao') {
+    return { chave: 'houve_recurso', valor: sn }
+  }
+  return { chave: 'numero_recurso', valor: String(valor || '').trim() }
+}
+
 export function normalizarValorCampoSd(chave: string, valor: string): string {
   const v = String(valor ?? '').trim()
   if (!v) return ''
 
+  if (chave === 'nascido_a') return normalizarGeneroParaNascidoA(v)
+  if (chave === 'periodos_beneficios_anteriores') {
+    return normalizarBeneficiosAnteriores(v)
+  }
   if (CAMPOS_SIM_NAO.has(chave)) return normalizarSimNao(v)
   if (CAMPOS_VARIANTE.has(chave)) return normalizarVariante(v)
   if ((CAMPOS_DATA_SEGURO_DEFESO as readonly string[]).includes(chave)) {
@@ -235,22 +348,88 @@ export function normalizarValorCampoSd(chave: string, valor: string): string {
   return v
 }
 
-/** Mescla rascunho + novos campos; vazio não sobrescreve o que já existe. */
+function chaveCanonicaSd(kRaw: string): string | null {
+  const chave =
+    chaveFormSeguroDefesoDeRotulo(kRaw) ||
+    (/^[a-z0-9_]+$/i.test(kRaw) ? kRaw.toLowerCase() : null)
+  if (!chave || chave.startsWith('_')) return null
+  return chave
+}
+
+function valorPatchParaString(
+  vRaw: string | number | boolean | null | undefined | unknown,
+): string | null {
+  if (vRaw == null) return null
+  if (typeof vRaw === 'boolean') return vRaw ? 'sim' : 'nao'
+  if (Array.isArray(vRaw)) {
+    if (vRaw.length === 0) return '[]'
+    // Entrevista [{pergunta,resposta}] ou lista de provas
+    if (
+      vRaw.every(
+        (x) =>
+          x &&
+          typeof x === 'object' &&
+          ('pergunta' in (x as object) || 'resposta' in (x as object)),
+      )
+    ) {
+      return formatarEntrevistaLiteral(
+        vRaw as Array<{ pergunta?: string; resposta?: string }>,
+      )
+    }
+    return vRaw.map((x) => String(x ?? '').trim()).filter(Boolean).join(', ')
+  }
+  if (typeof vRaw === 'object') {
+    try {
+      return JSON.stringify(vRaw)
+    } catch {
+      return String(vRaw)
+    }
+  }
+  return String(vRaw)
+}
+
+/** Entrevista literal IA1 — uma pergunta/resposta por bloco. */
+export function formatarEntrevistaLiteral(
+  itens: Array<{ pergunta?: string; resposta?: string }>,
+): string {
+  return itens
+    .map((it) => {
+      const p = String(it.pergunta || '').trim()
+      const r = String(it.resposta || '').trim()
+      if (!p && !r) return ''
+      if (p && r) return `Pergunta: ${p}\nResposta: ${r}`
+      return p || r
+    })
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/** Aplica patch; vazio não sobrescreve (salvo forceOverwrite). */
 export function mesclarCamposSeguroDefeso(
   base: Record<string, string>,
-  patch: Record<string, string | number | boolean | null | undefined>,
+  patch: Record<string, string | number | boolean | null | undefined | unknown>,
+  opts?: { forceOverwrite?: boolean },
 ): Record<string, string> {
   const out: Record<string, string> = { ...base }
+  const force = Boolean(opts?.forceOverwrite)
   for (const [kRaw, vRaw] of Object.entries(patch || {})) {
-    const chave =
-      chaveFormSeguroDefesoDeRotulo(kRaw) ||
-      (/^[a-z0-9_]+$/i.test(kRaw) ? kRaw.toLowerCase() : null)
-    if (!chave || chave.startsWith('_')) continue
-    if (vRaw == null) continue
-    const raw = typeof vRaw === 'boolean' ? (vRaw ? 'sim' : 'nao') : String(vRaw)
+    let chave = chaveCanonicaSd(kRaw)
+    if (!chave) continue
+    const raw = valorPatchParaString(vRaw)
+    if (raw == null) continue
+
+    if (chave === 'recurso') {
+      const r = resolverCampoRecurso(raw)
+      chave = r.chave
+      const norm = normalizarValorCampoSd(chave, r.valor)
+      if (!norm && !force) continue
+      if (norm || force) out[chave] = norm
+      continue
+    }
+
     const norm = normalizarValorCampoSd(chave, raw)
-    if (!norm) continue
-    out[chave] = norm
+    if (!norm && !force) continue
+    if (norm || force) out[chave] = norm
   }
   return out
 }
@@ -338,7 +517,14 @@ export function extrairCamposColadosSeguroDefeso(
     if (!bufKey) return
     const chave = chaveFormSeguroDefesoDeRotulo(bufKey)
     const val = bufVal.join('\n').trim()
-    if (chave && val) out[chave] = normalizarValorCampoSd(chave, val)
+    if (chave && val) {
+      if (chave === 'recurso') {
+        const r = resolverCampoRecurso(val)
+        out[r.chave] = normalizarValorCampoSd(r.chave, r.valor)
+      } else {
+        out[chave] = normalizarValorCampoSd(chave, val)
+      }
+    }
     bufKey = null
     bufVal = []
   }
@@ -357,5 +543,222 @@ export function extrairCamposColadosSeguroDefeso(
     if (bufKey) bufVal.push(line)
   }
   flush()
-  return out
+
+  // Entrevista sem rótulo canônico: blocos "Pergunta:/Resposta:" soltos
+  if (!out.entrevista_integral) {
+    const entrevista = extrairEntrevistaLiteralDoTexto(texto)
+    if (entrevista) out.entrevista_integral = entrevista
+  }
+
+  return enriquecerCamposExtraidosSeguroDefeso(out)
+}
+
+/** Detecta Q&A literais no texto (IA1). */
+export function extrairEntrevistaLiteralDoTexto(texto: string): string {
+  const blocks: Array<{ pergunta: string; resposta: string }> = []
+  const re =
+    /(?:^|\n)\s*(?:Pergunta|P)\s*[:.\-]?\s*([^\n]+)\s*(?:\n)\s*(?:Resposta|R)\s*[:.\-]?\s*([^\n]+)/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(String(texto || '')))) {
+    const pergunta = String(m[1] || '').trim()
+    const resposta = String(m[2] || '').trim()
+    if (pergunta || resposta) blocks.push({ pergunta, resposta })
+  }
+  if (!blocks.length) return ''
+  return formatarEntrevistaLiteral(blocks)
+}
+
+function marcarProvasDeLista(
+  form: Record<string, string>,
+  listaRaw: string,
+): void {
+  const lista = normChave(listaRaw)
+  if (!lista) return
+  const regras: Array<{ re: RegExp; chave: string }> = [
+    { re: /\brgp\b/, chave: 'prova_rgp' },
+    { re: /\bcei\b/, chave: 'prova_cei' },
+    { re: /\breap\b|\bdaes?\b/, chave: 'prova_reap_daes' },
+    { re: /\bhistorico\b|\bsdpa\b|\bportal/, chave: 'prova_historico_sd' },
+    { re: /\bcnis\b|\bctps\b/, chave: 'prova_cnis_ctps' },
+    { re: /\bcad[\s_-]?unico\b/, chave: 'prova_cadunico' },
+    { re: /\beleitoral\b|\bterritorial\b|\btitulo\b/, chave: 'prova_eleitoral_territorial' },
+    { re: /\badministrativ/, chave: 'prova_administrativa' },
+  ]
+  for (const r of regras) {
+    if (r.re.test(lista)) form[r.chave] = 'sim'
+  }
+  // Mantém a lista crua para auditoria / card
+  form.provas_juntadas = String(listaRaw || '').trim()
+}
+
+function aplicarTerritorio(
+  form: Record<string, string>,
+  raw: string,
+): void {
+  const n = normChave(raw)
+  if (!n) return
+  form.territorio = String(raw || '').trim()
+  if (
+    /^a\b/.test(n) ||
+    n.includes('mora e vota') ||
+    n.includes('mora e vota na') ||
+    (n.includes('mora') && n.includes('vota') && !n.includes('cidade'))
+  ) {
+    form.variante_33 = 'A'
+  } else if (
+    /^b\b/.test(n) ||
+    n.includes('vota na cidade') ||
+    n.includes('vota na sede')
+  ) {
+    form.variante_33 = 'B'
+  }
+}
+
+function aplicarVinculos(form: Record<string, string>, raw: string): void {
+  const n = normChave(raw)
+  if (!n) return
+  form.vinculos = String(raw || '').trim()
+  if (n === 'nenhum' || n.startsWith('nenhum') || n.includes('sem vinculo')) {
+    form.variante_34 = 'A'
+    return
+  }
+  if (n.includes('encerrado') || n.includes('encerrados')) {
+    form.variante_34 = 'B'
+    const datas = String(raw).match(/\d{2}\/\d{2}\/\d{4}/g) || []
+    if (datas[0] && !form.data_fim_vinculo) {
+      form.data_fim_vinculo = normalizarDataColada(datas[0])
+    }
+    if (datas[1] && !form.data_retorno) {
+      form.data_retorno = normalizarDataColada(datas[1])
+    }
+  }
+}
+
+function aplicarQuestionarioLivre(
+  form: Record<string, string>,
+  raw: string,
+): void {
+  form.questionario = String(raw || '').trim()
+  const n = normChave(raw)
+  if (!n) return
+  // Auxílio de terceiros
+  if (/auxilio de terceiros\s*[:\-]?\s*sim/.test(n) || /com auxilio/.test(n)) {
+    if (!form.auxilio_terceiros_entrevista) {
+      form.auxilio_terceiros_entrevista = String(raw).trim()
+    }
+  }
+  if (/celular (proprio|próprio)\s*[:\-]?\s*(sim|nao|não)/.test(n)) {
+    const m = /celular[^:\n]*[:\-]?\s*(sim|nao|não)/i.exec(raw)
+    if (m) form.celular_proprio = normalizarSimNao(m[1])
+  }
+  if (/economia familiar/.test(n)) {
+    form.economia_familiar = String(raw).trim()
+  }
+  if (/atividades complementares/.test(n)) {
+    form.atividades_complementares = String(raw).trim()
+  }
+}
+
+/**
+ * Pós-processa campos já mapeados: território, vínculos, provas, escolaridade→6.3,
+ * questionário → IA4, respostas desfavoráveis → IA2 se teses vazias.
+ */
+export function enriquecerCamposExtraidosSeguroDefeso(
+  campos: Record<string, string>,
+): Record<string, string> {
+  const form = { ...campos }
+
+  if (form.provas_juntadas) marcarProvasDeLista(form, form.provas_juntadas)
+  if (form.territorio) aplicarTerritorio(form, form.territorio)
+  if (form.vinculos) aplicarVinculos(form, form.vinculos)
+  if (form.questionario) aplicarQuestionarioLivre(form, form.questionario)
+
+  // Escolaridade / limitação de leitura → manter 6.3 (perfil_compreensao=sim)
+  const esc = normChave(form.perfil_escolaridade || '')
+  const limLeitura = normalizarSimNao(form.limitacao_leitura || '')
+  const limitacaoPorEscolaridade =
+    /fundamental incompleto|analfabet|limitacao de leitura|não sabe ler|nao sabe ler|baixa escolaridade/.test(
+      esc,
+    ) || /limitacao|leitura/.test(esc)
+  if (limLeitura === 'sim' || limitacaoPorEscolaridade) {
+    if (!form.perfil_compreensao || form.perfil_compreensao === '') {
+      form.perfil_compreensao = 'sim'
+    }
+  }
+
+  // IA2: respostas desfavoráveis → teses se ainda vazias
+  if (form.respostas_desfavoraveis && !String(form.teses_individualizadas || '').trim()) {
+    form.teses_individualizadas = form.respostas_desfavoraveis
+  }
+
+  // IA4: auxílio de terceiros confirmado
+  const aux = form.auxilio_terceiros_entrevista || ''
+  if (aux && !/^(nao|não|n)$/i.test(aux.trim())) {
+    // mantém texto puro para o marcador IA4
+    form.auxilio_terceiros_entrevista = aux.trim()
+  }
+
+  // Síntese dos indeferimentos padrão a partir da data
+  if (
+    !String(form.sintese_indeferimentos || '').trim() &&
+    String(form.data_indeferimento || '').trim()
+  ) {
+    form.sintese_indeferimentos = `o benefício foi indeferido em ${form.data_indeferimento}`
+  }
+
+  return form
+}
+
+/**
+ * Prioridade: mensagem atual > form_data da tool > rascunho > cadastro.
+ * Campos só no cadastro/rascunho entram se a mensagem não os informou.
+ * Não reaproveita texto de geração anterior quando a mensagem traz o campo.
+ */
+export function mesclarPrioridadeMensagemSeguroDefeso(opts: {
+  mensagem?: string | null
+  form_data?: Record<string, string | number | boolean | null | undefined | unknown> | null
+  rascunho?: Record<string, string | number | boolean | null | undefined | unknown> | null
+  cadastro?: Record<string, string | number | boolean | null | undefined | unknown> | null
+}): Record<string, string> {
+  const daMensagem = opts.mensagem
+    ? extrairCamposColadosSeguroDefeso(opts.mensagem)
+    : {}
+  const doCadastro = mesclarCamposSeguroDefeso(
+    {},
+    (opts.cadastro || {}) as Record<string, string>,
+  )
+  const doRascunho = mesclarCamposSeguroDefeso(
+    {},
+    (opts.rascunho || {}) as Record<string, string>,
+  )
+  const doFormData = enriquecerCamposExtraidosSeguroDefeso(
+    mesclarCamposSeguroDefeso(
+      {},
+      (opts.form_data || {}) as Record<string, string>,
+    ),
+  )
+
+  // Base: cadastro → rascunho → form_data → mensagem (última ganha)
+  let out = { ...doCadastro }
+  out = { ...out, ...doRascunho }
+  out = { ...out, ...doFormData }
+  out = { ...out, ...daMensagem }
+
+  // Se a mensagem afirmou benefícios vazios, zera ciclo anterior herdado do rascunho
+  if (
+    daMensagem.periodos_beneficios_anteriores === 'nenhum' ||
+    doFormData.periodos_beneficios_anteriores === 'nenhum'
+  ) {
+    out.periodos_beneficios_anteriores = 'nenhum'
+    delete out.numero_parcelas_ciclo_anterior
+    delete out.valor_unitario_ciclo_anterior
+    delete out.valor_total_ciclo_anterior
+  }
+
+  // Entrevista da mensagem sempre vence resumo antigo
+  if (daMensagem.entrevista_integral) {
+    out.entrevista_integral = daMensagem.entrevista_integral
+  }
+
+  return enriquecerCamposExtraidosSeguroDefeso(out)
 }

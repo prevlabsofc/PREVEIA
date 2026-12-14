@@ -1,7 +1,7 @@
 {
-  "petBytes": 287795,
-  "folhaBytes": 32332,
-  "petPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Peticao_Inicial_Joao_Teste.docx",
+  "petBytes": 287794,
+  "folhaBytes": 32339,
+  "petPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Peticao_Seguro-Defeso_Joao_Teste.docx",
   "folhaPath": "C:\\Users\\User\\preveia\\tmp-validacao-matriz\\Folha_de_Rosto_Joao_Teste.docx",
   "cmpPet": {
     "ok": true,
@@ -12,7 +12,7 @@
     "diffs": []
   },
   "caminhoModeloPeticao": "C:\\Users\\User\\preveia\\templates\\Peticao_Matriz_Aprendizagem_Marple_Rural_V3.docx",
-  "caminhoModeloFolha": "C:\\Users\\User\\preveia\\templates\\Folha_de_Rosto_Matriz_Marple_Rural_V1.docx",
+  "caminhoModeloFolha": "C:\\Users\\User\\preveia\\templates\\Folha_de_Rosto_Padrao.docx",
   "combos": [
     {
       "nome": "com recurso / território A / laboral A / com 6.3 / com X",

@@ -16,10 +16,10 @@ const BASE: DadosSeguroDefeso = {
   estadoCivil: 'solteiro',
   profissao: 'pescador artesanal',
   nascidoA: 'nascido',
-  nascimento: '01/01/1980',
+  nascimento: '12/03/1975',
   rg: '1234567 SSP/PA',
   // CPF fictício com dígitos válidos (não usar 000.000.000-00 — falha validação).
-  cpf: '529.982.247-25',
+  cpf: '941.480.004-21',
   enderecoCompleto:
     'Comunidade Ribeirinha Teste, zona rural, Santarém/PA, CEP 68000-000',
   subsecaoJudiciariaUf: 'SANTARÉM – PA',

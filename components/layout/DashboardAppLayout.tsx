@@ -228,6 +228,21 @@ const SIDEBAR_SECTION_HREFS: Array<{ key: string; hrefs: string[] }> = [
   },
 ]
 
+/** Chat interno e Marple IA (inclui /ia/c/[id]) — shell com altura travada p/ scroll interno. */
+function isFullHeightAppPath(pathname: string): boolean {
+  return (
+    pathname === '/chat' ||
+    pathname.startsWith('/chat/') ||
+    pathname === '/ia' ||
+    pathname.startsWith('/ia/')
+  )
+}
+
+/** Qualquer rota da Marple IA (/ia e /ia/c/...). */
+function isIaAppPath(pathname: string): boolean {
+  return pathname === '/ia' || pathname.startsWith('/ia/')
+}
+
 function isSidebarHrefActive(pathname: string, href: string): boolean {
   if (href === '/gerar-peca') {
     return (
@@ -364,7 +379,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (pathname === '/ia') {
+    if (isIaAppPath(pathname)) {
       setSidebarCollapsed((cur) => {
         if (sidebarIaRestoreRef.current === null) sidebarIaRestoreRef.current = cur
         return true
@@ -381,7 +396,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev
-      if (pathname !== '/ia') {
+      if (!isIaAppPath(pathname)) {
         try {
           localStorage.setItem('marple:sidebar-collapsed', next ? '1' : '0')
         } catch { /* ignora */ }
@@ -401,7 +416,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   }, [])
 
   const abrirNovaConversaIa = useCallback(() => {
-    if (pathname === '/ia') {
+    if (isIaAppPath(pathname)) {
       dispatchNovaConversaIa()
       return
     }
@@ -1065,7 +1080,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     <div
       className={[
         'flex min-h-[100dvh] min-w-0 overflow-x-hidden',
-        pathname === '/chat' || pathname === '/ia' ? 'h-[100dvh] max-h-[100dvh]' : '',
+        isFullHeightAppPath(pathname) ? 'h-[100dvh] max-h-[100dvh]' : '',
       ].join(' ')}
       style={{ background: isLight ? '#F8F8F8' : '#000' }}
     >
@@ -1239,7 +1254,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       <div
         className={[
           'flex-1 flex flex-col min-w-0 min-h-0',
-          pathname === '/chat' || pathname === '/ia' ? 'h-full overflow-hidden' : '',
+          isFullHeightAppPath(pathname) ? 'h-full overflow-hidden' : '',
           mainMarginLg,
           'transition-[margin] duration-300',
         ].join(' ')}
@@ -1441,7 +1456,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         <main
           className={[
             'marple-dashboard-main flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden',
-            pathname === '/chat' || pathname === '/ia'
+            isFullHeightAppPath(pathname)
               ? 'overflow-y-hidden pb-0'
               : 'overflow-y-auto pb-2',
           ].join(' ')}

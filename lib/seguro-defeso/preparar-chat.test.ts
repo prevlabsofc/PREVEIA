@@ -69,6 +69,8 @@ function formCompleto(
     teses_individualizadas: 'Tese 1 revisada.',
     sintese_respostas_favoraveis: 'Respostas favoráveis resumidas.',
     tem_notificacao_orcamentaria: 'nao',
+    perfil_escolaridade: 'ensino fundamental incompleto',
+    poderes_procuracao: 'com cláusula ad judicia et extra',
     ...patch,
   }
 }

@@ -455,7 +455,7 @@ const schemaGerarPeticaoSeguroDefeso = z.object({
     .optional()
     .nullable()
     .describe(
-      'Campos snake_case do formulário Seguro-Defeso (nome, cpf, der, houve_recurso, entrevista_integral, teses_individualizadas, sintese_respostas_favoraveis, variante_33, variante_34, …). Mapear rótulos colados (CLIENTE, REQUERIMENTO ADMINISTRATIVO, REGISTROS, VARIANTES, TEXTOS DO ADVOGADO, FOLHA DE ROSTO). Datas DD/MM/AAAA; sim/não; percentual 30 ou 30%; valores R$ 1.621,00. Usar exatamente os textos do advogado colados — nunca inventar.',
+      'Campos snake_case do formulário Seguro-Defeso. Mapear também: genero→nascido_a; escolaridade→perfil_escolaridade; beneficios_anteriores→periodos_beneficios_anteriores (nenhum/primeiro pedido = "nenhum"); entrevista→entrevista_integral (array {pergunta,resposta} ou texto literal); respostas_desfavoraveis; questionario; recurso→houve_recurso; notificacao_orcamentaria→tem_notificacao_orcamentaria; territorio→variante_33; vinculos→variante_34; provas_juntadas→prova_*; poderes_procuracao; destaque_honorarios→destaque_contrato. Datas DD/MM/AAAA; sim/não. Usar exatamente os textos do advogado — nunca inventar nem reaproveitar geração anterior.',
     ),
   rascunho: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
@@ -482,7 +482,10 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
   reversivel: false,
   async handler(ctx, input) {
     const r = await gerarPeticaoSeguroDefesoPeloChat(ctx.supabase, {
-      input,
+      input: {
+        ...input,
+        mensagem: ctx.ultimaMensagemUsuario || null,
+      },
       userId: ctx.userId,
       conversationId: ctx.conversationId,
       pedidoGerar: ctx.pedidoGerar,

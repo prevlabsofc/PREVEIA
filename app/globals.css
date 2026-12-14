@@ -387,9 +387,11 @@ body.marple-keyboard-open .marple-support-fab {
   }
 }
 
-/* Chat interno: preenche a coluna do main (já em 100dvh no shell); sem height:100dvh
- * no main — isso conflita com o header fixo + flex e deixava o painel ~na metade. */
-.marple-chat-page {
+/* Chat interno / Marple IA: preenche a coluna do main (já em 100dvh no shell); sem
+ * height:100dvh no main — isso conflita com o header fixo + flex e deixava o painel
+ * ~na metade. Inclui /ia/c/[id] via .marple-ia-page. */
+.marple-chat-page,
+.marple-ia-page {
   flex: 1 1 0%;
   min-height: 0;
   height: 100%;
@@ -397,7 +399,8 @@ body.marple-keyboard-open .marple-support-fab {
   display: flex;
   flex-direction: column;
 }
-.marple-dashboard-main:has(.marple-chat-page) {
+.marple-dashboard-main:has(.marple-chat-page),
+.marple-dashboard-main:has(.marple-ia-page) {
   display: flex;
   flex-direction: column;
   flex: 1 1 0%;
@@ -410,20 +413,27 @@ body.marple-keyboard-open .marple-support-fab {
   padding-bottom: 0 !important;
 }
 @media (min-width: 768px) {
-  .marple-dashboard-main:has(.marple-chat-page) {
+  .marple-dashboard-main:has(.marple-chat-page),
+  .marple-dashboard-main:has(.marple-ia-page) {
     /* Menos folga à direita: o FAB de suporte pode sobrepor a borda do chat */
     padding-right: 1.25rem;
     padding-bottom: 0 !important;
   }
 }
 @media (max-width: 767px) {
-  /* Mobile: reserva barra inferior dentro do border-box */
+  /* Mobile: reserva barra inferior dentro do border-box (chat interno).
+   * Marple IA esconde a bottom-nav via .marple-ia-mobile — padding fica 0. */
   .marple-dashboard-main:has(.marple-chat-page) {
     padding-bottom: calc(
       var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px)
     ) !important;
   }
-  .marple-chat-page {
+  body.marple-ia-mobile .marple-dashboard-main:has(.marple-ia-page) {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  .marple-chat-page,
+  .marple-ia-page {
     padding-bottom: 0 !important;
   }
 }

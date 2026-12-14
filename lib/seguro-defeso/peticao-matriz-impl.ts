@@ -137,7 +137,7 @@ export function montarMapaPlaceholdersMatriz(
     const periodosOk = periodosAnterioresInformativos(d.periodosBeneficiosAnteriores)
     const periodosValor = periodosOk
       ? t(d.periodosBeneficiosAnteriores)
-      : '[PENDENTE: variante sem benefício anterior]'
+      : 'não registra concessões anteriores'
     put(mapa, 'PERÍODOS DE BENEFÍCIOS ANTERIORES', periodosValor)
     put(mapa, 'PERÍODOS ANTERIORES', periodosValor)
   }
@@ -226,7 +226,7 @@ function adaptarParagrafosCondicionais(
       return colapsarTextoParagrafoXml(pXml, novo)
     }
 
-    // B2 — ciclo anterior / períodos (matriz V3 sem variante “sem benefício”)
+    // B2 — ciclo anterior / períodos (variante sem benefício quando não há concessões)
     if (
       texto.includes('Portal da Transparência') &&
       texto.includes('[DATA EXTRATO]')
@@ -234,10 +234,11 @@ function adaptarParagrafosCondicionais(
       const periodosOk = periodosAnterioresInformativos(d.periodosBeneficiosAnteriores)
       const base = periodosOk
         ? `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em [DATA EXTRATO] e juntado em anexo, registra concessões nos períodos [PERÍODOS DE BENEFÍCIOS ANTERIORES], corroborando a continuidade da atividade pesqueira.`
-        : `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em [DATA EXTRATO] e juntado em anexo, [PENDENTE: variante sem benefício anterior].`
-      const extra = ciclo
-        ? ` No ciclo imediatamente anterior, a parte autora recebeu [NÚMERO DE PARCELAS] parcelas de [VALOR UNITÁRIO], totalizando [VALOR TOTAL], conforme histórico oficial de pagamentos, reforçando a continuidade da atividade pesqueira reconhecida pela própria Administração Pública.`
-        : ''
+        : `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em [DATA EXTRATO] e juntado em anexo, não registra concessões anteriores, sendo o presente requerimento o primeiro pedido do benefício pela parte autora.`
+      const extra =
+        periodosOk && ciclo
+          ? ` No ciclo imediatamente anterior, a parte autora recebeu [NÚMERO DE PARCELAS] parcelas de [VALOR UNITÁRIO], totalizando [VALOR TOTAL], conforme histórico oficial de pagamentos, reforçando a continuidade da atividade pesqueira reconhecida pela própria Administração Pública.`
+          : ''
       return colapsarTextoParagrafoXml(pXml, base + extra)
     }
 
@@ -281,6 +282,14 @@ function adaptarParagrafosCondicionais(
         ? texto.replace(token, t(ia4))
         : texto.replace(` ${token}`, '').replace(token, '')
       return colapsarTextoParagrafoXml(pXml, novo.trim())
+    }
+
+    // Sem benefício anterior: exclui parágrafo de histórico de concessões (3.4)
+    if (
+      !periodosAnterioresInformativos(d.periodosBeneficiosAnteriores) &&
+      texto.includes('O histórico de concessões do seguro-defeso entre')
+    ) {
+      return ''
     }
 
     if (
@@ -457,6 +466,15 @@ function limparTimelineRecurso(xml: string, d: DadosSeguroDefeso): string {
   if (d.houveRecurso !== false) return xml
   // Título "LINHA DO TEMPO 02" fica fora da tabela — âncora interna:
   return removerColunasTabelaPorAncora(xml, 'Início do defeso', [2, 5])
+}
+
+/** Sem concessões anteriores: remove coluna "Benefícios anteriores" da LINHA DO TEMPO 01. */
+function limparTimelineBeneficiosAnteriores(
+  xml: string,
+  d: DadosSeguroDefeso,
+): string {
+  if (periodosAnterioresInformativos(d.periodosBeneficiosAnteriores)) return xml
+  return removerColunasTabelaPorAncora(xml, 'Benefícios anteriores', [4])
 }
 
 /** Sem recurso: remove FIGURA 02. */
@@ -720,8 +738,9 @@ export function gerarPeticaoMatrizDocx(
     // 5) Pontos IA
     docXml = aplicarPontosIa(docXml, d)
 
-    // 6) Timeline sem recurso (remove colunas)
+    // 6) Timeline — remove colunas condicionais
     docXml = limparTimelineRecurso(docXml, d)
+    docXml = limparTimelineBeneficiosAnteriores(docXml, d)
 
     // 7) Quadro 01 — só filtra linhas se provas forem informadas
     if (opts?.provas) {

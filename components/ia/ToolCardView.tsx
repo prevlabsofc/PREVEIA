@@ -851,6 +851,7 @@ export function ToolCardView({
         prompt={card.prompt}
         faltantes={card.faltantes}
         assumirNao={card.assumirNao}
+        done={done}
       />
     )
   }

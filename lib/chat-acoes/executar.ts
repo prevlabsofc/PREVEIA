@@ -317,6 +317,7 @@ export async function executarAcaoChat(
     conversationId: opts.conversationId,
     confirmado: Boolean(opts.confirmado),
     pedidoGerar,
+    ultimaMensagemUsuario: opts.ultimaMensagemUsuario,
   }
 
   const { parsed, resultado, reversivel } = await rodarHandler(

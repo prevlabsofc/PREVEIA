@@ -388,14 +388,33 @@ export function SeguroDefesoFaltandoCard({
   faltantes,
   assumirNao = [],
   isLight = false,
+  done = false,
 }: {
   prompt: string
   faltantes: Array<{ campo: string; label: string }>
   assumirNao?: string[]
   isLight?: boolean
+  /** Após geração bem-sucedida da mesma rodada — recolhe / marca resolvido. */
+  done?: boolean
 }) {
   const cor = isLight ? '#333' : '#ccc'
   const muted = isLight ? '#444' : '#bbb'
+  if (done) {
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title="Seguro-Defeso — dados completados"
+        subtitle="Pendências desta rodada resolvidas"
+        done
+      >
+        <p className="text-xs" style={{ color: muted }}>
+          {faltantes.length
+            ? `Resolvido: ${faltantes.map((f) => f.label).join(', ')}.`
+            : 'As pendências desta rodada foram resolvidas.'}
+        </p>
+      </PeticaoChatCard>
+    )
+  }
   return (
     <PeticaoChatCard
       isLight={isLight}

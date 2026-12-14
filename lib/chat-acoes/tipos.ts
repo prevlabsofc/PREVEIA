@@ -33,6 +33,8 @@ export type ChatAcaoHandlerCtx = {
    * (após a parada única do Seguro-Defeso).
    */
   pedidoGerar?: boolean
+  /** Texto da mensagem atual — prioridade sobre cadastro/rascunho no Seguro-Defeso. */
+  ultimaMensagemUsuario?: string | null
 }
 
 export type ChatAcaoResultadoOk = {

@@ -22,9 +22,6 @@ import type {
 import { calcularValorCausaDefeso } from '@/lib/seguro-defeso/valor-causa'
 import { parseDataLocal } from '@/lib/validar-form-peticao'
 
-/** Matriz V3 sem variante aprovada — não inventar texto jurídico. */
-const LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR = 'variante sem benefício anterior'
-
 function t(s: string | undefined | null): string {
   return String(s || '').trim()
 }
@@ -283,13 +280,10 @@ export function montarConteudoSeguroDefeso(
   const temPeriodosAnteriores = periodosAnterioresInformativos(
     d.periodosBeneficiosAnteriores,
   )
-  if (!temPeriodosAnteriores && !pendencias.includes(LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR)) {
-    pendencias.push(LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR)
-  }
   let pHistorico = temPeriodosAnteriores
     ? `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em ${campoData(d.dataExtratoPortal, 'data do extrato do Portal da Transparência')} e juntado em anexo, registra concessões nos períodos ${t(d.periodosBeneficiosAnteriores)}, corroborando a continuidade da atividade pesqueira.`
-    : `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em ${campoData(d.dataExtratoPortal, 'data do extrato do Portal da Transparência')} e juntado em anexo, ${marcadorPendente(LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR)}.`
-  if (temCicloAnterior(d)) {
+    : `O histórico oficial de parcelas pagas de SDPA, extraído do Portal da Transparência em ${campoData(d.dataExtratoPortal, 'data do extrato do Portal da Transparência')} e juntado em anexo, não registra concessões anteriores, sendo o presente requerimento o primeiro pedido do benefício pela parte autora.`
+  if (temPeriodosAnteriores && temCicloAnterior(d)) {
     // Ciclo anterior: opcional — só entra se completo (sem [PENDENTE]).
     pHistorico += ` No ciclo imediatamente anterior, a parte autora recebeu ${t(d.numeroParcelasCicloAnterior)} parcelas de ${t(d.valorUnitarioCicloAnterior)}, totalizando ${t(d.valorTotalCicloAnterior)}, conforme histórico oficial de pagamentos, reforçando a continuidade da atividade pesqueira reconhecida pela própria Administração Pública.`
   }
@@ -326,7 +320,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
   }
   const p34hist = temPeriodosAnteriores
     ? `O histórico de concessões do seguro-defeso entre ${t(d.periodosBeneficiosAnteriores)}, somado aos registros profissionais contemporâneos ao período pleiteado, reforça a continuidade da atividade pesqueira reiteradamente reconhecida pela própria Administração Pública.`
-    : marcadorPendente(LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR)
+    : ''
 
   const p31 = `A matrícula na colônia de pescadores ${campo(d.colonia, 'colônia de pescadores')} remonta a ${campoAno(d.anosColonia, 'ano da matrícula na colônia')}. O cadastro de atividade econômica perante a Receita Federal registra início em ${campoData(d.dataCei, 'data do CEI')}, na condição de segurado especial. O RGP nº ${campo(d.numeroRgp, 'nº do RGP')} remonta a ${campoData(d.dataRgp, 'data do RGP')}. O certificado emitido pelo Ministério da Pesca e Aquicultura em ${campoData(d.dataCertificadoMpa, 'data do certificado MPA')} corrobora a regularidade da licença na data de emissão. A antiguidade desses registros evidencia que a documentação profissional não foi constituída exclusivamente para instruir o presente requerimento, mas decorre de trajetória pesqueira consolidada ao longo dos anos.`
 
@@ -380,12 +374,14 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
       { data: campoAno(d.anosColonia, 'ano da matrícula na colônia'), titulo: 'colônia de pescadores' },
       { data: campoAno(d.anosCei, 'ano do CEI (timeline)'), titulo: 'Cadastro CEI' },
       { data: campoAno(d.anosRgp, 'ano do RGP (timeline)'), titulo: 'Registro RGP' },
-      {
-        data: temPeriodosAnteriores
-          ? t(d.periodosBeneficiosAnteriores)
-          : marcadorPendente(LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR),
-        titulo: 'Benefícios anteriores',
-      },
+      ...(temPeriodosAnteriores
+        ? [
+            {
+              data: t(d.periodosBeneficiosAnteriores),
+              titulo: 'Benefícios anteriores',
+            },
+          ]
+        : []),
       { data: '2026', titulo: 'Demanda atual' },
     ],
   }
@@ -417,12 +413,14 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     { campo: 'Recolhimentos exigíveis', valor: 'Comprovantes de arrecadação (DAEs)' },
     { campo: 'Histórico laboral e ausência de vínculo impeditivo', valor: 'CNIS e CTPS Digital' },
     { campo: 'Vínculo territorial', valor: 'Documentação eleitoral, CadÚnico, declaração e registros escolares' },
-    {
-      campo: 'Continuidade profissional',
-      valor: temPeriodosAnteriores
-        ? `Histórico de concessões ${t(d.periodosBeneficiosAnteriores)}`
-        : marcadorPendente(LABEL_VARIANTE_SEM_BENEFICIO_ANTERIOR),
-    },
+    ...(temPeriodosAnteriores
+      ? [
+          {
+            campo: 'Continuidade profissional',
+            valor: `Histórico de concessões ${t(d.periodosBeneficiosAnteriores)}`,
+          },
+        ]
+      : []),
     { campo: 'Requisitos cadastrais', valor: 'CadÚnico e documentação biométrica' },
   ]
 
@@ -494,7 +492,7 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
     { tipo: 'paragrafo', texto: p33comp },
     { tipo: 'subtitulo', texto: '3.4. Histórico laboral e exercício atual da pesca' },
     { tipo: 'paragrafo', texto: p34 },
-    { tipo: 'paragrafo', texto: p34hist },
+    ...(p34hist ? [{ tipo: 'paragrafo' as const, texto: p34hist }] : []),
     { tipo: 'quadro', qual: '01' },
   ])
 
@@ -931,7 +929,11 @@ export function dadosSeguroDefesoDoForm(
     nacionalidade: t(form.nacionalidade),
     estadoCivil: t(form.estado_civil),
     profissao: t(form.profissao),
-    nascidoA: t(form.nascido_a) || 'nascido(a)',
+    nascidoA: (() => {
+      const n = t(form.nascido_a).toLowerCase()
+      if (n === 'nascido' || n === 'nascida') return n
+      return t(form.nascido_a) || 'nascido(a)'
+    })(),
     nascimento: t(form.nascimento),
     rg: t(form.rg),
     cpf: t(form.cpf),

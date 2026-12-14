@@ -555,6 +555,11 @@ function IAPageInner({
     document.body.classList.add('marple-ia-mobile')
     return () => {
       document.body.classList.remove('marple-ia-mobile')
+      document.body.classList.remove('marple-drawer-open')
+      // Modal/atalhos podem ter travado overflow; limpa ao sair da IA.
+      if (document.body.style.overflow === 'hidden') {
+        document.body.style.overflow = ''
+      }
     }
   }, [])
 
@@ -3086,9 +3091,26 @@ function IAPageInner({
                 memoria,
               }
               cardMsgs.push(cardMsg)
+              const resolverFaltando =
+                card.kind === 'seguro_defeso_gerado' && card.status !== 'error'
               setConversas(prev => prev.map(c => {
                 if (c.id !== convId) return c
-                return { ...c, messages: [...c.messages, cardMsg] }
+                const base = resolverFaltando
+                  ? c.messages.map((m) => {
+                      if (
+                        !isToolCardMessage(m) ||
+                        m.toolCard.kind !== 'seguro_defeso_faltando' ||
+                        m.toolCard.status === 'done'
+                      ) {
+                        return m
+                      }
+                      return {
+                        ...m,
+                        toolCard: { ...m.toolCard, status: 'done' as const },
+                      }
+                    })
+                  : c.messages
+                return { ...c, messages: [...base, cardMsg] }
               }))
             }
           } else if (evt.type === 'done') {
@@ -3149,8 +3171,26 @@ function IAPageInner({
       if (!textoAssistant && cardMsgs.length === 0 && cardsAnexo.length === 0) {
         throw new Error('A IA não retornou conteúdo. Tente de novo.')
       }
+      const geradoSdOk = cardMsgs.some(
+        (m) =>
+          isToolCardMessage(m) &&
+          m.toolCard.kind === 'seguro_defeso_gerado' &&
+          m.toolCard.status !== 'error',
+      )
+      const msgsBase = geradoSdOk
+        ? currentMsgs.map((m) => {
+            if (
+              !isToolCardMessage(m) ||
+              m.toolCard.kind !== 'seguro_defeso_faltando' ||
+              m.toolCard.status === 'done'
+            ) {
+              return m
+            }
+            return { ...m, toolCard: { ...m.toolCard, status: 'done' as const } }
+          })
+        : currentMsgs
       const finalMsgs: IaMessage[] = [
-        ...currentMsgs,
+        ...msgsBase,
         ...(textoAssistant
           ? [
               {
@@ -4237,8 +4277,8 @@ function IAPageInner({
     <PageContainer
       variant="app"
       hideBack
-      className="marple-ia-page !px-0 md:!px-2"
-      contentClassName="flex flex-row gap-0 min-h-0 max-md:gap-0"
+      className="marple-ia-page !px-0 md:!px-2 !pb-0 flex-1 min-h-0 h-full max-h-full"
+      contentClassName="flex flex-row gap-0 min-h-0 overflow-hidden flex-1 h-full max-h-full max-md:gap-0"
     >
       {/* AvisoPlano: Agente 1-B — já no layout do dashboard (não duplicar). */}
       <ChatTutorialOnMount enabled={!loadingConversas} />
@@ -4439,11 +4479,15 @@ function IAPageInner({
 
           <div
             ref={messagesScrollRef}
+            tabIndex={0}
+            role="log"
+            aria-label="Mensagens da conversa"
+            aria-relevant="additions"
             className={[
-              'flex-1 min-h-0 overflow-y-auto overscroll-contain',
+              'flex-1 min-h-0 overflow-y-auto overscroll-contain outline-none',
               isEmptyState
                 ? 'flex flex-col items-center justify-center px-4 py-6'
-                : 'px-4 md:px-6 pt-4 pb-4',
+                : 'px-4 md:px-6 pt-4 pb-6 md:pb-8',
             ].join(' ')}
           >
             {!isEmptyState && (msgsHasMore || carregandoAnteriores) && (
@@ -4682,7 +4726,20 @@ function IAPageInner({
                     ) : isToolCardMessage(msg) ? (
                       <div className="w-full max-w-[920px]">
                         <ToolCardView
-                          card={msg.toolCard}
+                          card={
+                            msg.toolCard.kind === 'seguro_defeso_faltando' &&
+                            msg.toolCard.status !== 'done' &&
+                            messages
+                              .slice(i + 1)
+                              .some(
+                                (m) =>
+                                  isToolCardMessage(m) &&
+                                  m.toolCard.kind === 'seguro_defeso_gerado' &&
+                                  m.toolCard.status !== 'error',
+                              )
+                              ? { ...msg.toolCard, status: 'done' }
+                              : msg.toolCard
+                          }
                           isLight={isLight}
                           handlers={toolHandlers}
                         />

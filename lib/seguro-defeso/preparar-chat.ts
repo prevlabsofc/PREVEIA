@@ -9,7 +9,7 @@ import {
   CAMPOS_SIM_NAO_SEGURO_DEFESO,
   listarSimNaoAusentesSeguroDefeso,
   labelsSimNaoAusentes,
-  mesclarCamposSeguroDefeso,
+  mesclarPrioridadeMensagemSeguroDefeso,
   META_PARADA_OBRIGATORIOS_SD,
   META_PARADA_UNICA_SD,
 } from '@/lib/seguro-defeso/normalizar-campos-chat'
@@ -25,6 +25,10 @@ import { parseMoedaBr } from '@/lib/seguro-defeso/auto-preenchimento'
 export type InputPrepararSeguroDefesoChat = {
   form_data?: Record<string, string | number | boolean | null> | null
   rascunho?: Record<string, string | number | boolean | null> | null
+  /** Mensagem atual do usuário — sobrescreve cadastro/rascunho/form_data. */
+  mensagem?: string | null
+  /** Campos do cadastro do cliente (só preenche o que a mensagem não trouxe). */
+  cadastro?: Record<string, string | number | boolean | null> | null
   cliente_id?: string | null
   cliente_nome?: string | null
 }
@@ -91,19 +95,8 @@ const LABELS_FALTANTES: Record<string, string> = {
   entrevista_integral: 'entrevista integral (texto)',
   teses_individualizadas: 'teses individualizadas (texto)',
   sintese_respostas_favoraveis: 'síntese das respostas favoráveis (texto)',
-}
-
-function recordParaString(
-  raw: Record<string, string | number | boolean | null> | null | undefined,
-): Record<string, string> {
-  const out: Record<string, string> = {}
-  if (!raw) return out
-  for (const [k, v] of Object.entries(raw)) {
-    if (v == null) continue
-    if (typeof v === 'boolean') out[k] = v ? 'sim' : 'nao'
-    else out[k] = String(v)
-  }
-  return out
+  perfil_escolaridade: 'perfil de escolaridade (folha de rosto)',
+  poderes_procuracao: 'poderes conforme procuração (folha de rosto)',
 }
 
 function labelFaltante(campo: string): string {
@@ -125,6 +118,29 @@ export function listarFaltantesSeguroDefeso(
   return Object.keys(erros)
     .filter((k) => erros[k] && !SET_SIM_NAO.has(k))
     .map((campo) => ({ campo, label: labelFaltante(campo) }))
+}
+
+/** Folha de rosto: sem esses campos o doc sai com [PENDENTE] — bloquear geração. */
+export function faltantesFolhaRostoSeguroDefeso(
+  form: Record<string, string>,
+): FaltanteSeguroDefeso[] {
+  const out: FaltanteSeguroDefeso[] = []
+  if (!String(form.perfil_escolaridade || '').trim()) {
+    out.push({
+      campo: 'perfil_escolaridade',
+      label: labelFaltante('perfil_escolaridade'),
+    })
+  }
+  if (
+    !String(form.poderes_procuracao || '').trim() &&
+    !String(form.procuracao || '').trim()
+  ) {
+    out.push({
+      campo: 'poderes_procuracao',
+      label: labelFaltante('poderes_procuracao'),
+    })
+  }
+  return out
 }
 
 function faltantesObrigatoriosLista(
@@ -229,18 +245,45 @@ export function prepararGeracaoSeguroDefesoChat(
   input: InputPrepararSeguroDefesoChat,
   opts?: OpcoesPrepararSeguroDefesoChat,
 ): PreparacaoSeguroDefesoChat {
-  const merged = mesclarCamposSeguroDefeso(
-    {},
-    {
-      ...recordParaString(input.rascunho),
-      ...recordParaString(input.form_data),
-    },
-  )
+  const merged = mesclarPrioridadeMensagemSeguroDefeso({
+    mensagem: input.mensagem,
+    form_data: input.form_data,
+    rascunho: input.rascunho,
+    cadastro: input.cadastro,
+  })
 
   if (input.cliente_nome && !merged.nome) {
     merged.nome = String(input.cliente_nome).trim()
   }
-  if (!merged.nacionalidade) merged.nacionalidade = 'brasileiro(a)'
+  // Nacionalidade neutra só se gênero ainda desconhecido; com nascido/nascida flexiona.
+  if (!merged.nacionalidade) {
+    if (merged.nascido_a === 'nascido') merged.nacionalidade = 'brasileiro'
+    else if (merged.nascido_a === 'nascida') merged.nacionalidade = 'brasileira'
+    else merged.nacionalidade = 'brasileiro(a)'
+  } else if (
+    merged.nacionalidade === 'brasileiro(a)' ||
+    merged.nacionalidade === 'brasileiro' ||
+    merged.nacionalidade === 'brasileira'
+  ) {
+    if (merged.nascido_a === 'nascido') merged.nacionalidade = 'brasileiro'
+    else if (merged.nascido_a === 'nascida') merged.nacionalidade = 'brasileira'
+  }
+  if (
+    merged.nascido_a === 'nascido' &&
+    /pescador\(a\)|pescador\/a/i.test(merged.profissao || '')
+  ) {
+    merged.profissao = String(merged.profissao).replace(
+      /pescador\(a\)|pescador\/a/gi,
+      'pescador',
+    )
+  } else if (
+    merged.nascido_a === 'nascida' &&
+    /pescador\(a\)|pescador\/a|pescador\b/i.test(merged.profissao || '')
+  ) {
+    merged.profissao = String(merged.profissao)
+      .replace(/pescador\(a\)|pescador\/a/gi, 'pescadora')
+      .replace(/\bpescador\b/gi, 'pescadora')
+  }
   if (!merged.percentual_honorarios) merged.percentual_honorarios = '30'
 
   const paradaFeita = merged[META_PARADA_UNICA_SD] === '1'
@@ -250,7 +293,10 @@ export function prepararGeracaoSeguroDefesoChat(
   const assumirNao = labelsSimNaoAusentes(simNaoAusentes)
 
   const erros = validarFormularioSeguroDefeso(merged)
-  const faltantes = faltantesObrigatoriosLista(erros)
+  const faltantes = [
+    ...faltantesObrigatoriosLista(erros),
+    ...faltantesFolhaRostoSeguroDefeso(merged),
+  ]
 
   const tudoPreenchido =
     faltantes.length === 0 && simNaoAusentes.length === 0
@@ -267,7 +313,10 @@ export function prepararGeracaoSeguroDefesoChat(
   if (pedidoGerar) {
     const assumidos = aplicarDefaultsSimNaoAusentes(merged)
     const errosDepois = validarFormularioSeguroDefeso(merged)
-    const faltDepois = faltantesObrigatoriosLista(errosDepois)
+    const faltDepois = [
+      ...faltantesObrigatoriosLista(errosDepois),
+      ...faltantesFolhaRostoSeguroDefeso(merged),
+    ]
     if (faltDepois.length > 0) {
       merged[META_PARADA_OBRIGATORIOS_SD] = faltDepois
         .map((f) => f.campo)
