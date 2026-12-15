@@ -17,6 +17,13 @@ import {
   lerProtocoloRecursoSm,
   resolverHouveRecursoSm,
 } from '@/lib/agentes/sm-rural-campos'
+import { resolverEnderecamentoJuizo } from '@/lib/jurisdicao/enderecamento-juizo'
+import { formatarMunicipioUfAutor } from '@/lib/formatar-endereco'
+import {
+  montarQualificacaoAberturaSm,
+  subtituloSmPorSexoEAtividade,
+} from '@/lib/peticao-sm-rural'
+import { textoQualificacaoInssFixa } from '@/lib/peticoes/inss'
 
 const SYSTEM_HIBRIDA = `Você redige PARTES de uma petição de salário-maternidade rural (segurada especial).
 ${RESUMO_BLOCOS_FIXOS_PARA_IA}
@@ -165,18 +172,45 @@ export function varsHibridaDeForm(
   const fem = !sexo || sexo.startsWith('f') || sexo.includes('femin')
   const dataParto = s('data_nascimento_crianca', 'data_parto')
   const vc = valorCausaSalarioMaternidade(dataParto || null)
+  const munAutor = s('autor_municipio', 'municipio', 'cidade')
+  const ufAutor = s('autor_uf', 'uf', 'estado')
+  const subJud = s('subsecao_judiciaria', 'subsecao')
+  const profissao = s('profissao', 'profession', 'atividade')
+  const formRec = form as Record<string, string>
+  const municipioUf = formatarMunicipioUfAutor(formRec)
+  const enderecoJuizo = resolverEnderecamentoJuizo(
+    munAutor,
+    ufAutor,
+    subJud,
+  ).texto
+  const qualificacaoAbertura = montarQualificacaoAberturaSm({
+    nome: s('nome', 'nome_completo', 'name'),
+    nacionalidade: s('nacionalidade'),
+    estadoCivil: s('estado_civil', 'estadoCivil'),
+    profissao,
+    dataNascimento: s('data_nascimento', 'nascimento'),
+    cpf: s('cpf'),
+    rg: s('rg'),
+    municipioUf,
+    cep: s('autor_cep', 'cep'),
+    sexoParteAutora: s('sexo_parte_autora', 'sexo'),
+    formEndereco: formRec,
+  })
   return {
-    subsecao:
-      s('subsecao_judiciaria', 'subsecao') ||
-      `${s('autor_municipio', 'municipio', 'cidade')}/${s('autor_uf', 'uf', 'estado')}`,
+    subsecao: subJud || `${munAutor}/${ufAutor}`,
+    endereco_juizo: enderecoJuizo,
+    qualificacao_abertura: qualificacaoAbertura,
+    em_face_inss: textoQualificacaoInssFixa(
+      String(adv?.endereco_citacao_inss || ''),
+    ),
     nome_autor: s('nome', 'nome_completo', 'name'),
     nacionalidade: s('nacionalidade') || (fem ? 'brasileira' : 'brasileiro'),
     estado_civil: s('estado_civil', 'estadoCivil'),
-    profissao: s('profissao', 'profession') || (fem ? 'trabalhadora rural' : 'trabalhador rural'),
+    profissao: profissao || (fem ? 'trabalhadora rural' : 'trabalhador rural'),
     cpf: s('cpf'),
     endereco_completo:
       s('endereco', 'endereco_completo') ||
-      `${s('autor_logradouro', 'logradouro')}, ${s('autor_municipio', 'municipio')}/${s('autor_uf', 'uf')}`,
+      `${s('autor_logradouro', 'logradouro')}, ${munAutor}/${ufAutor}`,
     endereco_escritorio: String(adv?.endereco || adv?.office_address || ''),
     local_data: `${cidade && uf ? `${cidade}/${uf}` : uf || '[Local]'}, ${hoje}`,
     nome_advogado: String(adv?.name || ''),
@@ -184,7 +218,10 @@ export function varsHibridaDeForm(
     oab_numero: String(adv?.oab_number || ''),
     portador_a: fem ? 'portadora' : 'portador',
     genero_a: fem ? 'a' : 'o',
-    subtitulo: 'Segurada Especial Rural',
+    subtitulo: subtituloSmPorSexoEAtividade(
+      s('sexo_parte_autora', 'sexo'),
+      profissao,
+    ),
     nb: s('nb', 'protocolo', 'numero_beneficio'),
     der: s('data_requerimento', 'der'),
     data_indeferimento: s('data_indeferimento'),

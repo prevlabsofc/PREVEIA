@@ -31,6 +31,12 @@ export const CAMPOS_FORMULARIO_SM: CampoFormularioSmMeta[] = [
     opcoes: ['feminino', 'masculino'],
   },
   { key: 'estado_civil', label: 'Estado civil' },
+  {
+    key: 'atividade_segurado_especial',
+    label: 'Atividade do segurado especial',
+    opcoes: ['agricultor', 'pescador'],
+    descricao: 'Agricultor(a) ou Pescador(a) artesanal — chips no chat',
+  },
   { key: 'profissao', label: 'Profissao / atividade' },
   { key: 'nome_crianca', label: 'Nome da crianca' },
   {

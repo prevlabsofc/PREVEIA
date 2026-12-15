@@ -12,6 +12,10 @@ import {
   Briefcase,
   CreditCard,
   BookOpen,
+  BookTemplate,
+  FileStack,
+  FolderOpen,
+  LayoutTemplate,
   MapPin,
   X,
   Calculator,
@@ -28,6 +32,7 @@ import {
   Settings,
   Scale,
   LifeBuoy,
+  FileClock,
 } from 'lucide-react'
 import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import { LiquidGlassTopBar } from '@/components/layout/LiquidGlassTopBar'
@@ -140,7 +145,15 @@ const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: '/dashboard', icon: House, label: 'Início' },
   { href: '/ia', icon: MarpleLogoIcon, label: 'Marple IA' },
   { href: '/gerar-peca', icon: FileText, label: 'Gerar peça' },
-  { href: '/documentos', icon: FileText, label: 'Meus documentos' },
+  { href: '/documentos', icon: FolderOpen, label: 'Documentos' },
+  { href: '/rascunhos', icon: FileClock, label: 'Rascunhos' },
+  { href: '/modelos', icon: LayoutTemplate, label: 'Modelos' },
+  { href: '/modelos-prontos', icon: BookTemplate, label: 'Modelos prontos' },
+  {
+    href: '/configuracoes?tab=documentos',
+    icon: FileStack,
+    label: 'Meus modelos de preenchimento',
+  },
   { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
   { href: '/processos', icon: Scale, label: 'Processos' },
   { href: '/prazos', icon: Clock, label: 'Prazos' },
@@ -170,8 +183,6 @@ const DASHBOARD_NAV_BY_HREF: Record<string, DashboardNavItem> = Object.fromEntri
 /** Aliases de rota que herdam o rótulo de outro item da sidebar (ex.: Gerar peça). */
 const DASHBOARD_NAV_ALIASES: Record<string, string> = {
   '/agentes': '/gerar-peca',
-  '/modelos': '/gerar-peca',
-  '/modelos-prontos': '/gerar-peca',
 }
 
 function navItem(href: string): DashboardNavItem {
@@ -188,12 +199,22 @@ const SIDEBAR_SECTION_HREFS: Array<{ key: string; hrefs: string[] }> = [
   },
   {
     key: 'clientes',
-    hrefs: ['/clientes', '/contratos', '/jurisprudencia', '/blog', '/newsletter'],
+    hrefs: [
+      '/documentos',
+      '/rascunhos',
+      '/modelos',
+      '/modelos-prontos',
+      '/configuracoes?tab=documentos',
+      '/clientes',
+      '/contratos',
+      '/jurisprudencia',
+      '/blog',
+      '/newsletter',
+    ],
   },
   {
     key: 'escritorio',
     hrefs: [
-      '/institucional',
       '/escritorio',
       '/equipe',
       '/chat',
@@ -225,17 +246,17 @@ function isIaAppPath(pathname: string): boolean {
 
 function isSidebarHrefActive(pathname: string, href: string): boolean {
   if (href === '/gerar-peca') {
-    return (
-      pathname === '/gerar-peca' ||
-      pathname === '/agentes' ||
-      pathname === '/modelos' ||
-      pathname === '/modelos-prontos'
-    )
+    return pathname === '/gerar-peca' || pathname === '/agentes'
   }
   if (href === '/escritorio') {
     return pathname === '/escritorio' || pathname.startsWith('/escritorio/')
   }
   if (href === '/dashboard') return pathname === '/dashboard'
+  // Query string no href: compara só o path
+  const pathOnly = href.split('?')[0] || href
+  if (href.includes('?')) {
+    return pathname === pathOnly || pathname.startsWith(`${pathOnly}/`)
+  }
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
@@ -336,6 +357,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     ilimitado: boolean
   } | null>(null)
   const [systemNotices, setSystemNotices] = useState<SystemNotice[]>([])
+  const [rascunhosCount, setRascunhosCount] = useState(0)
   const [supportOpen, setSupportOpen] = useState(false)
   const { tarefasAbertas, chatNaoLidas } = useMobileNavBadges()
   const [prazosUrgentes, setPrazosUrgentes] = useState(0)
@@ -359,6 +381,22 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       }
     } catch { /* localStorage indisponível */ }
   }, [])
+
+  useEffect(() => {
+    if (!lawyer?.id) return
+    const atualizarContagemRascunhos = () => {
+      void fetch('/api/rascunhos-peca/contagem', { credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { total?: number } | null) => {
+          if (d && typeof d.total === 'number') setRascunhosCount(d.total)
+        })
+        .catch(() => {})
+    }
+    atualizarContagemRascunhos()
+    window.addEventListener('marple:rascunhos-atualizados', atualizarContagemRascunhos)
+    return () =>
+      window.removeEventListener('marple:rascunhos-atualizados', atualizarContagemRascunhos)
+  }, [lawyer?.id])
 
   useEffect(() => {
     if (isIaAppPath(pathname)) {
@@ -969,6 +1007,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
   const temEscritorioOperacional = Boolean(officeScope?.currentOffice?.id)
 
+  const inicioItem = navItem('/dashboard')
+
   const sidebarSections = [
     {
       key: 'trabalho',
@@ -987,6 +1027,11 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
+            navItem('/documentos'),
+            navItem('/rascunhos'),
+            navItem('/modelos'),
+            navItem('/modelos-prontos'),
+            navItem('/configuracoes?tab=documentos'),
             navItem('/clientes'),
             navItem('/contratos'),
             navItem('/jurisprudencia'),
@@ -1004,7 +1049,6 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       items: filtrarPorFuncoes(
         filtrarPorModulos(
           [
-            navItem('/institucional'),
             ...(temEscritorioOperacional ? [navItem('/escritorio')] : []),
             navItem('/equipe'),
             navItem('/chat'),
@@ -1150,6 +1194,44 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             sidebarCollapsed ? 'px-2 pt-1 pb-2' : 'px-3 pt-1 pb-2'
           }`}
         >
+          {/* Início — sempre no topo, acima de Trabalho */}
+          <div className="flex flex-col gap-0.5 mb-1">
+            {(() => {
+              const item = inicioItem
+              const active = isSidebarItemActive(item.href)
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMenuOpen(false)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  aria-label={item.label}
+                  data-tour={tourAttrPorHref[item.href]}
+                  className={`marple-sidebar-item group relative flex items-center rounded-[var(--radius-md,12px)] text-sm font-medium transition-all duration-200 ${
+                    active ? 'marple-sidebar-item--active' : ''
+                  } ${
+                    sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5'
+                  }`}
+                  style={{
+                    background: active
+                      ? (isLight ? '#FFF4D6' : 'linear-gradient(to right, rgba(212,175,55,0.12), transparent)')
+                      : 'transparent',
+                    color: active ? (isLight ? '#B8860B' : '#D4AF37') : (isLight ? '#4F4F4F' : '#666'),
+                  }}
+                >
+                  <SidebarItemIcon item={item} size={17} />
+                  {!sidebarCollapsed && (
+                    <span className="truncate">{item.label}</span>
+                  )}
+                  {sidebarCollapsed && (
+                    <span className="marple-sidebar-tooltip" role="tooltip">
+                      {item.label}
+                    </span>
+                  )}
+                </Link>
+              )
+            })()}
+          </div>
           {sidebarSections.map((section, sectionIdx) => {
             const sectionHasActive = section.items.some((item) =>
               isSidebarItemActive(item.href),
@@ -1163,7 +1245,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
               open={sidebarSectionsOpen[section.key] !== false}
               onToggle={() => toggleSidebarSection(section.key)}
               isLight={isLight}
-              showDivider={sectionIdx > 0}
+              showDivider
               hasActive={sectionHasActive}
             >
               <div className="flex flex-col gap-0.5">
@@ -1196,6 +1278,18 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                         </span>
                       )}
                       {!sidebarCollapsed && item.href === '/chat' && <ChatUnreadBadge />}
+                      {!sidebarCollapsed && item.href === '/rascunhos' && rascunhosCount > 0 ? (
+                        <span
+                          className="ml-auto text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full"
+                          style={{
+                            background: isLight ? 'rgba(212,175,55,0.2)' : 'rgba(212,175,55,0.15)',
+                            color: isLight ? '#B8860B' : '#D4AF37',
+                          }}
+                          aria-label={`${rascunhosCount} rascunhos`}
+                        >
+                          {rascunhosCount}
+                        </span>
+                      ) : null}
                       {sidebarCollapsed && item.href === '/chat' && (
                         <span className="absolute right-1 top-1">
                           <ChatUnreadBadge />

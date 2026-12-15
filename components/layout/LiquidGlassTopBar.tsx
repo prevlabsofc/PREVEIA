@@ -19,12 +19,7 @@ import {
   type Transition,
 } from 'framer-motion'
 import {
-  BookTemplate,
   ChevronDown,
-  FileStack,
-  FileText,
-  FolderOpen,
-  LayoutTemplate,
   Menu,
   Moon,
   Search,
@@ -36,7 +31,6 @@ import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import {
-  PETICOES_SUBMENU,
   TOP_BAR_NAV,
   resolveTopBarActiveId,
   shouldHideTopBar,
@@ -85,7 +79,6 @@ type Props = {
 }
 
 const SPRING: Transition = { type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }
-const SUB_ICONS = [FileText, FolderOpen, LayoutTemplate, BookTemplate, FileStack] as const
 
 function glassVars(isLight: boolean, compact: boolean): CSSProperties {
   return {
@@ -155,12 +148,8 @@ export function LiquidGlassTopBar({
   const hide = shouldHideTopBar(pathname)
   const [compact, setCompact] = useState(false)
   const [hoverId, setHoverId] = useState<TopBarNavId | null>(null)
-  const [peticoesOpen, setPeticoesOpen] = useState(false)
   const [mobileSheet, setMobileSheet] = useState(false)
-  const [peticoesFocus, setPeticoesFocus] = useState(0)
   const barRef = useRef<HTMLElement>(null)
-  const peticoesRef = useRef<HTMLDivElement>(null)
-  const peticoesTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pointerRaf = useRef<number | null>(null)
   const layoutId = useId()
 
@@ -187,17 +176,7 @@ export function LiquidGlassTopBar({
     return () => target.removeEventListener('scroll', onScroll)
   }, [pathname])
 
-  useEscapeKey(peticoesOpen, () => setPeticoesOpen(false))
   useEscapeKey(mobileSheet, () => setMobileSheet(false))
-
-  useEffect(() => {
-    if (!peticoesOpen) return
-    function onDoc(e: MouseEvent) {
-      if (!peticoesRef.current?.contains(e.target as Node)) setPeticoesOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [peticoesOpen])
 
   useEffect(() => {
     if (!mobileSheet) return
@@ -209,7 +188,6 @@ export function LiquidGlassTopBar({
   }, [mobileSheet])
 
   useEffect(() => {
-    setPeticoesOpen(false)
     setMobileSheet(false)
   }, [pathname])
 
@@ -232,14 +210,13 @@ export function LiquidGlassTopBar({
   useEffect(() => {
     return () => {
       if (pointerRaf.current != null) cancelAnimationFrame(pointerRaf.current)
-      if (peticoesTimer.current) clearTimeout(peticoesTimer.current)
     }
   }, [])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (isEditableTarget(e.target)) return
-      if (hasBlockingOverlay(showSearch || showNotif || mobileSheet || peticoesOpen)) return
+      if (hasBlockingOverlay(showSearch || showNotif || mobileSheet)) return
 
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -252,10 +229,6 @@ export function LiquidGlassTopBar({
         const item = TOP_BAR_NAV.find((n) => n.altKey === e.key)
         if (!item) return
         e.preventDefault()
-        if (item.id === 'peticoes') {
-          setPeticoesOpen(true)
-          return
-        }
         router.push(item.href)
       }
     }
@@ -265,19 +238,10 @@ export function LiquidGlassTopBar({
     showSearch,
     showNotif,
     mobileSheet,
-    peticoesOpen,
     onShowSearchChange,
     onShowNotifChange,
     router,
   ])
-
-  const openPeticoesSoon = () => {
-    if (peticoesTimer.current) clearTimeout(peticoesTimer.current)
-    peticoesTimer.current = setTimeout(() => setPeticoesOpen(true), 120)
-  }
-  const cancelPeticoesSoon = () => {
-    if (peticoesTimer.current) clearTimeout(peticoesTimer.current)
-  }
 
   const height = compact ? 52 : 58
   const vars = glassVars(isLight, compact)
@@ -363,74 +327,6 @@ export function LiquidGlassTopBar({
     </div>
   ) : null
 
-  const peticoesMenu = (
-    <AnimatePresence>
-      {peticoesOpen && (
-        <motion.div
-          role="menu"
-          className="marple-liquid-glass-panel absolute left-0 top-full mt-2 z-[70] min-w-[280px] rounded-2xl py-2 overflow-hidden"
-          style={vars}
-          initial={reduce ? false : { opacity: 0, y: 6, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={reduce ? undefined : { opacity: 0, y: 4, scale: 0.98 }}
-          transition={spring}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault()
-              setPeticoesFocus((i) => (i + 1) % PETICOES_SUBMENU.length)
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault()
-              setPeticoesFocus(
-                (i) => (i - 1 + PETICOES_SUBMENU.length) % PETICOES_SUBMENU.length,
-              )
-            } else if (e.key === 'Enter') {
-              e.preventDefault()
-              const item = PETICOES_SUBMENU[peticoesFocus]
-              if (item) {
-                setPeticoesOpen(false)
-                router.push(item.href)
-              }
-            }
-          }}
-        >
-          {PETICOES_SUBMENU.map((item, idx) => {
-            const Icon = SUB_ICONS[idx] ?? FileText
-            const focused = peticoesFocus === idx
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                role="menuitem"
-                onClick={() => setPeticoesOpen(false)}
-                onMouseEnter={() => setPeticoesFocus(idx)}
-                className="flex items-start gap-3 px-3.5 py-2.5 mx-1 rounded-xl transition-colors"
-                style={{
-                  background: focused
-                    ? isLight
-                      ? 'rgba(212,175,55,0.12)'
-                      : 'rgba(212,175,55,0.14)'
-                    : 'transparent',
-                  color: 'var(--lg-text)',
-                }}
-              >
-                <Icon size={16} className="mt-0.5 flex-shrink-0" style={{ color: '#D4AF37' }} />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{item.label}</span>
-                  <span
-                    className="block text-[11px] mt-0.5"
-                    style={{ color: 'var(--lg-muted)' }}
-                  >
-                    {item.description}
-                  </span>
-                </span>
-              </Link>
-            )
-          })}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-
   const desktopNav = (
     <nav
       className="hidden md:flex items-center gap-0.5 flex-1 min-w-0 relative"
@@ -447,8 +343,27 @@ export function LiquidGlassTopBar({
               ? prazosBadge
               : 0
 
-        const inner = (
-          <>
+        return (
+          <Link
+            key={item.id}
+            href={item.href}
+            className="marple-liquid-glass-nav-item relative flex items-center px-3 xl:px-3.5 py-[7px] rounded-full whitespace-nowrap flex-shrink-0"
+            style={{ color: active ? (isLight ? '#8A6508' : '#E8C56A') : 'var(--lg-text)' }}
+            aria-current={active ? 'page' : undefined}
+            onMouseEnter={() => setHoverId(item.id)}
+            onFocus={() => setHoverId(item.id)}
+            data-tour={
+              item.id === 'institucional'
+                ? 'institucional'
+                : item.id === 'marple-ia'
+                  ? 'ia-geral'
+                  : item.id === 'tarefas'
+                    ? 'tarefas'
+                    : item.id === 'peticoes'
+                      ? 'peticao'
+                      : undefined
+            }
+          >
             {showPill && (
               <motion.span
                 layoutId={`lg-active-pill-${layoutId}`}
@@ -465,64 +380,6 @@ export function LiquidGlassTopBar({
             <span className="relative z-[1]">
               <NavBadge count={badge} isLight={isLight} />
             </span>
-          </>
-        )
-
-        const commonClass =
-          'marple-liquid-glass-nav-item relative flex items-center px-3 xl:px-3.5 py-[7px] rounded-full whitespace-nowrap flex-shrink-0'
-
-        if (item.id === 'peticoes') {
-          return (
-            <div
-              key={item.id}
-              ref={peticoesRef}
-              className="relative"
-              onMouseEnter={() => {
-                setHoverId(item.id)
-                openPeticoesSoon()
-              }}
-              onMouseLeave={() => {
-                cancelPeticoesSoon()
-                setHoverId(null)
-              }}
-            >
-              <button
-                type="button"
-                className={commonClass}
-                style={{ color: active ? (isLight ? '#8A6508' : '#E8C56A') : 'var(--lg-text)' }}
-                aria-expanded={peticoesOpen}
-                aria-haspopup="menu"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setPeticoesOpen((v) => !v)}
-                onFocus={() => setHoverId(item.id)}
-              >
-                {inner}
-              </button>
-              {peticoesMenu}
-            </div>
-          )
-        }
-
-        return (
-          <Link
-            key={item.id}
-            href={item.href}
-            className={commonClass}
-            style={{ color: active ? (isLight ? '#8A6508' : '#E8C56A') : 'var(--lg-text)' }}
-            aria-current={active ? 'page' : undefined}
-            onMouseEnter={() => setHoverId(item.id)}
-            onFocus={() => setHoverId(item.id)}
-            data-tour={
-              item.id === 'institucional'
-                ? 'dashboard'
-                : item.id === 'marple-ia'
-                  ? 'ia-geral'
-                  : item.id === 'tarefas'
-                    ? 'tarefas'
-                    : undefined
-            }
-          >
-            {inner}
           </Link>
         )
       })}
@@ -642,7 +499,7 @@ export function LiquidGlassTopBar({
           <Link
             href="/dashboard"
             className="flex items-center justify-center w-9 h-9 rounded-full flex-shrink-0 relative z-[1]"
-            aria-label="Institucional"
+            aria-label="Início"
             data-tour="dashboard"
           >
             <MarpleLogoIcon size={22} />
@@ -731,38 +588,6 @@ export function LiquidGlassTopBar({
                       : item.id === 'prazos'
                         ? prazosBadge
                         : 0
-                  if (item.id === 'peticoes') {
-                    return (
-                      <div key={item.id} className="space-y-1">
-                        <div
-                          className="flex items-center h-14 px-4 rounded-2xl text-sm font-semibold uppercase tracking-[0.05em]"
-                          style={{
-                            color: active ? '#D4AF37' : 'var(--lg-text)',
-                            background: active
-                              ? 'rgba(212,175,55,0.12)'
-                              : 'transparent',
-                          }}
-                        >
-                          {item.label}
-                          <NavBadge count={badge} isLight={isLight} />
-                        </div>
-                        {PETICOES_SUBMENU.map((sub) => (
-                          <Link
-                            key={sub.href}
-                            href={sub.href}
-                            onClick={() => setMobileSheet(false)}
-                            className="flex flex-col justify-center min-h-12 px-5 rounded-xl"
-                            style={{ color: 'var(--lg-text)' }}
-                          >
-                            <span className="text-sm font-medium">{sub.label}</span>
-                            <span className="text-[11px]" style={{ color: 'var(--lg-muted)' }}>
-                              {sub.description}
-                            </span>
-                          </Link>
-                        ))}
-                      </div>
-                    )
-                  }
                   return (
                     <Link
                       key={item.id}

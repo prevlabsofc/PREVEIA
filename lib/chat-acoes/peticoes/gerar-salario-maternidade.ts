@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { randomUUID } from 'node:crypto'
+
 /**
  * Gera peticao de Salario-Maternidade pelo chat — mesmo /api/gerar-documento.
  */
@@ -66,12 +68,15 @@ export async function gerarPeticaoSalarioMaternidadePeloChat(
   }
 
   const merged = prep.form
+  const geracaoChave = randomUUID()
+  const formComChave = { ...merged, _geracao_chave: geracaoChave }
   const gerado = await chamarGerarDocumento({
     supabase,
     userId: opts.userId,
     body: {
       agentType: prep.agentType,
-      formData: merged,
+      geracaoChave,
+      formData: formComChave,
       clientId: opts.input.cliente_id?.trim() || null,
       clientName:
         opts.input.cliente_nome?.trim() || merged.nome?.trim() || null,

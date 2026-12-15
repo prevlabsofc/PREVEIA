@@ -17,26 +17,24 @@ import { marcadorCompletar } from '@/lib/peticao/completar'
 // TODO matriz Fernando
 export const BLOCO_FIXO_ENDEREAMENTO = `
 <<<ENDERECO>>>
-AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE {{subsecao}}
+{{endereco_juizo}}
 <<<END_ENDERECO>>>
 `.trim()
 
-// TODO matriz Fernando
 export const BLOCO_FIXO_QUALIFICACAO = `
 <<<QUALIFICACAO>>>
-{{nome_autor}}, {{nacionalidade}}, {{estado_civil}}, {{profissao}}, {{portador_a}} do CPF nº {{cpf}}, residente e domiciliad{{genero_a}} em {{endereco_completo}}, por intermédio de seu(sua) advogado(a) infra-assinado(a), com escritório profissional em {{endereco_escritorio}}, onde recebe intimações, vem, respeitosamente, à presença de Vossa Excelência, propor a presente
+{{qualificacao_abertura}}
 <<<END_QUALIFICACAO>>>
 `.trim()
 
-// TODO matriz Fernando
 export const BLOCO_FIXO_TITULO = `
 <<<TITULO>>>
-AÇÃO ORDINÁRIA DE CONCESSÃO DE BENEFÍCIO PREVIDENCIÁRIO — SALÁRIO-MATERNIDADE RURAL
+AÇÃO PREVIDENCIÁRIA DE CONCESSÃO DE SALÁRIO-MATERNIDADE
 <<<SUBTITULO>>>
 {{subtitulo}}
 <<<END_TITULO>>>
 <<<EM_FACE>>>
-em face do INSTITUTO NACIONAL DO SEGURO SOCIAL — INSS, pelos fatos e fundamentos a seguir expostos.
+{{em_face_inss}}
 <<<END_EM_FACE>>>
 `.trim()
 

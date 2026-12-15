@@ -230,6 +230,58 @@ export type Database = {
       }
       Relationships: []
     }
+    /** Migration 20270359 — rascunhos de formulário de peças (/gerar-peca). */
+    rascunhos_peca: {
+      Row: {
+        id: string
+        user_id: string
+        office_id: string
+        tipo_peca: string
+        titulo: string
+        dados: Json
+        campos_faltando: number
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        user_id: string
+        office_id: string
+        tipo_peca: string
+        titulo: string
+        dados?: Json
+        campos_faltando?: number
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        user_id?: string
+        office_id?: string
+        tipo_peca?: string
+        titulo?: string
+        dados?: Json
+        campos_faltando?: number
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: [
+        {
+          foreignKeyName: 'rascunhos_peca_user_id_fkey'
+          columns: ['user_id']
+          isOneToOne: false
+          referencedRelation: 'lawyers'
+          referencedColumns: ['id']
+        },
+        {
+          foreignKeyName: 'rascunhos_peca_office_id_fkey'
+          columns: ['office_id']
+          isOneToOne: false
+          referencedRelation: 'offices'
+          referencedColumns: ['id']
+        },
+      ]
+    }
     /** Migration 20270357 — modelos de preenchimento de formulário. */
     modelos_preenchimento: {
       Row: {

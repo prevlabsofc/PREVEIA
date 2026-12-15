@@ -19,6 +19,14 @@ import {
   labelCampoFormularioSm,
   opcoesCampoFormularioSm,
 } from '@/lib/salario-maternidade/schema-chat'
+import {
+  CAMPO_ATIVIDADE_SEGURADO_ESPECIAL,
+  deduzirAtividadeDeTexto,
+  labelAtividadeSegurado,
+  lerAtividadeSeguradoEspecial,
+  normalizarFormAtividadeSeguradoEspecial,
+  rotuloBotaoAtividade,
+} from '@/lib/agentes/atividade-segurado-especial'
 
 export type FaltanteSm = {
   campo: string
@@ -63,7 +71,24 @@ function mesclarSm(input: InputPrepararSmChat): Record<string, string> {
   if (input.fatos && !base.fatos) {
     base.fatos = String(input.fatos).trim()
   }
-  const posMsg = posicaoDoTextoChat(String(input.mensagem || ''))
+  // Chip "Atividade do segurado especial: Agricultor(a)" → campo canônico
+  const msg = String(input.mensagem || '')
+  const chipAtiv = msg.match(
+    /atividade(?:\s+do\s+segurado\s+especial)?\s*[:\-]\s*(.+)/i,
+  )
+  if (chipAtiv?.[1] && !base[CAMPO_ATIVIDADE_SEGURADO_ESPECIAL]) {
+    const ded = deduzirAtividadeDeTexto(chipAtiv[1])
+    if (ded) {
+      base[CAMPO_ATIVIDADE_SEGURADO_ESPECIAL] = ded
+      const label = labelAtividadeSegurado(ded, base.sexo_parte_autora)
+      if (label) {
+        base.profession = label
+        base.profissao = label
+        base.atividade = label
+      }
+    }
+  }
+  const posMsg = posicaoDoTextoChat(msg)
   if (posMsg) base[CHAVE_FORM_POSICAO_FOLHA] = posMsg
   else if (base[CHAVE_FORM_POSICAO_FOLHA]) {
     base[CHAVE_FORM_POSICAO_FOLHA] = normalizarPosicaoFolha(
@@ -108,16 +133,58 @@ export function prepararGeracaoSalarioMaternidadeChat(
   input: InputPrepararSmChat,
   opts?: { pedidoGerar?: boolean },
 ): PreparacaoSmChat {
-  const merged = mesclarSm(input)
+  let merged = mesclarSm(input)
   const agentType = resolverAgente(merged, input.agente)
   merged.agente = agentType
   const rural = agentType === 'salario-maternidade-rural'
+  if (rural) {
+    // Deduz atividade do texto colado / fatos antes de validar.
+    const deduzida =
+      lerAtividadeSeguradoEspecial(merged) ||
+      deduzirAtividadeDeTexto(
+        [merged.fatos, input.fatos, input.mensagem, merged.profissao]
+          .filter(Boolean)
+          .join(' '),
+      )
+    if (deduzida && !merged[CAMPO_ATIVIDADE_SEGURADO_ESPECIAL]) {
+      merged[CAMPO_ATIVIDADE_SEGURADO_ESPECIAL] = deduzida
+      const label = labelAtividadeSegurado(
+        deduzida,
+        merged.sexo_parte_autora,
+      )
+      if (label && !merged.profissao) {
+        merged.profession = label
+        merged.profissao = label
+        merged.atividade = label
+      }
+    }
+    merged = normalizarFormAtividadeSeguradoEspecial(merged, agentType)
+  }
   const erros = validarFormularioSm(merged, { rural, agentType })
   const faltantes: FaltanteSm[] = Object.keys(erros)
     .filter((k) => erros[k as keyof typeof erros])
     .map((campo) => faltanteDe(campo))
 
-  if (!formSmTemErros(erros) || faltantes.length === 0) {
+  // Sem atividade deduzível: perguntar com chips Agricultor(a) / Pescador(a).
+  if (
+    rural &&
+    !lerAtividadeSeguradoEspecial(merged) &&
+    !faltantes.some((f) => f.campo === CAMPO_ATIVIDADE_SEGURADO_ESPECIAL)
+  ) {
+    faltantes.unshift({
+      campo: CAMPO_ATIVIDADE_SEGURADO_ESPECIAL,
+      label: 'Atividade do segurado especial',
+      opcoes: [
+        rotuloBotaoAtividade('agricultor'),
+        rotuloBotaoAtividade('pescador'),
+      ],
+    })
+    // Evita pedir profissão em paralelo — a atividade preenche a profissão.
+    const idxProf = faltantes.findIndex((f) => f.campo === 'profissao')
+    if (idxProf >= 0) faltantes.splice(idxProf, 1)
+  }
+
+  if (faltantes.length === 0) {
     if (!merged[CHAVE_FORM_POSICAO_FOLHA]) {
       merged[CHAVE_FORM_POSICAO_FOLHA] = POSICAO_FOLHA_PADRAO
     }

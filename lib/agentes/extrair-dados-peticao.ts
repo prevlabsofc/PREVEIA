@@ -3,6 +3,12 @@
  * (ex.: "cliente Maria, CPF 123..., nasceu em 10/05/1990").
  */
 
+import {
+  CAMPO_ATIVIDADE_SEGURADO_ESPECIAL,
+  deduzirAtividadeDeTexto,
+  labelAtividadeSegurado,
+} from '@/lib/agentes/atividade-segurado-especial'
+
 function mascaraCpfDigits(d: string): string {
   const n = d.replace(/\D/g, '').slice(0, 11)
   if (n.length !== 11) return n
@@ -181,6 +187,19 @@ export function extrairDadosPeticaoDeTexto(texto: string): Record<string, string
   )
   if (trabalhoFora?.[1]) {
     out.trabalho_fora_atividade_rural = trabalhoFora[1].trim().slice(0, 200)
+  }
+
+  // Atividade SE: pescadora/agricultora/roça/pesca… (só se der para deduzir)
+  const atividadeDeduzida = deduzirAtividadeDeTexto(raw)
+  if (atividadeDeduzida) {
+    out[CAMPO_ATIVIDADE_SEGURADO_ESPECIAL] = atividadeDeduzida
+    const sexo = out.sexo_parte_autora || ''
+    const label = labelAtividadeSegurado(atividadeDeduzida, sexo)
+    if (label) {
+      out.profession = label
+      out.profissao = label
+      out.atividade = label
+    }
   }
 
   return out

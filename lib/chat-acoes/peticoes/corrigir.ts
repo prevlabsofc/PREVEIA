@@ -40,7 +40,7 @@ export async function corrigirPeticaoPeloChat(
       ok: true,
       documentId: opts.documentId,
       aplicados: 0,
-      mensagem: 'Mantive a petição como está — nenhuma correção aplicada.',
+      mensagem: 'Mantive a petição como está.',
     }
   }
 
@@ -139,8 +139,8 @@ export async function corrigirPeticaoPeloChat(
       codigo: 'erro',
       mensagem:
         falhas.length > 0
-          ? `Nenhuma correção aplicada. ${falhas.slice(0, 3).join('; ')}`
-          : 'Nenhuma correção aplicada.',
+          ? `Não foi possível atualizar o documento. ${falhas.slice(0, 3).join('; ')}`
+          : 'Não foi possível atualizar o documento.',
     }
   }
 
@@ -161,6 +161,6 @@ export async function corrigirPeticaoPeloChat(
     ok: true,
     documentId: opts.documentId,
     aplicados,
-    mensagem: `Apliquei ${aplicados} correção(ões) e salvei nova edição do documento.${avisoFalhas}`,
+    mensagem: `Documento atualizado e salvo.${avisoFalhas}`,
   }
 }

@@ -158,35 +158,73 @@ export async function POST(req: Request) {
       access_token: accessTokenUuid,
     }
 
-    const { data: novo, error } = await supabase
+    const admin = adminClient()
+    const desde = new Date(Date.now() - 2 * 60 * 1000).toISOString()
+    const { data: recentes } = await admin
       .from('documents')
-      .insert(payloadBase)
-      .select('id')
-      .single()
+      .select('id, content')
+      .eq('lawyer_id', user.id)
+      .eq('title', title)
+      .gte('created_at', desde)
+      .order('created_at', { ascending: false })
+      .limit(8)
 
-    if (error || !novo) {
-      // Fallback: coluna access_token_* ainda não migrada — tenta insert sem elas
-      // e usa service role para gravar o hash (ou falha com mensagem clara).
-      console.error('[documento-acesso] insert', error?.message)
-      const admin = adminClient()
-      const { data: novoAdmin, error: errAdmin } = await admin
+    const duplicado = (recentes || []).find(
+      (d) => String(d.content || '') === content,
+    )
+
+    if (duplicado?.id) {
+      docId = duplicado.id
+      const updatesDup: Record<string, unknown> = {
+        content,
+        title,
+        lawyer_snapshot: lawyerSnapshot,
+      }
+      if (agentType) updatesDup.agent_type = agentType
+      if (clientId) updatesDup.client_id = clientId
+      if (clientName) updatesDup.client_name = clientName
+      updatesDup.access_token_hash = tokenHash
+      updatesDup.access_token_created_at = agora
+      updatesDup.access_token = accessTokenUuid
+
+      const { error: errDup } = await admin
+        .from('documents')
+        .update(
+          asDbPatch<'documents'>(updatesDup as Record<string, unknown>) as never,
+        )
+        .eq('id', docId)
+      if (errDup) {
+        console.error('[documento-acesso] update duplicado', errDup.message)
+        return Response.json({ error: 'falha_salvar' }, { status: 500 })
+      }
+    } else {
+      const { data: novo, error } = await supabase
         .from('documents')
         .insert(payloadBase)
         .select('id')
         .single()
-      if (errAdmin || !novoAdmin) {
-        return Response.json(
-          {
-            error: 'falha_salvar',
-            detalhe:
-              'Verifique se a migration documents_access_token foi aplicada no Supabase. Rode o SQL em supabase/migrations/20260801_documents_access_token.sql no SQL Editor.',
-          },
-          { status: 500 },
-        )
+
+      if (error || !novo) {
+        console.error('[documento-acesso] insert', error?.message)
+        const { data: novoAdmin, error: errAdmin } = await admin
+          .from('documents')
+          .insert(payloadBase)
+          .select('id')
+          .single()
+        if (errAdmin || !novoAdmin) {
+          return Response.json(
+            {
+              error: 'falha_salvar',
+              detalhe:
+                'Verifique se a migration documents_access_token foi aplicada no Supabase. Rode o SQL em supabase/migrations/20260801_documents_access_token.sql no SQL Editor.',
+            },
+            { status: 500 },
+          )
+        }
+        docId = novoAdmin.id
+      } else {
+        docId = novo.id
       }
-      docId = novoAdmin.id
-    } else {
-      docId = novo.id
     }
   }
 

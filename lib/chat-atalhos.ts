@@ -81,14 +81,14 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
   {
     id: 'analisar_peticao',
     comando: '/analisar-peticao',
-    rotulo: 'Analisar e corrigir uma petição',
-    descricao: 'Avalia e corrige forma; sugere mérito',
+    rotulo: 'Analisar uma petição',
+    descricao: 'Avalia a peça e sugere ajustes de mérito',
     grupo: 'peticoes',
     icone: 'file-search',
     destaque: true,
-    promptChat: 'Analisar e corrigir uma petição',
+    promptChat: 'Analisar uma petição',
     preencher:
-      'Analisar e corrigir a petição: (cole o texto ou anexe .docx/.pdf)',
+      'Analisar a petição: (cole o texto ou anexe .docx/.pdf)',
   },
   {
     id: 'clonar_peticao',

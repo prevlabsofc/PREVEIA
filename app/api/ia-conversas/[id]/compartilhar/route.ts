@@ -52,10 +52,9 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const acesso = await obterPapelConversa(supabase, id, user.id)
   if (!acesso.ok) {
-    return NextResponse.json(
-      { error: acesso.motivo },
-      { status: acesso.motivo === 'nao_encontrada' ? 404 : 403 },
-    )
+    const status =
+      acesso.motivo === 'nao_encontrada' ? 404 : acesso.motivo === 'erro_carregamento' ? 503 : 403
+    return NextResponse.json({ error: acesso.motivo }, { status })
   }
 
   const { data: shares } = await supabase
@@ -146,7 +145,11 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params
 
   const acessoConv = await obterPapelConversa(supabase, id, user.id)
-  if (!acessoConv.ok || !podeGerenciarAcessos(acessoConv.papel)) {
+  if (!acessoConv.ok) {
+    const status = acessoConv.motivo === 'erro_carregamento' ? 503 : 403
+    return NextResponse.json({ error: acessoConv.motivo }, { status })
+  }
+  if (!podeGerenciarAcessos(acessoConv.papel)) {
     return NextResponse.json({ error: 'sem_permissao' }, { status: 403 })
   }
 
@@ -236,7 +239,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params
 
   const acessoConv = await obterPapelConversa(supabase, id, user.id)
-  if (!acessoConv.ok || !podeGerenciarAcessos(acessoConv.papel)) {
+  if (!acessoConv.ok) {
+    const status = acessoConv.motivo === 'erro_carregamento' ? 503 : 403
+    return NextResponse.json({ error: acessoConv.motivo }, { status })
+  }
+  if (!podeGerenciarAcessos(acessoConv.papel)) {
     return NextResponse.json({ error: 'sem_permissao' }, { status: 403 })
   }
 

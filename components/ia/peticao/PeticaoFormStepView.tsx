@@ -32,16 +32,22 @@ import {
 import { ESTADOS_BRASIL } from '@/lib/estados-brasil'
 import { mascaraCEP } from '@/lib/formatar-endereco'
 import {
+  buscarSubsecao,
   formatarSubsecaoUf,
   listarSubsecoesUf,
-  buscarSubsecao,
 } from '@/lib/jurisdicao/subsecoes'
 import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
 import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
 import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
-import { PROVAS_OPCOES_SM_RURAL } from '@/lib/peticoes/provas-rurais-sm'
+import { SeletorAtividadeSeguradoEspecial } from '@/components/agentes/SeletorAtividadeSeguradoEspecial'
+import {
+  lerAtividadeSeguradoEspecial,
+  patchFormPorAtividade,
+  provasOpcoesPorAtividade,
+  type AtividadeSeguradoEspecial,
+} from '@/lib/agentes/atividade-segurado-especial'
 import type { EstiloPeticao } from '@/lib/peticao-export'
 import { DocumentoChatCard } from '@/components/ia/DocumentoChatCard'
 import {
@@ -620,7 +626,6 @@ function SecaoCampos({
     set({ outras_provas: '' })
   }, [set])
 
-  void isLight
   void _clientes
 
   return (
@@ -710,34 +715,44 @@ function SecaoCampos({
               </select>
             </FormField>
           </div>
-          <FormField label="Profissão / atividade" required error={errors.profissao}>
-            <select
+          <SeletorAtividadeSeguradoEspecial
+            value={lerAtividadeSeguradoEspecial(form)}
+            onChange={(atividade: AtividadeSeguradoEspecial) => {
+              set(
+                patchFormPorAtividade(
+                  form,
+                  atividade,
+                  form.sexo_parte_autora,
+                ),
+              )
+            }}
+            error={
+              !lerAtividadeSeguradoEspecial(form) && errors.profissao
+                ? 'Informe a atividade'
+                : undefined
+            }
+            isLight={isLight}
+            comSecao={false}
+          />
+          <FormField
+            label="Profissão / atividade"
+            required
+            error={errors.profissao}
+            help="Preenchida pela atividade — editável."
+          >
+            <input
               className="input-glass w-full"
-              value={
-                /pescador/i.test(form.profession || form.profissao || '')
-                  ? 'pescador'
-                  : /extrativista/i.test(form.profession || form.profissao || '')
-                    ? 'extrativista'
-                    : /agricultor/i.test(form.profession || form.profissao || '')
-                      ? 'agricultor'
-                      : ''
-              }
+              value={form.profession || form.profissao || form.atividade || ''}
               onChange={e => {
-                const fem = form.sexo_parte_autora !== 'masculino'
-                const map: Record<string, string> = {
-                  agricultor: fem ? 'Agricultora' : 'Agricultor',
-                  pescador: fem ? 'Pescadora artesanal' : 'Pescador artesanal',
-                  extrativista: 'Extrativista',
-                }
-                const label = map[e.target.value] || ''
-                set({ profession: label, profissao: label, atividade: label })
+                const label = e.target.value
+                set({
+                  profession: label,
+                  profissao: label,
+                  atividade: label,
+                })
               }}
-            >
-              <option value="" style={optStyle}>Selecione</option>
-              <option value="agricultor" style={optStyle}>Agricultor(a)</option>
-              <option value="pescador" style={optStyle}>Pescador(a) artesanal</option>
-              <option value="extrativista" style={optStyle}>Extrativista</option>
-            </select>
+              style={errors.profissao ? { borderColor: '#ef4444' } : undefined}
+            />
           </FormField>
         </>
       )}
@@ -823,7 +838,10 @@ function SecaoCampos({
             ufCliente={form.autor_uf}
             subsecaoSemMapeamento={
               Boolean(form.autor_municipio && form.autor_uf) &&
-              !buscarSubsecao(form.autor_municipio || '', form.autor_uf || '')
+              !buscarSubsecao(
+                form.autor_municipio || '',
+                form.autor_uf || '',
+              )
             }
             optionStyle={optStyle}
             className="mb-2 space-y-3"
@@ -859,7 +877,11 @@ function SecaoCampos({
               ))}
               <option value="__manual__" style={optStyle}>Outra (digitar)</option>
             </select>
-            {(subsecaoManual || !buscarSubsecao(form.autor_municipio || '', form.autor_uf || '')) && (
+            {(subsecaoManual ||
+              !buscarSubsecao(
+                form.autor_municipio || '',
+                form.autor_uf || '',
+              )) && (
               <input
                 className="input-glass w-full"
                 value={form.subsecao_judiciaria || ''}
@@ -1017,7 +1039,9 @@ function SecaoCampos({
         <ProvasChecklist
           provas={provas}
           setProvas={handlers.onSetProvas}
-          provasOpcoes={[...PROVAS_OPCOES_SM_RURAL]}
+          provasOpcoes={provasOpcoesPorAtividade(
+            lerAtividadeSeguradoEspecial(form) || 'agricultor',
+          )}
           imagensPreview={imagensPreview}
           handleImagemUpload={handleImagemUpload}
           removerImagem={handlers.onRemoverImagem}

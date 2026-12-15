@@ -1,6 +1,11 @@
 /**
  * GET /api/ia-conversas/[id] — metadados + página de mensagens (últimas ~30).
  * Query: limit, before (índice exclusivo — carregar anteriores).
+ *
+ * Erros:
+ * - 404 nao_encontrada — não existe / excluída
+ * - 403 sem_permissao — existe, sem acesso
+ * - 5xx erro_carregamento — falha de banco/rede (nunca como "não encontrada")
  */
 
 import { NextResponse } from 'next/server'
@@ -10,12 +15,20 @@ import {
   obterPapelConversa,
 } from '@/lib/ia/conversa-acesso'
 import { logAuditoriaConversaIa } from '@/lib/ia/conversa-auditoria'
+import { isUndefinedColumnError } from '@/lib/supabase/query-errors'
 import type { IaMessage } from '@/lib/ia-message'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ id: string }> }
+
+/** Preferido → fallback se colunas extras ainda não existirem (mesmo padrão da lista). */
+const META_SELECTS = [
+  'id, title, updated_at, pasta, client_id, title_locked, pinned, pinned_at, conversation_type, document_generated, lawyer_id',
+  'id, title, updated_at, pasta, client_id, lawyer_id',
+  'id, title, updated_at, lawyer_id',
+] as const
 
 function parseMessages(raw: unknown): IaMessage[] {
   if (Array.isArray(raw)) return raw as IaMessage[]
@@ -28,6 +41,23 @@ function parseMessages(raw: unknown): IaMessage[] {
     }
   }
   return []
+}
+
+async function conversaExisteSemRls(id: string): Promise<boolean | null> {
+  try {
+    const { tryCreateAdminClient } = await import('@/lib/supabase/admin')
+    const admin = tryCreateAdminClient()
+    if (!admin) return null
+    const { data, error } = await admin
+      .from('ia_conversations')
+      .select('id')
+      .eq('id', id)
+      .maybeSingle()
+    if (error) return null
+    return Boolean(data)
+  } catch {
+    return null
+  }
 }
 
 export async function GET(req: Request, ctx: Ctx) {
@@ -54,29 +84,74 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const acessoConv = await obterPapelConversa(supabase, id, user.id)
   if (!acessoConv.ok) {
-    const status = acessoConv.motivo === 'nao_encontrada' ? 404 : 403
+    if (acessoConv.motivo === 'erro_carregamento') {
+      return NextResponse.json(
+        {
+          error: 'erro_carregamento',
+          message: 'Não foi possível carregar a conversa agora',
+        },
+        { status: 503 },
+      )
+    }
+    if (acessoConv.motivo === 'sem_permissao') {
+      return NextResponse.json(
+        { error: 'sem_permissao', message: 'Você não tem acesso a esta conversa' },
+        { status: 403 },
+      )
+    }
+    // nao_encontrada sob RLS — confirma existência sem vazar dados da conversa
+    const existe = await conversaExisteSemRls(id)
+    if (existe === true) {
+      return NextResponse.json(
+        { error: 'sem_permissao', message: 'Você não tem acesso a esta conversa' },
+        { status: 403 },
+      )
+    }
+    // existe === false → 404; existe === null (sem admin) → 404 (sem vazar conteúdo)
     return NextResponse.json(
-      {
-        error: acessoConv.motivo === 'nao_encontrada' ? 'nao_encontrada' : 'sem_permissao',
-        message:
-          acessoConv.motivo === 'nao_encontrada'
-            ? 'Conversa não encontrada'
-            : 'Sem acesso',
-      },
-      { status },
+      { error: 'nao_encontrada', message: 'Conversa não encontrada' },
+      { status: 404 },
     )
   }
 
-  const { data: meta, error: metaErr } = await supabase
-    .from('ia_conversations')
-    .select(
-      'id, title, updated_at, pasta, client_id, title_locked, pinned, pinned_at, conversation_type, document_generated, lawyer_id',
+  let meta: Record<string, unknown> | null = null
+  let metaErrMsg: string | null = null
+  for (const select of META_SELECTS) {
+    const res = await supabase.from('ia_conversations').select(select).eq('id', id).maybeSingle()
+    if (!res.error) {
+      meta = (res.data as Record<string, unknown> | null) ?? null
+      metaErrMsg = null
+      break
+    }
+    metaErrMsg = res.error.message
+    if (isUndefinedColumnError(res.error)) continue
+    console.error('[ia-conversas/id] meta:', res.error.message)
+    return NextResponse.json(
+      {
+        error: 'erro_carregamento',
+        message: 'Não foi possível carregar a conversa agora',
+      },
+      { status: 503 },
     )
-    .eq('id', id)
-    .maybeSingle()
+  }
 
-  if (metaErr || !meta) {
-    return NextResponse.json({ error: 'nao_encontrada', message: 'Conversa não encontrada' }, { status: 404 })
+  if (metaErrMsg && !meta) {
+    console.error('[ia-conversas/id] meta fallbacks esgotados:', metaErrMsg)
+    return NextResponse.json(
+      {
+        error: 'erro_carregamento',
+        message: 'Não foi possível carregar a conversa agora',
+      },
+      { status: 503 },
+    )
+  }
+
+  if (!meta) {
+    // Acesso OK mas linha sumiu — raríssimo; não tratar erro de coluna como 404
+    return NextResponse.json(
+      { error: 'nao_encontrada', message: 'Conversa não encontrada' },
+      { status: 404 },
+    )
   }
 
   let page: {
@@ -103,11 +178,21 @@ export async function GET(req: Request, ctx: Ctx) {
       hasMore: Boolean(obj.has_more),
     }
   } else {
-    const { data: full } = await supabase
+    const { data: full, error: fullErr } = await supabase
       .from('ia_conversations')
       .select('messages')
       .eq('id', id)
       .maybeSingle()
+    if (fullErr) {
+      console.error('[ia-conversas/id] messages:', fullErr.message)
+      return NextResponse.json(
+        {
+          error: 'erro_carregamento',
+          message: 'Não foi possível carregar a conversa agora',
+        },
+        { status: 503 },
+      )
+    }
     page = fatiarMensagens(parseMessages(full?.messages), { limit, beforeIndex })
   }
 
@@ -123,6 +208,8 @@ export async function GET(req: Request, ctx: Ctx) {
     })
   }
 
+  const lawyerId = typeof meta.lawyer_id === 'string' ? meta.lawyer_id : null
+
   return NextResponse.json({
     conversa: {
       id: meta.id,
@@ -135,7 +222,7 @@ export async function GET(req: Request, ctx: Ctx) {
       pinned_at: meta.pinned_at ?? null,
       conversation_type: meta.conversation_type ?? null,
       document_generated: Boolean(meta.document_generated),
-      lawyer_id: meta.lawyer_id,
+      lawyer_id: lawyerId,
     },
     papel: acessoConv.papel,
     messages: page.messages,

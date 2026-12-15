@@ -67,14 +67,14 @@ function campoOuPlaceholder(valor: string, rotulo: string): string {
  * CNPJ/endereço vêm das constantes acima; citação usa o endereço configurável
  * do escritório (lawyers.endereco_citacao_inss) quando houver.
  */
-export function textoQualificacaoInssFixa(enderecoCitacao?: string | null): string {
+export function textoQualificacaoInssFixa(_enderecoCitacao?: string | null): string {
+  void _enderecoCitacao
   const cnpj = campoOuPlaceholder(INSS_CNPJ, 'CNPJ do INSS')
   const endSede = campoOuPlaceholder(INSS_ENDERECO_SEDE, 'endereço da sede do INSS')
-  const sede = `${INSS_SEDE_CIDADE}/${INSS_SEDE_UF}`
-  const citacao = textoCitacaoInss(enderecoCitacao)
   return (
-    `Em face do ${INSS_RAZAO_SOCIAL.toUpperCase()} – ${INSS_SIGLA}, ` +
-    `autarquia federal, com sede em ${sede}, inscrito no CNPJ sob o nº ${cnpj}, ` +
-    `com endereço em ${endSede}, ${citacao}, representada pela ${INSS_REPRESENTACAO}.`
+    `em face do INSTITUTO NACIONAL DO SEGURO SOCIAL – ${INSS_SIGLA}, autarquia federal ` +
+    `inscrita no CNPJ sob o nº ${cnpj}, com sede no ${endSede}, a ser citada perante o ` +
+    `órgão da Procuradoria-Geral Federal responsável por sua representação judicial, ` +
+    `pelos fatos e fundamentos jurídicos a seguir expostos.`
   )
 }

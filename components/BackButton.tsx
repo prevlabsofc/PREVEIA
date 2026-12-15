@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
+import { navegarComGuardFormularioPeca } from '@/lib/navegacao/guard-formulario-peca'
 
 type Props = {
   /** Rota usada quando não há histórico para voltar. */
@@ -19,15 +20,18 @@ export function BackButton({ fallbackHref = '/dashboard', className = '', iconOn
   const router = useRouter()
 
   function handleBack() {
-    if (typeof window !== 'undefined') {
-      const ref = document.referrer
-      const sameOrigin = Boolean(ref && ref.startsWith(window.location.origin))
-      if (sameOrigin || window.history.length > 1) {
-        router.back()
-        return
+    const ir = () => {
+      if (typeof window !== 'undefined') {
+        const ref = document.referrer
+        const sameOrigin = Boolean(ref && ref.startsWith(window.location.origin))
+        if (sameOrigin || window.history.length > 1) {
+          router.back()
+          return
+        }
       }
+      router.push(fallbackHref)
     }
-    router.push(fallbackHref)
+    navegarComGuardFormularioPeca(ir)
   }
 
   if (iconOnly) {

@@ -41,6 +41,10 @@ import {
   subtituloSmPorSexoEAtividade,
   tipoAcaoSmPorSexo,
 } from '@/lib/peticao-sm-rural'
+import {
+  blocoPromptTesesSeguradoEspecial,
+  resolverCenarioTeseSeguradoEspecial,
+} from '@/lib/agentes/atividade-segurado-especial'
 
 function lerCampo(fd: Record<string, unknown>, ...keys: string[]): string {
   for (const k of keys) {
@@ -202,6 +206,15 @@ DOMICÍLIO DA PARTE AUTORA (qualificação e competência territorial JEF):
           'profissao',
           'atividade',
           'ocupacao',
+        ),
+        atividadeSeguradoEspecial: lerCampo(
+          fd,
+          'atividade_segurado_especial',
+        ),
+        trabalhoForaAtividadeRural: lerCampo(
+          fd,
+          'trabalho_fora_atividade_rural',
+          'local_atividade',
         ),
         docsProvaRural,
         houveRecurso: resolverHouveRecursoSm(fd),
@@ -506,6 +519,9 @@ type SmRuralCtx = {
   nomeParteAutora?: string
   /** Profissão/atividade (agricultora, pescadora artesanal…). */
   atividade?: string
+  /** agricultor | pescador — origem do seletor de atividade. */
+  atividadeSeguradoEspecial?: string
+  trabalhoForaAtividadeRural?: string
   docsProvaRural?: readonly DocProvaRural[]
   /** true = incluir bloco de recurso; false/null = omitir. */
   houveRecurso?: boolean | null
@@ -557,6 +573,14 @@ function buildPromptSalMatRuralParts(
     'logradouro, número, bairro/comunidade (se não redundante), zona se rural, município/UF, CEP 00000-000'
   const motivoInss = String(ctx.motivoInss || '').trim()
   const teseCarencia = motivoIndeferimentoEhCarencia(motivoInss)
+  const cenarioTeses = resolverCenarioTeseSeguradoEspecial({
+    atividade_segurado_especial: ctx.atividadeSeguradoEspecial || '',
+    profession: ctx.atividade || '',
+    profissao: ctx.atividade || '',
+    motivo_inss: motivoInss,
+    trabalho_fora_atividade_rural: ctx.trabalhoForaAtividadeRural || '',
+  })
+  const blocoTesesCampos = blocoPromptTesesSeguradoEspecial(cenarioTeses)
   const nomeParte = String(ctx.nomeParteAutora || '').trim()
   const listaCitacoes =
     textoPromptCitacoesPermitidas() ||
@@ -610,6 +634,7 @@ Cidade do escritório (somente assinatura — NÃO usar no endereçamento): ${ct
 Documentos-chave anexados: ${docsProva.length ? docsProva.map((d) => d.nomePeticao).join('; ') : '(nenhum específico)'}
 ${blocoDocsRurais}
 ${blocoTeseCarencia}
+${blocoTesesCampos}
 `
 
   const cacheable = `

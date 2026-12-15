@@ -10,6 +10,8 @@ import { TabTransition } from '@/components/motion/TabTransition'
 import { AgentesPageContent } from '../agentes/page'
 import { ModelosPageContent } from '../modelos/page'
 import { ModelosProntosPageContent } from '../modelos-prontos/page'
+import { ContinuarDeRascunhoBloco } from '@/components/rascunhos/ContinuarDeRascunhoBloco'
+import { navegarComGuardFormularioPeca } from '@/lib/navegacao/guard-formulario-peca'
 
 const TAB_IDS = ['fluxos', 'meus-modelos', 'modelos-prontos'] as const
 type TabId = (typeof TAB_IDS)[number]
@@ -36,11 +38,13 @@ function GerarPecaInner() {
   const setTab = useCallback(
     (id: string) => {
       const next = tabValido(id)
+      if (next === tab) return
       const q = new URLSearchParams(searchParams.toString())
       q.set('tab', next)
-      router.replace(`/gerar-peca?${q.toString()}`)
+      const destino = `/gerar-peca?${q.toString()}`
+      navegarComGuardFormularioPeca(() => router.replace(destino))
     },
-    [router, searchParams],
+    [router, searchParams, tab],
   )
 
   return (
@@ -49,6 +53,8 @@ function GerarPecaInner() {
       subtitle="Fluxos de petição, seus modelos e modelos prontos em um só lugar."
       backFallback="/dashboard"
     >
+      <ContinuarDeRascunhoBloco isLight={isLight} />
+
       <ScrollPills
         isLight={isLight}
         aria-label="Áreas de geração de peças"

@@ -22,9 +22,19 @@ import {
   caixaTituloSeMinusculo,
   caixaTituloSeUniforme,
   chaveEnderecoComparavel,
+  formatarCEP,
+  formatarEnderecoAutorPeticao,
+  formatarEnderecoRuaAutorPeticao,
+  formatarMunicipioUfAutor,
   inteiramenteMinusculo,
   normalizarCepEmTexto,
 } from '@/lib/formatar-endereco'
+import { resolverEnderecamentoJuizo } from '@/lib/jurisdicao/enderecamento-juizo'
+import {
+  formatarSubsecaoUf,
+  sugerirSubsecaoJudiciaria,
+} from '@/lib/jurisdicao/subsecoes'
+import { valorOuCompletar } from '@/lib/peticao/completar'
 import {
   textoCitacaoInss,
   CITACAO_INSS_SEM_ENDERECO,
@@ -697,32 +707,107 @@ export function limparRgNaQualificacao(texto: string): string {
 /** @deprecated use textoCitacaoInss() — mantido para imports acidentais. */
 const CITACAO_INSS_NEUTRA = CITACAO_INSS_SEM_ENDERECO
 
-/** Normaliza endereçamento JEF (sem "Comarca"). `subsecaoUf` = juízo competente (domicílio da autora), NÃO a cidade do escritório. */
+/** Normaliza endereçamento JEF legado (Comarca / redação antiga). */
 export function normalizarEnderecoJef(texto: string, subsecaoUf?: string): string {
   let s = String(texto || '').trim()
   const local = (subsecaoUf || '').trim()
   s = s.replace(
     /AO\s+JU[IÍ]ZO\s+FEDERAL\s+(?:DA\s+VARA\s+DO\s+)?JUIZADO\s+ESPECIAL\s+FEDERAL\s+DA\s+SUBSE[CÇ][AÃ]O\s+JUDICI[AÁ]RIA\s+(?:DA\s+)?COMARCA\s+DE\s+/gi,
-    'AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ',
+    'AO JUÍZO DO JUIZADO ESPECIAL FEDERAL CÍVEL DA SUBSEÇÃO JUDICIÁRIA DE ',
   )
-  s = s.replace(
-    /AO\s+JU[IÍ]ZO\s+FEDERAL\s+DA\s+VARA\s+DO\s+JUIZADO\s+ESPECIAL\s+FEDERAL\s+DA\s+SUBSE[CÇ][AÃ]O\s+JUDICI[AÁ]RIA\s+(?:DE\s+)?/gi,
-    'AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ',
-  )
-  if (local) {
-    if (/\[CIDADE\]|\[UF\]|\[Subse[cç][aã]o\]/i.test(s)) {
-      s = s
-        .replace(/\[CIDADE\]\s*\/\s*\[UF\]/gi, local)
-        .replace(/\[Subse[cç][aã]o\]\s*\/\s*\[UF\]/gi, local)
-    }
-    // Força a subseção informada no formulário (nunca cidade do escritório), em CAIXA ALTA.
-    const localUpper = local.toLocaleUpperCase('pt-BR')
-    s = s.replace(
-      /(AO\s+JU[IÍ]ZO\s+FEDERAL\s+DO\s+JUIZADO\s+ESPECIAL\s+FEDERAL\s+DA\s+SUBSE[CÇ][AÃ]O\s+JUDICI[AÁ]RIA\s+DE)\s+[^\n<]+/gi,
-      `$1 ${localUpper}`,
-    )
+  if (/\[CIDADE\]|\[UF\]|\[Subse[cç][aã]o\]/i.test(s) && local) {
+    s = s
+      .replace(/\[CIDADE\]\s*\/\s*\[UF\]/gi, local)
+      .replace(/\[Subse[cç][aã]o\]\s*\/\s*\[UF\]/gi, local)
   }
   return s
+}
+
+export type QualificacaoAberturaSmInput = {
+  nome?: string | null
+  nacionalidade?: string | null
+  estadoCivil?: string | null
+  profissao?: string | null
+  dataNascimento?: string | null
+  cpf?: string | null
+  rg?: string | null
+  enderecoRua?: string | null
+  municipioUf?: string | null
+  cep?: string | null
+  sexoParteAutora?: string | null
+  /** Campos de endereço do formulário (monta rua/município/CEP quando omitidos). */
+  formEndereco?: Record<string, string>
+}
+
+/** Qualificação da abertura — template Fernando (SM rural). */
+export function montarQualificacaoAberturaSm(
+  input: QualificacaoAberturaSmInput,
+): string {
+  const sexo = normalizarSexoParteAutora(input.sexoParteAutora)
+  const fem = sexo !== 'masculino'
+  const nasc = fem ? 'nascida' : 'nascido'
+  const inscr = fem ? 'inscrita' : 'inscrito'
+  const port = fem ? 'portadora' : 'portador'
+  const dom = fem ? 'domiciliada' : 'domiciliado'
+
+  const nome = valorOuCompletar(input.nome, 'nome')
+  const nacionalidade = valorOuCompletar(input.nacionalidade, 'nacionalidade')
+  const estadoCivil = valorOuCompletar(input.estadoCivil, 'estado civil')
+  const profissao = valorOuCompletar(input.profissao, 'profissão')
+  const dataNasc = valorOuCompletar(input.dataNascimento, 'data de nascimento')
+  const cpf = valorOuCompletar(input.cpf, 'CPF')
+  const rg = valorOuCompletar(input.rg, 'RG')
+
+  const form = input.formEndereco ?? {}
+  const rua =
+    String(input.enderecoRua || '').trim() ||
+    formatarEnderecoRuaAutorPeticao(form) ||
+    valorOuCompletar('', 'endereço')
+  const municipioUf = valorOuCompletar(
+    input.municipioUf || '',
+    'município/UF',
+  )
+  const cepRaw = String(input.cep || form.autor_cep || form.cep || '').trim()
+  const cep = cepRaw
+    ? formatarCEP(cepRaw)
+    : valorOuCompletar('', 'CEP')
+
+  const nomeFmt = caixaTituloSeUniforme(nome)
+  return (
+    `${nomeFmt}, ${nacionalidade}, ${estadoCivil}, ${profissao}, ${nasc} em ${dataNasc}, ` +
+    `${inscr} no CPF sob o nº ${cpf}, ${port} do RG nº ${rg}, residente e ${dom} em ${rua}, ` +
+    `${municipioUf}, CEP ${cep}, por seus advogados, conforme procuração anexa, vem, ` +
+    `respeitosamente, à presença de Vossa Excelência, propor a presente`
+  )
+}
+
+function injetarBlocoQualificacao(text: string, corpo: string): string {
+  const base = canonicalizarMarcadoresSm(text)
+  const re = /<<<QUALIFICACAO>>>([\s\S]*?)<<<END_QUALIFICACAO>>>/i
+  if (re.test(base)) {
+    return base.replace(re, `<<<QUALIFICACAO>>>\n${corpo.trim()}\n<<<END_QUALIFICACAO>>>`)
+  }
+  if (base.includes('<<<SM_RURAL_V2>>>')) {
+    return base.replace(
+      '<<<SM_RURAL_V2>>>',
+      `<<<SM_RURAL_V2>>>\n<<<QUALIFICACAO>>>\n${corpo.trim()}\n<<<END_QUALIFICACAO>>>`,
+    )
+  }
+  return `${base.trim()}\n\n<<<QUALIFICACAO>>>\n${corpo.trim()}\n<<<END_QUALIFICACAO>>>\n`
+}
+
+function garantirTituloAberturaSm(
+  text: string,
+  sexoRaw?: string | null,
+  atividadeRaw?: string | null,
+): string {
+  const base = canonicalizarMarcadoresSm(text)
+  const titulo = TITULO_SM_PADRAO
+  const subtitulo = subtituloSmPorSexoEAtividade(sexoRaw, atividadeRaw)
+  const bloco = `<<<TITULO>>>\n${titulo}\n<<<SUBTITULO>>>\n${subtitulo}\n<<<END_TITULO>>>`
+  const re = /<<<TITULO>>>[\s\S]*?<<<END_TITULO>>>/i
+  if (re.test(base)) return base.replace(re, bloco)
+  return base
 }
 
 /**
@@ -770,24 +855,22 @@ export function normalizarCitacaoInss(
  */
 export function garantirEnderecamentoSubsecao(
   text: string,
-  subsecaoUf: string,
+  opts: {
+    subsecaoUf?: string | null
+    municipio?: string | null
+    uf?: string | null
+  },
 ): string {
-  const sub = String(subsecaoUf || '').trim().toLocaleUpperCase('pt-BR')
-  if (!sub) return text
-  // Endereçamento forense: município/UF da subseção em CAIXA ALTA.
-  const linha = `AO JUÍZO FEDERAL DO JUIZADO ESPECIAL FEDERAL DA SUBSEÇÃO JUDICIÁRIA DE ${sub}`
+  const sub = String(opts.subsecaoUf || '').trim()
+  const mun = String(opts.municipio || '').trim()
+  const uf = String(opts.uf || '').trim()
+  if (!sub && !mun) return text
+
+  const res = resolverEnderecamentoJuizo(mun, uf, sub)
+  const linha = res.texto.trim()
   const base = canonicalizarMarcadoresSm(text)
   const re = /<<<ENDERECO>>>([\s\S]*?)<<<END_ENDERECO>>>/i
-  const m = base.match(re)
-  if (m) {
-    const corpo = m[1] || ''
-    const nomeSub = sub.split('/')[0]?.trim() || sub
-    const ok =
-      corpo.toLocaleLowerCase('pt-BR').includes(nomeSub.toLocaleLowerCase('pt-BR')) &&
-      /SUBSE[CÇ][AÃ]O\s+JUDICI[AÁ]RIA/i.test(corpo)
-    if (ok) {
-      return base.replace(re, `<<<ENDERECO>>>\n${normalizarEnderecoJef(corpo.trim(), sub)}\n<<<END_ENDERECO>>>`)
-    }
+  if (re.test(base)) {
     return base.replace(re, `<<<ENDERECO>>>\n${linha}\n<<<END_ENDERECO>>>`)
   }
   if (base.includes('<<<SM_RURAL_V2>>>')) {
@@ -819,21 +902,78 @@ export function garantirCitacaoInssNeutra(
  * citação neutra do INSS e endereço canônico na qualificação.
  * Chamar após a geração da IA, antes de PDF/DOCX.
  */
+/** Opções de pós-processamento a partir do formulário SM rural. */
+export function montarOptsPosProcessarSmRural(
+  form: Record<string, string>,
+  extra?: {
+    provasFormulario?: readonly string[] | null
+    enderecoCitacaoInss?: string | null
+  },
+): NonNullable<Parameters<typeof posProcessarPeticaoSmRural>[1]> {
+  const ufAutor = String(
+    form.autor_uf || form.uf || form.state || '',
+  ).trim()
+  const munAutor = String(
+    form.autor_municipio || form.municipio || form.cidade || form.city || '',
+  ).trim()
+  const subsecao =
+    formatarSubsecaoUf(
+      String(form.subsecao_judiciaria || form.subsecao || ''),
+      ufAutor,
+    ) ||
+    sugerirSubsecaoJudiciaria(munAutor, ufAutor) ||
+    ''
+  return {
+    subsecaoUf: subsecao,
+    enderecoAutor: formatarEnderecoAutorPeticao(form),
+    municipioUf: formatarMunicipioUfAutor(form),
+    ufAutor,
+    bairroAutor: String(form.autor_bairro || form.bairro || ''),
+    nomeAutora: String(form.nome || ''),
+    nomeCrianca: String(form.nome_crianca || ''),
+    municipioAutor: munAutor,
+    nacionalidade: String(form.nacionalidade || ''),
+    estadoCivil: String(form.estado_civil || form.estadoCivil || ''),
+    profissao: String(
+      form.profissao || form.profession || form.atividade || '',
+    ),
+    dataNascimento: String(form.data_nascimento || form.nascimento || ''),
+    cpf: String(form.cpf || ''),
+    rg: String(form.rg || ''),
+    cepAutor: String(form.autor_cep || form.cep || ''),
+    sexoParteAutora: String(form.sexo_parte_autora || form.sexo || ''),
+    provasFormulario: extra?.provasFormulario,
+    enderecoCitacaoInss: extra?.enderecoCitacaoInss,
+    formEndereco: form,
+  }
+}
+
 export function posProcessarPeticaoSmRural(
   text: string,
   opts?: {
     subsecaoUf?: string | null
     enderecoAutor?: string | null
     municipioUf?: string | null
+    ufAutor?: string | null
     bairroAutor?: string | null
     /** Nomes/município como digitados no formulário; se vierem todo em minúsculas, vão para caixa de título. */
     nomeAutora?: string | null
     nomeCrianca?: string | null
     municipioAutor?: string | null
+    nacionalidade?: string | null
+    estadoCivil?: string | null
+    profissao?: string | null
+    dataNascimento?: string | null
+    cpf?: string | null
+    rg?: string | null
+    cepAutor?: string | null
+    sexoParteAutora?: string | null
     /** Provas marcadas no formulário — fonte de verdade da lista da seção IV. */
     provasFormulario?: readonly string[] | null
     /** Endereço de citação do INSS (configurações). Vazio → redação neutra. */
     enderecoCitacaoInss?: string | null
+    /** Snapshot do formulário (endereço) para montar qualificação. */
+    formEndereco?: Record<string, string>
   },
 ): string {
   let out = canonicalizarMarcadoresSm(text)
@@ -844,12 +984,43 @@ export function posProcessarPeticaoSmRural(
     out = out.replace(new RegExp(`(?<![\\p{L}])${esc}(?![\\p{L}])`, 'gu'), caixaTitulo(v))
   }
   const sub = String(opts?.subsecaoUf || '').trim()
-  if (sub) out = garantirEnderecamentoSubsecao(out, sub)
+  const munAutor = String(opts?.municipioAutor || '').trim()
+  const ufAutor =
+    String(opts?.ufAutor || '').trim() ||
+    (() => {
+      const m = String(opts?.municipioUf || '').match(/\/([A-Z]{2})\s*$/)
+      return m ? m[1] : ''
+    })()
+  if (sub || munAutor) {
+    out = garantirEnderecamentoSubsecao(out, {
+      subsecaoUf: sub,
+      municipio: munAutor,
+      uf: ufAutor,
+    })
+  }
+  const nomeQual = String(opts?.nomeAutora || '').trim()
+  if (nomeQual) {
+    const qual = montarQualificacaoAberturaSm({
+      nome: nomeQual,
+      nacionalidade: opts?.nacionalidade,
+      estadoCivil: opts?.estadoCivil,
+      profissao: opts?.profissao,
+      dataNascimento: opts?.dataNascimento,
+      cpf: opts?.cpf,
+      rg: opts?.rg,
+      municipioUf: opts?.municipioUf,
+      cep: opts?.cepAutor,
+      sexoParteAutora: opts?.sexoParteAutora,
+      formEndereco: opts?.formEndereco,
+    })
+    out = injetarBlocoQualificacao(out, qual)
+    out = garantirTituloAberturaSm(out, opts?.sexoParteAutora, opts?.profissao)
+  }
   out = garantirCitacaoInssNeutra(out, opts?.enderecoCitacaoInss)
   const end = String(opts?.enderecoAutor || '').trim()
   const munUf = String(opts?.municipioUf || '').trim()
   const bairro = String(opts?.bairroAutor || '').trim()
-  if (end) out = garantirEnderecoNaQualificacao(out, end)
+  if (end && !nomeQual) out = garantirEnderecoNaQualificacao(out, end)
   if (end && munUf) {
     out = simplificarMencoesEnderecoAposQualificacao(out, end, munUf, bairro)
   }

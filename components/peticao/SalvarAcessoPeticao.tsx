@@ -12,6 +12,11 @@ type Props = {
   agentType?: string | null
   clientId?: string | null
   clientName?: string | null
+  /**
+   * Documento já persistido (ex.: /documentos/[id]).
+   * Sempre enviar no POST — evita INSERT duplicado ao montar a tela.
+   */
+  documentId?: string | null
   /** Enquanto true, não gera o link (geração em andamento). */
   streaming?: boolean
   isLight?: boolean
@@ -33,6 +38,7 @@ export function SalvarAcessoPeticao({
   agentType = null,
   clientId = null,
   clientName = null,
+  documentId = null,
   streaming = false,
   isLight = false,
 }: Props) {
@@ -47,6 +53,7 @@ export function SalvarAcessoPeticao({
   const [anexarDocx, setAnexarDocx] = useState(true)
   const autoFeito = useRef(false)
   const ultimoConteudoSalvo = useRef('')
+  const docIdEfetivo = (acesso?.documentId || documentId || '').trim() || null
 
   function mascararEmail(email: string): string {
     const [user, domain] = email.split('@')
@@ -73,6 +80,11 @@ export function SalvarAcessoPeticao({
     async (opts?: { regenerar?: boolean }) => {
       const content = text.trim()
       if (content.length < 20) return
+      const idExistente =
+        (acesso?.documentId || documentId || '').trim() || null
+      // Com documento já aberto: só gera/atualiza link no MESMO id (nunca insert).
+      // Sem id: só cria se o usuário pediu explicitamente (regenerar/botão).
+      if (!idExistente && !opts?.regenerar) return
       setGerando(true)
       setErro(null)
       try {
@@ -86,7 +98,7 @@ export function SalvarAcessoPeticao({
             agent_type: agentType,
             client_id: clientId,
             client_name: clientName,
-            document_id: acesso?.documentId || null,
+            document_id: idExistente,
             regenerar: Boolean(opts?.regenerar),
           }),
         })
@@ -110,7 +122,6 @@ export function SalvarAcessoPeticao({
         } else if (data.document_id && acesso) {
           setAcesso((a) => (a ? { ...a, documentId: data.document_id } : a))
         } else if (data.document_id && !acesso) {
-          // Conteúdo atualizado sem novo token — mantém estado se já tínhamos URL
           setAcesso((a) =>
             a
               ? { ...a, documentId: data.document_id }
@@ -123,10 +134,11 @@ export function SalvarAcessoPeticao({
         setGerando(false)
       }
     },
-    [text, fileName, agentType, clientId, clientName, acesso, authHeaders],
+    [text, fileName, agentType, clientId, clientName, acesso, documentId, authHeaders],
   )
 
-  // Auto-gera o link assim que a petição fica pronta (sem streaming)
+  // Auto-gera o link assim que a petição fica pronta — só se já há documentId
+  // (documento existente ou acabou de ser criado na geração). Sem id → não INSERT.
   useEffect(() => {
     if (streaming) {
       autoFeito.current = false
@@ -134,14 +146,15 @@ export function SalvarAcessoPeticao({
     }
     if (autoFeito.current) return
     if (text.trim().length < 40) return
+    if (!docIdEfetivo) return
     autoFeito.current = true
     void salvar({ regenerar: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streaming, text])
+  }, [streaming, text, docIdEfetivo])
 
   // Atualiza o conteúdo no banco (mesmo token) quando o usuário edita
   useEffect(() => {
-    if (!acesso?.documentId || streaming) return
+    if (!docIdEfetivo || streaming) return
     const content = text.trim()
     if (content.length < 40) return
     if (content === ultimoConteudoSalvo.current) return
@@ -150,7 +163,7 @@ export function SalvarAcessoPeticao({
     }, 2500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, acesso?.documentId, streaming])
+  }, [text, docIdEfetivo, streaming])
 
   async function copiar() {
     if (!acesso?.url) return

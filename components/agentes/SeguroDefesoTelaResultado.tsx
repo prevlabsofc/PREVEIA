@@ -89,6 +89,7 @@ import {
   patchMigracaoFolhaLegada,
 } from '@/lib/folha-rosto/documentos-antigos'
 import {
+  CHAVE_FORM_AJUSTES_LINGUAGEM,
   CHAVE_FORM_POSICAO_FOLHA,
   normalizarPosicaoFolha,
   nomesArquivosFolha,
@@ -245,6 +246,43 @@ export function SeguroDefesoTelaResultado({
       ),
     [formData],
   )
+
+  const ajustesLinguagem = useMemo(() => {
+    const fromRel = relatorio?.ajustes_linguagem || []
+    let fromForm: Array<{ antes: string; depois: string }> = []
+    const raw = String(formData[CHAVE_FORM_AJUSTES_LINGUAGEM] || '').trim()
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        if (Array.isArray(parsed)) {
+          fromForm = parsed
+            .filter(
+              (x): x is { antes: string; depois: string } =>
+                !!x &&
+                typeof x === 'object' &&
+                typeof (x as { antes?: unknown }).antes === 'string' &&
+                typeof (x as { depois?: unknown }).depois === 'string',
+            )
+            .map((x) => ({
+              antes: x.antes.trim().slice(0, 120),
+              depois: x.depois.trim().slice(0, 120),
+            }))
+            .filter((x) => x.antes && x.depois)
+        }
+      } catch {
+        fromForm = []
+      }
+    }
+    const seen = new Set<string>()
+    const out: Array<{ antes: string; depois: string }> = []
+    for (const a of [...fromRel, ...fromForm]) {
+      const key = `${a.antes}→${a.depois}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(a)
+    }
+    return out
+  }, [formData, relatorio])
   const nomesEntrega = useMemo(
     () => nomesArquivosFolha(nomeCliente),
     [nomeCliente],
@@ -1951,6 +1989,35 @@ export function SeguroDefesoTelaResultado({
                       </ul>
                     )}
                   </section>
+
+                  {ajustesLinguagem.length > 0 ? (
+                    <details
+                      className="rounded-xl p-4"
+                      style={{
+                        background: isLight ? '#fff' : '#14120E',
+                        border: `1px solid ${border}`,
+                      }}
+                    >
+                      <summary
+                        className="text-xs font-bold cursor-pointer select-none"
+                        style={{ color: muted }}
+                      >
+                        Ajustes automáticos de linguagem ({ajustesLinguagem.length})
+                      </summary>
+                      <ul
+                        className="mt-3 list-disc pl-5 text-sm space-y-1.5"
+                        style={{ color: ink }}
+                      >
+                        {ajustesLinguagem.map((a, i) => (
+                          <li key={`${a.antes}-${i}`}>
+                            “{a.antes}
+                            {a.antes.length >= 120 ? '…' : ''}” → “{a.depois}
+                            {a.depois.length >= 120 ? '…' : ''}”
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </>
               )}
             </div>

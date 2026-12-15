@@ -18,7 +18,6 @@ import { CadastroIncompletoCard } from '@/components/cadastro/CadastroIncompleto
 import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoProvider'
 import { PeticaoAvaliacao } from '@/components/peticao/PeticaoAvaliacao'
 import type { IaToolCard } from '@/lib/ia-message'
-import type { AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
 import type { ModoAvaliacao } from '@/lib/ia/avaliacao-peca'
 
 export type ToolCardHandlers = {
@@ -27,11 +26,9 @@ export type ToolCardHandlers = {
   onEscolherDocumento: (id: string, formato?: 'abrir' | 'pdf' | 'docx') => void
   onConfirmarCriarPeticao: () => void
   onConfirmarEdicao: (confirmar: boolean) => void
-  onCorrigirAlerta: (alerta: AlertaRevisao) => void
-  onCorrigirEGerar: () => void
   onGerarMesmoAssim: () => void
   onConfirmarCiencia: () => void
-  onAcaoAnexo: (acao: 'corrigir' | 'atualizar' | 'adaptar' | 'gerar_nova') => void
+  onAcaoAnexo: (acao: 'atualizar' | 'adaptar' | 'gerar_nova') => void
   onCancelarAnexo: () => void
   onUsarModeloPessoal?: (opts: { modeloId?: string | null; abrirUpload?: boolean }) => void
   onEscolherModeloLista?: (modeloId: string, nome: string, pessoal?: boolean) => void
@@ -373,16 +370,6 @@ export function ToolCardView({
               <div className="mt-1" style={{ color: '#888' }}>
                 Sugestão: {a.sugestao}
               </div>
-              {card.status === 'active' && (
-                <button
-                  type="button"
-                  className="mt-2 text-[10px] font-bold"
-                  style={{ color: '#D4AF37' }}
-                  onClick={() => handlers.onCorrigirAlerta(a)}
-                >
-                  Corrigir
-                </button>
-              )}
             </li>
           ))}
         </ul>
@@ -395,14 +382,6 @@ export function ToolCardView({
                 background: 'var(--form-btn-primary-bg, #D9A21B)',
                 color: 'var(--form-btn-primary-text, #18213A)',
               }}
-              onClick={() => handlers.onCorrigirEGerar()}
-            >
-              Corrigir e gerar
-            </button>
-            <button
-              type="button"
-              className="px-3 py-1.5 rounded-lg text-[11px] font-bold"
-              style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }}
               onClick={() => handlers.onGerarMesmoAssim()}
             >
               Gerar mesmo assim
@@ -475,7 +454,6 @@ export function ToolCardView({
           <div className="flex flex-wrap gap-2 mt-3">
             {(
               [
-                ['corrigir', 'Corrigir'],
                 ['atualizar', 'Atualizar dados'],
                 ['adaptar', 'Adaptar p/ outro cliente'],
                 ['gerar_nova', 'Gerar nova a partir dela'],

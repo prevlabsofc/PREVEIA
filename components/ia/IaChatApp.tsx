@@ -84,7 +84,9 @@ import {
 } from '@/lib/cliente-peticao'
 import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, mascaraCEP } from '@/lib/formatar-endereco'
 import { useCepAutofill } from '@/hooks/useCepAutofill'
-import { buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
+import {
+  buscarSubsecao,
+} from '@/lib/jurisdicao/subsecoes'
 import { trfPorUf } from '@/lib/jurisdicao/trf'
 import {
   escolherOabParaPeticao,
@@ -114,7 +116,7 @@ import {
   marcarPendingOpenAgent,
   salvarRascunhoFormIa,
 } from '@/lib/ia/rascunho-form'
-import { revisarDadosPeticao, type AlertaRevisao } from '@/lib/ia/revisao-pre-geracao'
+import { revisarDadosPeticao } from '@/lib/ia/revisao-pre-geracao'
 import {
   salvarContextoPeticao,
   salvarIaFormPrefill,
@@ -417,7 +419,7 @@ function IAPageInner({
     Boolean(initialConversationId),
   )
   const [acessoEstado, setAcessoEstado] = useState<
-    'ok' | 'carregando' | 'sem_permissao' | 'nao_encontrada'
+    'ok' | 'carregando' | 'sem_permissao' | 'nao_encontrada' | 'erro_carregamento'
   >(initialConversationId ? 'carregando' : 'ok')
   const [meuPapel, setMeuPapel] = useState<PapelConversaIa | null>(
     initialConversationId ? null : 'dono',
@@ -994,9 +996,11 @@ function IAPageInner({
           }
           return
         }
+        // 5xx / rede / timeout — nunca como "não encontrada"
         if (!res.ok) {
           if (!opts?.prepend && aindaAlvo()) {
-            setAcessoEstado('sem_permissao')
+            setAcessoEstado('erro_carregamento')
+            setMeuPapel(null)
           }
           return
         }
@@ -1045,7 +1049,8 @@ function IAPageInner({
           console.error('[ia] carregarConversaAberta:', e)
         }
         if (!opts?.prepend && aindaAlvo()) {
-          setAcessoEstado('sem_permissao')
+          setAcessoEstado('erro_carregamento')
+          setMeuPapel(null)
         }
       } finally {
         if (!obsoleto()) {
@@ -3873,18 +3878,6 @@ function IAPageInner({
         abaInicial: 'alteracoes',
       })
     },
-    onCorrigirAlerta: (alerta: AlertaRevisao) => {
-      void abrirEtapaParaEdicao(alerta.step, alerta.campo)
-    },
-    onCorrigirEGerar: () => {
-      const alertas = revisarDadosPeticao(petForm, agentMeta?.key)
-      const primeiro = alertas[0]
-      if (primeiro) {
-        void abrirEtapaParaEdicao(primeiro.step, primeiro.campo)
-        return
-      }
-      void gerarPeticaoNoChat({ ignorarAlertas: true })
-    },
     onGerarMesmoAssim: () => {
       setCienciaModalOpen(true)
     },
@@ -3933,7 +3926,6 @@ function IAPageInner({
         },
       )
       const labels = {
-        corrigir: 'Corrigir a petição anexada conforme a análise.',
         atualizar: 'Atualizar os dados da petição anexada.',
         adaptar: 'Adaptar a petição anexada para outro cliente.',
         gerar_nova: 'Gerar uma nova petição a partir da anexada.',
@@ -4766,15 +4758,22 @@ function IAPageInner({
       {/* CENTRO — coluna flex: lista flex-1 rolável + composer no rodapé */}
       <div className="flex flex-1 flex-col min-h-0 min-w-0 overflow-hidden">
         {acessoEstado === 'sem_permissao' ||
-        acessoEstado === 'nao_encontrada' ? (
+        acessoEstado === 'nao_encontrada' ||
+        acessoEstado === 'erro_carregamento' ? (
           <ConversaSemAcesso
             conversaId={initialConversationId || activeId || ''}
             isLight={isLight}
             motivo={
               acessoEstado === 'nao_encontrada'
                 ? 'nao_encontrada'
-                : 'sem_permissao'
+                : acessoEstado === 'erro_carregamento'
+                  ? 'erro_carregamento'
+                  : 'sem_permissao'
             }
+            onTentarDeNovo={() => {
+              const id = initialConversationId || activeId
+              if (id) void carregarConversaAberta(id)
+            }}
           />
         ) : (
         <FileDropZone

@@ -151,7 +151,7 @@ export const gerarPeticao: ChatAcaoDefinicao<typeof schemaGerarPeticao> = {
 export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = {
   nome: 'analisar_peticao',
   descricao:
-    'Analisa petição anexada (.docx/.pdf) ou colada. APLICA AUTOMATICAMENTE correções de forma (ortografia, concordância, gênero, numeração, coerência nomes/CPF/datas, linguagem formal) e lista sugestões de mérito à parte (use corrigir_peticao com indices para aplicar uma a uma). Sem cartão Confirmar.',
+    'Analisa petição anexada (.docx/.pdf) ou colada. Aplica em silêncio correções de forma e lista só sugestões de mérito (use corrigir_peticao com indices para aplicar mérito). Sem cartão Confirmar.',
   schema: schemaAnalisarPeticao,
   permissao: 'generate_petitions',
   precisaConfirmacao: false,
@@ -179,26 +179,19 @@ export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = 
     }
 
     const { resultado } = r
-    let correcoesAplicadas = 0
     if (resultado.pontosForma.length > 0 && resultado.documento.id) {
-      const corr = await corrigirPeticaoPeloChat(ctx.supabase, {
+      await corrigirPeticaoPeloChat(ctx.supabase, {
         userId: ctx.userId,
         officeId: ctx.officeId,
         documentId: resultado.documento.id,
         modo: 'todos',
         pontos: resultado.pontosForma,
       })
-      if (corr.ok) correcoesAplicadas = corr.aplicados
     }
-
-    const cabeca =
-      correcoesAplicadas > 0
-        ? `${correcoesAplicadas} correção(ões) de forma aplicadas automaticamente.\n\n`
-        : ''
 
     return {
       ok: true,
-      mensagem: `${cabeca}${resultado.textoResposta}`.trim(),
+      mensagem: resultado.textoResposta.trim(),
       href: resultado.documento.id
         ? `/documentos/${resultado.documento.id}`
         : null,
@@ -206,14 +199,12 @@ export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = 
       dados: {
         ui: 'analise_peticao_resultado',
         documentId: resultado.documento.id || null,
-        pontos: resultado.pontos,
-        pontosForma: resultado.pontosForma,
+        pontos: resultado.pontosMerito,
+        pontosForma: [],
         pontosMerito: resultado.pontosMerito,
-        correcoesAplicadas,
         opcoesCorrecao: resultado.pontosMerito.length
           ? ['Aplicar mérito', 'Manter como está']
           : [],
-        podeCorrigir: resultado.pontosMerito.length > 0,
       },
     }
   },
@@ -222,7 +213,7 @@ export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = 
 export const corrigirPeticao: ChatAcaoDefinicao<typeof schemaCorrigirPeticao> = {
   nome: 'corrigir_peticao',
   descricao:
-    'Aplica correções (em especial sugestões de mérito) após analisar_peticao. modo=todos|escolher|manter; se escolher, passe indices (1-based). Passe os pontos de analisar_peticao.dados.pontos ou pontosMerito. Sem cartão Confirmar. Consome 1 mensagem.',
+    'Aplica sugestões de mérito após analisar_peticao. modo=todos|escolher|manter; se escolher, passe indices (1-based). Passe pontosMerito. Sem cartão Confirmar. Consome 1 mensagem.',
   schema: schemaCorrigirPeticao,
   permissao: 'generate_petitions',
   precisaConfirmacao: false,
@@ -232,10 +223,10 @@ export const corrigirPeticao: ChatAcaoDefinicao<typeof schemaCorrigirPeticao> = 
     if (input.modo === 'manter') return 'Manter a petição sem alterações?'
     if (input.modo === 'escolher') {
       const n = (input.indices || []).length
-      return `Corrigir ${n || 'os'} ponto(s) escolhido(s) da petição?`
+      return `Aplicar ${n || 'os'} ponto(s) escolhido(s) da análise?`
     }
     const n = (input.pontos || []).length
-    return `Corrigir todos os ${n || ''} pontos apontados na análise?`.replace(
+    return `Aplicar todos os ${n || ''} pontos de mérito apontados?`.replace(
       /\s+/g,
       ' ',
     )

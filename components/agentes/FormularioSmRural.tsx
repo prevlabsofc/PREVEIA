@@ -7,6 +7,7 @@
 
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -30,7 +31,6 @@ import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRo
 import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import { formatarEnderecoAutorPeticao, mascaraCEP } from '@/lib/formatar-endereco'
-import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
 import { avisoNomeSexoIncompativel } from '@/lib/aviso-nome-sexo'
 import {
   avisoPrescricaoQuinquenal,
@@ -45,7 +45,6 @@ import {
 } from '@/lib/validar-form-peticao'
 import type { EstiloPeticao } from '@/lib/peticao-export'
 import { toDateInputValue } from '@/lib/to-date-input'
-import { getModelosByAgente } from '@/lib/modelos-peticao'
 import {
   FormSection,
   FormField,
@@ -58,6 +57,16 @@ import {
   type ClienteComboboxHandle,
 } from '@/components/clientes/ClienteCombobox'
 import { CampoSexoParteAutoraSm } from '@/components/agentes/CampoSexoParteAutoraSm'
+import { SeletorAtividadeSeguradoEspecial } from '@/components/agentes/SeletorAtividadeSeguradoEspecial'
+import {
+  CAMPO_ATIVIDADE_SEGURADO_ESPECIAL,
+  labelAtividadeSegurado,
+  lerAtividadeSeguradoEspecial,
+  normalizarFormAtividadeSeguradoEspecial,
+  patchFormPorAtividade,
+  provasOpcoesPorAtividade,
+  type AtividadeSeguradoEspecial,
+} from '@/lib/agentes/atividade-segurado-especial'
 import {
   CAMPO_AFASTAMENTO_GESTACAO,
   CAMPO_DATA_RECURSO,
@@ -106,22 +115,6 @@ import {
   useSecaoAnexar,
 } from '@/components/agentes/SecaoAnexarClip'
 
-function chaveProfissao(v: string): string {
-  const s = v.toLowerCase()
-  if (/pescador/.test(s)) return 'pescador'
-  if (/extrativista/.test(s)) return 'extrativista'
-  if (/agricultor/.test(s)) return 'agricultor'
-  return ''
-}
-
-function labelProfissao(chave: string, sexo: string): string {
-  const fem = sexo === 'feminino'
-  if (chave === 'pescador') return fem ? 'Pescadora artesanal' : 'Pescador artesanal'
-  if (chave === 'extrativista') return 'Extrativista'
-  if (chave === 'agricultor') return fem ? 'Agricultora' : 'Agricultor'
-  return ''
-}
-
 export type FormularioSmRuralProps = {
   isLight: boolean
   formData: Record<string, string>
@@ -166,8 +159,6 @@ export type FormularioSmRuralProps = {
   /** Anexos por seção (opcional). */
   documentId?: string | null
   officeId?: string | null
-  /** Correções aplicadas (para Desfazer na geração). */
-  onRegistrarCorrecao?: (c: { campo: string; antes: string; depois: string }) => void
 }
 
 export function FormularioSmRural({
@@ -211,32 +202,34 @@ export function FormularioSmRural({
   clienteSexoCadastro,
   documentId = null,
   officeId = null,
-  onRegistrarCorrecao,
 }: FormularioSmRuralProps) {
   void _clientes
+  void agentType
   const avisoSexo = avisoNomeSexoIncompativel(
     formData.nome || '',
     formData.sexo_parte_autora || '',
   )
-  const profKey = chaveProfissao(
-    formData.profession || formData.profissao || formData.atividade || '',
-  )
+  const atividadeSe = lerAtividadeSeguradoEspecial(formData)
   const clienteSelectRef = useRef<ClienteComboboxHandle>(null)
-  const modelos = getModelosByAgente(agentType)
-  const [modeloId, setModeloIdState] = useState(formData._modelo_id || '')
-  const [avisoCorrecao, setAvisoCorrecao] = useState<{
-    campo: string
-    antes: string
-    depois: string
-  } | null>(null)
-  const avisoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const migracaoFeitaRef = useRef(false)
 
-  function setModeloId(id: string) {
-    setModeloIdState(id)
-    const m = modelos.find(x => x.id === id)
-    setFormData(p => ({ ...p, _modelo_id: id }))
-    if (m) setContexto(m.descricao)
-    else if (!id) setContexto('')
+  useEffect(() => {
+    if (migracaoFeitaRef.current) return
+    migracaoFeitaRef.current = true
+    setFormData(prev => normalizarFormAtividadeSeguradoEspecial(prev, agentType))
+  }, [agentType, setFormData])
+
+  function escolherAtividade(atividade: AtividadeSeguradoEspecial) {
+    setFormData(p => ({
+      ...p,
+      ...patchFormPorAtividade(p, atividade, p.sexo_parte_autora),
+    }))
+    setFormErrors(p => ({
+      ...p,
+      profissao: undefined,
+    }))
+    const novasProvas = provasOpcoesPorAtividade(atividade)
+    setProvas(prev => prev.filter(x => novasProvas.includes(x)))
   }
 
   const limparOutrasProvas = useCallback(() => {
@@ -280,10 +273,6 @@ export function FormularioSmRural({
     const corr = aplicarCorrecaoEmForm(formData, campo, valor)
     if (corr) {
       setCampo({ [campo]: corr.depois })
-      onRegistrarCorrecao?.(corr)
-      if (avisoTimerRef.current) clearTimeout(avisoTimerRef.current)
-      setAvisoCorrecao(corr)
-      avisoTimerRef.current = setTimeout(() => setAvisoCorrecao(null), 4000)
       depois?.(corr.depois)
     } else {
       depois?.(valor)
@@ -375,27 +364,25 @@ export function FormularioSmRural({
 
   void abaixoCliente
 
+  // Checklist conforme atividade (lavoura vs pesca); parent pode passar override.
+  const provasLista =
+    atividadeSe || !provasOpcoes.length
+      ? provasOpcoesPorAtividade(atividadeSe || 'agricultor')
+      : provasOpcoes
+  void provasOpcoes
+
   return (
     <div className="peticao-form form-sm-rural">
-      {/* MODELO DA PETIÇÃO */}
-      <FormSection title="Modelo da petição">
-        <FormField label="Modelo de petição — opcional">
-          <select
-            className="input-glass w-full"
-            value={modeloId}
-            onChange={e => setModeloId(e.target.value)}
-          >
-            <option value="" style={optStyle}>
-              Selecionar modelo
-            </option>
-            {modelos.map(m => (
-              <option key={m.id} value={m.id} style={optStyle}>
-                {m.label.replace(/^[^\wÀ-ú]+/, '').trim() || m.label}
-              </option>
-            ))}
-          </select>
-        </FormField>
-      </FormSection>
+      <SeletorAtividadeSeguradoEspecial
+        value={atividadeSe}
+        onChange={escolherAtividade}
+        error={
+          !atividadeSe && formErrors.profissao
+            ? 'Informe a atividade do segurado especial'
+            : undefined
+        }
+        isLight={isLight}
+      />
 
       {/* INFORMAÇÕES DA MÃE */}
       <FormSection title="Informações da mãe" onAnexar={anexMae.abrirPicker}>
@@ -533,30 +520,18 @@ export function FormularioSmRural({
             clienteSexoCadastro={clienteSexoCadastro}
             selectStyle={errBorder(formErrors.sexo_parte_autora)}
             onFlexionarProfissao={v => {
-              const chave = chaveProfissao(
-                formData.profession || formData.profissao || formData.atividade || '',
-              )
-              const label = chave ? labelProfissao(chave, v) : ''
-              if (label) {
-                return {
-                  atividade: label,
-                  profession: label,
-                  profissao: label,
-                }
+              const chave = lerAtividadeSeguradoEspecial(formData)
+              const label = chave
+                ? labelAtividadeSegurado(chave, v)
+                : ''
+              if (!label || !chave) {
+                return {} as Record<string, string>
               }
               return {
-                atividade: flexionarAtividadeTimeline(
-                  formData.atividade || formData.profession || formData.ocupacao || '',
-                  v,
-                ),
-                profession: flexionarAtividadeTimeline(
-                  formData.profession || formData.atividade || '',
-                  v,
-                ),
-                profissao: flexionarAtividadeTimeline(
-                  formData.profissao || formData.profession || formData.atividade || '',
-                  v,
-                ),
+                atividade: label,
+                profession: label,
+                profissao: label,
+                [CAMPO_ATIVIDADE_SEGURADO_ESPECIAL]: chave,
               }
             }}
           />
@@ -565,13 +540,23 @@ export function FormularioSmRural({
           ) : null}
         </div>
 
-        <FormField label="Profissão / tipo de atividade" required error={formErrors.profissao}>
-          <select
+        <FormField
+          label="Profissão / tipo de atividade"
+          required
+          error={formErrors.profissao}
+          help="Preenchida pela atividade acima — editável se precisar ajustar."
+        >
+          <input
+            type="text"
             className="input-glass w-full"
-            value={profKey}
+            value={
+              formData.profession ||
+              formData.profissao ||
+              formData.atividade ||
+              ''
+            }
             onChange={e => {
-              const chave = e.target.value
-              const label = labelProfissao(chave, formData.sexo_parte_autora || 'feminino')
+              const label = e.target.value
               setCampo({
                 profession: label,
                 profissao: label,
@@ -579,22 +564,14 @@ export function FormularioSmRural({
               })
               setFormErrors(p => ({
                 ...p,
-                profissao: label ? undefined : 'Informe a profissão / tipo de atividade',
+                profissao: label.trim()
+                  ? undefined
+                  : 'Informe a profissão / tipo de atividade',
               }))
             }}
             style={errBorder(formErrors.profissao)}
-          >
-            <option value="" style={optStyle}>Selecione</option>
-            <option value="agricultor" style={optStyle}>
-              {formData.sexo_parte_autora === 'masculino' ? 'Agricultor' : 'Agricultora'}
-            </option>
-            <option value="pescador" style={optStyle}>
-              {formData.sexo_parte_autora === 'masculino'
-                ? 'Pescador artesanal'
-                : 'Pescadora artesanal'}
-            </option>
-            <option value="extrativista" style={optStyle}>Extrativista</option>
-          </select>
+            spellCheck={true}
+          />
         </FormField>
       </FormSection>
 
@@ -731,7 +708,10 @@ export function FormularioSmRural({
           ufCliente={formData.autor_uf}
           subsecaoSemMapeamento={
             Boolean(formData.autor_municipio && formData.autor_uf) &&
-            !buscarSubsecao(formData.autor_municipio || '', formData.autor_uf || '')
+            !buscarSubsecao(
+              formData.autor_municipio || '',
+              formData.autor_uf || '',
+            )
           }
           optionStyle={optStyle}
           className="mb-3 space-y-3"
@@ -1243,7 +1223,7 @@ export function FormularioSmRural({
         <ProvasChecklist
           provas={provas}
           setProvas={setProvas}
-          provasOpcoes={provasOpcoes}
+          provasOpcoes={provasLista}
           imagensPreview={imagensPreview}
           handleImagemUpload={handleImagemUpload}
           removerImagem={removerImagem}
@@ -1370,33 +1350,6 @@ export function FormularioSmRural({
           onCor={setCorPeticao}
         />
       </FormSection>
-
-      {avisoCorrecao ? (
-        <div className="aviso-auto-correcao" role="status">
-          <span>
-            Corrigimos automaticamente “{avisoCorrecao.antes.slice(0, 40)}
-            {avisoCorrecao.antes.length > 40 ? '…' : ''}”.
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setCampo({ [avisoCorrecao.campo]: avisoCorrecao.antes })
-              if (
-                avisoCorrecao.campo === CAMPO_HISTORICO_FATOS ||
-                avisoCorrecao.campo === 'contexto'
-              ) {
-                setContexto(avisoCorrecao.antes)
-              }
-              if (avisoCorrecao.campo === CAMPO_OBSERVACOES_CLIENTE) {
-                setObservacoesCliente(avisoCorrecao.antes)
-              }
-              setAvisoCorrecao(null)
-            }}
-          >
-            Desfazer
-          </button>
-        </div>
-      ) : null}
 
       <BarraPendenciasSm
         formData={{

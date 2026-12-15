@@ -46,7 +46,7 @@ export const CHAT_ACOES_META_CLIENTE: readonly ChatAcaoMetaCliente[] = [
     rotulo: 'Gerar Salário-Maternidade',
   },
   { nome: 'analisar_peticao', rotulo: 'Analisar petição' },
-  { nome: 'corrigir_peticao', rotulo: 'Corrigir petição' },
+  { nome: 'corrigir_peticao', rotulo: 'Aplicar sugestões' },
   { nome: 'avaliar_peticao', rotulo: 'Avaliar petição' },
   { nome: 'clonar_peticao_em_modelo', rotulo: 'Clonar em modelo' },
   { nome: 'criar_modelo', rotulo: 'Criar modelo' },

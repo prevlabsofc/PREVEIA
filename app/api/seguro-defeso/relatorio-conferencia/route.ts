@@ -27,6 +27,7 @@ import {
   montarRelatorioDeterministico,
   type RelatorioConferenciaSeguroDefeso,
 } from '@/lib/seguro-defeso/relatorio-conferencia'
+import { CHAVE_FORM_AJUSTES_LINGUAGEM } from '@/lib/folha-rosto/posicao'
 import {
   gerarFolhaRostoDocx,
   modeloFolhaRostoDisponivel,
@@ -41,6 +42,50 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { mesclarAdvogadoComEscritorio } from '@/lib/escritorio'
 
 export const runtime = 'nodejs'
+
+function ajustesDoForm(
+  form: Record<string, string>,
+): Array<{ antes: string; depois: string }> {
+  const raw = String(form[CHAVE_FORM_AJUSTES_LINGUAGEM] || '').trim()
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter(
+        (x): x is { antes: string; depois: string } =>
+          !!x &&
+          typeof x === 'object' &&
+          typeof (x as { antes?: unknown }).antes === 'string' &&
+          typeof (x as { depois?: unknown }).depois === 'string',
+      )
+      .map((x) => ({
+        antes: x.antes.trim().slice(0, 120),
+        depois: x.depois.trim().slice(0, 120),
+      }))
+      .filter((x) => x.antes && x.depois)
+  } catch {
+    return []
+  }
+}
+
+function mesclarAjustes(
+  rel: RelatorioConferenciaSeguroDefeso,
+  form: Record<string, string>,
+): RelatorioConferenciaSeguroDefeso {
+  const fromForm = ajustesDoForm(form)
+  const fromRel = rel.ajustes_linguagem || []
+  if (!fromForm.length && !fromRel.length) return rel
+  const seen = new Set<string>()
+  const out: Array<{ antes: string; depois: string }> = []
+  for (const a of [...fromRel, ...fromForm]) {
+    const key = `${a.antes}→${a.depois}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(a)
+  }
+  return { ...rel, ajustes_linguagem: out }
+}
 
 const SYSTEM = `${INSTRUCOES_IA_SEGURO_DEFESO_V2}
 
@@ -254,7 +299,7 @@ export async function POST(req: Request) {
       ],
     })
     return Response.json({
-      relatorio: det,
+      relatorio: mesclarAjustes(det, form),
       pendenciasFolha,
       divergencias,
       modeloFolhaDisponivel: modeloOk,
@@ -273,7 +318,7 @@ export async function POST(req: Request) {
       ],
     })
     return Response.json({
-      relatorio: det,
+      relatorio: mesclarAjustes(det, form),
       pendenciasFolha,
       divergencias,
       modeloFolhaDisponivel: modeloOk,
@@ -335,7 +380,7 @@ export async function POST(req: Request) {
       ],
     })
     return Response.json({
-      relatorio: det,
+      relatorio: mesclarAjustes(det, form),
       pendenciasFolha,
       divergencias,
       modeloFolhaDisponivel: modeloOk,
@@ -344,30 +389,33 @@ export async function POST(req: Request) {
     })
   }
 
-  const mergedRel: RelatorioConferenciaSeguroDefeso = {
-    ...relatorio,
-    pendencias: [
-      ...new Set([
-        ...(relatorio.pendencias || []),
-        ...pendenciasFolha,
-        ...pendenciasQBloq,
-      ]),
-    ],
-    divergencias_folha_peticao: [
-      ...new Set([
-        ...(relatorio.divergencias_folha_peticao || []),
-        ...divergencias,
-      ]),
-    ],
-    avisos: [
-      ...new Set([
-        ...(relatorio.avisos || []),
-        ...avisosFolha,
-        ...avisosQ,
-      ]),
-    ],
-    sem_ia: false,
-  }
+  const mergedRel: RelatorioConferenciaSeguroDefeso = mesclarAjustes(
+    {
+      ...relatorio,
+      pendencias: [
+        ...new Set([
+          ...(relatorio.pendencias || []),
+          ...pendenciasFolha,
+          ...pendenciasQBloq,
+        ]),
+      ],
+      divergencias_folha_peticao: [
+        ...new Set([
+          ...(relatorio.divergencias_folha_peticao || []),
+          ...divergencias,
+        ]),
+      ],
+      avisos: [
+        ...new Set([
+          ...(relatorio.avisos || []),
+          ...avisosFolha,
+          ...avisosQ,
+        ]),
+      ],
+      sem_ia: false,
+    },
+    form,
+  )
 
   return Response.json({
     relatorio: mergedRel,

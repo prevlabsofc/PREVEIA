@@ -56,6 +56,16 @@ import {
   StatusAnimado,
   ETAPAS_GERAR_PETICAO,
 } from '@/components/ui/StatusAnimado'
+import { isPecaProcessual } from '@/lib/folha-rosto/classificar'
+import {
+  documentoTemFolhaSalva,
+  MSG_SEM_FOLHA,
+} from '@/lib/folha-rosto/documentos-antigos'
+import {
+  CHAVE_FORM_FOLHA_DOCX_B64,
+  CHAVE_FORM_FOLHA_HTML,
+} from '@/lib/folha-rosto/posicao'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 
 const PeticaoRichEditor = dynamic(
   () =>
@@ -141,6 +151,7 @@ const BREAKPOINT_PREVIEW_FIXA = 1280
 type LeftTab =
   | 'texto'
   | 'dados'
+  | 'folha'
   | 'anexos'
   | 'assistente'
   | 'avaliar'
@@ -286,6 +297,7 @@ export function PeticaoEditorComPreview({
   const [pdfReloadKey, setPdfReloadKey] = useState(0)
   const pdfUrlRef = useRef<string | null>(null)
   const [docIdLocal, setDocIdLocal] = useState<string | null>(documentId)
+  const [gerandoFolha, setGerandoFolha] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const hydratedRef = useRef(false)
@@ -431,6 +443,19 @@ export function PeticaoEditorComPreview({
     agentType === 'salario-maternidade-rural' ||
     draft.includes('<<<SM_RURAL_V2>>>') ||
     Boolean(formData || formSnapshot)
+
+  const mostrarAbaFolha = useMemo(() => {
+    const t = String(agentType || '').trim().toLowerCase()
+    if (!t) return false
+    return t.includes('salario-maternidade') || isPecaProcessual(t)
+  }, [agentType])
+
+  const temFolhaSalva = documentoTemFolhaSalva(dadosLocais)
+  const htmlFolhaSalva = String(
+    dadosLocais[CHAVE_FORM_FOLHA_HTML] ||
+      dadosLocais.folha_rosto_html ||
+      '',
+  ).trim()
 
   const previewTextStorage = ehSd ? toStorage(draft) : draft
 
@@ -837,6 +862,104 @@ export function PeticaoEditorComPreview({
     paddingRight: 16,
   } as const
 
+  async function docxBlobParaBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '')
+        const i = dataUrl.indexOf(',')
+        resolve(i >= 0 ? dataUrl.slice(i + 1) : dataUrl)
+      }
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(blob)
+    })
+  }
+
+  async function gerarFolhaRostoAgora() {
+    if (gerandoFolha) return
+    setGerandoFolha(true)
+    try {
+      const payloadBase = {
+        formData: dadosLocais,
+        documentId: docIdLocal || undefined,
+        agentType: agentType || undefined,
+      }
+
+      const resDocx = await fetch('/api/folha-rosto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payloadBase, previewOnly: false }),
+      })
+      const ctDocx = resDocx.headers.get('content-type') || ''
+      if (ctDocx.includes('application/json')) {
+        const err = (await resDocx.json().catch(() => ({}))) as {
+          erro?: string
+          error?: string
+        }
+        showToast(
+          err.erro ||
+            err.error ||
+            'Não foi possível gerar a folha de rosto',
+          'erro',
+        )
+        return
+      }
+      if (!resDocx.ok) {
+        showToast(
+          `Falha ao gerar folha de rosto (HTTP ${resDocx.status})`,
+          'erro',
+        )
+        return
+      }
+      const blob = await resDocx.blob()
+      if (!blob.size) {
+        showToast('Folha de rosto vazia no servidor', 'erro')
+        return
+      }
+
+      let html = htmlFolhaSalva
+      const resPreview = await fetch('/api/folha-rosto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payloadBase, previewOnly: true }),
+      })
+      if (resPreview.ok) {
+        const prev = (await resPreview.json().catch(() => ({}))) as {
+          htmlPreview?: string
+        }
+        const h = String(prev.htmlPreview || '').trim()
+        if (h) html = h
+      }
+
+      const b64 = await docxBlobParaBase64(blob)
+      const patch: Record<string, string> = {
+        [CHAVE_FORM_FOLHA_DOCX_B64]: b64,
+      }
+      if (html) patch[CHAVE_FORM_FOLHA_HTML] = html
+
+      const nextForm = { ...dadosLocais, ...patch }
+      if (docIdLocal) {
+        const { error } = await supabase
+          .from('documents')
+          .update(
+            asDbPatch<'documents'>({ form_data: nextForm }) as never,
+          )
+          .eq('id', docIdLocal)
+        if (error) {
+          showToast('Folha gerada, mas falhou ao salvar no documento', 'erro')
+          return
+        }
+      }
+      setDadosLocais(nextForm)
+      onFormDataChange?.(nextForm)
+      showToast('Folha de rosto gerada e salva', 'ok')
+    } catch {
+      showToast('Falha de rede ao gerar a folha de rosto', 'erro')
+    } finally {
+      setGerandoFolha(false)
+    }
+  }
+
   const textoDirty = saveStatus === 'dirty' || saveStatus === 'saving'
   const tabs: Array<{ id: LeftTab; label: string; dirty?: boolean; hide?: boolean }> = [
     { id: 'texto', label: 'Texto', dirty: textoDirty },
@@ -845,6 +968,12 @@ export function PeticaoEditorComPreview({
       label: 'Dados do caso',
       dirty: dadosDirty,
       hide: !ehSm || (modoResultadoSd && !painelDireitoAberto),
+    },
+    {
+      id: 'folha',
+      label: 'Folha de rosto',
+      hide:
+        !mostrarAbaFolha || (modoResultadoSd && !painelDireitoAberto),
     },
     {
       id: 'anexos',
@@ -1729,6 +1858,67 @@ export function PeticaoEditorComPreview({
               )
             )}
 
+            {leftTab === 'folha' && mostrarAbaFolha && (
+              <div
+                className={`p-4 space-y-4 overflow-auto ${
+                  fillHeight ? 'flex-1 min-h-0' : 'max-h-[70vh]'
+                }`}
+              >
+                {temFolhaSalva ? (
+                  <>
+                    {htmlFolhaSalva ? (
+                      <div
+                        className="rounded-xl border p-4 text-sm leading-relaxed"
+                        style={{
+                          borderColor: isLight
+                            ? '#E8E8E8'
+                            : 'rgba(255,255,255,0.1)',
+                          background: isLight ? '#fff' : 'rgba(0,0,0,0.2)',
+                        }}
+                        dangerouslySetInnerHTML={{ __html: htmlFolhaSalva }}
+                      />
+                    ) : (
+                      <p className="text-[14px]" style={{ color: '#888' }}>
+                        Folha de rosto salva (arquivo .docx). Use os downloads
+                        na barra superior.
+                      </p>
+                    )}
+                    <p className="text-[13px]" style={{ color: '#888' }}>
+                      A folha de rosto salva entra nos downloads da barra
+                      superior (Word/PDF conforme a posição configurada).
+                    </p>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-[14px]" style={{ color: '#888' }}>
+                      {MSG_SEM_FOLHA}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={gerandoFolha || streaming}
+                      onClick={() => void gerarFolhaRostoAgora()}
+                      className="inline-flex items-center gap-2 rounded-xl px-4 font-bold text-[14px] disabled:opacity-60"
+                      style={{
+                        minHeight: 44,
+                        background: '#D4AF37',
+                        color: '#1a1a1a',
+                      }}
+                    >
+                      {gerandoFolha ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : null}
+                      Gerar folha de rosto agora
+                    </button>
+                    {!docIdLocal ? (
+                      <p className="text-[12px]" style={{ color: '#888' }}>
+                        Salve o documento para persistir a folha no banco.
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            )}
+
             {leftTab === 'dados' && ehSm && (
               <div className={fillHeight ? 'flex-1 min-h-0 overflow-auto' : undefined}>
               <PeticaoDadosCaso
@@ -1998,6 +2188,7 @@ export function PeticaoEditorComPreview({
           agentType={agentType}
           clientId={clientId}
           clientName={clientName}
+          documentId={docIdLocal}
           streaming={streaming}
           isLight={isLight}
         />

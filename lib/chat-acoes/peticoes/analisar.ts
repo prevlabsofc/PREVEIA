@@ -184,28 +184,10 @@ export async function analisarPeticaoPeloChat(
   const pontosForma = pontos.filter((p) => p.categoria === 'forma')
   const pontosMerito = pontos.filter((p) => p.categoria === 'merito')
 
-  const listaForma =
-    pontosForma.length === 0
-      ? 'Nenhuma correção de forma necessária.'
-      : pontosForma
-          .map(
-            (p) =>
-              `${p.indice}. ${p.titulo}${
-                p.atual
-                  ? `\n   Antes: “${p.atual.slice(0, 120)}${p.atual.length > 120 ? '…' : ''}”`
-                  : ''
-              }${
-                p.proposto
-                  ? `\n   Depois: “${p.proposto.slice(0, 120)}${p.proposto.length > 120 ? '…' : ''}”`
-                  : ''
-              }`,
-          )
-          .join('\n')
-
   const listaMerito =
     pontosMerito.length === 0
-      ? ''
-      : `\n\nSugestões de mérito (${pontosMerito.length}):\n` +
+      ? 'Nenhuma sugestão de mérito nesta análise.'
+      : `Sugestões de mérito (${pontosMerito.length}):\n` +
         pontosMerito
           .map(
             (p) =>
@@ -221,8 +203,7 @@ export async function analisarPeticaoPeloChat(
     ? `${api.data.mensagem.trim()}\n\n`
     : ''
 
-  const textoResposta =
-    `${intro}Correções de forma:\n${listaForma}${listaMerito}`.trim()
+  const textoResposta = `${intro}${listaMerito}`.trim()
 
   return {
     ok: true,

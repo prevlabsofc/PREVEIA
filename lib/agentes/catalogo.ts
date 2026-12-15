@@ -42,7 +42,7 @@ export const GRUPOS_AGENTES: GrupoAgentesDef[] = [
       {
         key: 'salario-maternidade-rural',
         nome: 'Salário-Maternidade Segurada Especial Rural',
-        desc: 'Agricultor(a) / Pescador(a) / Extrativista — JEF',
+        desc: 'Agricultor(a) / Pescador(a) artesanal — JEF',
         tags: ['Petição Inicial', 'Réplica'],
       },
       {
@@ -328,3 +328,9 @@ export function isAgenteSeguroDefeso(key: string): boolean {
 export function isAgenteSalarioMaternidade(key: string): boolean {
   return key.includes('salario-maternidade')
 }
+
+/** Reexport — peças rurais de segurado especial (exceto Seguro-Defeso). */
+export {
+  isAgenteSeguradoEspecialRural,
+  AGENTES_SEGURADO_ESPECIAL_RURAL,
+} from '@/lib/agentes/atividade-segurado-especial'

@@ -244,6 +244,39 @@ export type EnderecoAutorForm = {
  * acentos/caixa e sem "povoado"/"comunidade"/"vila"), o bairro é omitido
  * para evitar "… Povoado X, Povoado X, Município/UF".
  */
+/**
+ * Logradouro e complementos (sem município/UF/CEP) — qualificação padrão Fernando.
+ */
+export function formatarEnderecoRuaAutorPeticao(c: EnderecoAutorForm): string {
+  const logradouro = caixaTitulo(
+    (c.autor_logradouro ?? c.logradouro ?? c.rua ?? c.address ?? '').trim(),
+  )
+  const numero = (c.autor_numero ?? c.numero ?? '').trim()
+  const bairro = caixaTitulo((c.autor_bairro ?? c.bairro ?? '').trim())
+  const zonaRaw = (c.autor_zona ?? c.zona ?? c.zone ?? '').trim().toLowerCase()
+  const zonaRural =
+    zonaRaw === 'rural' || zonaRaw === 'r'
+
+  const temAlgumDado = Boolean(logradouro || numero || bairro || zonaRural)
+  if (!temAlgumDado) return ''
+
+  const partes: string[] = []
+  if (logradouro) partes.push(logradouro)
+  else partes.push(PLACEHOLDER)
+
+  if (numero) {
+    const n = /^s\/?n$/i.test(numero) ? 's/n' : `nº ${numero}`
+    partes.push(n)
+  }
+
+  const omitirBairro =
+    Boolean(bairro) && bairroJaContidoNoLogradouro(logradouro, bairro)
+  if (bairro && !omitirBairro) partes.push(bairro)
+  if (zonaRural) partes.push('zona rural')
+
+  return partes.join(', ')
+}
+
 export function formatarEnderecoAutorPeticao(c: EnderecoAutorForm): string {
   const logradouro = caixaTitulo(
     (c.autor_logradouro ?? c.logradouro ?? c.rua ?? c.address ?? '').trim(),

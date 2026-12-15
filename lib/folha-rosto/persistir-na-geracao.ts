@@ -42,6 +42,7 @@ export function persistirFolhaNaGeracao(opts: {
       logoDataUrl: opts.logoDataUrl,
       gerarMesmoComPendencias: true,
     })
+    const avisos = [...gerado.avisos]
     if (gerado.buffer.length > 0) {
       formPatch[CHAVE_FORM_FOLHA_DOCX_B64] = gerado.buffer.toString('base64')
       const resumo = Object.entries(gerado.valores.mapa)
@@ -50,10 +51,12 @@ export function persistirFolhaNaGeracao(opts: {
       formPatch[CHAVE_FORM_FOLHA_HTML] = highlightCompletarHtml(
         `<pre style="white-space:pre-wrap;font-family:Times New Roman,serif;font-size:12px;">${resumo}</pre>`,
       )
+    } else {
+      avisos.push('folha_rosto_nao_gerada')
     }
     return {
       formPatch,
-      avisos: gerado.avisos,
+      avisos,
       pendencias: gerado.pendencias,
       buffer: gerado.buffer,
     }

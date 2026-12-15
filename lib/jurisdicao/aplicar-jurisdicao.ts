@@ -3,7 +3,7 @@
  * Usado nos formulários de petição ao mudar endereço/CEP/cliente.
  */
 
-import { buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
+import { sugerirSubsecaoJudiciaria } from '@/lib/jurisdicao/subsecoes'
 import { trfPorUf, type TrfCodigo } from '@/lib/jurisdicao/trf'
 
 export type PatchJurisdicao = {
@@ -27,7 +27,7 @@ export function resolverJurisdicaoPorEndereco(
   if (!mun || !ufKey) {
     return { trf, subsecao_judiciaria: '', subsecaoNaoMapeada: false }
   }
-  const sub = buscarSubsecao(mun, ufKey)
+  const sub = sugerirSubsecaoJudiciaria(mun, ufKey)
   if (sub) {
     return { trf, subsecao_judiciaria: sub, subsecaoNaoMapeada: false }
   }

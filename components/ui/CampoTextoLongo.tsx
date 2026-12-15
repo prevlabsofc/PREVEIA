@@ -2,16 +2,13 @@
 
 import {
   useCallback,
-  useEffect,
   useId,
   useRef,
-  useState,
   type ChangeEvent,
   type FocusEvent,
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react'
-import { createPortal } from 'react-dom'
 
 /** Fonte 16px × line-height 1.5 = 24px por linha. */
 const PX_POR_LINHA = 24
@@ -60,7 +57,7 @@ function renderComColchetes(texto: string): ReactNode {
 
 /**
  * Textarea de largura total, altura FIXA 2 linhas, rolagem interna,
- * resize-y, Expandir. Suporte a texto-sugestão (selo, restaurar, select-all).
+ * resize-y. Suporte a texto-sugestão (selo, restaurar, select-all).
  */
 export function CampoTextoLongo({
   className = '',
@@ -84,8 +81,6 @@ export function CampoTextoLongo({
   const id = idProp || autoId
   const ref = useRef<HTMLTextAreaElement>(null)
   const mirrorRef = useRef<HTMLDivElement>(null)
-  const [expandido, setExpandido] = useState(false)
-  const [mounted, setMounted] = useState(false)
   const primeiroFocoRef = useRef(true)
   const scrollTopAntesFoco = useRef(0)
 
@@ -102,10 +97,6 @@ export function CampoTextoLongo({
       (estadoSugestao == null && textoAtual !== sugestao))
   const temColchetes = /\[[^\]]+\]/.test(textoAtual)
   const usarMirror = temColchetes
-
-  useEffect(() => {
-    setMounted(true)
-  }, [])
 
   const syncMirrorScroll = useCallback(() => {
     const el = ref.current
@@ -238,59 +229,12 @@ export function CampoTextoLongo({
           </div>
         ) : null}
         {textarea}
-        <button
-          type="button"
-          className="campo-texto-expandir"
-          onClick={() => setExpandido(true)}
-          title="Expandir"
-          aria-label="Expandir campo de texto"
-        >
-          Expandir
-        </button>
       </div>
       {mostrarContador && maxLength != null ? (
         <p className="campo-texto-contador" aria-live="polite">
           {textoAtual.length}/{maxLength}
         </p>
       ) : null}
-      {mounted && expandido
-        ? createPortal(
-            <div
-              className="campo-texto-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Editar texto em tela cheia"
-            >
-              <div className="campo-texto-modal-bar">
-                <span>Editar texto</span>
-                <button type="button" onClick={() => setExpandido(false)}>
-                  Fechar
-                </button>
-              </div>
-              <textarea
-                {...rest}
-                value={value}
-                defaultValue={defaultValue}
-                onChange={handleChange}
-                maxLength={maxLength}
-                className="input-glass campo-texto-longo"
-                style={{
-                  flex: 1,
-                  width: '100%',
-                  minHeight: 0,
-                  height: '100%',
-                  fontSize: 16,
-                  lineHeight: 1.5,
-                  padding: 16,
-                  resize: 'none',
-                  overflow: 'auto',
-                }}
-                autoFocus
-              />
-            </div>,
-            document.body,
-          )
-        : null}
     </div>
   )
 }

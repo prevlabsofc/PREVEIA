@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { randomUUID } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import { createServerClient } from '@supabase/ssr'
 import { createClient } from '@supabase/supabase-js'
@@ -14,6 +15,7 @@ import {
   AGENT_SM_RURAL,
   ERRO_GERACAO_INTERROMPIDA,
   canonicalizarMarcadoresSm,
+  montarOptsPosProcessarSmRural,
   posProcessarPeticaoSmRural,
   validarCompletudeSmRural,
 } from '@/lib/peticao-sm-rural'
@@ -52,11 +54,6 @@ import {
   MODELO_PETICAO,
   type GeracaoTiming,
 } from '@/lib/gerar-documento-claude'
-import { formatarSubsecaoUf, buscarSubsecao } from '@/lib/jurisdicao/subsecoes'
-import {
-  formatarEnderecoAutorPeticao,
-  formatarMunicipioUfAutor,
-} from '@/lib/formatar-endereco'
 import { autoConcluirTarefasPorPeticao } from '@/lib/tasks-auto-concluir'
 import {
   gerarContratoPorModelo,
@@ -283,6 +280,14 @@ export async function handleGerarDocumento(
         : null
     const observacoesCliente =
       typeof rawObservacoes === 'string' ? rawObservacoes.trim() : ''
+
+    const geracaoChaveBody =
+      typeof body.geracaoChave === 'string' ? body.geracaoChave.trim() : ''
+    const geracaoChaveForm =
+      typeof normalizedFormData._geracao_chave === 'string'
+        ? String(normalizedFormData._geracao_chave).trim()
+        : ''
+    const geracaoChave = geracaoChaveBody || geracaoChaveForm || randomUUID()
 
     const ip = request.headers.get('x-forwarded-for') || 'unknown'
     if (!authExterna && !rateLimit(ip, 20, 60000)) {
@@ -750,6 +755,7 @@ export async function handleGerarDocumento(
               ? (normalizedFormData as Record<string, unknown>)
               : {}),
           })
+          formComSexo._geracao_chave = geracaoChave
           if (
             !String(
               formComSexo.sexo_parte_autora ||
@@ -1126,49 +1132,13 @@ ${JSON.stringify(formComSexo ?? {})}`
             fullText = result.text
             iaTiming = result.timing
 
-            const ufAutor = String(
-              formComSexo.autor_uf ||
-                formComSexo.uf ||
-                formComSexo.state ||
-                '',
+            fullText = posProcessarPeticaoSmRural(
+              fullText,
+              montarOptsPosProcessarSmRural(formComSexo as Record<string, string>, {
+                provasFormulario: provasDoFormulario(formComSexo),
+                enderecoCitacaoInss: String(lawyer?.endereco_citacao_inss || ''),
+              }),
             )
-            const munAutor = String(
-              formComSexo.autor_municipio ||
-                formComSexo.municipio ||
-                formComSexo.cidade ||
-                formComSexo.city ||
-                '',
-            )
-            const subsecao =
-              formatarSubsecaoUf(
-                String(
-                  formComSexo.subsecao_judiciaria ||
-                    formComSexo.subsecao ||
-                    '',
-                ),
-                ufAutor,
-              ) ||
-              buscarSubsecao(munAutor, ufAutor) ||
-              ''
-            const enderecoAutor = formatarEnderecoAutorPeticao(
-              formComSexo as Record<string, string>,
-            )
-            const municipioUf = formatarMunicipioUfAutor(
-              formComSexo as Record<string, string>,
-            )
-            fullText = posProcessarPeticaoSmRural(fullText, {
-              subsecaoUf: subsecao,
-              enderecoAutor,
-              municipioUf,
-              bairroAutor: String(
-                formComSexo.autor_bairro || formComSexo.bairro || '',
-              ),
-              nomeAutora: String(formComSexo.nome || ''),
-              nomeCrianca: String(formComSexo.nome_crianca || ''),
-              municipioAutor: munAutor,
-              provasFormulario: provasDoFormulario(formComSexo),
-              enderecoCitacaoInss: String(lawyer?.endereco_citacao_inss || ''),
-            })
           } else {
             const result = await gerarDocumentoComContinuacao(
               anthropic,
@@ -1184,51 +1154,18 @@ ${JSON.stringify(formComSexo ?? {})}`
               fullText.includes('<<<VI_PEDIDOS>>>')
             ) {
               fullText = canonicalizarMarcadoresSm(fullText)
-              const ufAutor = String(
-                formComSexo.autor_uf ||
-                  formComSexo.uf ||
-                  formComSexo.state ||
-                  '',
-              )
-              const munAutor = String(
-                formComSexo.autor_municipio ||
-                  formComSexo.municipio ||
-                  formComSexo.cidade ||
-                  formComSexo.city ||
-                  '',
-              )
-              const subsecao =
-                formatarSubsecaoUf(
-                  String(
-                    formComSexo.subsecao_judiciaria ||
-                      formComSexo.subsecao ||
-                      '',
-                  ),
-                  ufAutor,
-                ) ||
-                buscarSubsecao(munAutor, ufAutor) ||
-                ''
-              const enderecoAutor = formatarEnderecoAutorPeticao(
-                formComSexo as Record<string, string>,
-              )
-              const municipioUf = formatarMunicipioUfAutor(
-                formComSexo as Record<string, string>,
-              )
-              fullText = posProcessarPeticaoSmRural(fullText, {
-                subsecaoUf: subsecao,
-                enderecoAutor,
-                municipioUf,
-                bairroAutor: String(
-                  formComSexo.autor_bairro || formComSexo.bairro || '',
+              fullText = posProcessarPeticaoSmRural(
+                fullText,
+                montarOptsPosProcessarSmRural(
+                  formComSexo as Record<string, string>,
+                  {
+                    provasFormulario: provasDoFormulario(formComSexo),
+                    enderecoCitacaoInss: String(
+                      lawyer?.endereco_citacao_inss || '',
+                    ),
+                  },
                 ),
-                nomeAutora: String(formComSexo.nome || ''),
-                nomeCrianca: String(formComSexo.nome_crianca || ''),
-                municipioAutor: munAutor,
-                provasFormulario: provasDoFormulario(formComSexo),
-                enderecoCitacaoInss: String(
-                  lawyer?.endereco_citacao_inss || '',
-                ),
-              })
+              )
               const v = validarCompletudeSmRural(fullText)
               if (!v.ok) throw new Error(v.motivo)
             }
@@ -1295,6 +1232,12 @@ ${JSON.stringify(formComSexo ?? {})}`
               logoDataUrl,
             })
             Object.assign(formComSexo, folhaPers.formPatch)
+            if (folhaPers.buffer.length === 0) {
+              console.warn('[gerar-documento] folha não gerada na geração', {
+                agentType,
+                avisos: folhaPers.avisos,
+              })
+            }
           }
 
           emit({
@@ -1368,46 +1311,77 @@ ${JSON.stringify(formComSexo ?? {})}`
             return
           }
 
-          const { data: novoDoc } = await supabaseAdmin
+          const lawyerSnapshot = {
+            name: lawyerName,
+            office_name: (merged.office_name as string | null) || null,
+            oab_number: oabNumber,
+            oab_uf: oabUf,
+            email: (merged.email as string | null) || String(lawyer?.email ?? ''),
+            whatsapp:
+              (merged.whatsapp as string | null) || String(lawyer?.whatsapp ?? ''),
+            cidade: (merged.cidade as string | null) || '',
+            estado: (merged.estado as string | null) || oabUf,
+            logo_url: logoUrl,
+            signature_url: signatureUrl,
+            banner_url: bannerUrl,
+            honorarios_pct: honorariosPct,
+            trf:
+              String((normalizedFormData as Record<string, unknown>)?.trf ?? '') ||
+              null,
+            cor_peticao: corPeticao,
+            estilo_peticao: estiloPeticao,
+            office_id: officeId,
+            plan,
+            modulos_ativos: modulosAtivos,
+            is_super_admin: isSuperAdmin,
+          }
+
+          const { data: docIdempotente } = await supabaseAdmin
             .from('documents')
-            .insert({
-              lawyer_id: userId,
-              client_id: resolvedClientId,
-              client_name: resolvedClientName,
-              agent_type: agentType,
-              title: docTitle,
-              content: textoPersistir,
-              form_data: formComSexo as import('@/lib/supabase/database.types').Json,
-              status: 'generated',
-              /** Prompt M: petições entram em revisão IA; contratos/procurações liberam. */
-              revisao_status: ehPeticaoRevisavel ? 'em_revisao' : 'revisado',
-              geracao_modo: geracaoModo,
-              primeira_geracao_em: new Date().toISOString(),
-              lawyer_snapshot: {
-                name: lawyerName,
-                office_name: (merged.office_name as string | null) || null,
-                oab_number: oabNumber,
-                oab_uf: oabUf,
-                email: (merged.email as string | null) || String(lawyer?.email ?? ''),
-                whatsapp:
-                  (merged.whatsapp as string | null) || String(lawyer?.whatsapp ?? ''),
-                cidade: (merged.cidade as string | null) || '',
-                estado: (merged.estado as string | null) || oabUf,
-                logo_url: logoUrl,
-                signature_url: signatureUrl,
-                banner_url: bannerUrl,
-                honorarios_pct: honorariosPct,
-                trf: String((normalizedFormData as Record<string, unknown>)?.trf ?? '') || null,
-                cor_peticao: corPeticao,
-                estilo_peticao: estiloPeticao,
-                office_id: officeId,
-                plan,
-                modulos_ativos: modulosAtivos,
-                is_super_admin: isSuperAdmin,
-              },
-            })
             .select('id')
+            .eq('lawyer_id', userId)
+            .filter('form_data->>_geracao_chave', 'eq', geracaoChave)
+            .limit(1)
             .maybeSingle()
+
+          let novoDoc: { id: string } | null = null
+          const formDataPersistir =
+            formComSexo as import('@/lib/supabase/database.types').Json
+
+          if (docIdempotente?.id) {
+            const { data: atualizado } = await supabaseAdmin
+              .from('documents')
+              .update({
+                content: textoPersistir,
+                title: docTitle,
+                form_data: formDataPersistir,
+              })
+              .eq('id', docIdempotente.id)
+              .select('id')
+              .maybeSingle()
+            novoDoc = atualizado ?? { id: docIdempotente.id }
+          } else {
+            const { data: inserido } = await supabaseAdmin
+              .from('documents')
+              .insert({
+                lawyer_id: userId,
+                client_id: resolvedClientId,
+                client_name: resolvedClientName,
+                agent_type: agentType,
+                title: docTitle,
+                content: textoPersistir,
+                form_data: formDataPersistir,
+                status: 'generated',
+                /** Prompt M: petições entram em revisão IA; contratos/procurações liberam. */
+                revisao_status: ehPeticaoRevisavel ? 'em_revisao' : 'revisado',
+                geracao_modo: geracaoModo,
+                primeira_geracao_em: new Date().toISOString(),
+                lawyer_snapshot: lawyerSnapshot,
+              })
+              .select('id')
+              .maybeSingle()
+            novoDoc = inserido
+          }
 
           if (observacoesCliente) {
             try {

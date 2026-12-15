@@ -300,6 +300,15 @@ export async function POST(req: Request) {
         userId,
       )
       if (!acessoConv.ok) {
+        if (acessoConv.motivo === 'erro_carregamento') {
+          return Response.json(
+            {
+              error: 'erro_carregamento',
+              message: 'Não foi possível carregar a conversa agora.',
+            },
+            { status: 503 },
+          )
+        }
         return Response.json(
           {
             error: acessoConv.motivo === 'nao_encontrada' ? 'nao_encontrada' : 'sem_permissao',

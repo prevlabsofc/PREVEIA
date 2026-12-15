@@ -7,6 +7,8 @@
 
 import {
   useCallback,
+  useEffect,
+  useRef,
   type CSSProperties,
   type Dispatch,
   type SetStateAction,
@@ -28,7 +30,15 @@ import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRo
 import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { getModelosByAgente } from '@/lib/modelos-peticao'
-import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
+import { SeletorAtividadeSeguradoEspecial } from '@/components/agentes/SeletorAtividadeSeguradoEspecial'
+import {
+  isAgenteSeguradoEspecialRural,
+  lerAtividadeSeguradoEspecial,
+  normalizarFormAtividadeSeguradoEspecial,
+  patchFormPorAtividade,
+  provasOpcoesPorAtividade,
+  type AtividadeSeguradoEspecial,
+} from '@/lib/agentes/atividade-segurado-especial'
 import {
   avisoPrescricaoQuinquenal,
   validarFormularioSm,
@@ -126,11 +136,20 @@ export function FormularioAgenteGenerico({
   const isIncapacidade =
     agentKey === 'auxilio-incapacidade' || agentKey === 'apos-invalidez'
   const isBpc = agentKey.startsWith('bpc-')
+  const isSeRural = isAgenteSeguradoEspecialRural(agentKey)
   const mostraProvas =
     agentKey.includes('rural') ||
     agentKey.includes('pescador') ||
     agentKey.includes('maternidade')
-  const temModelos = getModelosByAgente(agentKey).length > 0
+  const temModelos = !isSeRural && getModelosByAgente(agentKey).length > 0
+  const atividadeSe = lerAtividadeSeguradoEspecial(formData)
+  const migracaoFeitaRef = useRef(false)
+
+  useEffect(() => {
+    if (!isSeRural || migracaoFeitaRef.current) return
+    migracaoFeitaRef.current = true
+    setFormData(prev => normalizarFormAtividadeSeguradoEspecial(prev, agentKey))
+  }, [agentKey, isSeRural, setFormData])
 
   const optStyle: CSSProperties =
     optionStyle ??
@@ -144,6 +163,19 @@ export function FormularioAgenteGenerico({
     )
   }, [setFormData])
 
+  function escolherAtividade(atividade: AtividadeSeguradoEspecial) {
+    setFormData(p => ({
+      ...p,
+      ...patchFormPorAtividade(p, atividade, p.sexo_parte_autora || p.sexo),
+    }))
+    const novas = provasOpcoesPorAtividade(atividade)
+    setProvas(prev => prev.filter(x => novas.includes(x)))
+  }
+
+  const provasLista = isSeRural
+    ? provasOpcoesPorAtividade(atividadeSe || 'agricultor')
+    : provasOpcoes
+
   return (
     <div className="peticao-form form-agente-generico">
       {regrasResultado ? (
@@ -153,6 +185,14 @@ export function FormularioAgenteGenerico({
           gerando={gerando}
           onFocarCampo={onFocarCampoRegra}
           onGerarMesmoAssim={onGerarMesmoAssim}
+        />
+      ) : null}
+
+      {isSeRural ? (
+        <SeletorAtividadeSeguradoEspecial
+          value={atividadeSe}
+          onChange={escolherAtividade}
+          isLight={isLight}
         />
       ) : null}
 
@@ -683,7 +723,7 @@ export function FormularioAgenteGenerico({
           <ProvasChecklist
             provas={provas}
             setProvas={setProvas}
-            provasOpcoes={provasOpcoes}
+            provasOpcoes={provasLista}
             imagensPreview={imagensPreview}
             handleImagemUpload={handleImagemUpload}
             removerImagem={removerImagem}

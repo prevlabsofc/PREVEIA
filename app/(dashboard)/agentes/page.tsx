@@ -85,7 +85,7 @@ import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
 import { EtapaRevisarConfirmar } from '@/components/peticao/EtapaRevisarConfirmar'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { normalizarEstiloPeticao } from '@/lib/peticao-export'
-import { canonicalizarMarcadoresSm, flexionarAtividadeTimeline, injetarTimelineNoTexto, montarTimelineDataPadrao, posProcessarPeticaoSmRural, slugArquivoPeticaoSm, type TimelineData } from '@/lib/peticao-sm-rural'
+import { canonicalizarMarcadoresSm, flexionarAtividadeTimeline, injetarTimelineNoTexto, montarOptsPosProcessarSmRural, montarTimelineDataPadrao, posProcessarPeticaoSmRural, slugArquivoPeticaoSm, type TimelineData } from '@/lib/peticao-sm-rural'
 import {
   camposCompletarPendentesSm,
   eventosRevisaoSeguroDefeso,
@@ -125,10 +125,16 @@ import {
 import { formatarEnderecoAutorPeticao, formatarEnderecoQualificacao, formatarMunicipioUfAutor } from '@/lib/formatar-endereco'
 import { useCepAutofill } from '@/hooks/useCepAutofill'
 import { usePeticaoGate } from '@/components/peticao/PeticaoGateProvider'
+import { useConfirmarSaida } from '@/hooks/useConfirmarSaida'
+import { ModalAlteracoesNaoSalvas } from '@/components/rascunhos/ModalAlteracoesNaoSalvas'
+import { fingerprintRascunhoPeca } from '@/lib/rascunhos-peca/serializar'
+import type { DadosRascunhoPeca, RascunhoPecaDetalhe } from '@/lib/rascunhos-peca/tipos'
+import { tituloPadraoRascunhoPeca } from '@/lib/rascunhos-peca/titulo'
 import {
   buscarSubsecao,
   formatarSubsecaoUf,
 } from '@/lib/jurisdicao/subsecoes'
+import { normalizarFormAtividadeSeguradoEspecial } from '@/lib/agentes/atividade-segurado-especial'
 import { trfPorUf } from '@/lib/jurisdicao/trf'
 import {
   escolherOabParaPeticao,
@@ -234,12 +240,6 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [observacoesCliente, setObservacoesCliente] = useState('')
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [formErrors, setFormErrors] = useState<ErrosFormSm>({})
-  const [correcoesAuto, setCorrecoesAuto] = useState<
-    { campo: string; antes: string; depois: string }[]
-  >([])
-  const [autosaveStatus, setAutosaveStatus] = useState<
-    'idle' | 'salvando' | 'salvo'
-  >('idle')
   const [alertasAbrirSinal, setAlertasAbrirSinal] = useState(0)
   const [alertasFecharSinal, setAlertasFecharSinal] = useState(0)
   const [userId, setUserId] = useState<string | null>(null)
@@ -311,6 +311,26 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const modalDialogRef = useRef<HTMLDivElement>(null)
   const formDataRef = useRef(formData)
   formDataRef.current = formData
+  const baselineRascunhoRef = useRef('')
+  const baselineSnapshotRef = useRef<DadosRascunhoPeca | null>(null)
+  const [rascunhoPecaId, setRascunhoPecaId] = useState<string | null>(null)
+  const rascunhoPecaIdRef = useRef<string | null>(null)
+  rascunhoPecaIdRef.current = rascunhoPecaId
+  const [rascunhoTitulo, setRascunhoTitulo] = useState('')
+  const provasRef = useRef(provas)
+  provasRef.current = provas
+  const contextoRef = useRef(contexto)
+  contextoRef.current = contexto
+  const observacoesClienteRef = useRef(observacoesCliente)
+  observacoesClienteRef.current = observacoesCliente
+  const estiloPeticaoRef = useRef(estiloPeticao)
+  estiloPeticaoRef.current = estiloPeticao
+  const corPeticaoRef = useRef(corPeticao)
+  corPeticaoRef.current = corPeticao
+  const selectedClientIdRef = useRef(selectedClientId)
+  selectedClientIdRef.current = selectedClientId
+  const subsecaoManualRef = useRef(subsecaoManual)
+  subsecaoManualRef.current = subsecaoManual
 
   const estadoModeloPreenchimento = useMemo(
     () => ({
@@ -354,102 +374,186 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   const searchParams = useSearchParams()
 
-  const salvarRascunhoLocal = useCallback(
-    (opts?: { silencioso?: boolean }) => {
-      if (!selectedAgent?.key) return
-      try {
-        const payload = {
-          formData: formDataRef.current,
-          provas,
-          contexto,
-          observacoesCliente,
-          estiloPeticao,
-          corPeticao,
-          selectedClientId,
-          savedAt: new Date().toISOString(),
-        }
-        localStorage.setItem(
-          `marple:form-rascunho:${selectedAgent.key}`,
-          JSON.stringify(payload),
-        )
-        if (!opts?.silencioso) {
-          showToast('Rascunho salvo neste navegador.')
-        } else {
-          setAutosaveStatus('salvo')
-        }
-      } catch {
-        if (!opts?.silencioso) {
-          showToast('Não foi possível salvar o rascunho.')
-        }
-      }
-    },
-    [
-      selectedAgent?.key,
-      provas,
-      contexto,
-      observacoesCliente,
-      estiloPeticao,
-      corPeticao,
-      selectedClientId,
-    ],
-  )
+  const montarSnapshotRascunho = useCallback((): DadosRascunhoPeca => {
+    return {
+      formData: { ...formDataRef.current },
+      provas: [...provasRef.current],
+      contexto: contextoRef.current,
+      observacoesCliente: observacoesClienteRef.current,
+      estiloPeticao: estiloPeticaoRef.current,
+      corPeticao: corPeticaoRef.current,
+      selectedClientId: selectedClientIdRef.current,
+      subsecaoManual: subsecaoManualRef.current,
+    }
+  }, [])
 
-  // Autosave ~1.5s + indicador
-  useEffect(() => {
-    if (!selectedAgent?.key?.includes('salario-maternidade')) return
-    if (modalEtapa !== 'form') return
-    setAutosaveStatus('salvando')
-    const t = window.setTimeout(() => {
-      salvarRascunhoLocal({ silencioso: true })
-    }, 1500)
-    return () => window.clearTimeout(t)
+  const sincronizarBaselineRascunho = useCallback(() => {
+    const snap = montarSnapshotRascunho()
+    baselineSnapshotRef.current = snap
+    baselineRascunhoRef.current = fingerprintRascunhoPeca(snap)
+  }, [montarSnapshotRascunho])
+
+  const formularioPecaSujo = useMemo(() => {
+    if (!selectedAgent || modalEtapa !== 'form' || streaming) return false
+    return (
+      fingerprintRascunhoPeca(montarSnapshotRascunho()) !== baselineRascunhoRef.current
+    )
   }, [
+    selectedAgent,
+    modalEtapa,
+    streaming,
     formData,
     provas,
     contexto,
     observacoesCliente,
-    selectedAgent?.key,
-    modalEtapa,
-    salvarRascunhoLocal,
+    estiloPeticao,
+    corPeticao,
+    selectedClientId,
+    subsecaoManual,
+    montarSnapshotRascunho,
   ])
+
+  const salvarRascunhoPecaForm = useCallback(async (): Promise<boolean> => {
+    if (!selectedAgent?.key) return false
+    const officeId = advPeticao.office_id
+    if (!officeId) {
+      showToast('Vincule-se a um escritório para salvar rascunhos.')
+      return false
+    }
+    const dados = montarSnapshotRascunho()
+    const nomeCli = (dados.formData.nome || '').trim() || null
+    const titulo =
+      rascunhoTitulo.trim() ||
+      tituloPadraoRascunhoPeca(String(selectedAgent.key), nomeCli)
+    try {
+      const res = await fetch('/api/rascunhos-peca', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          id: rascunhoPecaIdRef.current,
+          tipo_peca: selectedAgent.key,
+          titulo,
+          dados,
+        }),
+      })
+      if (!res.ok) {
+        showToast('Não foi possível salvar o rascunho.')
+        return false
+      }
+      const json = (await res.json()) as { rascunho?: { id: string; titulo: string } }
+      if (json.rascunho?.id) {
+        setRascunhoPecaId(json.rascunho.id)
+        setRascunhoTitulo(json.rascunho.titulo || titulo)
+      }
+      sincronizarBaselineRascunho()
+      showToast('Rascunho salvo')
+      window.dispatchEvent(new Event('marple:rascunhos-atualizados'))
+      return true
+    } catch {
+      showToast('Não foi possível salvar o rascunho.')
+      return false
+    }
+  }, [selectedAgent?.key, advPeticao.office_id, montarSnapshotRascunho, rascunhoTitulo, sincronizarBaselineRascunho])
+
+  const descartarAlteracoesRascunho = useCallback(() => {
+    const base = baselineSnapshotRef.current
+    if (base) {
+      setFormData(base.formData)
+      setProvas(base.provas)
+      setContexto(base.contexto)
+      setObservacoesCliente(base.observacoesCliente)
+      setEstiloPeticao(base.estiloPeticao)
+      setCorPeticao(base.corPeticao)
+      if (base.subsecaoManual !== undefined) setSubsecaoManual(base.subsecaoManual)
+      if (base.selectedClientId) {
+        setSelectedClientId(base.selectedClientId)
+        void selecionarCliente(base.selectedClientId)
+      } else {
+        setSelectedClientId('')
+        setSelectedClient('')
+      }
+    }
+  }, [])
+
+  const limparEstadoRascunhoPeca = useCallback(() => {
+    setRascunhoPecaId(null)
+    setRascunhoTitulo('')
+    baselineRascunhoRef.current = ''
+    baselineSnapshotRef.current = null
+  }, [])
+
+  const removerRascunhoPecaAtual = useCallback(async () => {
+    const id = rascunhoPecaIdRef.current
+    if (!id) return
+    try {
+      await fetch(`/api/rascunhos-peca/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      window.dispatchEvent(new Event('marple:rascunhos-atualizados'))
+    } catch {
+      /* ignore */
+    }
+    limparEstadoRascunhoPeca()
+  }, [limparEstadoRascunhoPeca])
+
+  const aplicarDadosRascunhoPeca = useCallback(
+    (detalhe: RascunhoPecaDetalhe) => {
+      const d = detalhe.dados
+      setFormData(d.formData)
+      setFormErrors({})
+      setProvas(d.provas)
+      setContexto(d.contexto)
+      setObservacoesCliente(d.observacoesCliente)
+      setEstiloPeticao(d.estiloPeticao)
+      setCorPeticao(d.corPeticao)
+      if (d.subsecaoManual !== undefined) setSubsecaoManual(d.subsecaoManual)
+      setRascunhoPecaId(detalhe.id)
+      setRascunhoTitulo(detalhe.titulo)
+      if (d.selectedClientId) {
+        pendingClienteIdRef.current = d.selectedClientId
+        setSelectedClientId(d.selectedClientId)
+        queueMicrotask(() => void selecionarCliente(d.selectedClientId))
+      }
+      queueMicrotask(() => sincronizarBaselineRascunho())
+    },
+    // selecionarCliente estável o suficiente após montagem
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sincronizarBaselineRascunho],
+  )
+
+  const fecharModalAgenteInterno = useCallback(() => {
+    setSelectedAgent(null)
+    setModalEtapa('form')
+    setErroGeracao(null)
+    setTab('form')
+    limparEstadoRascunhoPeca()
+    marcarPeticaoAtiva(false)
+  }, [limparEstadoRascunhoPeca])
+
+  const { modal: modalSaida, executarSaida } = useConfirmarSaida({
+    ativo: Boolean(selectedAgent) && modalEtapa === 'form' && !streaming,
+    sujo: formularioPecaSujo,
+    salvarRascunho: salvarRascunhoPecaForm,
+    descartarAlteracoes: descartarAlteracoesRascunho,
+  })
 
   const fecharModalAgente = useCallback(() => {
     if (streaming) return
     if (modalEtapa === 'revisar') {
       if (
         typeof window !== 'undefined' &&
-        !window.confirm('Sair sem gerar? Seu rascunho fica salvo.')
+        !window.confirm('Sair da revisão sem gerar?')
       ) {
         return
       }
-      salvarRascunhoLocal()
       setModalEtapa('form')
       setErroGeracao(null)
       return
     }
-    const fd = formDataRef.current
-    const dirty =
-      selectedAgent?.key === AGENT_SEGURO_DEFESO
-        ? formSdTemPreenchimento(fd)
-        : Object.entries(fd).some(([k, v]) => {
-            if (k === 'sexo_parte_autora' || k === '_draft_id' || k === '_preenchido_cadastro') {
-              return false
-            }
-            return String(v || '').trim().length > 0
-          })
-    if (
-      dirty &&
-      typeof window !== 'undefined' &&
-      !window.confirm('Sair sem gerar?')
-    ) {
-      return
-    }
-    setSelectedAgent(null)
-    setModalEtapa('form')
-    setErroGeracao(null)
-    setTab('form')
-    marcarPeticaoAtiva(false)
-  }, [selectedAgent?.key, modalEtapa, streaming, salvarRascunhoLocal])
+    executarSaida(fecharModalAgenteInterno)
+  }, [modalEtapa, streaming, executarSaida, fecharModalAgenteInterno])
 
   const fecharFormCustom = useCallback(() => {
     setShowCustomForm(false)
@@ -626,11 +730,48 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   }, [searchParams])
 
   const agenteUrlAplicadoRef = useRef(false)
+  const pecaRascunhoUrlAplicadoRef = useRef(false)
+
+  useEffect(() => {
+    if (carregandoLista || pecaRascunhoUrlAplicadoRef.current) return
+    const id = searchParams.get('peca_rascunho')
+    if (!id) return
+    pecaRascunhoUrlAplicadoRef.current = true
+    let cancel = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/rascunhos-peca/${id}`, { credentials: 'include' })
+        if (!res.ok || cancel) return
+        const json = (await res.json()) as { rascunho?: RascunhoPecaDetalhe }
+        const rascunho = json.rascunho
+        if (!rascunho || cancel) return
+        const found = encontrarAgenteNoCatalogo(rascunho.tipo_peca)
+        if (!found) return
+        agenteUrlAplicadoRef.current = true
+        openAgentAposCota(
+          { ...found.agente },
+          found.grupo,
+          { rascunhoCarregado: rascunho },
+        )
+        const q = new URLSearchParams()
+        q.set('tab', 'fluxos')
+        q.set('agent', rascunho.tipo_peca)
+        router.replace(`/gerar-peca?${q.toString()}`, { scroll: false })
+      } catch {
+        /* ignore */
+      }
+    })()
+    return () => {
+      cancel = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openAgentAposCota após carga
+  }, [searchParams, carregandoLista, router])
 
   // Abre agente do catálogo via ?agent=<key> (ex.: IA → Seguro-Defeso / dashboard)
   // Também consome pending em sessionStorage se a query já foi limpa num remount.
   useEffect(() => {
     if (carregandoLista || agenteUrlAplicadoRef.current) return
+    if (searchParams.get('peca_rascunho')) return
     const pending = consumirPendingOpenAgent()
     const agentKey = searchParams.get('agent') || pending?.agentKey || ''
     if (!agentKey) return
@@ -852,11 +993,21 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     opts?: {
       formOverride?: Record<string, string>
       clienteId?: string | null
+      rascunhoCarregado?: RascunhoPecaDetalhe
     },
   ) {
     void checarCotaPeticaoAntesDeAbrir().then((ok) => {
       if (!ok) return
-      openAgentAposCota(agent, grupo, opts)
+      const abrir = () => openAgentAposCota(agent, grupo, opts)
+      if (
+        selectedAgent &&
+        String(selectedAgent.key) !== String(agent?.key || '') &&
+        modalEtapa === 'form'
+      ) {
+        executarSaida(abrir)
+        return
+      }
+      abrir()
     })
   }
 
@@ -866,6 +1017,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     opts?: {
       formOverride?: Record<string, string>
       clienteId?: string | null
+      rascunhoCarregado?: RascunhoPecaDetalhe
     },
   ) {
     // Com rascunho da IA, só reaplica cliente se o card trouxe clienteId explícito
@@ -884,39 +1036,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     const isSd = String(agent?.key || '') === AGENT_SEGURO_DEFESO
     const prefillIa = consumirIaFormPrefill()
     const override = opts?.formOverride || {}
-    // Rascunho local (sugestões + estado) — só se não houver override/prefill da IA
-    let rascunhoLocal: Record<string, string> = {}
-    let rascunhoExtra: {
-      provas?: string[]
-      contexto?: string
-      observacoesCliente?: string
-    } = {}
-    if (isSm && !opts?.formOverride && Object.keys(prefillIa).length === 0) {
-      try {
-        const raw = localStorage.getItem(
-          `marple:form-rascunho:${String(agent?.key || '')}`,
-        )
-        if (raw) {
-          const parsed = JSON.parse(raw) as {
-            formData?: Record<string, string>
-            provas?: string[]
-            contexto?: string
-            observacoesCliente?: string
-          }
-          if (parsed.formData && typeof parsed.formData === 'object') {
-            rascunhoLocal = parsed.formData
-          }
-          if (Array.isArray(parsed.provas)) rascunhoExtra.provas = parsed.provas
-          if (typeof parsed.contexto === 'string') {
-            rascunhoExtra.contexto = parsed.contexto
-          }
-          if (typeof parsed.observacoesCliente === 'string') {
-            rascunhoExtra.observacoesCliente = parsed.observacoesCliente
-          }
-        }
-      } catch {
-        // ignora rascunho corrompido
-      }
+    if (!opts?.rascunhoCarregado) {
+      limparEstadoRascunhoPeca()
     }
     setFormData(
       isSm
@@ -924,7 +1045,6 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
             const base = {
               sexo_parte_autora: 'feminino',
               ...valoresIniciaisSugestoesSmRural(),
-              ...rascunhoLocal,
               ...prefillIa,
               ...override,
             }
@@ -932,11 +1052,13 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               string,
               string
             >
-            return aplicarSugestoesSeVazio(
+            const comAtividade = normalizarFormAtividadeSeguradoEspecial(
               Object.fromEntries(
                 Object.entries(legado).map(([k, v]) => [k, String(v ?? '')]),
               ),
+              String(agent?.key || 'salario-maternidade-rural'),
             )
+            return aplicarSugestoesSeVazio(comAtividade)
           })()
         : isSd
           ? {
@@ -950,24 +1072,13 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           : { ...prefillIa, ...override },
     )
     setFormErrors({})
-    setProvas(isSm && rascunhoExtra.provas ? rascunhoExtra.provas : [])
+    setProvas([])
     setContexto(
-      isSm && rascunhoExtra.contexto
-        ? rascunhoExtra.contexto
-        : isSm
-          ? String(
-              rascunhoLocal.contexto ||
-                valoresIniciaisSugestoesSmRural().contexto ||
-                '',
-            )
-          : '',
+      isSm ? String(valoresIniciaisSugestoesSmRural().contexto || '') : '',
     )
     if (isSm) {
       setObservacoesCliente(
-        rascunhoExtra.observacoesCliente ||
-          String(rascunhoLocal.observacoes_cliente || '') ||
-          valoresIniciaisSugestoesSmRural().observacoes_cliente ||
-          '',
+        String(valoresIniciaisSugestoesSmRural().observacoes_cliente || ''),
       )
     }
     setDocFileName(
@@ -977,11 +1088,17 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     )
     setTab('form')
     marcarPeticaoAtiva(true)
-    if (keepClientId) {
+    if (opts?.rascunhoCarregado) {
+      queueMicrotask(() => aplicarDadosRascunhoPeca(opts.rascunhoCarregado!))
+    } else if (keepClientId) {
       queueMicrotask(() => selecionarCliente(keepClientId))
-    } else if (!opts?.formOverride) {
-      setSelectedClientId('')
-      setSelectedClient('')
+      queueMicrotask(() => sincronizarBaselineRascunho())
+    } else {
+      if (!opts?.formOverride) {
+        setSelectedClientId('')
+        setSelectedClient('')
+      }
+      queueMicrotask(() => sincronizarBaselineRascunho())
     }
   }
 
@@ -1589,6 +1706,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       selectedAgent.key === 'salario-maternidade-rural' ||
       selectedAgent.key === AGENT_SEGURO_DEFESO
     let documentIdGerado: string | null = null
+    const geracaoChave = crypto.randomUUID()
 
     try {
       const response = await fetch('/api/gerar-documento', {
@@ -1599,12 +1717,23 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         },
         body: JSON.stringify({
           agentType: selectedAgent.key,
+          geracaoChave,
           formData: {
             ...(() => {
-              const base = { ...formData }
+              const base: Record<string, string> = {
+                ...formData,
+                _geracao_chave: geracaoChave,
+              }
               if (selectedAgent.key === 'salario-maternidade-rural') {
                 const legado = normalizarCamposSmRuralLegados(base)
                 for (const [k, v] of Object.entries(legado)) {
+                  base[k] = String(v ?? '')
+                }
+                const comAtiv = normalizarFormAtividadeSeguradoEspecial(
+                  base,
+                  selectedAgent.key,
+                )
+                for (const [k, v] of Object.entries(comAtiv)) {
                   base[k] = String(v ?? '')
                 }
                 for (const c of CAMPOS_ESCRITA_SM_RURAL) {
@@ -1770,28 +1899,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
       // Canonicaliza marcadores SM, força subseção do formulário e citação neutra
       if (selectedAgent.key === 'salario-maternidade-rural') {
-        const subsecao =
-          formatarSubsecaoUf(
-            formData.subsecao_judiciaria || '',
-            formData.autor_uf || '',
-          ) ||
-          buscarSubsecao(formData.autor_municipio || '', formData.autor_uf || '') ||
-          ''
-        const enderecoAutor = formatarEnderecoAutorPeticao(formData)
-        const municipioUf = formatarMunicipioUfAutor(formData)
         acumulado = posProcessarPeticaoSmRural(
           canonicalizarMarcadoresSm(acumulado),
-          {
-            subsecaoUf: subsecao,
-            enderecoAutor,
-            municipioUf,
-            bairroAutor: formData.autor_bairro || formData.bairro || '',
-            nomeAutora: formData.nome || '',
-            nomeCrianca: formData.nome_crianca || '',
-            municipioAutor: formData.autor_municipio || formData.municipio || '',
+          montarOptsPosProcessarSmRural(formData, {
             provasFormulario: provas,
             enderecoCitacaoInss: advPeticao.endereco_citacao_inss || '',
-          },
+          }),
         )
       }
       if (timeline) {
@@ -1825,8 +1938,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         setModalEtapa('form')
         setSelectedAgent(null)
         marcarPeticaoAtiva(false)
+        await removerRascunhoPecaAtual()
         router.push(`/documentos/${documentIdGerado}`)
         return
+      }
+      if (documentIdGerado && acumulado.trim()) {
+        await removerRascunhoPecaAtual()
       }
       if (veioDaRevisao && !documentIdGerado && !acumulado.trim()) {
         setErroGeracao('A geração terminou sem salvar o documento.')
@@ -2596,17 +2713,6 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                       gerando={streaming}
                       erroGeracao={erroGeracao}
                       onTentarDeNovo={confirmarEGerarDaRevisao}
-                      correcoes={correcoesAuto}
-                      onDesfazerCorrecoes={() => {
-                        setFormData((prev) => {
-                          const next = { ...prev }
-                          for (const c of correcoesAuto) {
-                            next[c.campo] = c.antes
-                          }
-                          return next
-                        })
-                        setCorrecoesAuto([])
-                      }}
                     />
                   </div>
                 </>
@@ -2927,14 +3033,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                                 ? { background: '#FFFFFF', color: '#18213A' }
                                 : { background: '#121212', color: '#FFFFFF' }
                             }
-                            onSalvarRascunho={salvarRascunhoLocal}
+                            onSalvarRascunho={() => void salvarRascunhoPecaForm()}
                             onGerar={() => iniciarGeracao()}
                             gerando={streaming}
                             geracaoBloqueada={bloqueioGeracaoSmSexo}
                             clienteSexoCadastro={sexoClienteSelecionado}
-                            onRegistrarCorrecao={(c) =>
-                              setCorrecoesAuto((prev) => [...prev, c])
-                            }
                             documentId={resultDocumentId}
                             officeId={advPeticao.office_id || null}
                             progressoLabel={
@@ -2965,6 +3068,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                                 : { background: '#121212', color: '#FFFFFF' }
                             }
                             showFooter={false}
+                            desabilitarRascunho
                             officeId={advPeticao.office_id || null}
                             clientIdParaAnexo={selectedClientId || null}
                             userId={userId}
@@ -3083,69 +3187,39 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                       />
                     <div className="peticao-form-footer" style={{ position: 'relative' }}>
                       {selectedAgent.key === 'salario-maternidade-rural' ? (
-                        <>
-                          <div className="w-full mb-2">
-                            <BarraPendenciasSm
-                              formData={formData}
-                              contexto={contexto}
-                              observacoesCliente={observacoesCliente}
-                              isLight={isLight}
-                              onFocarCampo={focarCampoForm}
-                            />
-                            {autosaveStatus !== 'idle' ? (
-                              <p
-                                className="text-[10px] mt-1 mb-0"
-                                style={{
-                                  color: autosaveStatus === 'salvo' ? '#22C55E' : '#9CA3AF',
-                                }}
-                                aria-live="polite"
-                              >
-                                {autosaveStatus === 'salvando'
-                                  ? 'Salvando rascunho…'
-                                  : 'Rascunho salvo'}
-                              </p>
-                            ) : null}
-                          </div>
-                          <button
-                            type="button"
-                            className="peticao-btn-secondary"
-                            onClick={() => salvarRascunhoLocal()}
-                          >
-                            Salvar rascunho
-                          </button>
-                          <button
-                            type="button"
-                            className="peticao-btn-primary"
-                            onClick={() => iniciarGeracao()}
-                            disabled={streaming || bloqueioGeracaoSmSexo}
-                            aria-disabled={streaming || bloqueioGeracaoSmSexo}
-                            data-testid="sm-gerar-peticao"
-                          >
-                            {streaming ? 'Gerando…' : (
-                              <>
-                                <FileText size={16} strokeWidth={2} />
-                                Gerar Petição
-                              </>
-                            )}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="peticao-btn-primary"
-                          onClick={() => iniciarGeracao()}
-                          disabled={streaming || bloqueioGeracaoSmSexo}
-                          aria-disabled={streaming || bloqueioGeracaoSmSexo}
-                          data-testid="sm-gerar-peticao"
-                        >
-                          {streaming ? 'Gerando…' : (
-                            <>
-                              <FileText size={16} strokeWidth={2} />
-                              Gerar Petição
-                            </>
-                          )}
-                        </button>
-                      )}
+                        <div className="w-full mb-2">
+                          <BarraPendenciasSm
+                            formData={formData}
+                            contexto={contexto}
+                            observacoesCliente={observacoesCliente}
+                            isLight={isLight}
+                            onFocarCampo={focarCampoForm}
+                          />
+                        </div>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="peticao-btn-secondary"
+                        onClick={() => void salvarRascunhoPecaForm()}
+                        disabled={streaming}
+                      >
+                        Salvar rascunho
+                      </button>
+                      <button
+                        type="button"
+                        className="peticao-btn-primary"
+                        onClick={() => iniciarGeracao()}
+                        disabled={streaming || bloqueioGeracaoSmSexo}
+                        aria-disabled={streaming || bloqueioGeracaoSmSexo}
+                        data-testid="sm-gerar-peticao"
+                      >
+                        {streaming ? 'Gerando…' : (
+                          <>
+                            <FileText size={16} strokeWidth={2} />
+                            Gerar Petição
+                          </>
+                        )}
+                      </button>
                     </div>
                     </div>
                   )}
@@ -3179,6 +3253,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           </div>
         ) : null}
       </MarpleModalPortal>
+
+      <ModalAlteracoesNaoSalvas estado={modalSaida} isLight={isLight} />
     </>
   )
 

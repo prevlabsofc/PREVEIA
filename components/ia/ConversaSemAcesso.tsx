@@ -1,19 +1,21 @@
 'use client'
 
 import { useState } from 'react'
-import { Loader2, Lock } from 'lucide-react'
+import { Loader2, Lock, RefreshCw } from 'lucide-react'
 import { showToast } from '@/lib/ui/toast'
 
 type Props = {
   conversaId: string
   isLight?: boolean
-  motivo?: 'sem_permissao' | 'nao_encontrada'
+  motivo?: 'sem_permissao' | 'nao_encontrada' | 'erro_carregamento'
+  onTentarDeNovo?: () => void
 }
 
 export function ConversaSemAcesso({
   conversaId,
   isLight = false,
   motivo = 'sem_permissao',
+  onTentarDeNovo,
 }: Props) {
   const [enviando, setEnviando] = useState(false)
   const [pedidoEnviado, setPedidoEnviado] = useState(false)
@@ -48,11 +50,19 @@ export function ConversaSemAcesso({
     }
   }
 
-  const titulo = motivo === 'nao_encontrada' ? 'Conversa não encontrada' : 'Sem acesso'
+  const titulo =
+    motivo === 'nao_encontrada'
+      ? 'Conversa não encontrada'
+      : motivo === 'erro_carregamento'
+        ? 'Não foi possível carregar a conversa agora'
+        : 'Você não tem acesso a esta conversa'
+
   const texto =
     motivo === 'nao_encontrada'
       ? 'Esta conversa não existe ou foi excluída.'
-      : 'Você não tem permissão para ver esta conversa.'
+      : motivo === 'erro_carregamento'
+        ? 'Houve uma falha temporária ao buscar esta conversa. Tente de novo em instantes.'
+        : 'Peça acesso ao dono para visualizar ou editar.'
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center px-6 py-16 text-center">
@@ -76,11 +86,21 @@ export function ConversaSemAcesso({
         <button
           type="button"
           className="btn-gold h-11 px-5 rounded-xl text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50"
-          disabled={enviando || pedidoEnviado}
+          disabled={enviando || pedidoEnviado || !conversaId}
           onClick={() => void pedirAcesso()}
         >
           {enviando ? <Loader2 size={16} className="animate-spin" /> : null}
           {pedidoEnviado ? 'Pedido enviado' : 'Pedir acesso'}
+        </button>
+      )}
+      {motivo === 'erro_carregamento' && (
+        <button
+          type="button"
+          className="btn-gold h-11 px-5 rounded-xl text-sm font-medium inline-flex items-center gap-2"
+          onClick={() => onTentarDeNovo?.()}
+        >
+          <RefreshCw size={16} />
+          Tentar de novo
         </button>
       )}
     </div>
