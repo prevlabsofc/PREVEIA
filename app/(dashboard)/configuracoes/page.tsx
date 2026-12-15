@@ -64,6 +64,11 @@ import { formatarEnderecoSobre } from '@/lib/sobre-escritorio/formatar-endereco'
 import type { Database } from '@/lib/supabase/database.types'
 import type { Tables, TablesUpdate } from '@/lib/supabase/database.types'
 import { asDbPatch } from '@/lib/supabase/as-db-patch'
+import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
+import {
+  normalizarPosicaoFolha,
+  POSICAO_FOLHA_PADRAO,
+} from '@/lib/folha-rosto/posicao'
 
 type LawyerRow = Tables<'lawyers'> & Record<string, unknown>
 /** Select sem colunas opcionais (tutorial_chat etc.) — query isolada depois. */
@@ -208,6 +213,14 @@ export default function ConfiguracoesPage() {
         if (data?.id) {
           const chatDone = await fetchTutorialChatConcluido(supabase, data.id)
           if (chatDone !== null) data.tutorial_chat_concluido = chatDone
+          const { data: folhaPref } = await supabase
+            .from('lawyers')
+            .select('folha_rosto_posicao')
+            .eq('id', data.id)
+            .maybeSingle()
+          if (folhaPref?.folha_rosto_posicao) {
+            data.folha_rosto_posicao = folhaPref.folha_rosto_posicao
+          }
         }
 
         // Sync email auth → lawyers após confirmação de troca
@@ -235,6 +248,9 @@ export default function ConfiguracoesPage() {
           office_name: officeName,
           cor_peticao: data?.cor_peticao || '#1d4ed8',
           estilo_peticao: extra.estilo_peticao === 'classico' ? 'classico' : 'moderno',
+          folha_rosto_posicao: normalizarPosicaoFolha(
+            data?.folha_rosto_posicao || POSICAO_FOLHA_PADRAO,
+          ),
           cidade: data?.cidade || '',
           estado: data?.estado || data?.oab_uf || '',
           endereco_mesmo_escritorio: data?.endereco_mesmo_escritorio !== false,
@@ -406,6 +422,11 @@ export default function ConfiguracoesPage() {
     delete payload.sobre_exibir
     // Colunas fora da lista real de produção (evita 42703)
     delete payload.estilo_peticao
+    const folhaRostoPosicao = normalizarPosicaoFolha(
+      (form as { folha_rosto_posicao?: string }).folha_rosto_posicao ||
+        POSICAO_FOLHA_PADRAO,
+    )
+    delete payload.folha_rosto_posicao
     delete payload.theme_preference
     delete payload.tutorial_passo
     delete payload.tutorial_minis
@@ -421,7 +442,16 @@ export default function ConfiguracoesPage() {
     delete payload.endereco_cidade
     delete payload.endereco_uf
     await supabase.from('lawyers').update(asDbPatch<'lawyers'>(payload as Record<string, unknown>)).eq('id', me.id)
-    patchLawyer(payload as Record<string, unknown>)
+    patchLawyer({
+      ...(payload as Record<string, unknown>),
+      folha_rosto_posicao: folhaRostoPosicao,
+    })
+    void supabase
+      .from('lawyers')
+      .update(
+        asDbPatch<'lawyers'>({ folha_rosto_posicao: folhaRostoPosicao }),
+      )
+      .eq('id', me.id)
     void refreshLawyer(true)
 
     const ehAutonomoSave =
@@ -758,7 +788,7 @@ export default function ConfiguracoesPage() {
                     <p className="text-[11px] mb-2" style={{ color: '#666' }}>
                       Opcional. Prioridade no menu: logo do escritório → logo do advogado → Marple.
                       {!canEditOfficeLogo
-                        ? ' Somente dono/admin pode alterar.'
+                        ? ' Somente sócio fundador/admin pode alterar.'
                         : ''}
                     </p>
                     {canEditOfficeLogo && me?.office_id ? (
@@ -981,6 +1011,25 @@ export default function ConfiguracoesPage() {
 
         {tab === 'documentos' && (
           <div className="space-y-5">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <FileText size={16} color="#D4AF37" />
+                <span className="font-bold text-sm" style={{ color: isLight ? '#1E1E1E' : '#fff' }}>
+                  Folha de rosto padrão
+                </span>
+              </div>
+              <p className="text-xs mb-3" style={{ color: isLight ? '#5E5E5E' : '#888' }}>
+                Capa: primeira página da petição, sem numeração. Separada: arquivo próprio ao baixar.
+              </p>
+              <CampoPosicaoFolhaRosto
+                value={
+                  (form as { folha_rosto_posicao?: string }).folha_rosto_posicao ||
+                  POSICAO_FOLHA_PADRAO
+                }
+                onChange={(posicao) => set('folha_rosto_posicao', posicao)}
+              />
+            </div>
+
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <FileText size={16} color="#D4AF37" />

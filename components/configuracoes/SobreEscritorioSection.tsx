@@ -374,7 +374,7 @@ export function SobreEscritorioSection({
             </>
           ) : (
             <p className="text-xs" style={{ color: '#888' }}>
-              Somente dono/admin pode editar. Você pode ver a prévia ao lado.
+              Somente sócio fundador/admin pode editar. Você pode ver a prévia ao lado.
             </p>
           )}
         </div>

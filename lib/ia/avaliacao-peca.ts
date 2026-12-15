@@ -53,12 +53,16 @@ export type DocumentoFaltante = {
   paraComprovar: string
 }
 
+/** forma = ortografia/concordância/dados inconsistentes (auto-aplica). merito = estratégia (só com Aplicar). */
+export type CategoriaSugestao = 'forma' | 'merito'
+
 export type SugestaoMelhoria = {
   id: string
   titulo: string
   atual: string
   proposto: string
   status: 'pendente' | 'aplicada' | 'ignorada'
+  categoria: CategoriaSugestao
 }
 
 export type VisaoJuiz = {
@@ -227,13 +231,33 @@ export function normalizarAvaliacao(
 
   const sugestoes = asArray<Record<string, unknown>>(raw.sugestoes ?? raw.sugestoesMelhoria)
     .slice(0, 8)
-    .map((s, i) => ({
-      id: uid('sug', i),
-      titulo: String(s.titulo || `Melhoria ${i + 1}`),
-      atual: String(s.atual || ''),
-      proposto: String(s.proposto || ''),
-      status: 'pendente' as const,
-    }))
+    .map((s, i) => {
+      const catRaw = String(s.categoria || s.tipo || s.categoriaSugestao || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+      const categoria: CategoriaSugestao =
+        catRaw === 'merito' ||
+        catRaw === 'meritum' ||
+        /tese|pedido|jurisprud|estrateg/.test(catRaw)
+          ? 'merito'
+          : catRaw === 'forma' ||
+              /ortograf|concord|pontua|numera|format|cpf|inconsist/.test(catRaw)
+            ? 'forma'
+            : /tese|jurisprud|pedido|fundament|incluir\s+art/.test(
+                  String(s.titulo || '').toLowerCase(),
+                )
+              ? 'merito'
+              : 'forma'
+      return {
+        id: uid('sug', i),
+        titulo: String(s.titulo || `Melhoria ${i + 1}`),
+        atual: String(s.atual || ''),
+        proposto: String(s.proposto || ''),
+        status: 'pendente' as const,
+        categoria,
+      }
+    })
     .filter((s) => s.proposto)
 
   let visaoJuiz: VisaoJuiz | null = null
@@ -331,7 +355,12 @@ Responda SOMENTE JSON válido (sem markdown), neste formato:
   ],
   "documentosFaltantes": [ { "documento": "...", "paraComprovar": "alegação X" } ],
   "sugestoes": [
-    { "titulo": "...", "atual": "trecho EXATO da peça", "proposto": "texto pronto substituto" }
+    {
+      "titulo": "...",
+      "categoria": "forma" | "merito",
+      "atual": "trecho EXATO da peça",
+      "proposto": "texto pronto substituto"
+    }
   ]
 }
 
@@ -340,9 +369,12 @@ Regras obrigatórias:
 - Cite lei, súmula e jurisprudência só com fonte identificável (ex.: Lei 8.213/91 art. X, Súmula 149 STJ). Se não tiver certeza do número do processo, diga "confira" — NÃO invente.
 - Máximo 5 pontos fortes e 5 fracos; cada um COM trecho citado (cópia literal curta).
 - Em "sugestoes", "atual" deve ser cópia literal para replace; até 5 sugestões.
+- categoria "forma": ortografia, concordância, pontuação, numeração, formatação, dados inconsistentes evidentes (nome/CPF diferentes no texto). A plataforma APLICA essas automaticamente.
+- categoria "merito": incluir tese, mudar pedido, acrescentar jurisprudência ou mudar estratégia — NÃO auto-aplicar.
 - Requisitos: carência, qualidade de segurado, idade/tempo, incapacidade etc. conforme o benefício.
 - Forma: CPC arts. 319/320, competência, valor da causa.
-- Idioma: português brasileiro.`
+- Idioma: português brasileiro.
+- Avalie o TEXTO PURO (sem HTML). Não invente trechos que não existam na peça.`
 
   if (modo === 'juiz') {
     return `${base}

@@ -85,6 +85,15 @@ import {
   type PeticaoModo,
 } from '@/lib/ia/peticao'
 import { dispararRevisaoEmBackground } from '@/lib/ia/revisao'
+import { revisarLinguagemPeticao } from '@/lib/peticao/revisao-linguagem'
+import { checarProntaDePrimeira } from '@/lib/peticao/pronta-de-primeira'
+import { isPecaProcessual } from '@/lib/folha-rosto/classificar'
+import { persistirFolhaNaGeracao } from '@/lib/folha-rosto/persistir-na-geracao'
+import {
+  CHAVE_FORM_AJUSTES_LINGUAGEM,
+  CHAVE_FORM_POSICAO_FOLHA,
+  POSICAO_FOLHA_PADRAO,
+} from '@/lib/folha-rosto/posicao'
 import {
   checarEConsumirCota,
   corpoCotaEsgotada,
@@ -816,6 +825,51 @@ export async function handleGerarDocumento(
               '',
           ).trim() || null
 
+          // Revisão de linguagem (textos livres) antes de montar o documento.
+          // Entrevista: só ortografia. Demais: formalização jurídica sem alterar fatos.
+          if (
+            anthropic &&
+            !ehContratoDocumento(agentType) &&
+            !ehProcuracaoDocumento(agentType)
+          ) {
+            try {
+              const livres: Record<string, string> = {}
+              for (const k of [
+                'contexto',
+                'extras',
+                'historico',
+                'observacoes',
+                'motivo_inss',
+                'motivo_indeferimento',
+                'sintese',
+                'teses',
+                'instrucoes',
+              ] as const) {
+                const v = String(formComSexo[k] || '').trim()
+                if (v) livres[k] = v
+              }
+              const entrevista: Record<string, string> = {}
+              const ent = String(formComSexo.entrevista_integral || '').trim()
+              if (ent) entrevista.entrevista_integral = ent
+              if (Object.keys(livres).length || Object.keys(entrevista).length) {
+                const rev = await revisarLinguagemPeticao(anthropic, {
+                  livres,
+                  entrevista,
+                })
+                for (const [k, v] of Object.entries(rev.textos)) {
+                  formComSexo[k] = v
+                }
+                if (rev.ajustes.length) {
+                  formComSexo[CHAVE_FORM_AJUSTES_LINGUAGEM] = JSON.stringify(
+                    rev.ajustes,
+                  )
+                }
+              }
+            } catch {
+              /* não bloqueia geração */
+            }
+          }
+
           const memoriaResumo = await resumoMemoriaParaGeracao(supabase, {
             lawyerId: userId,
             tipoPeca: agentType,
@@ -1193,14 +1247,63 @@ ${JSON.stringify(formComSexo ?? {})}`
             timings.ia_total_ms = iaTiming.totalIaMs
           }
 
+          // Checagem "pronta de primeira" (mecânica) antes de entregar.
+          if (
+            !ehContratoDocumento(agentType) &&
+            !ehProcuracaoDocumento(agentType)
+          ) {
+            const pronta = checarProntaDePrimeira(fullText, {
+              nomeEsperado: String(formComSexo.nome || resolvedClientName || ''),
+              cpfEsperado: String(formComSexo.cpf || ''),
+              valorCausaEsperado: String(formComSexo.valor_causa || ''),
+            })
+            fullText = pronta.texto
+            if (pronta.avisos.length) {
+              formComSexo._pronta_de_primeira_avisos = JSON.stringify(
+                pronta.avisos.map((a) => a.mensagem),
+              )
+            }
+          }
+
           emit({
             type: 'progress',
             stage: 'montando_pdf',
-            label: 'Montando PDF',
+            label: 'Montando documento',
           })
 
           const logoDataUrl = await logoPromise
           timings.logo_ms = Math.round(nowMs() - logoStarted)
+
+          // Folha de rosto: gerar e persistir na geração (peças processuais).
+          if (isPecaProcessual(agentType)) {
+            if (!formComSexo[CHAVE_FORM_POSICAO_FOLHA]) {
+              formComSexo[CHAVE_FORM_POSICAO_FOLHA] = POSICAO_FOLHA_PADRAO
+            }
+            const faltantesEsc: string[] = []
+            const folhaPers = persistirFolhaNaGeracao({
+              agentKey: agentType,
+              form: formComSexo,
+              escritorio: {
+                nome: String(merged.office_name || ''),
+                advogados: [
+                  {
+                    nome: String(lawyerName || ''),
+                    oab: [oabUf, oabNumber].filter(Boolean).join(' '),
+                  },
+                ].filter((a) => a.nome),
+                endereco: String(
+                  (merged as { endereco?: string }).endereco || '',
+                ),
+                telefones: String(
+                  merged.whatsapp || lawyer?.whatsapp || lawyer?.phone || '',
+                ),
+                email: String(merged.email || lawyer?.email || ''),
+                faltantes: faltantesEsc,
+              },
+              logoDataUrl,
+            })
+            Object.assign(formComSexo, folhaPers.formPatch)
+          }
 
           emit({
             type: 'progress',

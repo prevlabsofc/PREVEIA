@@ -3,7 +3,7 @@
  */
 
 /** Remetente padrão do domínio verificado marple.com.br. */
-export const RESEND_FROM_DEFAULT = 'Marple <convites@marple.com.br>'
+export const RESEND_FROM_DEFAULT = 'Marple <no-reply@marple.com.br>'
 
 /** Reply-To padrão — troque aqui se precisar. */
 export const RESEND_REPLY_TO = 'contato@marple.com.br'

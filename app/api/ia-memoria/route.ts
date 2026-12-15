@@ -156,7 +156,7 @@ export async function POST(req: Request) {
       if (querMudarShare && !authz.pode) {
         return Response.json(
           {
-            error: 'Só o dono ou administrador pode ativar',
+            error: 'Só o sócio fundador ou administrador pode ativar',
             preferencias: atuais,
           },
           { status: 403 },
@@ -247,7 +247,7 @@ export async function POST(req: Request) {
       )
       if (!authz.pode) {
         return Response.json(
-          { error: 'Só o dono ou administrador pode ativar' },
+          { error: 'Só o sócio fundador ou administrador pode ativar' },
           { status: 403 },
         )
       }

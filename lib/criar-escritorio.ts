@@ -9,6 +9,7 @@ import {
   type OfficeMemberRole,
   type TipoAtuacao,
 } from '@/lib/escritorio'
+import { NOME_DB_CARGO_DONO } from '@/lib/papeis/rotulos'
 import { ensureDefaultRoles } from '@/lib/permissions/office-roles'
 import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
 import { garantirClienteExemplo } from '@/lib/cliente-exemplo'
@@ -82,7 +83,7 @@ export async function criarEscritorioParaDono(
 
   // Idempotente — a RPC já chama ensure_office_default_roles quando disponível
   await ensureDefaultRoles(supabase, office.id)
-  const ceoId = await roleIdPorNome(supabase, office.id, 'CEO / Dono')
+  const ceoId = await roleIdPorNome(supabase, office.id, NOME_DB_CARGO_DONO)
   if (ceoId) {
     await supabase
       .from('office_members')
@@ -146,7 +147,7 @@ export async function vincularAoEscritorio(
         ? await roleIdPorNome(
             supabase,
             officeId,
-            role === 'gestor' ? 'Gestor' : 'CEO / Dono',
+            role === 'gestor' ? 'Gestor' : NOME_DB_CARGO_DONO,
           )
         : await roleIdPorNome(supabase, officeId, 'Advogado')
   }

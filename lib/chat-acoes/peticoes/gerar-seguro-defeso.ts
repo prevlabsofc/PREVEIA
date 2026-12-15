@@ -44,6 +44,7 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
       faltantes: FaltanteSeguroDefeso[]
       assumirNao: string[]
       rascunho: Record<string, string>
+      perguntarFolha?: boolean
     }
   | {
       ok: true
@@ -82,6 +83,8 @@ export async function gerarPeticaoSeguroDefesoPeloChat(
       assumirNao:
         prep.status === 'parada' ? prep.assumirNao : [],
       rascunho: prep.rascunho,
+      perguntarFolha:
+        prep.status === 'parada' ? prep.perguntarFolha : false,
     }
   }
 

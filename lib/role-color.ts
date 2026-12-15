@@ -3,9 +3,15 @@
  * Dono = offices.owner_id (não confundir com super admin da plataforma).
  */
 
+import {
+  ROTULO_SOCIO_FUNDADOR,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
+
 export const COR_CARGO_DONO = '#D9A21B'
 export const COR_CARGO_SEM = '#9CA3AF'
-export const NOME_CARGO_DONO = 'CEO / Dono'
+/** @deprecated Preferir ROTULO_SOCIO_FUNDADOR — mantido como alias de exibição. */
+export const NOME_CARGO_DONO = ROTULO_SOCIO_FUNDADOR
 export const NOME_CARGO_SEM = 'Sem cargo'
 
 export type AparenciaCargo = {
@@ -31,7 +37,7 @@ export function resolverNomeCargo(opts: {
 }): string {
   if (opts.isOwner) return NOME_CARGO_DONO
   const n = String(opts.roleNome || '').trim()
-  if (n) return n
+  if (n) return rotuloPapel(n)
   return NOME_CARGO_SEM
 }
 

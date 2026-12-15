@@ -176,26 +176,34 @@ export async function POST(req: Request) {
         try {
           const resend = new Resend(resendKey)
           const from = resendFromEmail()
+          const { escapeEmailHtml, renderEmailLayout } = await import(
+            '@/lib/email/layout'
+          )
+          const mail = renderEmailLayout({
+            titulo: 'Convite para o escritório',
+            preheader: `Convite para ${escritorio} no Marple`,
+            corpoHtml: `
+              <p style="margin:0 0 12px;">Você foi convidado(a) a entrar no escritório <strong>${escapeEmailHtml(escritorio)}</strong> no Marple.</p>
+              <p style="margin:0 0 4px;color:#5c5c5c;font-size:14px;">Este convite é válido até ser aceito ou revogado.</p>
+            `,
+            cta: { href: link, label: 'Aceitar convite' },
+            textoAlternativo: [
+              'Convite para o escritório',
+              '',
+              `Você foi convidado(a) a entrar no escritório ${escritorio} no Marple.`,
+              '',
+              `Aceitar convite: ${link}`,
+              '',
+              'Marple — IA jurídica para advogados previdenciários',
+            ].join('\n'),
+          })
           const { error: sendErr } = await resend.emails.send({
             from,
             replyTo: RESEND_REPLY_TO,
             to: email,
             subject: `Convite para o ${escritorio} no Marple`,
-            html: `
-          <!DOCTYPE html>
-          <html><body style="font-family: Georgia, serif; background:#0A0A0A; color:#fff; margin:0; padding:40px 20px;">
-            <div style="max-width:560px;margin:0 auto;">
-              <h1 style="font-size:28px;margin:0 0 8px;"><span style="color:#fff;">Mar</span><span style="color:#D4AF37;">ple</span></h1>
-              <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(212,175,55,0.2);border-radius:16px;padding:28px;margin-top:24px;">
-                <p style="color:#ccc;line-height:1.7;">Você foi convidado(a) a entrar no escritório <strong style="color:#D4AF37;">${escritorio}</strong>.</p>
-                <p style="color:#888;font-size:13px;">Este convite é válido até ser aceito ou revogado.</p>
-                <div style="text-align:center;margin-top:28px;">
-                  <a href="${link}" style="display:inline-block;background:linear-gradient(135deg,#D4AF37,#F0D060);color:#000;font-weight:bold;padding:14px 32px;border-radius:12px;text-decoration:none;">Aceitar convite →</a>
-                </div>
-              </div>
-            </div>
-          </body></html>
-        `,
+            html: mail.html,
+            text: mail.text,
           })
           if (sendErr) {
             console.error('[convites/enviar] erro Resend:', sendErr)

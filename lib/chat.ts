@@ -6,6 +6,11 @@
  */
 
 import { useEffect, useState } from 'react'
+import {
+  ROTULO_SOCIO_FUNDADOR,
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
 
 /** Largura máxima (px) para layout mobile estilo WhatsApp (lista ↔ conversa). */
 export const CHAT_MOBILE_MAX_WIDTH_PX = 767
@@ -194,34 +199,10 @@ export function nomeConversa(
 /** Rótulo de cargo legível (legado office_members.role / lawyers.office_role). */
 export function rotuloCargoChat(cargo: string | null | undefined): string {
   if (!cargo) return ''
-  const key = cargo.trim().toLowerCase()
-  const mapa: Record<string, string> = {
-    socio: 'Sócio',
-    advogado: 'Advogado',
-    secretaria: 'Secretária',
-    estagiario: 'Estagiário',
-    dono: 'CEO / Dono',
-    owner: 'CEO / Dono',
-    gestor: 'Gestor',
-    member: 'Membro',
-    membro: 'Membro',
-  }
-  return mapa[key] ?? cargo
+  return rotuloPapel(cargo) || cargo
 }
 
-function pareceCargoCeoDono(nome: string): boolean {
-  const n = nome.trim().toLowerCase()
-  return (
-    n === 'ceo / dono' ||
-    n === 'ceo/dono' ||
-    n === 'dono' ||
-    n === 'ceo' ||
-    n === 'proprietário' ||
-    n === 'proprietario'
-  )
-}
-
-/** Prefere nome do cargo em office_roles; só o owner_id do escritório é CEO/Dono. */
+/** Prefere nome do cargo em office_roles; só o owner_id do escritório é sócio fundador. */
 export function cargoExibicaoMembro(opts: {
   roleNome?: string | null
   membershipRole?: string | null
@@ -234,15 +215,15 @@ export function cargoExibicaoMembro(opts: {
 
   const nome = opts.roleNome?.trim()
   if (nome) {
-    // Cargo manual/custom permanece; rótulo de sistema CEO só para o dono.
-    if (isDono || !pareceCargoCeoDono(nome)) return nome
+    // Cargo manual/custom permanece; rótulo de sistema só para o dono.
+    if (isDono || !parecePapelSocioFundador(nome)) return rotuloPapel(nome)
   }
-  if (isDono) return 'CEO / Dono'
+  if (isDono) return ROTULO_SOCIO_FUNDADOR
   const fromMembership = rotuloCargoChat(opts.membershipRole)
   if (
     fromMembership &&
     fromMembership !== 'Membro' &&
-    !pareceCargoCeoDono(fromMembership)
+    !parecePapelSocioFundador(fromMembership)
   ) {
     return fromMembership
   }

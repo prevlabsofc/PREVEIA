@@ -69,7 +69,7 @@ export async function PATCH(
   const autor = String(atual.autor_id || atual.lawyer_id)
   const isDono = acesso.officeRole === 'owner' || acesso.officeRole === 'dono'
   if (autor !== user.id && !isDono) {
-    return Response.json({ error: 'Só o autor (ou o dono) pode editar.' }, { status: 403 })
+    return Response.json({ error: 'Só o autor (ou o sócio fundador) pode editar.' }, { status: 403 })
   }
 
   const body = (await req.json()) as {
@@ -144,7 +144,7 @@ export async function DELETE(
   const autor = String(atual.autor_id || atual.lawyer_id)
   const isDono = acesso.officeRole === 'owner' || acesso.officeRole === 'dono'
   if (autor !== user.id && !isDono) {
-    return Response.json({ error: 'Só o autor (ou o dono) pode excluir.' }, { status: 403 })
+    return Response.json({ error: 'Só o autor (ou o sócio fundador) pode excluir.' }, { status: 403 })
   }
 
   // Melhor esforço: remove arquivos do storage

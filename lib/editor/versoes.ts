@@ -96,7 +96,7 @@ export async function restaurarVersao(opts: {
     lawyer_id: opts.lawyerId,
     office_id: opts.officeId ?? origem.office_id,
     conteudo: origem.conteudo,
-    origem: 'manual',
+    origem: 'restaurado',
     rotulo: opts.rotulo ?? `Restaurado de ${new Date(origem.created_at).toLocaleString('pt-BR')}`,
   })
 
@@ -108,5 +108,17 @@ export async function restaurarVersao(opts: {
 }
 
 export function rotuloOrigem(origem: OrigemVersao): string {
-  return origem === 'chat' ? 'Chat IA' : 'Manual'
+  switch (origem) {
+    case 'gerado':
+      return 'Gerado'
+    case 'chat':
+      return 'Chat IA'
+    case 'correcao_automatica':
+      return 'Correção automática'
+    case 'restaurado':
+      return 'Restaurado'
+    case 'manual':
+    default:
+      return 'Edição manual'
+  }
 }

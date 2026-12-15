@@ -3,6 +3,7 @@
  */
 
 import type { Office, OfficeMemberRole } from '@/lib/escritorio'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 
 export const OFFICE_STORAGE_KEY = 'marple_current_office_id'
 export const ALL_OFFICES_ID = '__all__'
@@ -104,7 +105,5 @@ export function rotuloEscritorio(
 }
 
 export function rotuloOfficeRole(role: OfficeMemberRole): string {
-  if (role === 'dono') return 'Dono'
-  if (role === 'gestor') return 'Gestor'
-  return 'Advogado'
+  return rotuloPapel(role) || 'Advogado'
 }

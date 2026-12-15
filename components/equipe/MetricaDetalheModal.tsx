@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Crown } from 'lucide-react'
+import { ROTULO_SOCIO_FUNDADOR } from '@/lib/papeis/rotulos'
 import { useEscapeKey } from '@/lib/use-escape-key'
 
 export type MetricaTipo = 'membros' | 'peticoes' | 'clientes' | 'produtividade'
@@ -179,7 +180,7 @@ export function MetricaDetalheModal({ tipo, membros, onClose }: Props) {
                     {tipo === 'membros' && (
                       <div className="flex items-center gap-2 mt-3">
                         <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(255,255,255,0.05)', color: '#999' }}>
-                          {m.office_role === 'owner' ? 'Proprietário' : 'Advogado'}
+                          {m.office_role === 'owner' ? ROTULO_SOCIO_FUNDADOR : 'Advogado'}
                         </span>
                         <span className="text-[10px] px-2 py-1 rounded-full font-bold" style={{ background: 'rgba(212,175,55,0.12)', color: '#D4AF37' }}>
                           {m.plan?.toUpperCase() || 'TRIAL'}

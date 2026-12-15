@@ -559,12 +559,12 @@ export function substituirAncoraPorParagrafos(
   return out
 }
 
-/** Lista campos restantes: "[" + letra maiúscula (preserva [PENDENTE: …]). */
+/** Lista campos restantes: "[" + letra maiúscula (preserva [PENDENTE]/[COMPLETAR: …]). */
 export function listarColchetesMaiusculosRestantes(xml: string): string[] {
   const plain = textoPlanoDeXml(xml)
   const found = [...plain.matchAll(/\[[A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\]]{0,200}\]/g)]
     .map((m) => m[0])
-    .filter((s) => !/^\[PENDENTE:/i.test(s))
+    .filter((s) => !/^\[(?:PENDENTE|COMPLETAR):/i.test(s))
   return [...new Set(found)]
 }
 

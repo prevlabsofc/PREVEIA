@@ -45,7 +45,7 @@ export async function GET(req: Request) {
 
     if (!isSuper && !perms.isOwner) {
       return Response.json(
-        { error: 'Somente o dono do escritório pode ver a fila.' },
+        { error: 'Somente o sócio fundador do escritório pode ver a fila.' },
         { status: 403 },
       )
     }

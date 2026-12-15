@@ -1,6 +1,10 @@
 'use client'
 
 import {
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
+import {
   COR_CARGO_DONO,
   COR_CARGO_SEM,
   NOME_CARGO_DONO,
@@ -45,7 +49,7 @@ export function RoleColorLegend({
     const already = roles.some(
       (r) =>
         r.cor?.toLowerCase() === COR_CARGO_DONO.toLowerCase() &&
-        /dono|ceo/i.test(r.nome),
+        parecePapelSocioFundador(r.nome),
     )
     if (!already) {
       items.push({ id: 'owner', nome: NOME_CARGO_DONO, cor: COR_CARGO_DONO })
@@ -54,11 +58,12 @@ export function RoleColorLegend({
   }
 
   for (const r of roles) {
-    const key = `${r.nome}|${r.cor}`.toLowerCase()
-    if (seen.has(key) || seen.has(r.nome.toLowerCase())) continue
+    const nomeExib = rotuloPapel(r.nome) || r.nome
+    const key = `${nomeExib}|${r.cor}`.toLowerCase()
+    if (seen.has(key) || seen.has(nomeExib.toLowerCase())) continue
     seen.add(key)
-    seen.add(r.nome.toLowerCase())
-    items.push(r)
+    seen.add(nomeExib.toLowerCase())
+    items.push({ ...r, nome: nomeExib })
   }
 
   if (includeSemCargo) {

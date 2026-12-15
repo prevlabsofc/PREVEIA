@@ -12,6 +12,7 @@ import { avaliarPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/avaliar'
 import { corrigirPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/corrigir'
 import { gerarPeticaoPeloChat } from '@/lib/chat-acoes/peticoes/gerar'
 import { gerarPeticaoSeguroDefesoPeloChat } from '@/lib/chat-acoes/peticoes/gerar-seguro-defeso'
+import { gerarPeticaoSalarioMaternidadePeloChat } from '@/lib/chat-acoes/peticoes/gerar-salario-maternidade'
 import { clonarPeticaoEmModeloPeloChat } from '@/lib/chat-acoes/peticoes/clonar-modelo'
 import { criarModeloPeloChat } from '@/lib/chat-acoes/peticoes/criar-modelo'
 import type { PontoAnalisePeticao } from '@/lib/chat-acoes/peticoes/analisar'
@@ -20,6 +21,10 @@ import {
   schemaGerarPeticaoSeguroDefeso,
 } from '@/lib/seguro-defeso/schema-chat'
 import { dadosUiSeguroDefesoGerado } from '@/lib/seguro-defeso/resultado-chat'
+import {
+  inputSchemaAnthropicSalarioMaternidade,
+  schemaGerarPeticaoSalarioMaternidade,
+} from '@/lib/salario-maternidade/schema-chat'
 
 const schemaGerarPeticao = z.object({
   cliente_id: z.string().optional().nullable(),
@@ -459,7 +464,7 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
 > = {
   nome: 'gerar_peticao_seguro_defeso',
   descricao:
-    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data (schema = formulário). entrevista_integral aceita texto ou lista {pergunta,resposta}. sintese_respostas_favoraveis é obrigatória; sintese_indeferimentos é opcional (folha — sistema preenche se vazia; NÃO confundir com a das respostas favoráveis). Se a ferramenta devolver faltantes: repasse a mensagem SEM reescrever. Se o usuário mandar os dados faltantes ou disser Gerar, chame de novo e GERE. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
+    'Gera a petição de Seguro-Defeso (pescador/ribeirinho/defeso) e a folha de rosto com o MESMO motor do formulário (matriz V3). Extraia TODOS os campos do texto colado para form_data (schema = formulário). entrevista_integral aceita texto ou lista {pergunta,resposta}. sintese_respostas_favoraveis é obrigatória; sintese_indeferimentos é opcional (folha — sistema preenche se vazia; NÃO confundir com a das respostas favoráveis). Se a ferramenta devolver faltantes: repasse a mensagem SEM reescrever. Se o usuário mandar os dados faltantes OU disser Gerar/gera/manda/faz/ok gera, chame de novo e GERE imediatamente (sim/não ausentes=Não; obrigatórios vazios viram [COMPLETAR] na peça — NÃO peça nova confirmação nem repita a lista). Se a mensagem trouxer todos os dados, gere direto. Sem cartão Confirmar. NÃO invente valor. NÃO escreva texto jurídico. NÃO use criar_peticao nem gerar_peticao genérico.',
   schema: schemaGerarPeticaoSeguroDefeso,
   inputSchemaAnthropic: inputSchemaAnthropicSeguroDefeso(),
   permissao: 'generate_petitions',
@@ -507,6 +512,7 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
           faltantes: r.faltantes,
           assumirNao: r.assumirNao,
           rascunho: r.rascunho,
+          perguntarFolha: r.perguntarFolha === true,
           ui: 'seguro_defeso_faltando',
         },
       }
@@ -533,9 +539,80 @@ export const gerarPeticaoSeguroDefeso: ChatAcaoDefinicao<
   },
 }
 
+export const gerarPeticaoSalarioMaternidade: ChatAcaoDefinicao<
+  typeof schemaGerarPeticaoSalarioMaternidade
+> = {
+  nome: 'gerar_peticao_salario_maternidade',
+  descricao:
+    'Gera peticao de Salario-Maternidade (rural, CI, facultativa ou CLT) com o mesmo motor do formulario. Extraia campos para form_data. Se faltar dado: repasse a mensagem. Se o usuario disser Gerar/gera/manda/faz, chame de novo e GERE (campos vazios viram [COMPLETAR]). Sem cartao Confirmar. Nao invente. Nao use criar_peticao generico para SM.',
+  schema: schemaGerarPeticaoSalarioMaternidade,
+  inputSchemaAnthropic: inputSchemaAnthropicSalarioMaternidade(),
+  permissao: 'generate_petitions',
+  precisaConfirmacao: false,
+  consomeCota: { tipo: 'peticao', quantidade: 1 },
+  reversivel: false,
+  async handler(ctx, input) {
+    const r = await gerarPeticaoSalarioMaternidadePeloChat(ctx.supabase, {
+      input: {
+        ...input,
+        mensagem: ctx.ultimaMensagemUsuario || null,
+      },
+      userId: ctx.userId,
+      conversationId: ctx.conversationId,
+      pedidoGerar: ctx.pedidoGerar,
+    })
+    if (!r.ok) {
+      return {
+        ok: false,
+        codigo:
+          r.codigo === 'validacao'
+            ? 'validacao'
+            : r.codigo === 'unauthorized'
+              ? 'unauthorized'
+              : 'erro',
+        mensagem: r.mensagem,
+      }
+    }
+    if (r.status === 'faltando') {
+      return {
+        ok: true,
+        mensagem: r.mensagem,
+        href: null,
+        hrefLabel: null,
+        dados: {
+          status: 'faltando_sm',
+          faltantes: r.faltantes,
+          rascunho: r.rascunho,
+          agentType: r.agentType,
+          perguntarFolha: r.perguntarFolha === true,
+          ui: 'salario_maternidade_faltando',
+        },
+      }
+    }
+    return {
+      ok: true,
+      mensagem: r.mensagem,
+      href: null,
+      hrefLabel: null,
+      dados: {
+        status: 'gerado_sm',
+        ui: 'salario_maternidade_gerado',
+        documentId: r.documentId,
+        documentoId: r.documentId,
+        title: r.title,
+        agentType: r.agentType,
+        hrefResultado: r.hrefResultado,
+        formData: {},
+        texto: null,
+      },
+    }
+  },
+}
+
 export const ACOES_PETICOES: ChatAcaoDefinicao[] = [
   gerarPeticao,
   gerarPeticaoSeguroDefeso,
+  gerarPeticaoSalarioMaternidade,
   analisarPeticao,
   corrigirPeticao,
   avaliarPeticao,

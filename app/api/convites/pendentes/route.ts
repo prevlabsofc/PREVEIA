@@ -2,6 +2,7 @@
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { inviteIsExpired } from '@/lib/office-invites'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 
 export const runtime = 'nodejs'
 
@@ -64,7 +65,10 @@ export async function GET(req: Request) {
       email: r.email,
       office_id: r.office_id,
       escritorio: officeNomes.get(r.office_id) || 'Escritório',
-      cargo: (r.role_id && cargoNomes.get(r.role_id)) || 'Advogado',
+      cargo:
+        rotuloPapel(
+          (r.role_id && cargoNomes.get(r.role_id)) || 'Advogado',
+        ) || 'Advogado',
       created_at: r.created_at,
       expires_at: r.expires_at,
     }))

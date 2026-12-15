@@ -43,9 +43,16 @@ export function SalvarAcessoPeticao({
   const [mostrarQr, setMostrarQr] = useState(false)
   const [emailDestino, setEmailDestino] = useState('')
   const [enviandoEmail, setEnviandoEmail] = useState(false)
-  const [emailOk, setEmailOk] = useState(false)
+  const [emailOkMsg, setEmailOkMsg] = useState<string | null>(null)
+  const [anexarDocx, setAnexarDocx] = useState(true)
   const autoFeito = useRef(false)
   const ultimoConteudoSalvo = useRef('')
+
+  function mascararEmail(email: string): string {
+    const [user, domain] = email.split('@')
+    if (!user || !domain) return '***'
+    return `${user.slice(0, 1)}***@${domain}`
+  }
 
   const muted = '#888'
   const texto = isLight ? '#1E1E1E' : '#eee'
@@ -158,40 +165,62 @@ export function SalvarAcessoPeticao({
 
   async function enviarEmail() {
     if (!acesso?.url) return
-    const to = emailDestino.trim()
-    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    const lista = emailDestino
+      .split(/[,;]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean)
+    if (lista.length === 0) {
       setErro('Informe um e-mail válido para enviar o link.')
+      return
+    }
+    if (lista.length > 5) {
+      setErro('No máximo 5 destinatários por envio.')
+      return
+    }
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (lista.some((e) => !emailRe.test(e))) {
+      setErro('Há e-mail com formato inválido.')
       return
     }
     setEnviandoEmail(true)
     setErro(null)
-    setEmailOk(false)
+    setEmailOkMsg(null)
     try {
       const headers = await authHeaders()
       const res = await fetch('/api/documento-acesso/enviar-email', {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          to,
+          to: lista.join(','),
           url: acesso.url,
           title: fileName.replace(/-/g, ' '),
+          content: text,
+          anexarDocx,
         }),
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        mensagem?: string
+        erro?: string
+        error?: string
+        codigo?: string
+      }
+      if (!res.ok || data.ok === false) {
+        const codigo = data.codigo || data.error
         setErro(
-          data.error === 'resend_nao_configurado'
+          codigo === 'resend_nao_configurado'
             ? 'Envio de e-mail ainda não configurado (RESEND_API_KEY).'
-            : data.error === 'email_invalido'
+            : codigo === 'email_invalido'
               ? 'E-mail inválido.'
-              : 'Não foi possível enviar o e-mail.',
+              : data.erro || data.error || 'Não foi possível enviar o e-mail. Tentar de novo.',
         )
         return
       }
-      setEmailOk(true)
-      setTimeout(() => setEmailOk(false), 4000)
+      const mascarados = lista.map(mascararEmail).join(', ')
+      setEmailOkMsg(data.mensagem || `E-mail enviado para ${mascarados}`)
+      setTimeout(() => setEmailOkMsg(null), 6000)
     } catch {
-      setErro('Falha de rede ao enviar o e-mail.')
+      setErro('Falha de rede ao enviar o e-mail. Tentar de novo.')
     } finally {
       setEnviandoEmail(false)
     }
@@ -282,13 +311,13 @@ export function SalvarAcessoPeticao({
 
           <div className="flex gap-2 items-stretch flex-wrap">
             <input
-              type="email"
+              type="text"
               value={emailDestino}
               onChange={(e) => setEmailDestino(e.target.value)}
-              placeholder="E-mail do destinatário (opcional)"
-              className="flex-1 min-w-[180px] px-3 text-xs rounded-lg"
+              placeholder="E-mail (vários com vírgula, máx. 5)"
+              className="flex-1 min-w-[180px] px-3 text-[15px] rounded-lg"
               style={{
-                height: 40,
+                minHeight: 44,
                 background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
                 border: '1px solid rgba(255,255,255,0.1)',
                 color: texto,
@@ -299,28 +328,54 @@ export function SalvarAcessoPeticao({
               type="button"
               onClick={() => void enviarEmail()}
               disabled={enviandoEmail || !emailDestino.trim()}
-              className="px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50"
+              className="px-4 rounded-lg text-[15px] font-bold flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50"
               style={{
-                background: emailOk
+                background: emailOkMsg
                   ? 'rgba(34,197,94,0.15)'
                   : 'rgba(212,175,55,0.12)',
-                color: emailOk ? '#22C55E' : '#D4AF37',
-                border: emailOk
+                color: emailOkMsg ? '#22C55E' : '#D4AF37',
+                border: emailOkMsg
                   ? '1px solid rgba(34,197,94,0.3)'
                   : '1px solid rgba(212,175,55,0.35)',
-                height: 40,
+                minHeight: 44,
               }}
             >
               {enviandoEmail ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : emailOk ? (
-                <Check size={13} />
+                <Loader2 size={18} className="animate-spin" />
+              ) : emailOkMsg ? (
+                <Check size={18} />
               ) : (
-                <Mail size={13} />
+                <Mail size={18} />
               )}
-              {enviandoEmail ? 'Enviando…' : emailOk ? 'Enviado' : 'Enviar por e-mail'}
+              {enviandoEmail ? 'Enviando…' : emailOkMsg ? 'Enviado' : 'Enviar por e-mail'}
             </button>
           </div>
+          <label
+            className="inline-flex items-center gap-2 text-[13px] cursor-pointer select-none"
+            style={{ color: muted }}
+          >
+            <input
+              type="checkbox"
+              checked={anexarDocx}
+              onChange={(e) => setAnexarDocx(e.target.checked)}
+            />
+            Anexar .docx + link (padrão)
+          </label>
+          {emailOkMsg ? (
+            <p className="text-[13px]" style={{ color: '#22C55E' }}>
+              {emailOkMsg}
+            </p>
+          ) : null}
+          {erro && emailDestino.trim() ? (
+            <button
+              type="button"
+              onClick={() => void enviarEmail()}
+              className="text-[13px] font-medium underline"
+              style={{ color: '#D4AF37' }}
+            >
+              Tentar de novo
+            </button>
+          ) : null}
 
           <button
             type="button"

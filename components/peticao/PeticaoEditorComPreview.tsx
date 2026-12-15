@@ -3,11 +3,27 @@
 import { useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createBrowserClient } from '@supabase/ssr'
-import { Check, Loader2, PanelRight, Pencil, Save } from 'lucide-react'
-import { DownloadButtons, gerarPdfBlob } from '@/components/DownloadButtons'
+import {
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  Mail,
+  MoreHorizontal,
+  PanelRight,
+  Pencil,
+  Save,
+} from 'lucide-react'
+import {
+  DownloadButtons,
+  gerarPdfBlob,
+  type DownloadButtonsHandle,
+} from '@/components/DownloadButtons'
+import { AVISO_RESPONSABILIDADE_IA } from '@/lib/documento-revisao'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { CitacaoNaoVerificada } from '@/components/CitacaoNaoVerificada'
 import { PontosAtencaoRevisao } from '@/components/peticao/PontosAtencaoRevisao'
+import { BannerCamposCompletar } from '@/components/peticao/BannerCamposCompletar'
 import { SalvarAcessoPeticao } from '@/components/peticao/SalvarAcessoPeticao'
 import { criarVersao } from '@/lib/editor/versoes'
 import type { RevisaoStatus } from '@/lib/documento-revisao'
@@ -430,6 +446,8 @@ export function PeticaoEditorComPreview({
         if (opts?.toast) showToast('Erro ao salvar', 'erro')
         return
       }
+      // Invalida PDF cacheado no Storage (conteúdo mudou).
+      void fetch(`/api/documentos/${id}/pdf`, { method: 'DELETE' }).catch(() => {})
     }
 
     const agora = new Date()
@@ -528,16 +546,157 @@ export function PeticaoEditorComPreview({
 
   const statusLabel =
     saveStatus === 'dirty'
-      ? 'Não salvo'
+      ? 'Alterações não salvas'
       : saveStatus === 'saving'
         ? 'Salvando…'
         : saveStatus === 'saved' && salvoEm
-          ? `Salvo ✓ às ${formatarHoraSalvo(salvoEm)}`
+          ? `Salvo às ${formatarHoraSalvo(salvoEm)}`
           : saveStatus === 'saved'
-            ? 'Salvo ✓'
+            ? 'Salvo'
             : saveStatus === 'error'
               ? 'Erro ao salvar — rascunho local mantido'
               : null
+
+  const downloadRef = useRef<DownloadButtonsHandle | null>(null)
+  const menuMaisMobileRef = useRef<HTMLDivElement | null>(null)
+  const menuMaisDesktopRef = useRef<HTMLDivElement | null>(null)
+  const [menuMaisAberto, setMenuMaisAberto] = useState(false)
+  const [sheetDownloadAberto, setSheetDownloadAberto] = useState(false)
+  const [incluirLogo, setIncluirLogo] = useState(true)
+  const [baixandoUi, setBaixandoUi] = useState(false)
+  const [emailRapidoAberto, setEmailRapidoAberto] = useState(false)
+  const [emailDestinoBarra, setEmailDestinoBarra] = useState('')
+  const [enviandoEmailBarra, setEnviandoEmailBarra] = useState(false)
+
+  useEffect(() => {
+    if (!menuMaisAberto) return
+    function onDoc(e: MouseEvent) {
+      const t = e.target as Node
+      if (
+        menuMaisMobileRef.current?.contains(t) ||
+        menuMaisDesktopRef.current?.contains(t)
+      ) {
+        return
+      }
+      setMenuMaisAberto(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [menuMaisAberto])
+
+  async function copiarTexto() {
+    try {
+      await navigator.clipboard.writeText(draft)
+      showToast('Copiado', 'ok')
+    } catch {
+      showToast('Não foi possível copiar', 'erro')
+    }
+  }
+
+  async function baixarWord() {
+    setBaixandoUi(true)
+    try {
+      await downloadRef.current?.baixarDocx()
+    } catch {
+      showToast('Falha ao baixar Word', 'erro')
+    } finally {
+      setBaixandoUi(false)
+    }
+  }
+
+  async function baixarPdf() {
+    setBaixandoUi(true)
+    try {
+      await downloadRef.current?.baixarPdf()
+    } catch {
+      showToast('Falha ao baixar PDF', 'erro')
+    } finally {
+      setBaixandoUi(false)
+    }
+  }
+
+  async function enviarEmailBarra() {
+    const to = emailDestinoBarra.trim()
+    if (!to) {
+      showToast('Informe o e-mail', 'erro')
+      return
+    }
+    setEnviandoEmailBarra(true)
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      const token = session?.access_token
+      const resAcesso = await fetch('/api/documento-acesso', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          content: previewTextStorage,
+          title: titleDraft.replace(/-/g, ' '),
+          agent_type: agentType,
+          client_id: clientId,
+          client_name: clientName,
+          document_id: docIdLocal,
+        }),
+      })
+      const dataAcesso = (await resAcesso.json().catch(() => ({}))) as {
+        url?: string
+        document_id?: string
+        error?: string
+      }
+      if (!resAcesso.ok || !dataAcesso.url) {
+        showToast('Não foi possível gerar o link de acesso', 'erro')
+        return
+      }
+      if (dataAcesso.document_id && dataAcesso.document_id !== docIdLocal) {
+        setDocIdLocal(dataAcesso.document_id)
+        onDocumentIdChange?.(dataAcesso.document_id)
+      }
+      const res = await fetch('/api/documento-acesso/enviar-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          to,
+          url: dataAcesso.url,
+          title: titleDraft.replace(/-/g, ' '),
+          content: previewTextStorage,
+          anexarDocx: true,
+          escritorio: adv.office_name || adv.name || 'Marple',
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        mensagem?: string
+        erro?: string
+        error?: string
+      }
+      if (!res.ok || data.ok === false) {
+        showToast(data.erro || data.error || 'Não foi possível enviar o e-mail.', 'erro')
+        return
+      }
+      showToast(data.mensagem || 'E-mail enviado', 'ok')
+      setEmailRapidoAberto(false)
+      setEmailDestinoBarra('')
+    } catch {
+      showToast('Falha de rede ao enviar e-mail', 'erro')
+    } finally {
+      setEnviandoEmailBarra(false)
+    }
+  }
+
+  const btnBarraBase =
+    'inline-flex items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition-all disabled:opacity-60'
+  const btnBarraStyle = {
+    minHeight: 44,
+    paddingLeft: 16,
+    paddingRight: 16,
+  } as const
 
   const textoDirty = saveStatus === 'dirty' || saveStatus === 'saving'
   const tabs: Array<{ id: LeftTab; label: string; dirty?: boolean; hide?: boolean }> = [
@@ -627,7 +786,186 @@ export function PeticaoEditorComPreview({
       }
     >
       <div className={`mb-3 space-y-2 ${fillHeight ? 'flex-shrink-0' : ''}`}>
-        <div className="flex items-start justify-between gap-3">
+        {/* Mobile compacto */}
+        <div className="md:hidden">
+          <div className="flex items-center gap-2" style={{ gap: 8 }}>
+            <div className="min-w-0 flex-1">
+              {editingTitle && editable && !streaming ? (
+                <input
+                  ref={titleInputRef}
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => commitTitle(titleDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      commitTitle(titleDraft)
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault()
+                      setTitleDraft(fileName)
+                      setEditingTitle(false)
+                    }
+                  }}
+                  aria-label="Nome do documento"
+                  className="input-glass px-3 text-[15px] font-bold w-full"
+                  style={{ minHeight: 44 }}
+                  autoComplete="off"
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={!editable || Boolean(streaming)}
+                  onClick={() => setEditingTitle(true)}
+                  className="flex items-center gap-2 w-full min-w-0 text-left min-h-[44px]"
+                >
+                  <span
+                    className="text-[15px] font-bold truncate"
+                    style={{ color: isLight ? '#1E1E1E' : '#fff' }}
+                  >
+                    {titleDraft || 'Petição'}
+                  </span>
+                  {editable && !streaming && (
+                    <Pencil size={18} className="flex-shrink-0 opacity-70" style={{ color: '#D4AF37' }} />
+                  )}
+                </button>
+              )}
+            </div>
+            {editable && !streaming && (
+              <button
+                type="button"
+                onClick={() => void salvarAgora()}
+                disabled={saveStatus === 'saving'}
+                className={btnBarraBase}
+                style={{ ...btnBarraStyle, background: '#D4AF37', color: '#18213A' }}
+              >
+                {saveStatus === 'saving' ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : (
+                  <Save size={18} />
+                )}
+                Salvar
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSheetDownloadAberto(true)}
+              disabled={baixandoUi}
+              aria-label="Baixar"
+              className={btnBarraBase}
+              style={{
+                minHeight: 44,
+                minWidth: 44,
+                paddingLeft: 12,
+                paddingRight: 12,
+                border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                color: isLight ? '#333' : '#eee',
+              }}
+            >
+              {baixandoUi ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+            </button>
+            <div className="relative flex-shrink-0" ref={menuMaisMobileRef}>
+              <button
+                type="button"
+                onClick={() => setMenuMaisAberto((v) => !v)}
+                aria-label="Mais opções"
+                aria-expanded={menuMaisAberto}
+                className={btnBarraBase}
+                style={{
+                  minHeight: 44,
+                  minWidth: 44,
+                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                  color: isLight ? '#333' : '#eee',
+                }}
+              >
+                <MoreHorizontal size={18} />
+              </button>
+              {menuMaisAberto ? (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1 z-30 min-w-[220px] rounded-xl py-1 shadow-lg"
+                  style={{
+                    background: isLight ? '#fff' : '#1a1a1a',
+                    border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMaisAberto(false)
+                      void copiarTexto()
+                    }}
+                    className="w-full text-left px-4 py-3 text-[15px] inline-flex items-center gap-2"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <Copy size={18} /> Copiar texto
+                  </button>
+                  <label
+                    className="w-full px-4 py-3 text-[15px] inline-flex items-center gap-2 cursor-pointer"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={incluirLogo}
+                      onChange={(e) => {
+                        setIncluirLogo(e.target.checked)
+                        downloadRef.current?.setIncluirLogo(e.target.checked)
+                      }}
+                    />
+                    Incluir logo
+                  </label>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMaisAberto(false)
+                      setEmailRapidoAberto(true)
+                    }}
+                    className="w-full text-left px-4 py-3 text-[15px] inline-flex items-center gap-2"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <Mail size={18} /> Enviar por e-mail
+                  </button>
+                  {onGerarDeNovo ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuMaisAberto(false)
+                        onGerarDeNovo()
+                      }}
+                      disabled={gerandoDeNovo || Boolean(streaming)}
+                      className="w-full text-left px-4 py-3 text-[15px] disabled:opacity-60"
+                      style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                    >
+                      {gerandoDeNovo ? 'Gerando…' : 'Gerar de novo'}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {statusLabel ? (
+            <p
+              className="text-[12px] mt-1"
+              style={{
+                color:
+                  saveStatus === 'error'
+                    ? '#EF4444'
+                    : saveStatus === 'saved'
+                      ? '#22C55E'
+                      : '#D4AF37',
+              }}
+              aria-live="polite"
+            >
+              {statusLabel}
+            </p>
+          ) : null}
+        </div>
+
+        {/* Desktop */}
+        <div className="hidden md:flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             {editingTitle && editable && !streaming ? (
               <input
@@ -649,8 +987,8 @@ export function PeticaoEditorComPreview({
                   }
                 }}
                 aria-label="Nome do documento"
-                className="input-glass px-3 text-sm font-bold w-full"
-                style={{ height: 40 }}
+                className="input-glass px-3 text-[15px] font-bold w-full"
+                style={{ minHeight: 44 }}
                 spellCheck={true}
                 autoComplete="off"
               />
@@ -659,18 +997,18 @@ export function PeticaoEditorComPreview({
                 type="button"
                 disabled={!editable || Boolean(streaming)}
                 onClick={() => setEditingTitle(true)}
-                className="flex items-start gap-2 w-full min-w-0 text-left group"
+                className="flex items-start gap-2 w-full min-w-0 text-left group min-h-[44px]"
                 title="Renomear documento"
               >
                 <span
-                  className="text-sm font-bold leading-snug break-words"
+                  className="text-[15px] font-bold leading-snug break-words"
                   style={{ color: isLight ? '#1E1E1E' : '#fff' }}
                 >
                   {titleDraft || 'Petição'}
                 </span>
                 {editable && !streaming && (
                   <Pencil
-                    size={12}
+                    size={18}
                     className="flex-shrink-0 mt-1 opacity-60 group-hover:opacity-100"
                     style={{ color: '#D4AF37' }}
                     aria-hidden
@@ -678,12 +1016,9 @@ export function PeticaoEditorComPreview({
                 )}
               </button>
             )}
-            <p className="text-[11px] mt-1.5 leading-snug" style={{ color: isLight ? '#6B7280' : '#888' }}>
-              Edite o texto e o nome sem regerar. Autosave grava no banco.
-            </p>
             {statusLabel && (
               <span
-                className="text-[11px] inline-flex items-center gap-1 mt-1"
+                className="text-[13px] inline-flex items-center gap-1 mt-1"
                 style={{
                   color:
                     saveStatus === 'error'
@@ -694,143 +1029,343 @@ export function PeticaoEditorComPreview({
                 }}
                 aria-live="polite"
               >
-                {saveStatus === 'saving' && <Loader2 size={11} className="animate-spin" />}
-                {saveStatus === 'saved' && <Check size={11} />}
+                {saveStatus === 'saving' && <Loader2 size={14} className="animate-spin" />}
+                {saveStatus === 'saved' && <Check size={14} />}
                 {statusLabel}
               </span>
             )}
           </div>
 
-          <div className="flex gap-2 items-center flex-shrink-0 flex-wrap justify-end">
-          {modoResultadoSd && (
-            <>
+          <div className="flex items-center flex-shrink-0 flex-wrap justify-end" style={{ gap: 8 }}>
+            {modoResultadoSd && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMostrarPrevia((v) => {
+                      const next = !v
+                      if (next) setLeftTab('previa')
+                      else setLeftTab('texto')
+                      return next
+                    })
+                  }}
+                  className={btnBarraBase}
+                  style={{
+                    ...btnBarraStyle,
+                    border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                    color: isLight ? '#666' : '#999',
+                    fontWeight: 500,
+                  }}
+                >
+                  {mostrarPrevia ? 'Ocultar prévia' : 'Mostrar prévia'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPainelDireitoAberto((v) => !v)}
+                  className={btnBarraBase}
+                  style={{
+                    ...btnBarraStyle,
+                    border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                    color: isLight ? '#666' : '#999',
+                    fontWeight: 500,
+                  }}
+                >
+                  <PanelRight size={18} />
+                  {painelDireitoAberto ? 'Ocultar painel' : 'Dados / Assistente'}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => void baixarWord()}
+              disabled={baixandoUi || Boolean(streaming)}
+              className={btnBarraBase}
+              style={{ ...btnBarraStyle, background: '#D4AF37', color: '#18213A' }}
+            >
+              {baixandoUi ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+              Baixar em Word (.docx)
+            </button>
+            {editable && !streaming && (
+              <button
+                type="button"
+                onClick={() => void salvarAgora()}
+                disabled={saveStatus === 'saving'}
+                className={btnBarraBase}
+                style={{
+                  ...btnBarraStyle,
+                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.15)',
+                  color: isLight ? '#333' : '#eee',
+                  fontWeight: 600,
+                }}
+              >
+                {saveStatus === 'saving' ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : (
+                  <Save size={18} />
+                )}
+                {saveStatus === 'saving' ? 'Salvando…' : 'Salvar'}
+              </button>
+            )}
+            <div className="relative" ref={menuMaisDesktopRef}>
+              <button
+                type="button"
+                onClick={() => setMenuMaisAberto((v) => !v)}
+                aria-label="Mais opções"
+                aria-expanded={menuMaisAberto}
+                className={btnBarraBase}
+                style={{
+                  minHeight: 44,
+                  minWidth: 44,
+                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.15)',
+                  color: isLight ? '#333' : '#eee',
+                }}
+              >
+                <MoreHorizontal size={18} />
+              </button>
+              {menuMaisAberto ? (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1 z-30 min-w-[240px] rounded-xl py-1 shadow-lg"
+                  style={{
+                    background: isLight ? '#fff' : '#1a1a1a',
+                    border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMaisAberto(false)
+                      void copiarTexto()
+                    }}
+                    className="w-full text-left px-4 py-3 text-[15px] inline-flex items-center gap-2"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <Copy size={18} /> Copiar texto
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMaisAberto(false)
+                      void baixarPdf()
+                    }}
+                    className="w-full text-left px-4 py-3 text-[15px] inline-flex items-center gap-2"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <Download size={18} /> Baixar PDF
+                  </button>
+                  <label
+                    className="w-full px-4 py-3 text-[15px] inline-flex items-center gap-2 cursor-pointer"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={incluirLogo}
+                      onChange={(e) => {
+                        setIncluirLogo(e.target.checked)
+                        downloadRef.current?.setIncluirLogo(e.target.checked)
+                      }}
+                    />
+                    Incluir logo
+                  </label>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMaisAberto(false)
+                      setEmailRapidoAberto(true)
+                    }}
+                    className="w-full text-left px-4 py-3 text-[15px] inline-flex items-center gap-2"
+                    style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                  >
+                    <Mail size={18} /> Enviar por e-mail
+                  </button>
+                  {onGerarDeNovo ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuMaisAberto(false)
+                        onGerarDeNovo()
+                      }}
+                      disabled={gerandoDeNovo || Boolean(streaming)}
+                      className="w-full text-left px-4 py-3 text-[15px] disabled:opacity-60"
+                      style={{ color: isLight ? '#111' : '#eee', minHeight: 44 }}
+                    >
+                      {gerandoDeNovo ? 'Gerando…' : 'Gerar de novo'}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <p
+          className="text-[12px] md:text-[13px] leading-snug"
+          style={{ color: isLight ? '#6B7280' : '#888' }}
+        >
+          {AVISO_RESPONSABILIDADE_IA}
+        </p>
+
+        <DownloadButtons
+          ref={downloadRef}
+          text={previewTextStorage}
+          fileName={titleDraft}
+          estiloOverride={estilo}
+          advOverride={adv}
+          pedirConfirmacaoDados
+          agentType={agentType}
+          previewFirst={false}
+          documentId={docIdLocal}
+          revisaoStatus={docIdLocal ? revisaoStatus : null}
+          somenteApi
+          incluirLogo={incluirLogo}
+          onIncluirLogoChange={setIncluirLogo}
+          onTentarDeNovo={() => {
+            if (!docIdLocal) return
+            void fetch('/api/revisao-documento', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ documentId: docIdLocal }),
+            }).then(() => setRevisaoStatus('em_revisao'))
+          }}
+        />
+
+        {sheetDownloadAberto ? (
+          <div
+            className="md:hidden fixed inset-0 z-40 flex items-end"
+            style={{ background: 'rgba(0,0,0,0.45)' }}
+            onClick={() => setSheetDownloadAberto(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSheetDownloadAberto(false)
+            }}
+            role="presentation"
+          >
+            <div
+              className="w-full rounded-t-2xl p-4 space-y-2"
+              style={{ background: isLight ? '#fff' : '#1a1a1a' }}
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-label="Baixar documento"
+            >
               <button
                 type="button"
                 onClick={() => {
-                  setMostrarPrevia((v) => {
-                    const next = !v
-                    if (next) setLeftTab('previa')
-                    else setLeftTab('texto')
-                    return next
-                  })
+                  setSheetDownloadAberto(false)
+                  void baixarWord()
                 }}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-medium"
-                style={{
-                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
-                  color: isLight ? '#666' : '#999',
-                }}
+                className={btnBarraBase + ' w-full'}
+                style={{ ...btnBarraStyle, background: '#D4AF37', color: '#18213A' }}
               >
-                {mostrarPrevia ? 'Ocultar prévia' : 'Mostrar prévia'}
+                Baixar em Word (.docx)
               </button>
               <button
                 type="button"
-                onClick={() => setPainelDireitoAberto((v) => !v)}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1"
+                onClick={() => {
+                  setSheetDownloadAberto(false)
+                  void baixarPdf()
+                }}
+                className={btnBarraBase + ' w-full'}
                 style={{
-                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
-                  color: isLight ? '#666' : '#999',
+                  ...btnBarraStyle,
+                  border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.15)',
+                  color: isLight ? '#333' : '#eee',
                 }}
               >
-                <PanelRight size={12} />
-                {painelDireitoAberto ? 'Ocultar painel' : 'Dados / Assistente'}
+                Baixar PDF
               </button>
-            </>
-          )}
-          {editable && !streaming && (
-            <button
-              type="button"
-              onClick={() => void salvarAgora()}
-              disabled={saveStatus === 'saving'}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:opacity-90 inline-flex items-center gap-1.5"
-              style={{
-                background: '#D4AF37',
-                color: '#18213A',
-              }}
-            >
-              {saveStatus === 'saving' ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <Save size={13} />
-              )}
-              {saveStatus === 'saving' ? 'Salvando…' : 'Salvar'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => navigator.clipboard.writeText(draft)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5"
-            style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}
-          >
-            Copiar
-          </button>
-          <div
-            className="inline-flex rounded-lg overflow-hidden text-xs font-bold"
-            role="group"
-            aria-label="Modo de visualização"
-            style={{ border: '1px solid rgba(212,175,55,0.35)' }}
-          >
-            <button
-              type="button"
-              onClick={() => setModoVisao('documento')}
-              className="px-3 py-1.5 transition-colors"
-              style={{
-                background:
-                  modoVisao === 'documento' ? '#D4AF37' : 'transparent',
-                color: modoVisao === 'documento' ? '#18213A' : '#D4AF37',
-              }}
-            >
-              Documento
-            </button>
-            <button
-              type="button"
-              onClick={() => setModoVisao('pdf')}
-              className="px-3 py-1.5 transition-colors"
-              style={{
-                background: modoVisao === 'pdf' ? '#D4AF37' : 'transparent',
-                color: modoVisao === 'pdf' ? '#18213A' : '#D4AF37',
-              }}
-            >
-              PDF
-            </button>
+              <button
+                type="button"
+                onClick={() => setSheetDownloadAberto(false)}
+                className={btnBarraBase + ' w-full'}
+                style={{ ...btnBarraStyle, color: isLight ? '#666' : '#999', fontWeight: 500 }}
+              >
+                Cancelar
+              </button>
+            </div>
           </div>
-          <DownloadButtons
-            text={previewTextStorage}
-            fileName={titleDraft}
-            estiloOverride={estilo}
-            advOverride={adv}
-            pedirConfirmacaoDados
-            agentType={agentType}
-            previewFirst={false}
-            documentId={docIdLocal}
-            revisaoStatus={docIdLocal ? revisaoStatus : null}
-            labelPdf="Baixar PDF"
-            labelDocx="Baixar em Word (.docx)"
-            onTentarDeNovo={() => {
-              if (!docIdLocal) return
-              void fetch('/api/revisao-documento', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ documentId: docIdLocal }),
-              }).then(() => setRevisaoStatus('em_revisao'))
+        ) : null}
+
+        {emailRapidoAberto ? (
+          <div
+            className="rounded-xl p-3 flex flex-wrap gap-2 items-center"
+            style={{
+              border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
+              background: isLight ? '#FAFAFA' : 'rgba(255,255,255,0.03)',
             }}
-          />
-          {onGerarDeNovo && (
+          >
+            <input
+              type="email"
+              value={emailDestinoBarra}
+              onChange={(e) => setEmailDestinoBarra(e.target.value)}
+              placeholder="E-mail (vários com vírgula)"
+              className="flex-1 min-w-[200px] px-3 text-[15px] rounded-xl"
+              style={{
+                minHeight: 44,
+                background: isLight ? '#fff' : 'rgba(255,255,255,0.04)',
+                border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.1)',
+                color: isLight ? '#111' : '#eee',
+              }}
+            />
             <button
               type="button"
-              onClick={onGerarDeNovo}
-              disabled={gerandoDeNovo || Boolean(streaming)}
-              className="text-[11px] px-2.5 py-1.5 rounded-lg opacity-80 hover:opacity-100"
+              onClick={() => void enviarEmailBarra()}
+              disabled={enviandoEmailBarra}
+              className={btnBarraBase}
+              style={{ ...btnBarraStyle, background: '#D4AF37', color: '#18213A' }}
+            >
+              {enviandoEmailBarra ? 'Enviando…' : 'Enviar'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEmailRapidoAberto(false)}
+              className={btnBarraBase}
               style={{
+                ...btnBarraStyle,
                 border: isLight ? '1px solid #E5E5E5' : '1px solid rgba(255,255,255,0.12)',
                 color: isLight ? '#666' : '#999',
+                fontWeight: 500,
               }}
-              title="Regenera a petição completa (custa mais tokens). Prefira Ajustar com IA no trecho."
             >
-              {gerandoDeNovo ? 'Gerando…' : 'Gerar de novo'}
+              Cancelar
             </button>
-          )}
           </div>
+        ) : null}
+      </div>
+
+      <div className="mb-2 flex items-center" style={{ gap: 8 }}>
+        <div
+          className="inline-flex rounded-xl overflow-hidden text-[15px] font-bold"
+          role="group"
+          aria-label="Modo de visualização"
+          style={{ border: '1px solid rgba(212,175,55,0.35)' }}
+        >
+          <button
+            type="button"
+            onClick={() => setModoVisao('documento')}
+            className="px-4 transition-colors"
+            style={{
+              minHeight: 44,
+              background: modoVisao === 'documento' ? '#D4AF37' : 'transparent',
+              color: modoVisao === 'documento' ? '#18213A' : '#D4AF37',
+            }}
+          >
+            Documento
+          </button>
+          <button
+            type="button"
+            onClick={() => setModoVisao('pdf')}
+            className="px-4 transition-colors"
+            style={{
+              minHeight: 44,
+              background: modoVisao === 'pdf' ? '#D4AF37' : 'transparent',
+              color: modoVisao === 'pdf' ? '#18213A' : '#D4AF37',
+            }}
+          >
+            PDF
+          </button>
         </div>
       </div>
 
@@ -930,8 +1465,9 @@ export function PeticaoEditorComPreview({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setLeftTab(t.id)}
-                      className="relative px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors"
+                      className="relative px-3 text-[15px] font-medium whitespace-nowrap transition-colors"
                       style={{
+                        minHeight: 44,
                         color: active ? '#D4AF37' : '#888',
                         borderBottom: active
                           ? '2px solid #D4AF37'
@@ -1072,6 +1608,8 @@ export function PeticaoEditorComPreview({
                 agentType={agentType}
                 dadosCaso={dadosLocais}
                 isLight={isLight}
+                lawyerId={lawyerId}
+                officeId={officeId}
               />
               </div>
             )}
@@ -1088,6 +1626,14 @@ export function PeticaoEditorComPreview({
                   officeId={officeId}
                   htmlAtual={previewTextStorage}
                   refreshKey={refreshVersoes}
+                  onVer={(html) => {
+                    storageRef.current = html
+                    setDraft(toEditorView(html))
+                    onChange?.(html)
+                    setModoVisao('documento')
+                    if (!previewFixa) setLeftTab('previa')
+                    else setLeftTab('texto')
+                  }}
                   onRestaurar={(html) => {
                     storageRef.current = html
                     setDraft(toEditorView(html))
@@ -1099,17 +1645,14 @@ export function PeticaoEditorComPreview({
                     setLeftTab('texto')
                   }}
                 />
-                <p className="mt-2 text-[11px]" style={{ color: isLight ? '#888' : '#777' }}>
-                  Cada salvamento cria um snapshot. Restaurar aplica o conteúdo e gera
-                  uma nova versão (o histórico não é apagado). Editor Word completo:{' '}
+                <p className="mt-3 text-[13px]" style={{ color: isLight ? '#888' : '#777' }}>
                   <a
                     href={docIdLocal ? `/editor?id=${docIdLocal}` : '/editor'}
-                    className="underline"
+                    className="underline font-medium"
                     style={{ color: '#D4AF37' }}
                   >
-                    abrir no editor
+                    Abrir no editor completo
                   </a>
-                  .
                 </p>
               </div>
             )}
@@ -1161,8 +1704,9 @@ export function PeticaoEditorComPreview({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setLeftTab(t.id)}
-                        className="relative px-3 py-2.5 text-xs font-medium whitespace-nowrap"
+                        className="relative px-3 text-[15px] font-medium whitespace-nowrap"
                         style={{
+                          minHeight: 44,
                           color: active ? '#D4AF37' : '#888',
                           borderBottom: active
                             ? '2px solid #D4AF37'
@@ -1226,6 +1770,7 @@ export function PeticaoEditorComPreview({
 
       {!streaming && leftTab === 'texto' && !modoResultadoSd && !fillHeight && modoVisao === 'documento' && (
         <>
+          <BannerCamposCompletar texto={previewTextStorage} className="mt-2 mb-2" />
           <PontosAtencaoRevisao
             documentId={docIdLocal}
             revisaoStatus={revisaoStatus}

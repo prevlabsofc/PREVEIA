@@ -114,7 +114,7 @@ export function MemoriaIaTab({ isLight }: Props) {
         showToast(
           typeof json.error === 'string' && json.error.trim()
             ? json.error
-            : 'Só o dono ou administrador pode ativar',
+            : 'Só o sócio fundador ou administrador pode ativar',
         )
         return
       }
@@ -340,7 +340,7 @@ export function MemoriaIaTab({ isLight }: Props) {
           <span className="block text-xs mt-1" style={{ color: muted }}>
             {podeCompartilhar
               ? 'Membros passam a ler itens compartilhados na geração de petições.'
-              : 'Só o dono ou administrador pode ativar'}
+              : 'Só o sócio fundador ou administrador pode ativar'}
           </span>
         </span>
       </label>

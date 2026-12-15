@@ -93,6 +93,8 @@ export type Database = {
         /** PROMPT Z4 — indicação */
         codigo_indicacao: string | null
         indicado_por_id: string | null
+        /** Migration 20270354 — preferência folha de rosto */
+        folha_rosto_posicao: string | null
       }
       Insert: {
         id?: string
@@ -158,6 +160,7 @@ export type Database = {
         sobre_exibir?: boolean
         codigo_indicacao?: string | null
         indicado_por_id?: string | null
+        folha_rosto_posicao?: string | null
       }
       Update: {
         id?: string
@@ -223,6 +226,7 @@ export type Database = {
         sobre_exibir?: boolean
         codigo_indicacao?: string | null
         indicado_por_id?: string | null
+        folha_rosto_posicao?: string | null
       }
       Relationships: []
     }
@@ -267,6 +271,11 @@ export type Database = {
         folha_html: string | null
         folha_html_original: string | null
         editado_manualmente: boolean | null
+        /** Migration 20270354 — folha de rosto universal. */
+        folha_rosto_posicao: string | null
+        folha_rosto_conteudo: Json | null
+        folha_rosto_docx_path: string | null
+        folha_rosto_atualizada_em: string | null
       }
       Insert: {
         id?: string
@@ -303,6 +312,10 @@ export type Database = {
         folha_html?: string | null
         folha_html_original?: string | null
         editado_manualmente?: boolean | null
+        folha_rosto_posicao?: string | null
+        folha_rosto_conteudo?: Json | null
+        folha_rosto_docx_path?: string | null
+        folha_rosto_atualizada_em?: string | null
       }
       Update: {
         id?: string
@@ -339,6 +352,10 @@ export type Database = {
         folha_html?: string | null
         folha_html_original?: string | null
         editado_manualmente?: boolean | null
+        folha_rosto_posicao?: string | null
+        folha_rosto_conteudo?: Json | null
+        folha_rosto_docx_path?: string | null
+        folha_rosto_atualizada_em?: string | null
       }
       Relationships: []
     }
@@ -936,6 +953,8 @@ export type Database = {
         logo_align: string | null
         /** Prompt B — conta interna (Prev Labs); migration 20270348 */
         is_conta_interna: boolean | null
+        /** Migration 20270354 — preferência padrão folha de rosto */
+        folha_rosto_posicao: string | null
       }
       Insert: {
         id?: string
@@ -972,6 +991,7 @@ export type Database = {
         sobre_exibir?: boolean
         logo_align?: string | null
         is_conta_interna?: boolean | null
+        folha_rosto_posicao?: string | null
       }
       Update: {
         id?: string
@@ -1008,6 +1028,7 @@ export type Database = {
         sobre_exibir?: boolean
         logo_align?: string | null
         is_conta_interna?: boolean | null
+        folha_rosto_posicao?: string | null
       }
       Relationships: []
     }

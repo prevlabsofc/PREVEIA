@@ -1,0 +1,65 @@
+<!--
+  Cole este HTML no painel Supabase Auth → Email Templates → Confirm signup.
+  Variáveis Supabase: {{ .ConfirmationURL }}  {{ .SiteURL }}  {{ .Email }}
+  Assunto sugerido: Confirme seu cadastro — Marple
+-->
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <title>Confirmar cadastro</title>
+</head>
+<body style="margin:0;padding:0;background:#f4f4f5;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Confirme seu e-mail na Marple. Este link expira em 15 minutos.</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;">
+    <tr>
+      <td align="center" style="padding:28px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid #e8e8ea;border-radius:14px;">
+          <tr>
+            <td style="padding:32px 36px 8px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+              <div style="font-size:20px;font-weight:700;">
+                <span style="color:#1a1a1a;">Mar</span><span style="color:#D4AF37;">ple</span>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:12px 36px 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+              <h1 style="margin:0 0 14px;font-size:22px;line-height:1.3;color:#1a1a1a;font-weight:700;">Confirme seu cadastro</h1>
+              <p style="margin:0 0 12px;font-size:15px;line-height:1.65;color:#1a1a1a;">
+                Bem-vindo à Marple. Confirme seu e-mail para ativar a conta.
+              </p>
+              <p style="margin:12px 0 0;color:#5c5c5c;font-size:14px;">
+                <strong>Este link expira em 15 minutos.</strong>
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:16px 36px 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+              <a href="{{ .ConfirmationURL }}"
+                 style="display:inline-block;min-height:48px;line-height:48px;padding:0 28px;background:#E8C547;color:#18213A;font-weight:700;font-size:16px;text-decoration:none;border-radius:10px;">
+                Confirmar e-mail
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:8px 36px 20px;font-size:13px;line-height:1.5;color:#5c5c5c;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;word-break:break-all;">
+              Se o botão não funcionar, abra este link:<br/>
+              <a href="{{ .ConfirmationURL }}" style="color:#D4AF37;">{{ .ConfirmationURL }}</a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 36px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.55;color:#5c5c5c;border-top:1px solid #e8e8ea;">
+              Marple — IA jurídica para advogados previdenciários<br/>
+              <a href="https://marple.com.br" style="color:#D4AF37;">Suporte</a>
+              ·
+              <a href="https://marple.com.br/privacidade" style="color:#D4AF37;">Privacidade (LGPD)</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

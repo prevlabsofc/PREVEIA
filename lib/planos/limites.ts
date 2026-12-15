@@ -94,8 +94,9 @@ export const LIMITES_ARMAZENAMENTO_REF = {
   trial: {
     espacoBytes: 512 * MB,
     memoriaItens: 30,
-    pdfMaxBytes: 10 * MB,
-    pdfPorMes: 10,
+    /** Antes: 10 MB — alinhado a 10×20 MB por mensagem no chat. */
+    pdfMaxBytes: 20 * MB,
+    pdfPorMes: 50,
     imagemMaxBytes: 5 * MB,
     imagemPorMes: 20,
     paginasLeituraPorMes: 100,
@@ -144,7 +145,8 @@ export const LIMITES_POR_PLANO: Record<PlanoLimiteId, LimitesPlano> = {
     nome: 'Teste',
     peticoes: 5,
     mensagens: 50,
-    anexos: 10,
+    /** Antes: 10 — comporta várias mensagens com até 10 anexos. */
+    anexos: 50,
     anexoMaxBytes: LIMITES_ARMAZENAMENTO_REF.trial.pdfMaxBytes,
     ...LIMITES_ARMAZENAMENTO_REF.trial,
     contratosIa: 3,

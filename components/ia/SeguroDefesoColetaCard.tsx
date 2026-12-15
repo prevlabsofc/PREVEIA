@@ -198,7 +198,7 @@ export function DesambiguarSeguroCard({
         <div className="flex flex-col sm:flex-row gap-2">
           <button
             type="button"
-            className="flex-1 px-3 py-2.5 rounded-xl text-[12px] font-bold text-left"
+            className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl text-[12px] font-bold text-left"
             style={{
               background: 'rgba(212,175,55,0.15)',
               border: '1px solid rgba(212,175,55,0.35)',
@@ -210,7 +210,7 @@ export function DesambiguarSeguroCard({
           </button>
           <button
             type="button"
-            className="flex-1 px-3 py-2.5 rounded-xl text-[12px] font-bold text-left"
+            className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl text-[12px] font-bold text-left"
             style={{
               background: isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)',
               border: `1px solid ${isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)'}`,

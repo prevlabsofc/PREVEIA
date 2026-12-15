@@ -11,6 +11,7 @@ import {
 } from '@floating-ui/react'
 import { MessageSquare, Shield, ShieldOff, Trash2, User, X } from 'lucide-react'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 import { formatarNome } from '@/lib/texto'
 
 export type ContactCardMember = {
@@ -154,7 +155,7 @@ export function ContactCard({
           nome={formatarNome(member.name) || member.name}
           logo={member.logo_url}
           cor={member.roleCor}
-          roleNome={member.roleNome || member.cargo}
+          roleNome={rotuloPapel(member.roleNome || member.cargo) || member.roleNome || member.cargo}
           isOwner={member.isOwner}
           surfaceColor={surface}
         />
@@ -163,9 +164,9 @@ export function ContactCard({
             {formatarNome(member.name) || member.name}
             {isSelf ? ' (você)' : ''}
           </div>
-          {member.cargo && (
+          {rotuloPapel(member.roleNome || member.cargo) && (
             <div className="text-[12px] mt-0.5 truncate" style={{ color: '#D4AF37' }}>
-              {member.cargo}
+              {rotuloPapel(member.roleNome || member.cargo)}
             </div>
           )}
           {member.email && (

@@ -20,6 +20,11 @@ import {
   sincronizarWatchers,
 } from '@/lib/tarefas-participantes'
 import { registrarEventoTarefa } from '@/lib/tarefas-eventos'
+import {
+  ROTULO_SOCIO_FUNDADOR,
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 
@@ -156,11 +161,9 @@ export async function GET(req: Request) {
             officeId: perms.officeId,
             isDono: perms.isDono,
             roleNome: perms.isOwner
-              ? 'CEO / Dono'
-              : perms.role?.nome &&
-                  perms.role.nome.toLowerCase() !== 'ceo / dono' &&
-                  perms.role.nome.toLowerCase() !== 'dono'
-                ? perms.role.nome
+              ? ROTULO_SOCIO_FUNDADOR
+              : perms.role?.nome && !parecePapelSocioFundador(perms.role.nome)
+                ? rotuloPapel(perms.role.nome)
                 : null,
             roleCor: perms.isOwner
               ? '#D9A21B'
@@ -241,11 +244,9 @@ export async function GET(req: Request) {
       isDono: perms.isDono,
       role: perms.role,
       roleNome: perms.isOwner
-        ? 'CEO / Dono'
-        : perms.role?.nome &&
-            perms.role.nome.toLowerCase() !== 'ceo / dono' &&
-            perms.role.nome.toLowerCase() !== 'dono'
-          ? perms.role.nome
+        ? ROTULO_SOCIO_FUNDADOR
+        : perms.role?.nome && !parecePapelSocioFundador(perms.role.nome)
+          ? rotuloPapel(perms.role.nome)
           : null,
       roleCor: perms.isOwner ? '#D9A21B' : perms.role?.cor || null,
       isOwner: perms.isOwner,

@@ -302,7 +302,7 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
           Gera em segundo plano um arquivo .zip com petições e contratos
           (.docx), modelos (.docx), clientes (.xlsx/.csv) e anexos. Quando
           pronto, você recebe notificação no app e e-mail com link assinado
-          válido por {EXPORT_LINK_DIAS} dias. Dono exporta o escritório; membro,
+          válido por {EXPORT_LINK_DIAS} dias. Sócio fundador exporta o escritório; membro,
           só o que tem permissão. Após cancelamento ou bloqueio por falta de
           pagamento, os dados ficam {DIAS_RETENCAO_POS_CANCELAMENTO} dias
           disponíveis para exportação.
@@ -391,13 +391,13 @@ export function PrivacidadeDadosTab({ isLight }: Props) {
         <p className="text-sm mb-4" style={{ color: muted }}>
           Enquanto o caso estiver ativo, os anexos permanecem. Após o
           encerramento (cliente arquivado), os anexos e resumos são excluídos
-          automaticamente após o prazo abaixo. O dono recebe aviso 7 dias
+          automaticamente após o prazo abaixo. O sócio fundador recebe aviso 7 dias
           antes.
         </p>
 
         {!isOwner ? (
           <p className="text-sm" style={{ color: muted }}>
-            Apenas o dono do escritório pode definir a retenção.
+            Apenas o sócio fundador do escritório pode definir a retenção.
           </p>
         ) : (
           <div className="flex flex-wrap items-end gap-3">

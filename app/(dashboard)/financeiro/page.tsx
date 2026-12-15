@@ -36,7 +36,7 @@ export default async function FinanceiroPage() {
         </p>
         <h1 className="text-2xl font-black text-white mb-2">Acesso restrito</h1>
         <p className="text-sm text-gray-400 mb-6">
-          O módulo Financeiro exige a permissão &quot;Acessar financeiro&quot;. Peça ao dono do escritório
+          O módulo Financeiro exige a permissão &quot;Acessar financeiro&quot;. Peça ao sócio fundador do escritório
           para liberar o acesso.
         </p>
         <Link

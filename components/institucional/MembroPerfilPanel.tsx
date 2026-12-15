@@ -25,6 +25,7 @@ import {
   type PermissaoKey,
   type PermissionOverrides,
 } from '@/lib/permissions/can'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 import { carregarOverridesMembro } from '@/lib/permissions/office-roles'
 import { nomeExibicao } from '@/lib/nome-exibicao'
 
@@ -206,7 +207,7 @@ export function MembroPerfilPanel({
         .eq('office_id', officeId)
         .eq('role', 'dono')
       if ((count || 0) <= 1) {
-        showToast('Não é possível remover o único dono do escritório.')
+        showToast('Não é possível remover o único sócio fundador do escritório.')
         return
       }
     }
@@ -271,7 +272,7 @@ export function MembroPerfilPanel({
   async function remover() {
     if (!isDono || !membro || isSelf) return
     if (membro.role === 'dono') {
-      showToast('Não é possível remover o dono.')
+      showToast('Não é possível remover o sócio fundador.')
       return
     }
     if (!confirm(`Remover ${nome} do escritório?`)) return
@@ -525,7 +526,7 @@ export function MembroPerfilPanel({
                 >
                   {roles.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.nome}
+                      {rotuloPapel(r.nome)}
                     </option>
                   ))}
                 </select>

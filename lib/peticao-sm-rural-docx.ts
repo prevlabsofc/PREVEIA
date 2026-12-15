@@ -792,23 +792,21 @@ async function buildBody(
     parasDeTexto(b, pre.corpo, nome)
   }
 
-  b.p(sectionBar('II – QUADRO SINÓPTICO'))
-  b.table(tabelaDuasColunas('RESUMO DAS PRINCIPAIS INFORMAÇÕES DO PROCESSO', c.quadro))
-
-  b.p(sectionBar('III – SÍNTESE DO CONTEXTO FÁTICO'))
+  // Quadro sinóptico removido do corpo — agora é a folha de rosto.
+  b.p(sectionBar('II – SÍNTESE DO CONTEXTO FÁTICO'))
   parasDeTexto(b, c.sinteseAntes, nome)
   await blocosTimeline(b, c.timeline, pngCliente)
   parasDeTexto(b, c.sinteseDepois, nome)
+
+  b.p(sectionBar('III – FUNDAMENTAÇÃO JURÍDICA'))
+  parasDeTexto(b, c.fundamentacao, nome)
 
   b.p(sectionBar('IV – DAS PROVAS JUNTADAS AOS AUTOS'))
   const provasTable = tabelaProvas(estruturarProvasSm(c.provas))
   if (provasTable) b.table(provasTable)
   parasDeTexto(b, c.provasFecho, nome)
 
-  b.p(sectionBar('V – FUNDAMENTAÇÃO JURÍDICA'))
-  parasDeTexto(b, c.fundamentacao, nome)
-
-  b.p(sectionBar('VI – PEDIDO / REQUERIMENTOS'))
+  b.p(sectionBar('V – PEDIDO / REQUERIMENTOS'))
   b.p(optsCorpo('Diante do exposto, requer:', { indent: false }))
   for (const ped of c.pedidos) {
     b.p({

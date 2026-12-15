@@ -48,6 +48,7 @@ import { SeguroDefesoTelaResultado } from '@/components/agentes/SeguroDefesoTela
 import { FormularioAgenteGenerico } from '@/components/agentes/FormularioAgenteGenerico'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import { tituloDocumentoSeguroDefeso } from '@/lib/seguro-defeso/nomes'
+import { lerPosicaoPreferida } from '@/lib/folha-rosto/preferencia'
 import {
   flexionarEstadoCivilSd,
   flexionarNacionalidadeSd,
@@ -75,10 +76,17 @@ import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenci
 import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
 import { PeticaoEditorComPreview } from '@/components/peticao/PeticaoEditorComPreview'
 import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
-import { ConfigurarTimelineSm } from '@/components/peticao/ConfigurarTimelineSm'
+import { EtapaRevisarConfirmar } from '@/components/peticao/EtapaRevisarConfirmar'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import { normalizarEstiloPeticao } from '@/lib/peticao-export'
-import { canonicalizarMarcadoresSm, flexionarAtividadeTimeline, injetarTimelineNoTexto, posProcessarPeticaoSmRural, slugArquivoPeticaoSm, type TimelineData } from '@/lib/peticao-sm-rural'
+import { canonicalizarMarcadoresSm, flexionarAtividadeTimeline, injetarTimelineNoTexto, montarTimelineDataPadrao, posProcessarPeticaoSmRural, slugArquivoPeticaoSm, type TimelineData } from '@/lib/peticao-sm-rural'
+import {
+  camposCompletarPendentesSm,
+  eventosRevisaoSeguroDefeso,
+  eventosRevisaoSmRural,
+} from '@/lib/peticao/eventos-revisao'
+import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
+import type { PosicaoFolhaRosto } from '@/lib/folha-rosto/posicao'
 import {
   ALERTA_SEM_PROVA_ATIVIDADE_RURAL,
   detectarDocsProvaAtividadeRural,
@@ -251,7 +259,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [estiloPeticao, setEstiloPeticao] = useState<EstiloPeticao>('moderno')
   const [advPeticao, setAdvPeticao] = useState<DadosAdvogadoPeticao>({})
   const [lawyerOabs, setLawyerOabs] = useState<LawyerOab[]>([])
-  const [showTimelineConfig, setShowTimelineConfig] = useState(false)
+  /** Etapa do modal único: form | revisar (nunca segundo overlay). */
+  const [modalEtapa, setModalEtapa] = useState<'form' | 'revisar'>('form')
+  const [erroGeracao, setErroGeracao] = useState<string | null>(null)
   const [subsecaoManual, setSubsecaoManual] = useState(false)
   const atualizarEnderecoAutorRef = useRef<(patch: Record<string, string>) => void>(() => {})
   const { loading: cepLoading, erro: cepErro } = useCepAutofill({
@@ -282,7 +292,51 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
   const searchParams = useSearchParams()
 
+  const salvarRascunhoLocal = useCallback(() => {
+    if (!selectedAgent?.key) return
+    try {
+      const payload = {
+        formData: formDataRef.current,
+        provas,
+        contexto,
+        observacoesCliente,
+        estiloPeticao,
+        corPeticao,
+        selectedClientId,
+        savedAt: new Date().toISOString(),
+      }
+      localStorage.setItem(
+        `marple:form-rascunho:${selectedAgent.key}`,
+        JSON.stringify(payload),
+      )
+      showToast('Rascunho salvo neste navegador.')
+    } catch {
+      showToast('Não foi possível salvar o rascunho.')
+    }
+  }, [
+    selectedAgent?.key,
+    provas,
+    contexto,
+    observacoesCliente,
+    estiloPeticao,
+    corPeticao,
+    selectedClientId,
+  ])
+
   const fecharModalAgente = useCallback(() => {
+    if (streaming) return
+    if (modalEtapa === 'revisar') {
+      if (
+        typeof window !== 'undefined' &&
+        !window.confirm('Sair sem gerar? Seu rascunho fica salvo.')
+      ) {
+        return
+      }
+      salvarRascunhoLocal()
+      setModalEtapa('form')
+      setErroGeracao(null)
+      return
+    }
     const fd = formDataRef.current
     const dirty =
       selectedAgent?.key === AGENT_SEGURO_DEFESO
@@ -301,9 +355,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       return
     }
     setSelectedAgent(null)
+    setModalEtapa('form')
+    setErroGeracao(null)
     setTab('form')
     marcarPeticaoAtiva(false)
-  }, [selectedAgent?.key])
+  }, [selectedAgent?.key, modalEtapa, streaming, salvarRascunhoLocal])
 
   const fecharFormCustom = useCallback(() => {
     setShowCustomForm(false)
@@ -312,9 +368,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setCustomDocTypeLabel('')
   }, [])
 
-  useEscapeKey(Boolean(selectedAgent) && !showTimelineConfig, fecharModalAgente)
+  useEscapeKey(Boolean(selectedAgent) && !streaming, fecharModalAgente)
   useEscapeKey(showCustomForm && !selectedAgent, fecharFormCustom)
-  useFocusTrap(modalDialogRef, Boolean(selectedAgent) && !showTimelineConfig)
+  useFocusTrap(modalDialogRef, Boolean(selectedAgent) && !streaming)
 
   useEffect(() => {
     if (!selectedAgent) return
@@ -412,6 +468,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
             ...(oabInicial.id ? { oab_id: prev.oab_id || oabInicial.id } : {}),
           }))
         }
+        setFormData((prev) => {
+          if (String(prev[CHAVE_FORM_POSICAO_FOLHA] || '').trim()) return prev
+          const pos = lerPosicaoPreferida({
+            lawyer: lawyer as { folha_rosto_posicao?: string | null },
+            office: office as { folha_rosto_posicao?: string | null },
+          })
+          return { ...prev, [CHAVE_FORM_POSICAO_FOLHA]: pos }
+        })
         const { data: clis } = await supabase.from('clients').select('*').eq('lawyer_id', user.id).order('name')
         setClientes(clis || [])
 
@@ -674,6 +738,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         ? null
         : selectedClientId || pendingClienteIdRef.current)
     setSelectedAgent({ ...agent, grupo })
+    setModalEtapa('form')
+    setErroGeracao(null)
     setResult('')
     setResultDocumentId(null)
     setContexto('')
@@ -1157,6 +1223,28 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     return true
   }
 
+  function focarCampoFormulario(campo: string) {
+    setModalEtapa('form')
+    setErroGeracao(null)
+    setTab('form')
+    requestAnimationFrame(() => {
+      const root =
+        modalDialogRef.current ||
+        (typeof document !== 'undefined' ? document.body : null)
+      if (!root) return
+      const wrap = root.querySelector(`[data-field="${campo}"]`)
+      const el =
+        (wrap instanceof HTMLElement &&
+          (wrap.querySelector('input,select,textarea,button') as HTMLElement | null)) ||
+        (wrap instanceof HTMLElement ? wrap : null) ||
+        (root.querySelector(
+          `[name="${campo}"], #${campo}`,
+        ) as HTMLElement | null)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (el && typeof el.focus === 'function') el.focus()
+    })
+  }
+
   function iniciarGeracao(opts?: { ignorarAvisos?: boolean }) {
     if (!selectedAgent) return
     const nomeManual = (formData.nome || '').trim()
@@ -1187,13 +1275,27 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     if (!checarRegrasElegibilidade({ ignorarAvisos: ignorar })) return
     if (ignorar) setIgnorarAvisosRegras(true)
     void runWithPeticaoGate(() => {
-      // SM rural: configurar timeline antes de gerar o documento final
-      if (selectedAgent.key === 'salario-maternidade-rural') {
-        setShowTimelineConfig(true)
+      // SM rural + Seguro-Defeso: mesma etapa de revisão no modal (sem 2º overlay)
+      if (
+        selectedAgent.key === 'salario-maternidade-rural' ||
+        selectedAgent.key === AGENT_SEGURO_DEFESO
+      ) {
+        setErroGeracao(null)
+        setModalEtapa('revisar')
         return
       }
       void handleGenerate(null)
     })
+  }
+
+  function confirmarEGerarDaRevisao() {
+    if (!selectedAgent || streaming) return
+    setErroGeracao(null)
+    const timeline =
+      selectedAgent.key === 'salario-maternidade-rural'
+        ? montarTimelineDataPadrao(formData, 'horizontal')
+        : null
+    void handleGenerate(timeline)
   }
 
   async function handleGenerate(timeline: TimelineData | null) {
@@ -1201,6 +1303,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     const nomeManual = (formData.nome || '').trim()
     if (!selectedClient && !nomeManual) {
       aplicarErrosEToast({ nome: 'Informe o nome completo' })
+      setModalEtapa('form')
       return
     }
     if (selectedAgent.key.includes('salario-maternidade')) {
@@ -1209,19 +1312,19 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         agentType: selectedAgent.key,
       })
       if (formSmTemErros(erros)) {
-        setShowTimelineConfig(false)
+        setModalEtapa('form')
         aplicarErrosEToast(erros)
         return
       }
       if (!confirmarPrescricaoSeNecessario()) {
-        setShowTimelineConfig(false)
+        setModalEtapa('form')
         return
       }
     }
     if (selectedAgent.key === AGENT_SEGURO_DEFESO) {
       const errosSd = validarFormularioSeguroDefeso(formData)
       if (formSeguroDefesoTemErros(errosSd)) {
-        setShowTimelineConfig(false)
+        setModalEtapa('form')
         aplicarErrosEToast(errosSd)
         return
       }
@@ -1231,10 +1334,10 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         ignorarAvisos: ignorarAvisosRegras,
       })
     ) {
-      setShowTimelineConfig(false)
+      setModalEtapa('form')
       return
     }
-    setShowTimelineConfig(false)
+    setErroGeracao(null)
     setStreaming(true)
     setProgressStage('analisando')
     setResult('')
@@ -1266,11 +1369,19 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
     // Evita enviar `Bearer undefined`, que faz o backend retornar `unauthorized`.
     if (sessionError || !token) {
-      setResult('Sua sessão expirou. Refaça login para gerar a petição.')
+      const msgSessao = 'Sua sessão expirou. Refaça login para gerar a petição.'
+      setErroGeracao(msgSessao)
+      setResult('')
+      showToast(msgSessao)
       setStreaming(false)
       setProgressStage(null)
       return
     }
+
+    const veioDaRevisao =
+      selectedAgent.key === 'salario-maternidade-rural' ||
+      selectedAgent.key === AGENT_SEGURO_DEFESO
+    let documentIdGerado: string | null = null
 
     try {
       const response = await fetch('/api/gerar-documento', {
@@ -1322,18 +1433,22 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               },
             }),
           )
-          setResult(
-            '⚠️ Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
-          )
+          const msgLimite =
+            'Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.'
+          setErroGeracao(msgLimite)
+          setResult('')
+          showToast(msgLimite)
           setStreaming(false)
           setProgressStage(null)
           return
         }
         // Nunca gravar mensagem de erro como corpo da petição / resultado editável.
-        setResult('')
-        showToast(
-          String(err.error || 'Erro ao gerar petição. Verifique os dados do cliente.'),
+        const msgErr = String(
+          err.error || 'Erro ao gerar petição. Verifique os dados do cliente.',
         )
+        setErroGeracao(msgErr)
+        setResult('')
+        showToast(msgErr)
         setStreaming(false)
         setProgressStage(null)
         return
@@ -1341,7 +1456,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
 
       const reader = response.body?.getReader()
       const decoder = new TextDecoder()
-      if (!reader) return
+      if (!reader) {
+        setErroGeracao('Resposta inválida do servidor.')
+        setStreaming(false)
+        setProgressStage(null)
+        return
+      }
 
       let acumulado = ''
       let buffer = ''
@@ -1404,9 +1524,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               )
             } else if (errMsg === 'cargo_sem_permissao') {
               setResult('')
+              setErroGeracao('Seu cargo não permite gerar petições com estes dados.')
               showToast('Seu cargo não permite gerar petições com estes dados.')
             } else {
               setResult('')
+              setErroGeracao(errMsg)
               showToast(errMsg)
             }
             setStreaming(false)
@@ -1417,7 +1539,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               logoFromServer = msg.logoDataUrl
             }
             if (msg.documentId) {
-              setResultDocumentId(String(msg.documentId))
+              documentIdGerado = String(msg.documentId)
+              setResultDocumentId(documentIdGerado)
             }
             if (msg.title && selectedAgent.key === AGENT_SEGURO_DEFESO) {
               setDocFileName(String(msg.title))
@@ -1479,9 +1602,29 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       if (logoData) {
         setAdvPeticao((prev) => ({ ...prev, logo_url: logoData }))
       }
-    } catch {
+
+      if (veioDaRevisao && documentIdGerado) {
+        setStreaming(false)
+        setProgressStage(null)
+        setModalEtapa('form')
+        setSelectedAgent(null)
+        marcarPeticaoAtiva(false)
+        router.push(`/documentos/${documentIdGerado}`)
+        return
+      }
+      if (veioDaRevisao && !documentIdGerado && !acumulado.trim()) {
+        setErroGeracao('A geração terminou sem salvar o documento.')
+      }
+    } catch (err) {
+      const motivo =
+        err instanceof TypeError && /fetch/i.test(String(err.message || ''))
+          ? 'Falha de rede (Failed to fetch). Verifique a conexão e tente de novo.'
+          : err instanceof Error
+            ? err.message
+            : 'Erro ao gerar petição. Tente novamente.'
       setResult('')
-      showToast('Erro ao gerar petição. Tente novamente.')
+      setErroGeracao(motivo)
+      showToast(motivo)
     }
     setStreaming(false)
     setProgressStage(null)
@@ -2179,6 +2322,67 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   }}
                   gerandoDeNovo={streaming}
                 />
+              ) : modalEtapa === 'revisar' ? (
+                <>
+                  <div
+                    className="relative px-6 pt-6 pb-3 flex-shrink-0 sticky top-0 z-10"
+                    style={{ background: isLight ? '#FBF7EE' : '#000000' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={fecharModalAgente}
+                      data-modal-close
+                      className="absolute right-4 top-4 transition-colors"
+                      style={{ color: 'var(--form-muted)' }}
+                      aria-label="Fechar"
+                      disabled={streaming}
+                    >
+                      <X size={20} />
+                    </button>
+                    <h2 className="peticao-form-page-title">
+                      {streaming ? 'Gerando petição' : 'Revisar e confirmar'}
+                    </h2>
+                    <p className="text-xs mt-1" style={{ color: isLight ? '#6B7280' : '#888' }}>
+                      {selectedAgent.nome}
+                    </p>
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto">
+                    <EtapaRevisarConfirmar
+                      isLight={isLight}
+                      tituloAgente={selectedAgent.nome || 'petição'}
+                      eventos={
+                        selectedAgent.key === AGENT_SEGURO_DEFESO
+                          ? eventosRevisaoSeguroDefeso(formData)
+                          : eventosRevisaoSmRural(formData)
+                      }
+                      avisosDatas={alertasConsistencia}
+                      camposCompletar={
+                        selectedAgent.key === AGENT_SEGURO_DEFESO
+                          ? camposFormPendenciaSeguroDefeso(formData).map((campo) => ({
+                              campo,
+                              label: LABELS_CAMPOS_SEGURO_DEFESO[campo] || campo,
+                            }))
+                          : camposCompletarPendentesSm(formData)
+                      }
+                      posicaoFolha={formData[CHAVE_FORM_POSICAO_FOLHA]}
+                      onPosicaoFolha={(p: PosicaoFolhaRosto) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          [CHAVE_FORM_POSICAO_FOLHA]: p,
+                        }))
+                      }
+                      onEditarEvento={focarCampoFormulario}
+                      onVoltarEditar={() => {
+                        setModalEtapa('form')
+                        setErroGeracao(null)
+                      }}
+                      onConfirmar={confirmarEGerarDaRevisao}
+                      gerando={streaming}
+                      erroGeracao={erroGeracao}
+                      onTentarDeNovo={confirmarEGerarDaRevisao}
+                    />
+                  </div>
+                </>
               ) : (
               <>
               {/* Header sticky — título + X sempre visíveis */}
@@ -2478,27 +2682,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                                 ? { background: '#FFFFFF', color: '#18213A' }
                                 : { background: '#121212', color: '#FFFFFF' }
                             }
-                            onSalvarRascunho={() => {
-                              try {
-                                const payload = {
-                                  formData,
-                                  provas,
-                                  contexto,
-                                  observacoesCliente,
-                                  estiloPeticao,
-                                  corPeticao,
-                                  selectedClientId,
-                                  savedAt: new Date().toISOString(),
-                                }
-                                localStorage.setItem(
-                                  `marple:form-rascunho:${selectedAgent.key}`,
-                                  JSON.stringify(payload),
-                                )
-                                showToast('Rascunho salvo neste navegador.')
-                              } catch {
-                                showToast('Não foi possível salvar o rascunho.')
-                              }
-                            }}
+                            onSalvarRascunho={salvarRascunhoLocal}
                             onGerar={() => iniciarGeracao()}
                             gerando={streaming}
                             geracaoBloqueada={bloqueioGeracaoSmSexo}
@@ -2743,15 +2927,6 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           </div>
         ) : null}
       </MarpleModalPortal>
-
-      {showTimelineConfig && (
-        <ConfigurarTimelineSm
-          formData={formData}
-          isLight={isLight}
-          onCancel={() => setShowTimelineConfig(false)}
-          onConfirm={(data) => void handleGenerate(data)}
-        />
-      )}
     </>
   )
 

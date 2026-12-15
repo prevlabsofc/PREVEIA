@@ -28,6 +28,11 @@ import {
   listarCargosEscritorio,
 } from '@/lib/permissions/office-roles'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
+import {
+  ROTULO_SOCIO_FUNDADOR,
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
 import type { Database } from '@/lib/supabase/database.types'
 
 const supabase = createBrowserClient<Database>(
@@ -239,13 +244,9 @@ export default function EquipePage() {
         })
         let roleNome: string
         if (isDonoMem) {
-          roleNome = 'CEO / Dono'
-        } else if (
-          role?.nome &&
-          role.nome.toLowerCase() !== 'ceo / dono' &&
-          role.nome.toLowerCase() !== 'dono'
-        ) {
-          roleNome = role.nome
+          roleNome = ROTULO_SOCIO_FUNDADOR
+        } else if (role?.nome && !parecePapelSocioFundador(role.nome)) {
+          roleNome = rotuloPapel(role.nome)
         } else if (m.role === 'gestor') {
           roleNome = 'Gestor'
         } else {

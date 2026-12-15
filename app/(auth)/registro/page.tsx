@@ -164,7 +164,7 @@ export default function RegistroPage() {
         if (!revalidar?.valido) {
           setError(
             revalidar?.motivo === 'expirado'
-              ? 'Este link de convite expirou. Peça um novo ao dono do escritório.'
+              ? 'Este link de convite expirou. Peça um novo ao sócio fundador do escritório.'
               : 'Este convite não está mais válido.'
           )
           setLoading(false)
@@ -398,7 +398,7 @@ export default function RegistroPage() {
               </div>
               <div className="text-[11px] leading-relaxed" style={{ color: muted }}>
                 {conviteMotivo === 'expirado'
-                  ? 'Este link de convite expirou (válido por 10 minutos). Peça ao dono do escritório para gerar um novo convite. Você ainda pode criar sua conta no período de teste.'
+                  ? 'Este link de convite expirou (válido por 10 minutos). Peça ao sócio fundador do escritório para gerar um novo convite. Você ainda pode criar sua conta no período de teste.'
                   : 'Este link de convite não está mais disponível. Você ainda pode criar sua conta normalmente e começar pelo período de teste.'}
               </div>
             </div>

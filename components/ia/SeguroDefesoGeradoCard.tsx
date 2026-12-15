@@ -22,14 +22,21 @@ import {
   Loader2,
   Paperclip,
 } from 'lucide-react'
-import PizZip from 'pizzip'
 import { createBrowserClient } from '@supabase/ssr'
+import {
+  ChatReplyChips,
+  type ChatReplyChip,
+} from '@/components/ia/ChatReplyChips'
 import { PeticaoChatCard } from '@/components/ia/peticao/PeticaoChatCard'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import {
-  nomeArquivoFolhaRosto,
-  nomeArquivoPeticaoInicial,
-} from '@/lib/seguro-defeso/nomes'
+  CHAVE_FORM_POSICAO_FOLHA,
+  normalizarPosicaoFolha,
+  nomesArquivosFolha,
+  type PosicaoFolhaRosto,
+} from '@/lib/folha-rosto/posicao'
+import { montarEntregaFolhaRosto } from '@/lib/folha-rosto/entregar'
+import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import type { Database } from '@/lib/supabase/database.types'
 
 export type SeguroDefesoGeradoCardProps = {
@@ -51,6 +58,8 @@ export type SeguroDefesoGeradoCardProps = {
   onEntrarDeNovo?: () => void
   erro?: string | null
   codigo?: 'unauthorized' | null
+  /** Chips de próximos passos (Abrir, Baixar, Folha capa, E-mail…). */
+  onChipProximoPasso?: (value: string) => void
 }
 
 function baixarBlob(blob: Blob, fileName: string) {
@@ -88,6 +97,7 @@ export function SeguroDefesoGeradoCard({
   onEntrarDeNovo,
   erro = null,
   codigo = null,
+  onChipProximoPasso,
 }: SeguroDefesoGeradoCardProps) {
   const [texto, setTexto] = useState(textoProp || '')
   const [formData, setFormData] = useState<Record<string, string>>(
@@ -95,7 +105,7 @@ export function SeguroDefesoGeradoCard({
   )
   const [loading, setLoading] = useState(Boolean(documentId) && !textoProp)
   const [baixando, setBaixando] = useState<
-    'peticao' | 'folha' | 'tudo' | null
+    'peticao' | 'folha' | 'tudo' | 'capa' | null
   >(null)
   const [erroLocal, setErroLocal] = useState<string | null>(null)
   const [avisosAbertos, setAvisosAbertos] = useState(false)
@@ -164,9 +174,11 @@ export function SeguroDefesoGeradoCard({
   }, [documentId, textoProp, formDataProp])
 
   const nomeCliente = resumo?.nome || formData.nome || 'Cliente'
-  const filePeticao = nomeArquivoPeticaoInicial(nomeCliente)
-  const fileFolha = nomeArquivoFolhaRosto(nomeCliente)
-  const fileZip = `Seguro_Defeso_${nomeCliente.replace(/[^\w\-À-ÿ]+/gi, '_').slice(0, 40)}.zip`
+  const posicaoFolha = normalizarPosicaoFolha(
+    formData[CHAVE_FORM_POSICAO_FOLHA] || formData.posicao_folha_rosto,
+  )
+  const nomesFolha = nomesArquivosFolha(nomeCliente)
+  const modoCapa = posicaoFolha === 'capa'
 
   const baixarPeticaoBlob = useCallback(async (): Promise<Blob> => {
     if (!texto) throw new Error('Texto da petição indisponível.')
@@ -176,7 +188,7 @@ export function SeguroDefesoGeradoCard({
       body: JSON.stringify({
         text: texto,
         agentType: AGENT_SEGURO_DEFESO,
-        fileName: filePeticao,
+        fileName: nomesFolha.peticao.replace(/\.docx$/i, ''),
         documentId,
       }),
     })
@@ -185,7 +197,7 @@ export function SeguroDefesoGeradoCard({
       throw new Error(err.error || 'Falha ao gerar .docx da petição')
     }
     return res.blob()
-  }, [texto, filePeticao, documentId])
+  }, [texto, nomesFolha.peticao, documentId])
 
   const baixarFolhaBlob = useCallback(async (): Promise<Blob> => {
     if (!Object.keys(formData).length) {
@@ -201,23 +213,61 @@ export function SeguroDefesoGeradoCard({
     return blob
   }, [formData, documentId])
 
+  const montarEntregaDownload = useCallback(async () => {
+    const [pet, folha] = await Promise.all([
+      baixarPeticaoBlob(),
+      baixarFolhaBlob(),
+    ])
+    const petBuf = Buffer.from(await pet.arrayBuffer())
+    const folhaBuf = Buffer.from(await folha.arrayBuffer())
+    return montarEntregaFolhaRosto({
+      posicao: posicaoFolha,
+      folhaBuf,
+      peticaoBuf: petBuf,
+      nomeBase: nomeCliente,
+    })
+  }, [posicaoFolha, nomeCliente, baixarPeticaoBlob, baixarFolhaBlob])
+
+  const persistirPosicaoFolha = useCallback(
+    async (nova: PosicaoFolhaRosto) => {
+      const normalizada = normalizarPosicaoFolha(nova)
+      const next = { ...formData, [CHAVE_FORM_POSICAO_FOLHA]: normalizada }
+      setFormData(next)
+      if (!documentId) return
+      const supabase = createBrowserClient<Database>(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      )
+      await supabase
+        .from('documents')
+        .update(
+          asDbPatch<'documents'>({
+            form_data: next,
+            folha_rosto_posicao: normalizada,
+          }),
+        )
+        .eq('id', documentId)
+    },
+    [formData, documentId],
+  )
+
   const baixarPeticao = useCallback(async () => {
     setBaixando('peticao')
     setErroLocal(null)
     try {
-      baixarBlob(await baixarPeticaoBlob(), filePeticao)
+      baixarBlob(await baixarPeticaoBlob(), nomesFolha.peticao)
     } catch (e) {
       setErroLocal(e instanceof Error ? e.message : 'Erro no download')
     } finally {
       setBaixando(null)
     }
-  }, [baixarPeticaoBlob, filePeticao])
+  }, [baixarPeticaoBlob, nomesFolha.peticao])
 
   const baixarFolha = useCallback(async () => {
     setBaixando('folha')
     setErroLocal(null)
     try {
-      baixarBlob(await baixarFolhaBlob(), fileFolha)
+      baixarBlob(await baixarFolhaBlob(), nomesFolha.folha)
     } catch {
       setErroLocal(
         'Não foi possível gerar a folha de rosto agora. Tentar de novo',
@@ -225,26 +275,55 @@ export function SeguroDefesoGeradoCard({
     } finally {
       setBaixando(null)
     }
-  }, [baixarFolhaBlob, fileFolha])
+  }, [baixarFolhaBlob, nomesFolha.folha])
 
-  const baixarTudo = useCallback(async () => {
-    setBaixando('tudo')
+  const baixarCapa = useCallback(async () => {
+    setBaixando('capa')
     setErroLocal(null)
     try {
-      const [pet, folha] = await Promise.all([
-        baixarPeticaoBlob(),
-        baixarFolhaBlob(),
-      ])
-      const zip = new PizZip()
-      zip.file(filePeticao, await pet.arrayBuffer())
-      zip.file(fileFolha, await folha.arrayBuffer())
-      baixarBlob(zip.generate({ type: 'blob' }), fileZip)
+      const entrega = await montarEntregaDownload()
+      const arquivo = entrega.arquivos[0]
+      if (!arquivo) throw new Error('Falha ao montar arquivo')
+      baixarBlob(
+        new Blob([new Uint8Array(arquivo.buffer)], {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        }),
+        arquivo.nome,
+      )
     } catch (e) {
       setErroLocal(e instanceof Error ? e.message : 'Erro no download')
     } finally {
       setBaixando(null)
     }
-  }, [baixarPeticaoBlob, baixarFolhaBlob, filePeticao, fileFolha, fileZip])
+  }, [montarEntregaDownload])
+
+  const baixarTudo = useCallback(async () => {
+    setBaixando('tudo')
+    setErroLocal(null)
+    try {
+      const entrega = await montarEntregaDownload()
+      if (modoCapa) {
+        const arquivo = entrega.arquivos[0]
+        if (!arquivo) throw new Error('Falha ao montar arquivo')
+        baixarBlob(
+          new Blob([new Uint8Array(arquivo.buffer)], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          }),
+          arquivo.nome,
+        )
+        return
+      }
+      if (!entrega.zip) throw new Error('Falha ao montar .zip')
+      baixarBlob(
+        new Blob([new Uint8Array(entrega.zip)], { type: 'application/zip' }),
+        nomesFolha.zip,
+      )
+    } catch (e) {
+      setErroLocal(e instanceof Error ? e.message : 'Erro no download')
+    } finally {
+      setBaixando(null)
+    }
+  }, [modoCapa, montarEntregaDownload, nomesFolha.zip])
 
   const hrefDoc =
     documentId
@@ -388,49 +467,92 @@ export function SeguroDefesoGeradoCard({
           </Link>
         ) : null}
 
+        <ChatReplyChips
+          isLight={isLight}
+          chips={[
+            modoCapa
+              ? {
+                  label: 'Trocar para separada',
+                  value: 'folha_separada',
+                }
+              : {
+                  label: 'Trocar para capa',
+                  value: 'folha_capa',
+                },
+          ]}
+          onSelect={(v) => {
+            if (v === 'folha_capa') {
+              void persistirPosicaoFolha('capa')
+              return
+            }
+            if (v === 'folha_separada') {
+              void persistirPosicaoFolha('separada')
+            }
+          }}
+        />
+
         <div className="flex flex-col gap-2 pt-0.5">
-          <button
-            type="button"
-            disabled={!!baixando || !podeBaixar}
-            onClick={() => void baixarPeticao()}
-            className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
-            style={btnSecundarioStyle(isLight)}
-          >
-            {baixando === 'peticao' ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Download size={14} />
-            )}
-            Baixar petição (.docx)
-          </button>
-          <button
-            type="button"
-            disabled={!!baixando || !podeBaixar}
-            onClick={() => void baixarFolha()}
-            className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
-            style={btnSecundarioStyle(isLight)}
-          >
-            {baixando === 'folha' ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <FileText size={14} />
-            )}
-            Baixar folha de rosto (.docx)
-          </button>
-          <button
-            type="button"
-            disabled={!!baixando || !podeBaixar}
-            onClick={() => void baixarTudo()}
-            className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
-            style={btnSecundarioStyle(isLight)}
-          >
-            {baixando === 'tudo' ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Download size={14} />
-            )}
-            Baixar tudo (.zip)
-          </button>
+          {modoCapa ? (
+            <button
+              type="button"
+              disabled={!!baixando || !podeBaixar}
+              onClick={() => void baixarCapa()}
+              className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+              style={btnSecundarioStyle(isLight)}
+            >
+              {baixando === 'capa' || baixando === 'tudo' ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+              Baixar petição com folha (.docx)
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={!!baixando || !podeBaixar}
+                onClick={() => void baixarPeticao()}
+                className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+                style={btnSecundarioStyle(isLight)}
+              >
+                {baixando === 'peticao' ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Download size={14} />
+                )}
+                Baixar petição (.docx)
+              </button>
+              <button
+                type="button"
+                disabled={!!baixando || !podeBaixar}
+                onClick={() => void baixarFolha()}
+                className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+                style={btnSecundarioStyle(isLight)}
+              >
+                {baixando === 'folha' ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <FileText size={14} />
+                )}
+                Baixar folha de rosto (.docx)
+              </button>
+              <button
+                type="button"
+                disabled={!!baixando || !podeBaixar}
+                onClick={() => void baixarTudo()}
+                className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[12px] font-bold disabled:opacity-40"
+                style={btnSecundarioStyle(isLight)}
+              >
+                {baixando === 'tudo' ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Download size={14} />
+                )}
+                Baixar tudo (.zip)
+              </button>
+            </>
+          )}
           {avisos.some((a) => /figura/i.test(a)) && onAnexarFiguras ? (
             <button
               type="button"
@@ -442,6 +564,45 @@ export function SeguroDefesoGeradoCard({
             </button>
           ) : null}
         </div>
+
+        {onChipProximoPasso ? (
+          <ChatReplyChips
+            isLight={isLight}
+            onSelect={(v) => {
+              if (v === 'baixar_docx') {
+                void (modoCapa ? baixarCapa() : baixarPeticao())
+                return
+              }
+              if (v === 'folha_capa') {
+                void persistirPosicaoFolha('capa')
+                return
+              }
+              if (v === 'folha_separada') {
+                void persistirPosicaoFolha('separada')
+                return
+              }
+              onChipProximoPasso(v)
+            }}
+            chips={
+              [
+                hrefDoc
+                  ? { label: 'Abrir documento', value: 'abrir_documento', primary: true }
+                  : null,
+                { label: 'Baixar .docx', value: 'baixar_docx' },
+                modoCapa
+                  ? {
+                      label: 'Trocar para separada',
+                      value: 'folha_separada',
+                    }
+                  : {
+                      label: 'Trocar para capa',
+                      value: 'folha_capa',
+                    },
+                { label: 'Enviar por e-mail', value: 'enviar_email' },
+              ].filter(Boolean) as ChatReplyChip[]
+            }
+          />
+        ) : null}
       </div>
     </PeticaoChatCard>
   )
@@ -451,15 +612,24 @@ export function SeguroDefesoFaltandoCard({
   prompt,
   faltantes,
   assumirNao = [],
+  perguntarFolha = false,
   isLight = false,
   done = false,
+  onResponderChip,
+  titulo = 'Seguro-Defeso — faltam dados',
+  tituloResolvido = 'Seguro-Defeso — resolvido',
 }: {
   prompt: string
   faltantes: Array<{ campo: string; label: string; opcoes?: string[] }>
   assumirNao?: string[]
+  perguntarFolha?: boolean
   isLight?: boolean
   /** Após geração bem-sucedida da mesma rodada — recolhe / marca resolvido. */
   done?: boolean
+  /** Clique em chip → envia texto no chat. */
+  onResponderChip?: (texto: string) => void
+  titulo?: string
+  tituloResolvido?: string
 }) {
   const cor = isLight ? '#333' : '#ccc'
   const muted = isLight ? '#444' : '#bbb'
@@ -467,7 +637,7 @@ export function SeguroDefesoFaltandoCard({
     return (
       <PeticaoChatCard
         isLight={isLight}
-        title="Seguro-Defeso — resolvido"
+        title={tituloResolvido}
         subtitle={
           faltantes.length
             ? `Pendências resolvidas: ${faltantes.map((f) => f.label).join(', ')}`
@@ -477,10 +647,11 @@ export function SeguroDefesoFaltandoCard({
       />
     )
   }
+
   return (
     <PeticaoChatCard
       isLight={isLight}
-      title="Seguro-Defeso — faltam dados"
+      title={titulo}
       done={false}
     >
       <p className="text-xs mb-2 font-semibold" style={{ color: muted }}>
@@ -491,7 +662,16 @@ export function SeguroDefesoFaltandoCard({
           faltantes.map((f) => (
             <li key={f.campo}>
               <span>• {f.label}</span>
-              {f.opcoes && f.opcoes.length > 0 ? (
+              {f.opcoes && f.opcoes.length > 0 && onResponderChip ? (
+                <ChatReplyChips
+                  isLight={isLight}
+                  chips={f.opcoes.map((o) => ({
+                    label: o,
+                    value: `${f.label}: ${o}`,
+                  }))}
+                  onSelect={(v) => onResponderChip(v)}
+                />
+              ) : f.opcoes && f.opcoes.length > 0 ? (
                 <p
                   className="pl-3 pt-0.5 text-[10px] leading-snug"
                   style={{ color: muted }}
@@ -508,15 +688,51 @@ export function SeguroDefesoFaltandoCard({
       {assumirNao.length > 0 ? (
         <>
           <p className="text-xs mb-2 font-semibold" style={{ color: muted }}>
-            Vou assumir como Não:
+            Vou assumir como Não (ou escolha):
           </p>
-          <ul className="text-xs space-y-1 mb-3" style={{ color: cor }}>
+          <ul className="text-xs space-y-2 mb-3" style={{ color: cor }}>
             {assumirNao.map((l) => (
-              <li key={l}>• {l}</li>
+              <li key={l}>
+                <span>• {l}</span>
+                {onResponderChip ? (
+                  <ChatReplyChips
+                    isLight={isLight}
+                    chips={[
+                      { label: 'Sim', value: `${l}: sim` },
+                      { label: 'Não', value: `${l}: não` },
+                    ]}
+                    onSelect={(v) => onResponderChip(v)}
+                  />
+                ) : null}
+              </li>
             ))}
           </ul>
         </>
       ) : null}
+
+      {perguntarFolha && onResponderChip ? (
+        <div className="mb-3">
+          <p className="text-xs mb-1 font-semibold" style={{ color: muted }}>
+            Folha de rosto:
+          </p>
+          <ChatReplyChips
+            isLight={isLight}
+            chips={[
+              {
+                label: 'Na primeira página',
+                value: 'Folha de rosto: capa',
+              },
+              {
+                label: 'Separada',
+                value: 'Folha de rosto: separada',
+                primary: true,
+              },
+            ]}
+            onSelect={(v) => onResponderChip(v)}
+          />
+        </div>
+      ) : null}
+
       <p className="text-xs" style={{ color: muted }}>
         {faltantes.length
           ? 'Responda com esses dados e eu gero.'
@@ -524,6 +740,21 @@ export function SeguroDefesoFaltandoCard({
             ? prompt
             : 'Se não for mandar mais nada, responda Gerar e eu gero agora.'}
       </p>
+
+      {onResponderChip ? (
+        <ChatReplyChips
+          isLight={isLight}
+          className="mt-3"
+          chips={[
+            { label: 'Gerar agora', value: 'Gerar', primary: true },
+            {
+              label: 'Vou mandar mais dados',
+              value: 'Vou mandar mais dados',
+            },
+          ]}
+          onSelect={(v) => onResponderChip(v)}
+        />
+      ) : null}
     </PeticaoChatCard>
   )
 }

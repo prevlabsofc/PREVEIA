@@ -135,7 +135,7 @@ export function ModulosEscritorio({ me, isLight }: { me: LawyerMini; isLight: bo
             color: isLight ? '#5E5E5E' : '#aaa',
           }}
         >
-          Somente o sócio ou o dono do escritório pode alterar os módulos. Você vê o menu já filtrado.
+          Somente o sócio fundador do escritório pode alterar os módulos. Você vê o menu já filtrado.
         </div>
       )}
 

@@ -2424,9 +2424,9 @@ export function validarCompletudeSmRural(
     return { ok: false, motivo: ERRO_GERACAO_INTERROMPIDA }
   }
 
+  // Quadro sinóptico (II) saiu do corpo — vai para a folha de rosto.
   const secoes: [string, string, string][] = [
     ['I', '<<<I_PRELIMINARES>>>', '<<<END_I>>>'],
-    ['II', '<<<II_QUADRO>>>', '<<<END_II>>>'],
     ['III', '<<<III_SINTESE_ANTES>>>', '<<<END_III_ANTES>>>'],
     ['V', '<<<V_FUNDAMENTACAO>>>', '<<<END_V>>>'],
     ['VI', '<<<VI_PEDIDOS>>>', '<<<END_VI>>>'],
@@ -2441,8 +2441,8 @@ export function validarCompletudeSmRural(
     // Texto sem pontuação final (corte no meio da frase)
     const tail = body.replace(/\s+/g, ' ').trim()
     if (tail.length > 40 && !/[.!?…:;"')\]]$/.test(tail) && !/\|\s*$/.test(tail)) {
-      // Tabelas (II) e listas (VI) podem terminar sem ponto; a IV é validada abaixo
-      if (nome !== 'II' && nome !== 'VI') {
+      // Listas (VI) podem terminar sem ponto; a IV é validada abaixo
+      if (nome !== 'VI') {
         console.warn(`[SM_RURAL] Seção ${nome} sem pontuação final — possível truncamento`)
         return { ok: false, motivo: ERRO_GERACAO_INTERROMPIDA }
       }
@@ -3052,20 +3052,19 @@ export function montarHtmlSmRural(opts: {
     ${parasHtml(emFaceLimpo, '', nomeCliente)}
     ${sectionBar('I – PRELIMINARMENTE')}
     ${preliminaresHtml}
-    ${quadroHtml('II – QUADRO SINÓPTICO', quadro)}
-    ${sectionBar('III – SÍNTESE DO CONTEXTO FÁTICO')}
+    ${sectionBar('II – SÍNTESE DO CONTEXTO FÁTICO')}
     ${parasHtml(sinteseAntesLimpa, '', nomeCliente)}
     ${temTimeline ? timelineHtml : ''}
     ${parasHtml(sinteseDepoisLimpa, '', nomeCliente)}
+    ${sectionBar('III – FUNDAMENTAÇÃO JURÍDICA')}
+    ${parasHtml(fund, '', nomeCliente)}
     <div class="sm-provas-bloco" data-pdf-block="atomic" data-pdf-quebra="provas" data-pdf-nome="lista de provas">
       ${sectionBar('IV – DAS PROVAS JUNTADAS AOS AUTOS')}
       ${provasHtml(estruturarProvasSm(provas))}
     </div>
     ${parasHtml(provasFecho, '', nomeCliente)}
-    ${sectionBar('V – FUNDAMENTAÇÃO JURÍDICA')}
-    ${parasHtml(fund, '', nomeCliente)}
     <div class="sm-secao-vi" style="height:auto;max-height:none;overflow:visible;margin-top:0;padding-top:0;page-break-inside:auto;break-inside:auto;">
-      <div class="sm-section-bar" data-pdf-block="1" data-pdf-keep-with-next="1">${escapar('VI – PEDIDO / REQUERIMENTOS')}</div>
+      <div class="sm-section-bar" data-pdf-block="1" data-pdf-keep-with-next="1">${escapar('V – PEDIDO / REQUERIMENTOS')}</div>
       ${pedidosHtml(pedidosP4.length ? pedidosP4 : pedidosAll, true)}
       ${pedidosP5.length ? pedidosHtml(pedidosP5, false) : ''}
     </div>

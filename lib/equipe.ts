@@ -1,5 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { nomeExibicao } from '@/lib/nome-exibicao'
+import {
+  ROTULO_SOCIO_FUNDADOR,
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
 import { resolverCorCargo } from '@/lib/role-color'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -227,14 +232,12 @@ async function carregarMembrosEscritorioUncached(
       (mem?.office_id && officeNomeById.get(mem.office_id as string)) ||
       l?.office_name ||
       null
-    // Cargo: só offices.owner_id é CEO/Dono; demais usam office_roles.nome.
+    // Cargo: só offices.owner_id é sócio fundador; demais usam office_roles.nome.
     const isDonoMem = ownerIds.has(lid)
     const roleNome = isDonoMem
-      ? 'CEO / Dono'
-      : role?.nome &&
-          role.nome.toLowerCase() !== 'ceo / dono' &&
-          role.nome.toLowerCase() !== 'dono'
-        ? role.nome
+      ? ROTULO_SOCIO_FUNDADOR
+      : role?.nome && !parecePapelSocioFundador(role.nome)
+        ? rotuloPapel(role.nome)
         : membershipRole === 'gestor'
           ? 'Gestor'
           : membershipRole === 'secretaria'

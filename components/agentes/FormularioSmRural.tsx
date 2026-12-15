@@ -26,6 +26,8 @@ import {
   listarSubsecoesUf,
 } from '@/lib/jurisdicao/subsecoes'
 import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
+import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
+import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import { formatarEnderecoAutorPeticao, mascaraCEP } from '@/lib/formatar-endereco'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
@@ -49,6 +51,7 @@ import {
   FormField,
   ProvasChecklist,
   EstiloFormatacao,
+  CampoTextoLongo,
 } from '@/components/ia/peticao/form'
 import {
   ClienteCombobox,
@@ -646,11 +649,15 @@ export function FormularioSmRural({
 
       {/* ATIVIDADE RURAL */}
       <FormSection title="Atividade rural">
-        <FormField label="Período de atividade rural" required error={formErrors.periodo_segurado} fieldKey="periodo_segurado">
-          <input
-            type="text"
+        <FormField
+          label="Período de atividade rural"
+          required
+          error={formErrors.periodo_segurado}
+          fieldKey="periodo_segurado"
+        >
+          <CampoTextoLongo
+            variante="curto"
             placeholder="Ex.: 01/2018 até atualmente"
-            className="input-glass w-full"
             value={formData.periodo_segurado || ''}
             onChange={e => setCampo({ periodo_segurado: e.target.value })}
             onBlur={e => {
@@ -661,80 +668,72 @@ export function FormularioSmRural({
             spellCheck={true}
           />
         </FormField>
-        <div className="peticao-form-grid-2">
-          <FormField
-            label={LABEL_AFASTAMENTO_GESTACAO}
-            required
-            error={formErrors.afastamento_gestacao}
-            fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
-          >
-            <input
-              type="text"
-              placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
-              className="input-glass w-full"
-              value={lerAfastamentoGestacao(formData)}
-              onChange={e =>
-                setCampo({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })
-              }
-              onBlur={e => {
-                const msg = validarAfastamentoGestacao(e.target.value)
-                setFormErrors(p => ({
-                  ...p,
-                  afastamento_gestacao: msg || undefined,
-                }))
-              }}
-              style={errBorder(formErrors.afastamento_gestacao)}
-              spellCheck={true}
-            />
-          </FormField>
-          <FormField label="Período de segurado especial">
-            <input
-              type="text"
-              placeholder="Ex.: 01/2018 a 12/2025"
-              className="input-glass w-full"
-              value={formData.periodo_segurado_especial || ''}
-              onChange={e => setCampo({ periodo_segurado_especial: e.target.value })}
-              spellCheck={true}
-            />
-          </FormField>
-        </div>
-        <div className="peticao-form-grid-2">
-          <FormField label="Forma de exercício">
-            <input
-              type="text"
-              placeholder="Ex.: regime de economia familiar"
-              className="input-glass w-full"
-              value={formData.forma_exercicio || ''}
-              onChange={e => setCampo({ forma_exercicio: e.target.value })}
-              spellCheck={true}
-            />
-          </FormField>
-          <FormField
-            label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
-            required
-            error={formErrors.trabalho_fora_atividade_rural}
-            fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
-          >
-            <input
-              type="text"
-              placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
-              className="input-glass w-full"
-              value={lerTrabalhoForaAtividadeRural(formData)}
-              onChange={e =>
-                setCampo({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })
-              }
-              onBlur={e => {
-                const msg = validarTrabalhoForaAtividadeRural(e.target.value)
-                setFormErrors(p => ({
-                  ...p,
-                  trabalho_fora_atividade_rural: msg || undefined,
-                }))
-              }}
-              style={errBorder(formErrors.trabalho_fora_atividade_rural)}
-              spellCheck={true}
-            />
-          </FormField>
-        </div>
+        <FormField
+          label={LABEL_AFASTAMENTO_GESTACAO}
+          required
+          error={formErrors.afastamento_gestacao}
+          fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
+        >
+          <CampoTextoLongo
+            variante="curto"
+            placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
+            value={lerAfastamentoGestacao(formData)}
+            onChange={e =>
+              setCampo({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })
+            }
+            onBlur={e => {
+              const msg = validarAfastamentoGestacao(e.target.value)
+              setFormErrors(p => ({
+                ...p,
+                afastamento_gestacao: msg || undefined,
+              }))
+            }}
+            style={errBorder(formErrors.afastamento_gestacao)}
+            spellCheck={true}
+          />
+        </FormField>
+        <FormField label="Período de segurado especial">
+          <CampoTextoLongo
+            variante="curto"
+            placeholder="Ex.: 01/2018 a 12/2025"
+            value={formData.periodo_segurado_especial || ''}
+            onChange={e => setCampo({ periodo_segurado_especial: e.target.value })}
+            spellCheck={true}
+          />
+        </FormField>
+        <FormField label="Forma de exercício">
+          <CampoTextoLongo
+            variante="curto"
+            placeholder="Ex.: regime de economia familiar"
+            value={formData.forma_exercicio || ''}
+            onChange={e => setCampo({ forma_exercicio: e.target.value })}
+            spellCheck={true}
+          />
+        </FormField>
+        <FormField
+          label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
+          required
+          error={formErrors.trabalho_fora_atividade_rural}
+          fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
+        >
+          <CampoTextoLongo
+            variante="curto"
+            placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
+            value={lerTrabalhoForaAtividadeRural(formData)}
+            onChange={e =>
+              setCampo({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })
+            }
+            onBlur={e => {
+              const msg = validarTrabalhoForaAtividadeRural(e.target.value)
+              setFormErrors(p => ({
+                ...p,
+                trabalho_fora_atividade_rural: msg || undefined,
+              }))
+            }}
+            style={errBorder(formErrors.trabalho_fora_atividade_rural)}
+            spellCheck={true}
+          />
+        </FormField>
       </FormSection>
 
       {/* INFORMAÇÕES DO FILHO */}
@@ -759,6 +758,7 @@ export function FormularioSmRural({
             label="Data de nascimento"
             required
             error={formErrors.data_nascimento_crianca}
+            fieldKey="data_nascimento_crianca"
           >
             <input
               type="date"
@@ -820,7 +820,7 @@ export function FormularioSmRural({
       {/* INFORMAÇÕES DO PROCESSO */}
       <FormSection title="Informações do processo">
         <div className="peticao-form-grid-2">
-          <FormField label="NB (número do benefício)" error={formErrors.nb}>
+          <FormField label="NB (número do benefício)" error={formErrors.nb} fieldKey="nb">
             <input
               type="text"
               placeholder="232.919.244-9"
@@ -839,7 +839,7 @@ export function FormularioSmRural({
               spellCheck={false}
             />
           </FormField>
-          <FormField label="Motivo do indeferimento INSS" required>
+          <FormField label="Motivo do indeferimento INSS" required fieldKey="motivo_inss">
             <input
               type="text"
               placeholder="Ex: Falta de período de carência"
@@ -851,7 +851,12 @@ export function FormularioSmRural({
           </FormField>
         </div>
         <div className="peticao-form-grid-2">
-          <FormField label="Data do requerimento" required error={formErrors.data_requerimento}>
+          <FormField
+            label="Data do requerimento"
+            required
+            error={formErrors.data_requerimento}
+            fieldKey="data_requerimento"
+          >
             <input
               type="date"
               min="1900-01-01"
@@ -873,7 +878,12 @@ export function FormularioSmRural({
               style={errBorder(formErrors.data_requerimento)}
             />
           </FormField>
-          <FormField label="Data do indeferimento" required error={formErrors.data_indeferimento}>
+          <FormField
+            label="Data do indeferimento"
+            required
+            error={formErrors.data_indeferimento}
+            fieldKey="data_indeferimento"
+          >
             <input
               type="date"
               min="1900-01-01"
@@ -963,6 +973,14 @@ export function FormularioSmRural({
             spellCheck={true}
           />
         </FormField>
+      </FormSection>
+
+      {/* FOLHA DE ROSTO */}
+      <FormSection title="Folha de rosto">
+        <CampoPosicaoFolhaRosto
+          value={formData[CHAVE_FORM_POSICAO_FOLHA]}
+          onChange={(posicao) => setCampo({ [CHAVE_FORM_POSICAO_FOLHA]: posicao })}
+        />
       </FormSection>
 
       {/* ESTILO DE FORMATAÇÃO */}

@@ -1,6 +1,12 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
-import { useEffect, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react'
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
 import { saveAs } from 'file-saver'
@@ -78,6 +84,23 @@ type Props = {
   /** Rótulos opcionais (ex.: chat: "Baixar PDF" / "Baixar .docx"). */
   labelPdf?: string
   labelDocx?: string
+  /**
+   * Só modais + API imperativa (barra customizada no editor).
+   * Não renderiza botões/aviso/checkbox.
+   */
+  somenteApi?: boolean
+  /** Controle externo do checkbox Incluir logo. */
+  incluirLogo?: boolean
+  onIncluirLogoChange?: (v: boolean) => void
+}
+
+export type DownloadButtonsHandle = {
+  baixarDocx: () => Promise<void>
+  baixarPdf: () => Promise<void>
+  baixando: boolean
+  generating: boolean
+  incluirLogo: boolean
+  setIncluirLogo: (v: boolean) => void
 }
 
 function asAdv(raw: Record<string, unknown> | DadosAdvogadoPeticao): DadosAdvogadoPeticao {
@@ -593,7 +616,8 @@ async function rasterizarTimelineSmPng(
   }
 }
 
-export function DownloadButtons({
+export const DownloadButtons = forwardRef<DownloadButtonsHandle, Props>(function DownloadButtons(
+  {
   text,
   fileName = 'peticao',
   estiloOverride,
@@ -604,9 +628,14 @@ export function DownloadButtons({
   documentId = null,
   revisaoStatus = null,
   onTentarDeNovo,
-  labelPdf = '⬇ PDF',
+  labelPdf = 'Baixar PDF',
   labelDocx = 'Baixar em Word (.docx)',
-}: Props) {
+  somenteApi = false,
+  incluirLogo: incluirLogoProp,
+  onIncluirLogoChange,
+}: Props,
+  ref,
+) {
   const { lawyer } = useProfile()
   const officeScope = useOfficeScopeOptional()
   const currentOffice = officeScope?.currentOffice
@@ -623,7 +652,12 @@ export function DownloadButtons({
   const [advPreview, setAdvPreview] = useState<DadosAdvogadoPeticao>({})
   const [estiloPreview, setEstiloPreview] = useState<EstiloPeticao>('moderno')
   /** Por documento: omitir logo sem reservar espaço. */
-  const [incluirLogo, setIncluirLogo] = useState(true)
+  const [incluirLogoInternal, setIncluirLogoInternal] = useState(true)
+  const incluirLogo = incluirLogoProp ?? incluirLogoInternal
+  function setIncluirLogo(v: boolean) {
+    setIncluirLogoInternal(v)
+    onIncluirLogoChange?.(v)
+  }
   const pdfUrlRef = useRef<string | null>(null)
 
   const bloqueadoRevisao = downloadBloqueadoPorRevisao(revisaoStatus)
@@ -761,11 +795,37 @@ export function DownloadButtons({
   async function baixarPdfDireto(advogado: DadosAdvogadoPeticao, estilo: EstiloPeticao) {
     setGenerating(true)
     try {
+      // Cache no Storage (se documentId e hash do conteúdo ainda batem).
+      if (documentId) {
+        try {
+          const cached = await fetch(`/api/documentos/${documentId}/pdf`)
+          if (cached.ok) {
+            const blobCached = await cached.blob()
+            if (blobCached.size > 100) {
+              saveAs(blobCached, `${fileName}.pdf`)
+              void import('@/lib/analytics/client').then(({ trackEvent }) => {
+                trackEvent('download', { formato: 'pdf' })
+              })
+              return
+            }
+          }
+        } catch {
+          /* gera localmente */
+        }
+      }
+
       const blob = await gerarPdfBlob(text, advogado, estilo, agentType)
       saveAs(blob, `${fileName}.pdf`)
       void import('@/lib/analytics/client').then(({ trackEvent }) => {
         trackEvent('download', { formato: 'pdf' })
       })
+      if (documentId && blob.size > 100) {
+        void fetch(`/api/documentos/${documentId}/pdf`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/pdf' },
+          body: blob,
+        }).catch(() => {})
+      }
     } catch (err) {
       console.error('Falha ao gerar PDF:', err)
       const msg = err instanceof Error ? err.message : ''
@@ -791,6 +851,20 @@ export function DownloadButtons({
       setBaixando(false)
     }
   }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      baixarDocx: () => baixarDOCX(),
+      baixarPdf: () => iniciarFluxoPdf(),
+      baixando,
+      generating,
+      incluirLogo,
+      setIncluirLogo,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers estáveis via closure atual
+    [baixando, generating, incluirLogo, text, fileName, podeBaixar],
+  )
 
   async function baixarDOCX(advogadoArg?: DadosAdvogadoPeticao, estiloArg?: EstiloPeticao) {
     if (!podeBaixar) return
@@ -865,7 +939,7 @@ export function DownloadButtons({
     revokePdfUrl()
   }
 
-  if (erroRevisao) {
+  if (erroRevisao && !somenteApi) {
     return (
       <div className="flex flex-col gap-1.5 w-full">
         <p className="text-[11px]" style={{ color: '#EF4444' }} role="alert">
@@ -885,7 +959,7 @@ export function DownloadButtons({
     )
   }
 
-  if (bloqueadoRevisao) {
+  if (bloqueadoRevisao && !somenteApi) {
     return (
       <button
         type="button"
@@ -902,69 +976,90 @@ export function DownloadButtons({
 
   return (
     <>
-      <span
-        className="text-[10px] mr-2 max-w-[180px] leading-snug hidden md:inline"
-        style={{ color: '#888' }}
-        title={AVISO_RESPONSABILIDADE_IA}
-      >
-        {AVISO_RESPONSABILIDADE_IA}
-      </span>
-      <label
-        className="inline-flex items-center gap-1.5 text-[11px] mr-2 cursor-pointer select-none"
-        style={{ color: '#888' }}
-        title="Incluir a logo do escritório/advogado neste documento"
-      >
-        <input
-          type="checkbox"
-          checked={incluirLogo}
-          onChange={(e) => setIncluirLogo(e.target.checked)}
-          className="rounded border-gray-500"
-        />
-        Incluir logo
-      </label>
-      {previewFirst ? (
-        <button
-          type="button"
-          onClick={iniciarFluxoPdf}
-          disabled={generating}
-          className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:bg-white/5 flex items-center gap-1.5"
-          style={{
-            background: 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))',
-            border: '1px solid rgba(212,175,55,0.45)',
-            color: '#D4AF37',
-          }}
-        >
-          {generating ? <Loader2 size={12} className="animate-spin" /> : <Eye size={13} />}
-          Visualizar documento
-        </button>
-      ) : (
+      {!somenteApi && (
         <>
-          <button
-            type="button"
-            onClick={iniciarFluxoPdf}
-            disabled={generating}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 flex items-center gap-1.5"
-            style={{ border: '1px solid rgba(212,175,55,0.3)', color: '#D4AF37' }}
+          <span
+            className="text-[10px] mr-2 max-w-[180px] leading-snug hidden md:inline"
+            style={{ color: '#888' }}
+            title={AVISO_RESPONSABILIDADE_IA}
           >
-            {generating ? <Loader2 size={12} className="animate-spin" /> : null} {labelPdf}
-          </button>
-          <button
-            type="button"
-            onClick={() => baixarDOCX()}
-            disabled={generating || baixando}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5"
-            style={{ border: '1px solid rgba(59,130,246,0.3)', color: '#3B82F6' }}
+            {AVISO_RESPONSABILIDADE_IA}
+          </span>
+          <label
+            className="inline-flex items-center gap-1.5 text-[11px] mr-2 cursor-pointer select-none"
+            style={{ color: '#888' }}
+            title="Incluir a logo do escritório/advogado neste documento"
           >
-            {baixando ? <Loader2 size={12} className="animate-spin" /> : null} {labelDocx}
-          </button>
+            <input
+              type="checkbox"
+              checked={incluirLogo}
+              onChange={(e) => setIncluirLogo(e.target.checked)}
+              className="rounded border-gray-500"
+            />
+            Incluir logo
+          </label>
+          {previewFirst ? (
+            <button
+              type="button"
+              onClick={iniciarFluxoPdf}
+              disabled={generating}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:bg-white/5 flex items-center gap-1.5"
+              style={{
+                background: 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))',
+                border: '1px solid rgba(212,175,55,0.45)',
+                color: '#D4AF37',
+              }}
+            >
+              {generating ? <Loader2 size={12} className="animate-spin" /> : <Eye size={13} />}
+              Visualizar documento
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void baixarDOCX()}
+                disabled={generating || baixando}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:bg-white/5 flex items-center gap-1.5"
+                style={{
+                  background: 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.08))',
+                  border: '1px solid rgba(212,175,55,0.45)',
+                  color: '#D4AF37',
+                }}
+              >
+                {baixando ? <Loader2 size={12} className="animate-spin" /> : null} {labelDocx}
+              </button>
+              <details className="relative inline-block">
+                <summary
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all hover:bg-white/5 cursor-pointer list-none flex items-center gap-1.5"
+                  style={{ border: '1px solid rgba(255,255,255,0.15)', color: '#aaa' }}
+                >
+                  Mais
+                </summary>
+                <div
+                  className="absolute right-0 mt-1 z-20 min-w-[160px] rounded-lg py-1 shadow-lg"
+                  style={{ background: '#1a1a16', border: '1px solid rgba(255,255,255,0.12)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={iniciarFluxoPdf}
+                    disabled={generating}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-white/5"
+                    style={{ color: '#D4AF37' }}
+                  >
+                    {generating ? 'Gerando…' : labelPdf}
+                  </button>
+                </div>
+              </details>
+            </>
+          )}
+
+          {docxErro && !previewOpen ? (
+            <p className="text-[11px] mt-1 w-full" style={{ color: '#EF4444' }} role="alert">
+              {docxErro}
+            </p>
+          ) : null}
         </>
       )}
-
-      {docxErro && !previewOpen ? (
-        <p className="text-[11px] mt-1 w-full" style={{ color: '#EF4444' }} role="alert">
-          {docxErro}
-        </p>
-      ) : null}
 
       <ModalDadosExportacao
         open={modalOpen}
@@ -985,9 +1080,9 @@ export function DownloadButtons({
         erro={previewErro}
         erroDocx={docxErro}
         onBaixarPdf={baixarPdfDoPreview}
-        onBaixarDocx={() => baixarDOCX(advPreview, estiloPreview)}
+        onBaixarDocx={() => void baixarDOCX(advPreview, estiloPreview)}
         onClose={fecharPreview}
       />
     </>
   )
-}
+})

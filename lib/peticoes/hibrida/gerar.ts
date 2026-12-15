@@ -11,6 +11,7 @@ import {
   type BlocosIaHibrida,
 } from '@/lib/peticoes/hibrida/blocos-sm-rural'
 import type { GeracaoTiming } from '@/lib/gerar-documento-claude'
+import { valorCausaSalarioMaternidade } from '@/lib/salario-minimo'
 
 const SYSTEM_HIBRIDA = `Você redige PARTES de uma petição de salário-maternidade rural (segurada especial).
 ${RESUMO_BLOCOS_FIXOS_PARA_IA}
@@ -88,7 +89,37 @@ export async function gerarPeticaoHibridaSmRural(
   }
 
   const ia = parseIa(raw)
-  const text = montarPeticaoHibrida({ vars, ia })
+  let formParsed: Record<string, unknown> = {}
+  try {
+    const rawForm = JSON.parse(formDataJson) as unknown
+    if (rawForm && typeof rawForm === 'object' && !Array.isArray(rawForm)) {
+      formParsed = rawForm as Record<string, unknown>
+    }
+  } catch {
+    formParsed = {}
+  }
+  const houveRecursoRaw = String(formParsed.houve_recurso || '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+  const houveRecurso = /^(sim|s|true|1)$/.test(houveRecursoRaw.trim())
+    ? true
+    : /^(nao|n|false|0)$/.test(houveRecursoRaw.trim())
+      ? false
+      : null
+  const provasRaw = formParsed.provas
+  const provas = Array.isArray(provasRaw)
+    ? provasRaw.map((p) => String(p || '').trim()).filter(Boolean)
+    : String(provasRaw || '')
+        .split(/[,;\n]/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+  const text = montarPeticaoHibrida({
+    vars,
+    ia,
+    flags: { houveRecurso },
+    provas,
+  })
   // Emite o texto montado de uma vez (preview)
   onDelta?.(text)
 
@@ -132,18 +163,37 @@ export function varsHibridaDeForm(
   })
   const cidade = String(adv?.cidade || adv?.city || '')
   const uf = String(adv?.oab_uf || adv?.estado || '')
+  const sexo = s('sexo_parte_autora', 'sexo').toLowerCase()
+  const fem = !sexo || sexo.startsWith('f') || sexo.includes('femin')
+  const dataParto = s('data_nascimento_crianca', 'data_parto')
+  const vc = valorCausaSalarioMaternidade(dataParto || null)
   return {
-    subsecao: s('subsecao_judiciaria', 'subsecao') || `${s('autor_municipio', 'municipio', 'cidade')}/${s('autor_uf', 'uf', 'estado')}`,
+    subsecao:
+      s('subsecao_judiciaria', 'subsecao') ||
+      `${s('autor_municipio', 'municipio', 'cidade')}/${s('autor_uf', 'uf', 'estado')}`,
     nome_autor: s('nome', 'nome_completo', 'name'),
-    nacionalidade: s('nacionalidade') || 'brasileira',
-    estado_civil: s('estado_civil', 'estadoCivil') || 'estado civil não informado',
-    profissao: s('profissao', 'profession') || 'trabalhadora rural',
+    nacionalidade: s('nacionalidade') || (fem ? 'brasileira' : 'brasileiro'),
+    estado_civil: s('estado_civil', 'estadoCivil'),
+    profissao: s('profissao', 'profession') || (fem ? 'trabalhadora rural' : 'trabalhador rural'),
     cpf: s('cpf'),
-    endereco_completo: s('endereco') || `${s('autor_logradouro', 'logradouro')}, ${s('autor_municipio', 'municipio')}/${s('autor_uf', 'uf')}`,
+    endereco_completo:
+      s('endereco', 'endereco_completo') ||
+      `${s('autor_logradouro', 'logradouro')}, ${s('autor_municipio', 'municipio')}/${s('autor_uf', 'uf')}`,
     endereco_escritorio: String(adv?.endereco || adv?.office_address || ''),
     local_data: `${cidade && uf ? `${cidade}/${uf}` : uf || '[Local]'}, ${hoje}`,
     nome_advogado: String(adv?.name || ''),
     oab_uf: String(adv?.oab_uf || ''),
     oab_numero: String(adv?.oab_number || ''),
+    portador_a: fem ? 'portadora' : 'portador',
+    genero_a: fem ? 'a' : 'o',
+    subtitulo: 'Segurada Especial Rural',
+    nb: s('nb', 'protocolo', 'numero_beneficio'),
+    der: s('data_requerimento', 'der'),
+    data_indeferimento: s('data_indeferimento'),
+    numero_recurso: s('numero_recurso'),
+    data_recurso: s('data_recurso'),
+    data_decisao_recursal: s('data_decisao_recursal'),
+    honorarios: s('honorarios', 'percentual_honorarios') || '30',
+    valor_causa: vc.totalFmt,
   }
 }

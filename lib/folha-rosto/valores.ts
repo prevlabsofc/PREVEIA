@@ -46,7 +46,8 @@ function t(s: string | undefined | null): string {
 }
 
 function pendente(nome: string): string {
-  return `[PENDENTE: ${nome}]`
+  // Padrão unificado: [COMPLETAR: …] (legado PENDENTE ainda é reconhecido na UI).
+  return `[COMPLETAR: ${nome}]`
 }
 
 export function calcularIdadeAnos(
@@ -107,7 +108,7 @@ export function periodosAnterioresInformativos(
 
 export function sinteseIndeferimentoAposVirgula(raw: string): string {
   const v = t(raw)
-  if (!v || v.startsWith('[PENDENTE:')) return v
+  if (!v || /^\[(?:PENDENTE|COMPLETAR):/i.test(v)) return v
   const first = v.charAt(0)
   const lower = first.toLocaleLowerCase('pt-BR')
   if (first === lower) return v

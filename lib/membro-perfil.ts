@@ -4,12 +4,13 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { MembroPerfil } from '@/components/institucional/MembroPerfilPanel'
-import { nomeExibicao } from '@/lib/nome-exibicao'
 import { isGestaoRole } from '@/lib/escritorio'
+import { nomeExibicao } from '@/lib/nome-exibicao'
+import { parecePapelSocioFundador, rotuloPapel } from '@/lib/papeis/rotulos'
 
 export type ViewerPerfilCaps = {
   isSelf: boolean
-  /** CEO/Dono ou Gestor — pode ver apresentação e dados de gestão. */
+  /** Sócio fundador ou Gestor — pode ver apresentação e dados de gestão. */
   podeApresentar: boolean
   /** Self ou dono — pode ver WhatsApp/e-mail sensível no painel. */
   podeVerContatoSensivel: boolean
@@ -30,8 +31,7 @@ export function capsDoViewer(opts: {
   const isGestor =
     isGestaoRole(opts.viewerRole) ||
     roleNome.includes('gestor') ||
-    roleNome === 'ceo / dono' ||
-    roleNome === 'ceo'
+    parecePapelSocioFundador(opts.viewerRoleNome)
   return {
     isSelf,
     isDono,
@@ -115,7 +115,7 @@ export async function carregarMembroPerfil(
     })),
     role: mem?.role === 'dono' ? 'dono' : 'advogado',
     role_id: mem?.role_id || null,
-    role_nome: roleNome,
+    role_nome: roleNome ? rotuloPapel(roleNome) : null,
     role_cor: roleCor,
     joined_at: mem?.joined_at || mem?.created_at || null,
     office_nome: officeNome,

@@ -5,7 +5,6 @@
 
 import {
   avisoDadosTesteSeguroDefeso,
-  META_PARADA_OBRIGATORIOS_SD,
   META_PARADA_UNICA_SD,
 } from '@/lib/seguro-defeso/normalizar-campos-chat'
 import { prepararGeracaoSeguroDefesoChat } from '@/lib/seguro-defeso/preparar-chat'
@@ -90,6 +89,9 @@ caso('geração pula cartão Confirmar ação', () => {
 caso('mensagemPedeGerarAgora reconhece equivalentes', () => {
   assert(mensagemPedeGerarAgora('Gerar'), 'Gerar')
   assert(mensagemPedeGerarAgora('pode gerar'), 'pode gerar')
+  assert(mensagemPedeGerarAgora('ok gera'), 'ok gera')
+  assert(mensagemPedeGerarAgora('manda'), 'manda')
+  assert(mensagemPedeGerarAgora('faz'), 'faz')
   assert(mensagemPedeGerarAgora('não tenho mais nada'), 'não tenho')
   assert(mensagemPedeGerarAgora('sim'), 'sim')
   assert(!mensagemPedeGerarAgora('DER 10/01/2025'), 'dados não é Gerar')
@@ -158,16 +160,14 @@ caso('completar obrigatórios após parada → gera sem novo Gerar', () => {
   }
 })
 
-caso('Gerar ainda sem obrigatório → bloqueio', () => {
+caso('Gerar ainda sem obrigatório → pronto (COMPLETAR na peça)', () => {
   const prep = prepararGeracaoSeguroDefesoChat(
     { form_data: formCompleto({ der: '' }) },
     { pedidoGerar: true },
   )
-  assert(prep.status === 'bloqueio_obrigatorios', `veio ${prep.status}`)
-  if (prep.status !== 'bloqueio_obrigatorios') return
-  assert(prep.mensagem.includes('não dá para gerar'), 'aviso bloqueio')
-  assert(prep.faltantes.some((f) => f.campo === 'der'), 'DER')
-  assert(prep.rascunho[META_PARADA_OBRIGATORIOS_SD]?.includes('der'), 'meta')
+  assert(prep.status === 'pronto', `esperado pronto, veio ${prep.status}`)
+  if (prep.status !== 'pronto') return
+  assert(!String(prep.form.der || '').trim(), 'DER vazio → COMPLETAR na matriz')
 })
 
 caso('RGP zeros: avisa sem bloquear', () => {

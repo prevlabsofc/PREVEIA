@@ -41,6 +41,10 @@ export const CHAT_ACOES_META_CLIENTE: readonly ChatAcaoMetaCliente[] = [
   { nome: 'editar_cliente', rotulo: 'Editar cliente' },
   { nome: 'gerar_peticao', rotulo: 'Gerar petição' },
   { nome: 'gerar_peticao_seguro_defeso', rotulo: 'Gerar Seguro-Defeso' },
+  {
+    nome: 'gerar_peticao_salario_maternidade',
+    rotulo: 'Gerar Salário-Maternidade',
+  },
   { nome: 'analisar_peticao', rotulo: 'Analisar petição' },
   { nome: 'corrigir_peticao', rotulo: 'Corrigir petição' },
   { nome: 'avaliar_peticao', rotulo: 'Avaliar petição' },

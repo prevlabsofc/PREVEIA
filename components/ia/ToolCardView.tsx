@@ -2,6 +2,7 @@
 
 import { Download, Eye, FileText, User } from 'lucide-react'
 import Link from 'next/link'
+import { ChatReplyChips } from '@/components/ia/ChatReplyChips'
 import { DocumentoGeradoCard } from '@/components/ia/DocumentoGeradoCard'
 import {
   DesambiguarSeguroCard,
@@ -67,6 +68,8 @@ export type ToolCardHandlers = {
   onTentarGerarSeguroDefeso?: () => void
   /** 401 real — login preservando a conversa atual. */
   onEntrarDeNovoSeguroDefeso?: () => void
+  /** Chip de resposta rápida (faltantes / próximos passos). */
+  onResponderChipChat?: (texto: string) => void
 }
 
 export function ToolCardView({
@@ -851,7 +854,9 @@ export function ToolCardView({
         prompt={card.prompt}
         faltantes={card.faltantes}
         assumirNao={card.assumirNao}
+        perguntarFolha={card.perguntarFolha}
         done={done}
+        onResponderChip={handlers.onResponderChipChat}
       />
     )
   }
@@ -874,6 +879,7 @@ export function ToolCardView({
         codigo={card.codigo}
         onTentarDeNovo={handlers.onTentarGerarSeguroDefeso}
         onEntrarDeNovo={handlers.onEntrarDeNovoSeguroDefeso}
+        onChipProximoPasso={handlers.onResponderChipChat}
         onAnexarFiguras={
           handlers.onAbrirFormularioSeguroDefeso
             ? () =>
@@ -884,6 +890,69 @@ export function ToolCardView({
             : undefined
         }
       />
+    )
+  }
+
+  if (card.kind === 'salario_maternidade_faltando') {
+    return (
+      <SeguroDefesoFaltandoCard
+        isLight={isLight}
+        prompt={card.prompt}
+        faltantes={card.faltantes}
+        perguntarFolha={card.perguntarFolha}
+        done={done}
+        onResponderChip={handlers.onResponderChipChat}
+        titulo="Salário-Maternidade — faltam dados"
+        tituloResolvido="Salário-Maternidade — resolvido"
+      />
+    )
+  }
+
+  if (card.kind === 'salario_maternidade_gerado') {
+    const href =
+      card.hrefResultado ||
+      (card.documentId ? `/documentos/${card.documentId}` : null)
+    return (
+      <PeticaoChatCard
+        isLight={isLight}
+        title={card.title || 'Salário-Maternidade'}
+        done={card.status !== 'error'}
+        error={card.status === 'error'}
+      >
+        {card.erro ? (
+          <p className="text-xs text-red-500">{card.erro}</p>
+        ) : (
+          <p className="text-xs" style={{ color: isLight ? '#444' : '#bbb' }}>
+            {card.prompt}
+          </p>
+        )}
+        {href ? (
+          <Link
+            href={href}
+            className="inline-flex mt-2 items-center gap-1 text-[12px] font-bold"
+            style={{ color: '#D4AF37' }}
+          >
+            Abrir documento →
+          </Link>
+        ) : null}
+        {handlers.onResponderChipChat && card.status !== 'error' ? (
+          <ChatReplyChips
+            isLight={isLight}
+            chips={[
+              { label: 'Abrir documento', value: 'abrir_documento', primary: true },
+              { label: 'Baixar .docx', value: 'baixar_docx' },
+              { label: 'Enviar por e-mail', value: 'enviar_email' },
+            ]}
+            onSelect={(v) => {
+              if (v === 'abrir_documento' && href) {
+                window.location.href = href
+                return
+              }
+              handlers.onResponderChipChat?.(v)
+            }}
+          />
+        ) : null}
+      </PeticaoChatCard>
     )
   }
 

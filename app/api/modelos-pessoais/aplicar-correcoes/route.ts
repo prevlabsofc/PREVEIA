@@ -83,7 +83,7 @@ export async function POST(req: Request) {
         return Response.json({ error: 'Somente super admin (Marple).' }, { status: 403 })
       }
       if (sug.escopo === 'escritorio' && !perms.isOwner && !isSuper) {
-        return Response.json({ error: 'Somente o dono do escritório.' }, { status: 403 })
+        return Response.json({ error: 'Somente o sócio fundador do escritório.' }, { status: 403 })
       }
 
       if (body.decisao === 'aprovar') {

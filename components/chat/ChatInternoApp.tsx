@@ -1461,12 +1461,18 @@ export function ChatInternoApp() {
     let attachments: AnexoMeta[] = []
     try {
       if (temAnexos && officeId) {
-        attachments = await anexos.uploadAll({
+        const up = await anexos.uploadAll({
           supabase,
           officeId,
           contexto: 'chat',
           refId: activeId,
         })
+        attachments = up.uploaded
+        if (up.falhas.length) {
+          setErro(
+            `Alguns anexos ficaram de fora: ${up.falhas.map((f) => f.name).join(', ')}`,
+          )
+        }
       }
     } catch (err) {
       setEnviando(false)

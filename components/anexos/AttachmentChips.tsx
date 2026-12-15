@@ -27,9 +27,11 @@ type Props = {
   items: PendingAttachment[]
   onRemove: (localId: string) => void
   isLight?: boolean
+  /** Ex.: "7/10" */
+  contador?: string | null
 }
 
-export function AttachmentChips({ items, onRemove, isLight }: Props) {
+export function AttachmentChips({ items, onRemove, isLight, contador }: Props) {
   if (!items.length) return null
   const border = isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)'
   const bg = isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.04)'
@@ -37,7 +39,13 @@ export function AttachmentChips({ items, onRemove, isLight }: Props) {
   const muted = isLight ? '#666' : '#888'
 
   return (
-    <div className="flex flex-wrap gap-2 mb-2">
+    <div className="mb-2">
+      {contador ? (
+        <p className="text-[10px] mb-1 font-medium" style={{ color: muted }}>
+          Anexos {contador}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
       {items.map((a) => (
         <div
           key={a.localId}
@@ -101,6 +109,7 @@ export function AttachmentChips({ items, onRemove, isLight }: Props) {
           )}
         </div>
       ))}
+      </div>
     </div>
   )
 }

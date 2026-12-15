@@ -166,7 +166,7 @@ export default function PrivacidadePage() {
               Dados e arquivos são armazenados em infraestrutura do Supabase (banco e Storage), com acesso
               controlado por escritório/usuário. Arquivos de clientes são acessados via{' '}
               <strong style={{ color: strong }}>links assinados e temporários</strong> — não por URLs públicas
-              permanentes. Aberturas de laudos, perícias e CNIS podem ser registradas para o dono do escritório.
+              permanentes. Aberturas de laudos, perícias e CNIS podem ser registradas para o sócio fundador do escritório.
             </p>
           </section>
 

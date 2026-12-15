@@ -533,8 +533,9 @@ export function DocumentoTelaCheia({ documentId }: Props) {
           <button
             type="button"
             onClick={voltarLista}
-            className="px-3 py-2 rounded-xl text-xs font-medium"
+            className="px-4 rounded-xl text-[15px] font-medium inline-flex items-center justify-center"
             style={{
+              minHeight: 44,
               border: isLight
                 ? '1px solid #E5E7EB'
                 : '1px solid rgba(255,255,255,0.1)',
@@ -547,35 +548,42 @@ export function DocumentoTelaCheia({ documentId }: Props) {
             type="button"
             onClick={voltarLista}
             aria-label="Fechar"
-            className="p-2 rounded-lg"
-            style={{ color: isLight ? '#6B7280' : '#9CA3AF' }}
+            className="inline-flex items-center justify-center rounded-lg"
+            style={{
+              minHeight: 44,
+              minWidth: 44,
+              color: isLight ? '#6B7280' : '#9CA3AF',
+            }}
           >
             <X size={18} />
           </button>
         </header>
         <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-4">
           {(text || '').trim() ? (
-            <PeticaoEditorComPreview
-              text={text}
-              onChange={setText}
-              fileName={fileName}
-              onFileNameChange={setFileName}
-              estilo={estilo}
-              editable
-              isLight={isLight}
-              adv={adv}
-              agentType={agentType}
-              clientId={clientId}
-              clientName={clientName}
-              documentId={docId}
-              layoutMode="split"
-              formData={Object.keys(formData).length ? formData : null}
-              onFormDataChange={setFormData}
-              onSaved={({ title, content }) => {
-                setFileName(title)
-                setText(content)
-              }}
-            />
+            <>
+              {/* Banner de completar é renderizado também dentro do editor. */}
+              <PeticaoEditorComPreview
+                text={text}
+                onChange={setText}
+                fileName={fileName}
+                onFileNameChange={setFileName}
+                estilo={estilo}
+                editable
+                isLight={isLight}
+                adv={adv}
+                agentType={agentType}
+                clientId={clientId}
+                clientName={clientName}
+                documentId={docId}
+                layoutMode="split"
+                formData={Object.keys(formData).length ? formData : null}
+                onFormDataChange={setFormData}
+                onSaved={({ title, content }) => {
+                  setFileName(title)
+                  setText(content)
+                }}
+              />
+            </>
           ) : (
             <div
               className="rounded-xl p-6 max-w-lg mx-auto space-y-2"

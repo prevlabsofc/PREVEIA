@@ -208,10 +208,15 @@ export function mapearToolResultParaCard(
 
     if (
       name === 'gerar_peticao_seguro_defeso' ||
+      name === 'gerar_peticao_salario_maternidade' ||
       dadosUi === 'seguro_defeso_faltando' ||
       dadosUi === 'seguro_defeso_gerado' ||
+      dadosUi === 'salario_maternidade_faltando' ||
+      dadosUi === 'salario_maternidade_gerado' ||
       statusSd === 'faltando' ||
+      statusSd === 'faltando_sm' ||
       statusSd === 'gerado' ||
+      statusSd === 'gerado_sm' ||
       statusSd === 'erro'
     ) {
       if (statusSd === 'faltando' || dadosUi === 'seguro_defeso_faltando') {
@@ -243,7 +248,66 @@ export function mapearToolResultParaCard(
           }),
           assumirNao: assumirRaw.map((x) => String(x)),
           rascunho,
+          perguntarFolha: dados?.perguntarFolha === true,
           status: 'active',
+        }
+      }
+
+      if (
+        dadosUi === 'salario_maternidade_faltando' ||
+        statusSd === 'faltando_sm'
+      ) {
+        const faltantesRaw = Array.isArray(dados?.faltantes) ? dados!.faltantes : []
+        const rascunhoRaw =
+          dados?.rascunho && typeof dados.rascunho === 'object'
+            ? (dados.rascunho as Record<string, unknown>)
+            : {}
+        const rascunho: Record<string, string> = {}
+        for (const [k, v] of Object.entries(rascunhoRaw)) {
+          rascunho[k] = v == null ? '' : String(v)
+        }
+        return {
+          kind: 'salario_maternidade_faltando',
+          prompt: String(r.prompt || r.mensagem || 'Ainda falta:'),
+          faltantes: faltantesRaw.map((f) => {
+            const x = f as Record<string, unknown>
+            const opcoes = Array.isArray(x.opcoes)
+              ? x.opcoes.map((o) => String(o)).filter(Boolean)
+              : undefined
+            return {
+              campo: String(x.campo || ''),
+              label: String(x.label || x.campo || ''),
+              ...(opcoes?.length ? { opcoes } : {}),
+            }
+          }),
+          rascunho,
+          agentType: dados?.agentType ? String(dados.agentType) : null,
+          perguntarFolha: dados?.perguntarFolha === true,
+          status: 'active',
+        }
+      }
+
+      if (
+        dadosUi === 'salario_maternidade_gerado' ||
+        statusSd === 'gerado_sm'
+      ) {
+        return {
+          kind: 'salario_maternidade_gerado',
+          prompt: String(r.prompt || r.mensagem || 'Petição pronta'),
+          documentId: dados?.documentId
+            ? String(dados.documentId)
+            : dados?.documentoId
+              ? String(dados.documentoId)
+              : null,
+          title: String(dados?.title || dados?.titulo || 'Salário-Maternidade'),
+          formData: {},
+          texto: null,
+          agentType: dados?.agentType ? String(dados.agentType) : null,
+          hrefResultado: dados?.hrefResultado
+            ? String(dados.hrefResultado)
+            : null,
+          status: r.ok === false ? 'error' : 'done',
+          erro: r.ok === false ? String(r.prompt || r.mensagem || 'Erro') : null,
         }
       }
 

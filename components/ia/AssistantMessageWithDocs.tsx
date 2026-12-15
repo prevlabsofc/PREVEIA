@@ -48,6 +48,7 @@ export function AssistantMessageWithDocs({
               isLight={isLight}
               streaming={false}
               fontes
+              agentType={agentType}
             />,
           )
         }
@@ -73,6 +74,7 @@ export function AssistantMessageWithDocs({
             isLight={isLight}
             streaming={streaming}
             fontes
+            agentType={agentType}
           />,
         )
       }
@@ -99,6 +101,7 @@ export function AssistantMessageWithDocs({
       isLight={isLight}
       streaming={streaming}
       fontes
+      agentType={agentType}
     />
   )
 }

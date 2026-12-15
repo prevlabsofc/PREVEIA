@@ -86,6 +86,17 @@ export function ultimaMensagemPedeAcao(
       'peticao',
       'petição',
     ],
+    gerar_peticao_salario_maternidade: [
+      'salario-maternidade',
+      'salário-maternidade',
+      'salario maternidade',
+      'maternidade',
+      'gere',
+      'gerar',
+      'pode gerar',
+      'peticao',
+      'petição',
+    ],
   }
 
   const lista = gatilhos[nomeAcao] || []

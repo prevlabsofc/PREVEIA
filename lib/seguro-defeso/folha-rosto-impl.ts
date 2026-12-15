@@ -112,10 +112,10 @@ export function montarHtmlPreviewFolhaRosto(
 
   const mark = (v: string) => {
     const esc = escapeHtml(v)
-    if (v.includes('[PENDENTE:')) {
+    if (/\[(?:PENDENTE|COMPLETAR):/i.test(v)) {
       return esc.replace(
-        /\[PENDENTE: ([^\]]+)\]/g,
-        '<mark style="background:#fef08a;padding:0 2px;">[PENDENTE: $1]</mark>',
+        /\[(?:PENDENTE|COMPLETAR): ([^\]]+)\]/gi,
+        '<mark style="background:#fef08a;border:1px dashed #CA8A04;padding:0 2px;">[COMPLETAR: $1]</mark>',
       )
     }
     return esc

@@ -8,12 +8,12 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { saveAs } from 'file-saver'
-import PizZip from 'pizzip'
 import {
   ArrowLeft,
   ChevronDown,
@@ -81,6 +81,19 @@ import { pendenciasQuestionarioDoForm } from '@/lib/seguro-defeso/questionario-g
 import { showToast, showToastComLink } from '@/lib/ui/toast'
 import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import type { Database } from '@/lib/supabase/database.types'
+import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
+import { montarEntregaFolhaRosto } from '@/lib/folha-rosto/entregar'
+import {
+  documentoTemFolhaSalva,
+  MSG_SEM_FOLHA,
+  patchMigracaoFolhaLegada,
+} from '@/lib/folha-rosto/documentos-antigos'
+import {
+  CHAVE_FORM_POSICAO_FOLHA,
+  normalizarPosicaoFolha,
+  nomesArquivosFolha,
+  type PosicaoFolhaRosto,
+} from '@/lib/folha-rosto/posicao'
 
 type AbaResultado = 'peticao' | 'folha' | 'relatorio' | 'editar'
 
@@ -225,14 +238,31 @@ export function SeguroDefesoTelaResultado({
 
   const nomeCliente =
     (clientName || formData.nome || '').trim() || 'Cliente'
+  const posicaoFolha = useMemo(
+    () =>
+      normalizarPosicaoFolha(
+        formData[CHAVE_FORM_POSICAO_FOLHA] || formData.posicao_folha_rosto,
+      ),
+    [formData],
+  )
+  const nomesEntrega = useMemo(
+    () => nomesArquivosFolha(nomeCliente),
+    [nomeCliente],
+  )
+  const modoCapa = posicaoFolha === 'capa'
   const bg = isLight ? '#F3F4F6' : '#0a0a0a'
   const barBg = isLight ? '#FFFFFF' : '#111111'
   const border = isLight ? '#E5E7EB' : 'rgba(255,255,255,0.1)'
   const ink = isLight ? '#111827' : '#F5F5F5'
   const muted = isLight ? '#6B7280' : '#9CA3AF'
-  const downloadPadrao: DownloadKind = aba === 'folha' ? 'folha' : 'peticao'
-  const labelDownloadPadrao =
-    downloadPadrao === 'folha'
+  const downloadPadrao: DownloadKind = aba === 'folha' && !modoCapa
+    ? 'folha'
+    : modoCapa
+      ? 'tudo'
+      : 'peticao'
+  const labelDownloadPadrao = modoCapa
+    ? 'Baixar petição com folha (.docx)'
+    : downloadPadrao === 'folha'
       ? 'Baixar folha de rosto (.docx)'
       : 'Baixar petição (.docx)'
 
@@ -263,6 +293,21 @@ export function SeguroDefesoTelaResultado({
   useEffect(() => {
     dirtyRef.current = saveStatus === 'dirty'
   }, [saveStatus])
+
+  // H2: SD legado com folha → gravar posição 'separada' na 1ª abertura
+  useEffect(() => {
+    if (!onFormDataChange) return
+    const tem = documentoTemFolhaSalva(formData)
+    const patch = patchMigracaoFolhaLegada({
+      agentKey: 'seguro-defeso-pescador-ribeirinho',
+      formData,
+      temFolha: tem,
+    })
+    if (!patch) return
+    onFormDataChange({ ...formData, ...patch })
+    // só na montagem / quando ainda não há posição
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- migração one-shot
+  }, [])
 
   useEffect(() => {
     if (!menuDownloadAberto && !menuMaisAberto) return
@@ -523,6 +568,10 @@ export function SeguroDefesoTelaResultado({
     let idPersistido = docId
     try {
       if (docId) {
+        const posDoc = normalizarPosicaoFolha(
+          formToSave[CHAVE_FORM_POSICAO_FOLHA] ||
+            formToSave.posicao_folha_rosto,
+        )
         const { error } = await supabase
           .from('documents')
           .update(
@@ -530,6 +579,7 @@ export function SeguroDefesoTelaResultado({
               title: titulo,
               content,
               form_data: formToSave,
+              folha_rosto_posicao: posDoc,
             }),
           )
           .eq('id', docId)
@@ -720,6 +770,83 @@ export function SeguroDefesoTelaResultado({
     return { blob, name: fileName }
   }
 
+  const montarEntregaDownload = useCallback(async () => {
+    const [pet, folhaDoc] = await Promise.all([
+      gerarBlobPeticao(),
+      gerarBlobFolha(),
+    ])
+    const petBuf = Buffer.from(await pet.blob.arrayBuffer())
+    const folhaBuf = Buffer.from(await folhaDoc.blob.arrayBuffer())
+    return montarEntregaFolhaRosto({
+      posicao: posicaoFolha,
+      folhaBuf,
+      peticaoBuf: petBuf,
+      nomeBase: nomeCliente,
+    })
+  }, [posicaoFolha, nomeCliente])
+
+  const atualizarPreviewPeticaoDocx = useCallback(async () => {
+    if (modoPeticao === 'editar' || !(text || '').trim()) return
+    try {
+      if (modoCapa) {
+        const entrega = await montarEntregaDownload()
+        const arquivo = entrega.arquivos[0]
+        if (!arquivo) return
+        setPeticaoDocxBlob(
+          new Blob([new Uint8Array(arquivo.buffer)], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          }),
+        )
+        return
+      }
+      const { blob } = await gerarBlobPeticao()
+      setPeticaoDocxBlob(blob)
+    } catch {
+      setPeticaoDocxBlob(null)
+    }
+  }, [modoCapa, modoPeticao, montarEntregaDownload, text])
+
+  const trocarPosicaoFolha = useCallback(
+    async (nova: PosicaoFolhaRosto) => {
+      const normalizada = normalizarPosicaoFolha(nova)
+      if (normalizada === posicaoFolha) return
+      const next = {
+        ...formData,
+        [CHAVE_FORM_POSICAO_FOLHA]: normalizada,
+      }
+      onFormDataChange?.(next)
+      setPeticaoDocxBlob(null)
+      setFolhaDocxBlob(null)
+      if (docId) {
+        void supabase
+          .from('documents')
+          .update(
+            asDbPatch<'documents'>({
+              form_data: next,
+              folha_rosto_posicao: normalizada,
+            }),
+          )
+          .eq('id', docId)
+      } else {
+        void persist(titleDraft, text, next)
+      }
+      window.setTimeout(() => void atualizarPreviewPeticaoDocx(), 0)
+    },
+    [
+      posicaoFolha,
+      formData,
+      onFormDataChange,
+      docId,
+      titleDraft,
+      text,
+      atualizarPreviewPeticaoDocx,
+    ],
+  )
+
+  useEffect(() => {
+    void atualizarPreviewPeticaoDocx()
+  }, [posicaoFolha, atualizarPreviewPeticaoDocx])
+
   function fecharMenusDownload() {
     setMenuDownloadAberto(false)
     setSheetDownloadAberto(false)
@@ -741,8 +868,20 @@ export function SeguroDefesoTelaResultado({
     setBaixando('peticao')
     fecharMenusDownload()
     try {
-      const { blob, name } = await gerarBlobPeticao()
-      saveAs(blob, name)
+      if (modoCapa) {
+        const entrega = await montarEntregaDownload()
+        const arquivo = entrega.arquivos[0]
+        if (!arquivo) throw new Error('Falha ao montar arquivo')
+        saveAs(
+          new Blob([new Uint8Array(arquivo.buffer)], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          }),
+          arquivo.nome,
+        )
+        return
+      }
+      const { blob } = await gerarBlobPeticao()
+      saveAs(blob, nomesEntrega.peticao)
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Falha no download',
@@ -757,8 +896,8 @@ export function SeguroDefesoTelaResultado({
     setBaixando('folha')
     fecharMenusDownload()
     try {
-      const { blob, name } = await gerarBlobFolha()
-      saveAs(blob, name)
+      const { blob } = await gerarBlobFolha()
+      saveAs(blob, nomesEntrega.folha)
     } catch {
       showToast(
         'Não foi possível gerar a folha de rosto agora. Tentar de novo',
@@ -789,22 +928,23 @@ export function SeguroDefesoTelaResultado({
     setBaixando('tudo')
     fecharMenusDownload()
     try {
-      const [pet, folhaDoc] = await Promise.all([
-        gerarBlobPeticao(),
-        gerarBlobFolha(),
-      ])
-      const zip = new PizZip()
-      zip.file(pet.name, await pet.blob.arrayBuffer())
-      zip.file(folhaDoc.name, await folhaDoc.blob.arrayBuffer())
-      const zipBlob = zip.generate({ type: 'blob' })
-      const base =
-        String(nomeCliente || 'Cliente')
-          .normalize('NFD')
-          .replace(/\p{M}/gu, '')
-          .replace(/[^a-zA-Z0-9]+/g, '_')
-          .replace(/^_|_$/g, '')
-          .slice(0, 50) || 'Cliente'
-      saveAs(zipBlob, `Seguro_Defeso_${base}.zip`)
+      const entrega = await montarEntregaDownload()
+      if (modoCapa) {
+        const arquivo = entrega.arquivos[0]
+        if (!arquivo) throw new Error('Falha ao montar arquivo')
+        saveAs(
+          new Blob([new Uint8Array(arquivo.buffer)], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          }),
+          arquivo.nome,
+        )
+        return
+      }
+      if (!entrega.zip) throw new Error('Falha ao montar .zip')
+      saveAs(
+        new Blob([new Uint8Array(entrega.zip)], { type: 'application/zip' }),
+        nomesEntrega.zip,
+      )
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Falha nos downloads',
@@ -841,6 +981,10 @@ export function SeguroDefesoTelaResultado({
   }
 
   function baixarPadrao() {
+    if (downloadPadrao === 'tudo') {
+      void baixarTudo()
+      return
+    }
     if (downloadPadrao === 'folha') {
       void baixarFolha()
       return
@@ -906,28 +1050,42 @@ export function SeguroDefesoTelaResultado({
     { id: 'editar', label: 'Editar', labelMobile: 'Editar' },
   ]
 
-  const downloadItens = [
+  const downloadItens: Array<{
+    id: DownloadKind
+    label: string
+    run: () => void
+  }> = [
+    ...(modoCapa
+      ? [
+          {
+            id: 'tudo' as const,
+            label: 'Baixar petição com folha (.docx)',
+            run: () => void baixarTudo(),
+          },
+        ]
+      : [
+          {
+            id: 'peticao' as const,
+            label: 'Baixar petição (.docx)',
+            run: () => void baixarPeticao(),
+          },
+          {
+            id: 'folha' as const,
+            label: 'Baixar folha de rosto (.docx)',
+            run: () => void baixarFolha(),
+          },
+          {
+            id: 'tudo' as const,
+            label: 'Baixar tudo (.zip)',
+            run: () => void baixarTudo(),
+          },
+        ]),
     {
-      id: 'peticao' as const,
-      label: 'Baixar petição (.docx)',
-      run: () => void baixarPeticao(),
-    },
-    {
-      id: 'folha' as const,
-      label: 'Baixar folha de rosto (.docx)',
-      run: () => void baixarFolha(),
-    },
-    {
-      id: 'tudo' as const,
-      label: 'Baixar tudo (.zip)',
-      run: () => void baixarTudo(),
-    },
-    {
-      id: 'pdf' as const,
+      id: 'pdf',
       label: 'Baixar PDF',
       run: () => void baixarPdf(),
     },
-  ] as const
+  ]
 
   const peticaoVazia = !(text || '').trim()
   const tituloDoc = titleDraft || tituloDocumentoSeguroDefeso(nomeCliente)
@@ -1196,9 +1354,7 @@ export function SeguroDefesoTelaResultado({
                           : 'transparent',
                     }}
                   >
-                    {item.id === 'tudo'
-                      ? 'Baixar tudo (.zip com os dois)'
-                      : item.label}
+                    {item.label}
                   </button>
                 ))}
               </div>
@@ -1225,6 +1381,39 @@ export function SeguroDefesoTelaResultado({
           </button>
         </div>
       </header>
+
+      <div
+        className="flex-shrink-0 px-3 sm:px-4 py-2 border-b"
+        style={{ background: barBg, borderColor: border }}
+      >
+        <CampoPosicaoFolhaRosto
+          value={posicaoFolha}
+          onChange={(pos) => void trocarPosicaoFolha(pos)}
+          compact
+        />
+        {!documentoTemFolhaSalva(formData) ? (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-2 text-xs"
+            style={{ color: muted }}
+          >
+            <span>{MSG_SEM_FOLHA}</span>
+            <button
+              type="button"
+              className="rounded-lg px-3 py-1.5 font-medium"
+              style={{
+                background: 'var(--form-accent, #D9A21B)',
+                color: '#1a1a1a',
+              }}
+              onClick={() => {
+                setAba('folha')
+                void gerarBlobFolha()
+              }}
+            >
+              Gerar agora
+            </button>
+          </div>
+        ) : null}
+      </div>
 
       {/* Abas */}
       <nav

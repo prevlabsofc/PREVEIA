@@ -40,6 +40,15 @@ const LEIS_CURADAS: Record<string, { path: string; descricao: string }> = {
   '10259': { path: '/ccivil_03/leis/leis_2001/l10259.htm', descricao: 'Juizados Especiais Federais' },
   '10406': { path: '/ccivil_03/leis/2002/l10406.htm', descricao: 'Código Civil' },
   '10741': { path: '/ccivil_03/leis/2003/l10.741.htm', descricao: 'Estatuto da Pessoa Idosa' },
+  '10779': { path: '/ccivil_03/leis/2003/l10.779.htm', descricao: 'Seguro-desemprego do pescador artesanal' },
+  '15265': {
+    path: '/ccivil_03/_ato2023-2026/2025/lei/l15265.htm',
+    descricao: 'Alterações do seguro-defeso',
+  },
+  '15399': {
+    path: '/ccivil_03/_ato2023-2026/2026/lei/l15399.htm',
+    descricao: 'REAP e transição do seguro-defeso',
+  },
   '11340': { path: '/ccivil_03/_ato2004-2006/2006/lei/l11340.htm', descricao: 'Lei Maria da Penha' },
   '12008': { path: '/ccivil_03/_ato2007-2010/2009/lei/l12008.htm', descricao: 'Prioridade processual' },
   '13105': { path: '/ccivil_03/_ato2015-2018/2015/lei/l13105.htm', descricao: 'Código de Processo Civil' },

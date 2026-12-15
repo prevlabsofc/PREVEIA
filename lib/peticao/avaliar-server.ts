@@ -26,11 +26,61 @@ import {
 } from '@/lib/ia/avaliacao-peca'
 import { carregarMembrosEscritorio } from '@/lib/equipe'
 
-/** Timeout da chamada Anthropic — abaixo do maxDuration 300s da rota (Hobby). */
-const TIMEOUT_AVALIACAO_MS = 240_000
-/** Limite de chars da peça enviada à IA (reduz risco de timeout / payload). */
-const MAX_CHARS_TEXTO_AVALIACAO = 40_000
-const MAX_CHARS_ANEXOS_AVALIACAO = 8_000
+/**
+ * Timeout Anthropic — abaixo do AbortController do cliente (90s) e do maxDuration 300s.
+ * Assim a rota responde JSON estruturado em vez de 502 cru do gateway.
+ */
+const TIMEOUT_AVALIACAO_MS = 75_000
+/** Limite por pedaço enviado à IA (texto limpo, sem HTML). */
+const MAX_CHARS_TEXTO_AVALIACAO = 28_000
+const MAX_CHARS_ANEXOS_AVALIACAO = 6_000
+
+function jsonErro(
+  status: number,
+  erro: string,
+  codigo: string,
+): Response {
+  return Response.json({ ok: false, erro, codigo, error: erro }, { status })
+}
+
+/** Remove tags HTML e entidades — a IA deve avaliar texto puro. */
+export function textoPeticaoLimpo(raw: string): string {
+  return String(raw || '')
+    .replace(/<\/(p|div|h[1-6]|li|br|tr)\s*>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function cortarEmPartes(texto: string, maxChars: number): string[] {
+  if (texto.length <= maxChars) return [texto]
+  const partes: string[] = []
+  let resto = texto
+  while (resto.length > 0) {
+    if (resto.length <= maxChars) {
+      partes.push(resto)
+      break
+    }
+    let corte = resto.lastIndexOf('\n\n', maxChars)
+    if (corte < maxChars * 0.4) corte = resto.lastIndexOf('\n', maxChars)
+    if (corte < maxChars * 0.4) corte = maxChars
+    partes.push(resto.slice(0, corte).trim())
+    resto = resto.slice(corte).trim()
+    if (partes.length >= 3) {
+      partes.push(`${resto.slice(0, maxChars)}\n\n[…texto truncado…]`)
+      break
+    }
+  }
+  return partes.filter(Boolean)
+}
 
 function clienteAnthropic(): Anthropic {
   const key = process.env.ANTHROPIC_API_KEY?.trim()
@@ -52,24 +102,26 @@ function erroIaParaResposta(e: unknown): Response {
     nome === 'AbortError' ||
     /timeout|timed out|aborted|deadline/i.test(msg)
   ) {
-    return Response.json(
-      { error: 'A avaliação demorou demais. Tente novamente.' },
-      { status: 504 },
+    return jsonErro(
+      504,
+      'A avaliação demorou demais. Tentar de novo',
+      'timeout',
     )
   }
   if (msg.includes('ANTHROPIC_API_KEY')) {
-    return Response.json(
-      { error: 'Serviço de IA indisponível no momento.' },
-      { status: 503 },
-    )
+    return jsonErro(503, 'Serviço de IA indisponível no momento.', 'ia_indisponivel')
   }
   if (Number.isFinite(statusSdk) && statusSdk >= 400 && statusSdk < 600) {
-    return Response.json(
-      { error: 'Falha na chamada à IA. Tente novamente.' },
-      { status: statusSdk === 429 ? 429 : 502 },
+    return jsonErro(
+      statusSdk === 429 ? 429 : 502,
+      statusSdk === 429
+        ? 'Muitas avaliações. Tente novamente em 1 minuto.'
+        : 'Falha na chamada à IA. Tente novamente.',
+      statusSdk === 429 ? 'rate_limit' : 'ia_upstream',
     )
   }
-  return Response.json({ error: 'Erro na avaliação' }, { status: 500 })
+  console.error('[peticao-avaliar] codigo=excecao')
+  return jsonErro(500, 'Erro na avaliação', 'excecao')
 }
 
 /**
@@ -81,12 +133,12 @@ export async function handleListarAvaliacoesPeticao(req: Request) {
   try {
     const contexto = await sessaoComAcesso(req)
     if (!contexto) {
-      return Response.json({ error: 'unauthorized' }, { status: 401 })
+      return jsonErro(401, 'unauthorized', 'unauthorized')
     }
     const url = new URL(req.url)
     const documentId = url.searchParams.get('documentId')?.trim()
     if (!documentId) {
-      return Response.json({ error: 'documentId obrigatório' }, { status: 400 })
+      return jsonErro(400, 'documentId obrigatório', 'document_id_obrigatorio')
     }
 
     const { data, error } = await contexto.sessao.supabase
@@ -100,7 +152,7 @@ export async function handleListarAvaliacoesPeticao(req: Request) {
       if (/document_avaliacoes|schema cache|does not exist/i.test(error.message)) {
         return Response.json({ historico: [] as HistoricoAvaliacaoResumo[], migrationPendente: true })
       }
-      return Response.json({ error: 'Falha ao listar avaliações' }, { status: 500 })
+      return jsonErro(500, 'Falha ao listar avaliações', 'listar_falha')
     }
 
     const historico: HistoricoAvaliacaoResumo[] = (data || []).map((r) => ({
@@ -126,7 +178,7 @@ export async function handleListarAvaliacoesPeticao(req: Request) {
 
     return Response.json({ historico, comparacao })
   } catch {
-    return Response.json({ error: 'Erro ao listar avaliações' }, { status: 500 })
+    return jsonErro(500, 'Erro ao listar avaliações', 'listar_excecao')
   }
 }
 
@@ -134,14 +186,15 @@ export async function handleAvaliarPeticao(req: Request) {
   try {
     const contexto = await sessaoComAcesso(req)
     if (!contexto) {
-      return Response.json({ error: 'unauthorized' }, { status: 401 })
+      return jsonErro(401, 'unauthorized', 'unauthorized')
     }
 
     const ip = ipDaRequisicao(req)
     if (!rateLimit(ip, 12, 60000)) {
-      return Response.json(
-        { error: 'Muitas avaliações. Tente novamente em 1 minuto.' },
-        { status: 429 },
+      return jsonErro(
+        429,
+        'Muitas avaliações. Tente novamente em 1 minuto.',
+        'rate_limit',
       )
     }
 
@@ -157,7 +210,7 @@ export async function handleAvaliarPeticao(req: Request) {
     try {
       body = (await req.json()) as Record<string, unknown>
     } catch {
-      return Response.json({ error: 'JSON inválido' }, { status: 400 })
+      return jsonErro(400, 'JSON inválido', 'body_invalido')
     }
 
     const mensagem = String(body.mensagem || '').trim()
@@ -167,7 +220,7 @@ export async function handleAvaliarPeticao(req: Request) {
         : detectaPedidoAvaliacao(mensagem) || 'avaliar'
 
     let textoPeticao = String(body.textoPeticao || body.texto || '').trim()
-    const anexosTexto = String(body.anexosTexto || '').trim()
+    const anexosTexto = textoPeticaoLimpo(String(body.anexosTexto || ''))
     const documentId = body.documentId ? String(body.documentId).trim() : null
     let agentType = body.agentType ? String(body.agentType) : null
     const dadosCaso = body.dadosCaso && typeof body.dadosCaso === 'object' ? body.dadosCaso : {}
@@ -181,69 +234,132 @@ export async function handleAvaliarPeticao(req: Request) {
         documentId,
       )
       if (!carregado.ok) {
-        return Response.json({ error: carregado.error }, { status: carregado.status })
+        return jsonErro(carregado.status, carregado.error, 'documento')
       }
       textoPeticao = carregado.content
       agentType = agentType || carregado.agentType
     }
 
+    textoPeticao = textoPeticaoLimpo(textoPeticao)
+
     if (!textoPeticao) {
-      return Response.json(
-        { error: 'Informe o texto da peça ou um documentId com conteúdo.' },
-        { status: 400 },
+      return jsonErro(
+        400,
+        'Informe o texto da peça ou um documentId com conteúdo.',
+        'texto_obrigatorio',
       )
     }
 
     const versaoHash = hashVersaoConteudo(textoPeticao)
-    const textoCtx =
-      textoPeticao.length > MAX_CHARS_TEXTO_AVALIACAO
-        ? `${textoPeticao.slice(0, MAX_CHARS_TEXTO_AVALIACAO)}\n\n[…texto truncado…]`
-        : textoPeticao
+    const partes = cortarEmPartes(textoPeticao, MAX_CHARS_TEXTO_AVALIACAO)
     const anexosCtx =
       anexosTexto.length > MAX_CHARS_ANEXOS_AVALIACAO
         ? `${anexosTexto.slice(0, MAX_CHARS_ANEXOS_AVALIACAO)}\n\n[…anexos truncados…]`
         : anexosTexto
 
-    const userContent = `MODO: ${modo}
+    const anthropic = clienteAnthropic()
+    const system = montarSystemComCache1h({ cacheable: systemPromptAvaliacao(modo) })
+    const maxTokens = Math.min(LIMITES_CHAMADA.maxTokensAnalise, 3500)
+
+    let parsed: Record<string, unknown> | null = null
+    let usageAcc = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheCreationTokens: 0,
+      cacheReadTokens: 0,
+    }
+
+    for (let i = 0; i < partes.length; i++) {
+      const textoCtx = partes[i]
+      const multi =
+        partes.length > 1
+          ? `\n\n[PARTE ${i + 1}/${partes.length} da peça — avalie esta parte e mantenha o mesmo schema JSON; se houver partes anteriores, foque em sugestões desta parte.]`
+          : ''
+
+      const userContent = `MODO: ${modo}
 
 DADOS DO CASO (JSON, pode estar incompleto):
 ${JSON.stringify(dadosCaso, null, 0).slice(0, 4000)}
 
 AGENT_TYPE: ${agentType || 'não informado'}
 
-TEXTO COMPLETO DA PEÇA:
+TEXTO DA PEÇA (texto puro, sem HTML):${multi}
 ${textoCtx}
 
-${anexosCtx ? `RESUMO/TEXTO DE ANEXOS LIDOS:\n${anexosCtx}` : 'ANEXOS: nenhum texto adicional fornecido.'}
+${anexosCtx && i === 0 ? `RESUMO/TEXTO DE ANEXOS LIDOS:\n${anexosCtx}` : i === 0 ? 'ANEXOS: nenhum texto adicional fornecido.' : ''}
 
 PEDIDO DO ADVOGADO: ${mensagem || `Avaliar a peça (modo ${modo}).`}`
 
-    const anthropic = clienteAnthropic()
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_AVALIACAO_MS)
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_AVALIACAO_MS)
+      let result
+      try {
+        result = await anthropic.messages.create(
+          {
+            model: MODELO_PETICAO,
+            max_tokens: maxTokens,
+            system,
+            messages: [{ role: 'user', content: userContent }],
+          },
+          {
+            headers: headersCacheEstendido(),
+            signal: controller.signal,
+            timeout: TIMEOUT_AVALIACAO_MS,
+          },
+        )
+      } catch (e: unknown) {
+        return erroIaParaResposta(e)
+      } finally {
+        clearTimeout(timer)
+      }
 
-    let result
-    try {
-      result = await anthropic.messages.create(
-        {
-          model: MODELO_PETICAO,
-          max_tokens: Math.min(LIMITES_CHAMADA.maxTokensAnalise, 4500),
-          system: montarSystemComCache1h({ cacheable: systemPromptAvaliacao(modo) }),
-          messages: [{ role: 'user', content: userContent }],
-        },
-        {
-          headers: headersCacheEstendido(),
-          signal: controller.signal,
-          timeout: TIMEOUT_AVALIACAO_MS,
-        },
-      )
-    } catch (e: unknown) {
-      return erroIaParaResposta(e)
-    } finally {
-      clearTimeout(timer)
+      const usage = usageDeRespostaAnthropic(result.usage)
+      usageAcc = {
+        inputTokens: usageAcc.inputTokens + usage.inputTokens,
+        outputTokens: usageAcc.outputTokens + usage.outputTokens,
+        cacheCreationTokens:
+          usageAcc.cacheCreationTokens + usage.cacheCreationTokens,
+        cacheReadTokens: usageAcc.cacheReadTokens + usage.cacheReadTokens,
+      }
+
+      const raw = result.content
+        .filter((b) => b.type === 'text')
+        .map((b) => ('text' in b ? b.text : ''))
+        .join('')
+        .trim()
+
+      const parteParsed = parseJsonAvaliacao(raw)
+      if (!parteParsed) {
+        console.error('[peticao-avaliar] codigo=parse_falha')
+        return jsonErro(
+          502,
+          'Não foi possível interpretar a avaliação. Tente novamente.',
+          'parse_falha',
+        )
+      }
+
+      if (!parsed) {
+        parsed = parteParsed
+      } else {
+        const prev: Record<string, unknown> = parsed
+        const sugA: unknown[] = Array.isArray(prev.sugestoes)
+          ? (prev.sugestoes as unknown[])
+          : []
+        const sugB: unknown[] = Array.isArray(parteParsed.sugestoes)
+          ? (parteParsed.sugestoes as unknown[])
+          : []
+        parsed = {
+          ...prev,
+          sugestoes: [...sugA, ...sugB].slice(0, 8),
+        }
+      }
+
+      // Uma parte basta para nota/riscos; partes extras só enriquecem sugestões de forma
+      if (i === 0 && partes.length > 1 && Array.isArray(parsed.sugestoes) && parsed.sugestoes.length >= 5) {
+        break
+      }
     }
 
-    const usage = usageDeRespostaAnthropic(result.usage)
     void registrarIaUsage({
       userId: contexto.sessao.user.id,
       officeId: contexto.acesso.officeId,
@@ -251,22 +367,12 @@ PEDIDO DO ADVOGADO: ${mensagem || `Avaliar a peça (modo ${modo}).`}`
       modelo: MODELO_PETICAO,
       documentId,
       agentType,
-      ...usage,
-      meta: { funcao: 'avaliar_peticao', modo },
+      ...usageAcc,
+      meta: { funcao: 'avaliar_peticao', modo, partes: partes.length },
     })
 
-    const raw = result.content
-      .filter((b) => b.type === 'text')
-      .map((b) => ('text' in b ? b.text : ''))
-      .join('')
-      .trim()
-
-    const parsed = parseJsonAvaliacao(raw)
     if (!parsed) {
-      return Response.json(
-        { error: 'Não foi possível interpretar a avaliação. Tente novamente.' },
-        { status: 502 },
-      )
+      return jsonErro(502, 'Não foi possível interpretar a avaliação. Tente novamente.', 'parse_falha')
     }
 
     let avaliacao = normalizarAvaliacao(parsed, {
@@ -301,6 +407,7 @@ PEDIDO DO ADVOGADO: ${mensagem || `Avaliar a peça (modo ${modo}).`}`
     }
 
     return Response.json({
+      ok: true,
       avaliacao,
       comparacao,
       historicoAnterior,

@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Office, OfficeMemberRole } from '@/lib/escritorio'
 import { isGestaoRole, legacyToOfficeRole } from '@/lib/escritorio'
+import { ROTULO_SOCIO_FUNDADOR } from '@/lib/papeis/rotulos'
 import { obterPlanoEfetivo, type PlanoEfetivo } from '@/lib/planos/limites'
 
 export type UnidadeResumo = Office & {
@@ -259,7 +260,7 @@ export async function carregarGrupoDoUsuario(
 
 export function roleMembershipLabel(role: string | null | undefined): string {
   const r = legacyToOfficeRole(role)
-  if (r === 'dono') return 'Dono'
+  if (r === 'dono') return ROTULO_SOCIO_FUNDADOR
   if (r === 'gestor') return 'Gestor'
   return 'Membro'
 }

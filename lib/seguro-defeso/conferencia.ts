@@ -26,6 +26,8 @@ export type RelatorioConferenciaSeguroDefeso = {
   avisos?: string[]
   /** true quando os 6 pontos vieram só do motor determinístico (sem IA). */
   sem_ia?: boolean
+  /** Ajustes de linguagem feitos (antes → depois), para o advogado conferir. */
+  ajustes_linguagem?: Array<{ antes: string; depois: string }>
 }
 
 const KEYS_PONTOS = [
@@ -91,6 +93,22 @@ export function validarRelatorioConferencia(
       .filter(Boolean)
   }
   if (o.sem_ia === true) out.sem_ia = true
+  const aj = o.ajustes_linguagem
+  if (Array.isArray(aj)) {
+    out.ajustes_linguagem = aj
+      .filter(
+        (x): x is { antes: string; depois: string } =>
+          !!x &&
+          typeof x === 'object' &&
+          typeof (x as { antes?: unknown }).antes === 'string' &&
+          typeof (x as { depois?: unknown }).depois === 'string',
+      )
+      .map((x) => ({
+        antes: String(x.antes).trim().slice(0, 120),
+        depois: String(x.depois).trim().slice(0, 120),
+      }))
+      .filter((x) => x.antes && x.depois)
+  }
   return out as RelatorioConferenciaSeguroDefeso
 }
 
@@ -239,5 +257,6 @@ export const SCHEMA_RELATORIO_CONFERENCIA_HINT = `{
   "ponto06_conclusao": "string",
   "classificacao": "APTA À REVISÃO FINAL" | "PENDENTE DE COMPLEMENTAÇÃO",
   "divergencias_folha_peticao": ["..."],
-  "pendencias": ["..."]
+  "pendencias": ["..."],
+  "ajustes_linguagem": [{ "antes": "trecho", "depois": "trecho" }]
 }`

@@ -1,12 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { Scale, Shield, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronRight, Scale, Shield, Sparkles } from 'lucide-react'
 import {
   StatusAnimado,
   ETAPAS_AVALIACAO_PECA,
 } from '@/components/ui/StatusAnimado'
+import { criarVersao } from '@/lib/editor/versoes'
 import type {
   AvaliacaoPeca,
   HistoricoAvaliacaoResumo,
@@ -20,6 +21,8 @@ const supabaseBrowser = createBrowserClient<Database>(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 )
 
+const TIMEOUT_CLIENTE_MS = 90_000
+
 type Props = {
   text: string
   onTextChange: (text: string) => void
@@ -31,6 +34,15 @@ type Props = {
   /** Se true, dispara avaliação ao montar (ex.: chip Avaliar). */
   autoStart?: boolean
   modoInicial?: ModoAvaliacao
+  lawyerId?: string | null
+  officeId?: string | null
+}
+
+type CorrecaoAplicada = {
+  id: string
+  titulo: string
+  atual: string
+  proposto: string
 }
 
 function fmtNota(n: number): string {
@@ -43,9 +55,14 @@ function corForca(f: string): string {
   return '#EAB308'
 }
 
+function aplicarReplace(base: string, atual: string, proposto: string): string | null {
+  if (!atual || !base.includes(atual)) return null
+  return base.replace(atual, proposto)
+}
+
 /**
- * Card "Avaliação da peça" — notas, riscos, sugestões com [Aplicar]/[Ignorar].
- * Nunca altera o texto sozinho.
+ * Card "Avaliação da peça" — notas, riscos, correções de forma auto-aplicadas,
+ * sugestões de mérito com [Aplicar]/[Ignorar].
  */
 export function PeticaoAvaliacao({
   text,
@@ -57,6 +74,8 @@ export function PeticaoAvaliacao({
   isLight = false,
   autoStart = false,
   modoInicial = 'avaliar',
+  lawyerId = null,
+  officeId = null,
 }: Props) {
   const [modo, setModo] = useState<ModoAvaliacao>(modoInicial)
   const [loading, setLoading] = useState(false)
@@ -65,6 +84,10 @@ export function PeticaoAvaliacao({
   const [avaliacao, setAvaliacao] = useState<AvaliacaoPeca | null>(null)
   const [comparacao, setComparacao] = useState<string | null>(null)
   const [historico, setHistorico] = useState<HistoricoAvaliacaoResumo[]>([])
+  const [correcoesAuto, setCorrecoesAuto] = useState<CorrecaoAplicada[]>([])
+  const [textoAntesAuto, setTextoAntesAuto] = useState<string | null>(null)
+  const [listaAberta, setListaAberta] = useState(false)
+  const avaliandoRef = useRef(false)
 
   const muted = isLight ? '#666' : '#888'
   const border = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'
@@ -95,54 +118,188 @@ export function PeticaoAvaliacao({
 
   const podeAvaliar = Boolean(text.trim() || documentId)
 
+  const aplicarCorrecoesForma = useCallback(
+    async (aval: AvaliacaoPeca, textoBase: string) => {
+      const deForma = aval.sugestoes.filter(
+        (s) => s.categoria === 'forma' && s.status === 'pendente' && s.atual && s.proposto,
+      )
+      if (deForma.length === 0) {
+        setCorrecoesAuto([])
+        setTextoAntesAuto(null)
+        return aval
+      }
+
+      if (documentId && lawyerId) {
+        await criarVersao({
+          document_id: documentId,
+          lawyer_id: lawyerId,
+          office_id: officeId,
+          conteudo: textoBase,
+          origem: 'correcao_automatica',
+          rotulo: 'Antes da correção automática',
+        })
+      }
+
+      let novo = textoBase
+      const aplicadas: CorrecaoAplicada[] = []
+      const idsAplicados = new Set<string>()
+
+      for (const sug of deForma) {
+        const next = aplicarReplace(novo, sug.atual, sug.proposto)
+        if (next == null) continue
+        novo = next
+        aplicadas.push({
+          id: sug.id,
+          titulo: sug.titulo,
+          atual: sug.atual,
+          proposto: sug.proposto,
+        })
+        idsAplicados.add(sug.id)
+      }
+
+      if (aplicadas.length === 0) {
+        setCorrecoesAuto([])
+        setTextoAntesAuto(null)
+        return aval
+      }
+
+      setTextoAntesAuto(textoBase)
+      setCorrecoesAuto(aplicadas)
+      setListaAberta(false)
+      onTextChange(novo)
+      if (documentId) {
+        await supabaseBrowser.from('documents').update({ content: novo }).eq('id', documentId)
+      }
+
+      return {
+        ...aval,
+        sugestoes: aval.sugestoes.map((s) =>
+          idsAplicados.has(s.id) ? { ...s, status: 'aplicada' as const } : s,
+        ),
+      }
+    },
+    [documentId, lawyerId, officeId, onTextChange],
+  )
+
   const avaliar = useCallback(
     async (m: ModoAvaliacao = modo) => {
-      if ((!text.trim() && !documentId) || loading) return
+      if ((!text.trim() && !documentId) || avaliandoRef.current) return
+      avaliandoRef.current = true
       setLoading(true)
       setErro(null)
       setErroHttp(null)
-      try {
+      setCorrecoesAuto([])
+      setTextoAntesAuto(null)
+
+      const body = {
+        textoPeticao: text || undefined,
+        documentId,
+        agentType,
+        dadosCaso: dadosCaso || {},
+        anexosTexto: anexosTexto || undefined,
+        modo: m,
+        salvar: Boolean(documentId),
+      }
+
+      async function umaTentativa(signal: AbortSignal) {
         const res = await fetch('/api/peticao-avaliar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            textoPeticao: text || undefined,
-            documentId,
-            agentType,
-            dadosCaso: dadosCaso || {},
-            anexosTexto: anexosTexto || undefined,
-            modo: m,
-            salvar: Boolean(documentId),
-          }),
+          body: JSON.stringify(body),
+          signal,
         })
         const ct = res.headers.get('content-type') || ''
         if (!ct.includes('application/json')) {
-          setErro('Não consegui avaliar agora')
-          setErroHttp(res.status || null)
-          return
+          const err = new Error('Não consegui avaliar agora') as Error & {
+            http?: number
+            retryable?: boolean
+          }
+          err.http = res.status || undefined
+          err.retryable = [502, 503, 504].includes(res.status)
+          throw err
         }
         const data = (await res.json()) as {
           avaliacao?: AvaliacaoPeca
           comparacao?: string | null
+          erro?: string
           error?: string
+          codigo?: string
         }
         if (!res.ok || !data.avaliacao) {
-          setErro('Não consegui avaliar agora')
-          setErroHttp(res.status || null)
+          const err = new Error(
+            data.erro ||
+              data.error ||
+              (res.status === 504
+                ? 'A avaliação demorou demais. Tentar de novo'
+                : 'Não consegui avaliar agora'),
+          ) as Error & { http?: number; retryable?: boolean }
+          err.http = res.status || undefined
+          err.retryable = [502, 503, 504].includes(res.status)
+          throw err
+        }
+        return data
+      }
+
+      try {
+        let data: {
+          avaliacao?: AvaliacaoPeca
+          comparacao?: string | null
+        } | null = null
+        let lastErr: (Error & { http?: number; retryable?: boolean }) | null = null
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), TIMEOUT_CLIENTE_MS)
+          try {
+            data = await umaTentativa(controller.signal)
+            lastErr = null
+            break
+          } catch (e: unknown) {
+            const err = e as Error & { http?: number; retryable?: boolean; name?: string }
+            if (err.name === 'AbortError') {
+              lastErr = Object.assign(new Error('A avaliação demorou demais. Tentar de novo'), {
+                http: 504,
+                retryable: true,
+              })
+            } else {
+              lastErr = err
+            }
+            if (!lastErr.retryable || attempt === 1) break
+          } finally {
+            clearTimeout(timer)
+          }
+        }
+
+        if (!data?.avaliacao) {
+          setErro(lastErr?.message || 'A avaliação demorou demais. Tentar de novo')
+          setErroHttp(lastErr?.http ?? null)
           return
         }
-        setAvaliacao(data.avaliacao)
+
+        let aval = data.avaliacao
+        aval = await aplicarCorrecoesForma(aval, text)
+        setAvaliacao(aval)
         setComparacao(data.comparacao || null)
         setModo(m)
         void carregarHistorico()
       } catch {
-        setErro('Não consegui avaliar agora')
+        setErro('A avaliação demorou demais. Tentar de novo')
         setErroHttp(null)
       } finally {
         setLoading(false)
+        avaliandoRef.current = false
       }
     },
-    [text, loading, documentId, agentType, dadosCaso, anexosTexto, modo, carregarHistorico],
+    [
+      text,
+      documentId,
+      agentType,
+      dadosCaso,
+      anexosTexto,
+      modo,
+      carregarHistorico,
+      aplicarCorrecoesForma,
+    ],
   )
 
   useEffect(() => {
@@ -152,6 +309,28 @@ export function PeticaoAvaliacao({
     // só na montagem / autoStart
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart])
+
+  function desfazerCorrecoesAuto() {
+    if (!textoAntesAuto) return
+    onTextChange(textoAntesAuto)
+    if (documentId) {
+      void supabaseBrowser
+        .from('documents')
+        .update({ content: textoAntesAuto })
+        .eq('id', documentId)
+    }
+    if (avaliacao) {
+      const ids = new Set(correcoesAuto.map((c) => c.id))
+      setAvaliacao({
+        ...avaliacao,
+        sugestoes: avaliacao.sugestoes.map((s) =>
+          ids.has(s.id) ? { ...s, status: 'pendente' } : s,
+        ),
+      })
+    }
+    setCorrecoesAuto([])
+    setTextoAntesAuto(null)
+  }
 
   async function feedback(sug: SugestaoMelhoria, acao: 'aplicada' | 'ignorada') {
     if (!avaliacao) return
@@ -203,6 +382,9 @@ export function PeticaoAvaliacao({
     }
   }
 
+  const sugestoesMerito =
+    avaliacao?.sugestoes.filter((s) => s.categoria === 'merito') ?? []
+
   return (
     <div className="p-3 overflow-y-auto" style={{ minHeight: 420, maxHeight: '70vh' }}>
       <div className="flex flex-wrap gap-2 mb-3">
@@ -220,13 +402,14 @@ export function PeticaoAvaliacao({
               type="button"
               disabled={loading || !podeAvaliar}
               onClick={() => void avaliar(id)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 rounded-lg text-[15px] font-bold disabled:opacity-50"
               style={{
+                minHeight: 44,
                 background: active ? '#D4AF37' : 'rgba(212,175,55,0.12)',
                 color: active ? '#000' : '#D4AF37',
               }}
             >
-              <Icon size={12} />
+              <Icon size={18} />
               {label}
             </button>
           )
@@ -258,19 +441,19 @@ export function PeticaoAvaliacao({
 
       {erro && !loading && (
         <div className="mb-3 space-y-2">
-          <p className="text-[11px]" style={{ color: '#F87171' }}>
+          <p className="text-[13px]" style={{ color: '#F87171' }}>
             {erro}
           </p>
-          {erroHttp != null && (
+          {erroHttp != null && erroHttp !== 504 && (
             <p className="text-[10px]" style={{ color: muted }}>
-              HTTP {erroHttp}
+              Código HTTP {erroHttp}
             </p>
           )}
           <button
             type="button"
             onClick={() => void avaliar(modo)}
-            className="inline-flex items-center px-3 py-1.5 rounded-lg text-[11px] font-bold"
-            style={{ background: '#D4AF37', color: '#000' }}
+            className="inline-flex items-center px-4 rounded-lg text-[15px] font-bold"
+            style={{ minHeight: 44, background: '#D4AF37', color: '#000' }}
           >
             Tentar de novo
           </button>
@@ -281,14 +464,87 @@ export function PeticaoAvaliacao({
         <div className="py-8 text-center">
           <Scale size={22} className="mx-auto mb-2" style={{ color: '#D4AF37' }} />
           <p className="text-xs" style={{ color: muted }}>
-            Avaliação sob demanda — nada se aplica sozinho. Escolha Avaliar, Visão do
-            juiz ou Visão do INSS.
+            Avalie a peça. Correções de forma (ortografia, concordância, dados
+            inconsistentes) são aplicadas automaticamente; mudanças de mérito
+            ficam como sugestão.
           </p>
         </div>
       )}
 
       {avaliacao && !loading && (
         <div className="space-y-4">
+          {correcoesAuto.length > 0 && (
+            <div
+              className="rounded-xl p-3"
+              style={{
+                background: 'rgba(34,197,94,0.08)',
+                border: '1px solid rgba(34,197,94,0.3)',
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[13px] font-semibold" style={{ color: isLight ? '#166534' : '#86efac' }}>
+                  {correcoesAuto.length} correç{correcoesAuto.length === 1 ? 'ão' : 'ões'} aplicada
+                  {correcoesAuto.length === 1 ? '' : 's'} automaticamente
+                </p>
+                <button
+                  type="button"
+                  onClick={desfazerCorrecoesAuto}
+                  className="text-[12px] font-medium px-2 py-1 rounded-md"
+                  style={{ border: '1px solid rgba(255,255,255,0.15)', color: muted }}
+                >
+                  Desfazer tudo
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setListaAberta((v) => !v)}
+                className="mt-2 inline-flex items-center gap-1 text-[12px]"
+                style={{ color: muted }}
+              >
+                {listaAberta ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {listaAberta ? 'Ocultar lista' : 'Ver antes → depois'}
+              </button>
+              {listaAberta && (
+                <ul className="mt-2 space-y-2">
+                  {correcoesAuto.map((c) => (
+                    <li
+                      key={c.id}
+                      className="rounded-lg overflow-hidden text-[11px]"
+                      style={{ border: `1px solid ${border}` }}
+                    >
+                      <div
+                        className="px-2 py-1 font-bold"
+                        style={{ background: cardBg, color: '#D4AF37' }}
+                      >
+                        {c.titulo}
+                      </div>
+                      <div
+                        className="px-2 py-1.5 font-mono whitespace-pre-wrap"
+                        style={{
+                          background: isLight ? 'rgba(239,68,68,0.06)' : 'rgba(239,68,68,0.08)',
+                          color: isLight ? '#991b1b' : '#fca5a5',
+                        }}
+                      >
+                        <div className="opacity-60 mb-0.5">Antes</div>
+                        {c.atual}
+                      </div>
+                      <div
+                        className="px-2 py-1.5 font-mono whitespace-pre-wrap"
+                        style={{
+                          background: isLight ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.08)',
+                          color: isLight ? '#166534' : '#86efac',
+                        }}
+                      >
+                        <div className="opacity-60 mb-0.5">Depois</div>
+                        {c.proposto}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           {avaliacao.modo === 'juiz' && (
             <div
               className="rounded-lg px-3 py-2 text-[11px] font-semibold"
@@ -460,16 +716,16 @@ export function PeticaoAvaliacao({
             </Secao>
           )}
 
-          <Secao title="Sugestões de melhoria" isLight={isLight}>
+          <Secao title="Sugestões de mérito" isLight={isLight}>
             <p className="text-[10px] mb-2" style={{ color: muted }}>
-              Nada é aplicado sem o seu [Aplicar]. Ignorar registra na memória para não insistir.
+              Mudanças de estratégia (tese, pedido, jurisprudência) — só com o seu [Aplicar].
             </p>
-            {avaliacao.sugestoes.length === 0 && (
+            {sugestoesMerito.length === 0 && (
               <p className="text-[11px]" style={{ color: muted }}>
-                Sem sugestões textuais nesta rodada.
+                Sem sugestões de mérito nesta rodada.
               </p>
             )}
-            {avaliacao.sugestoes.map((sug) => (
+            {sugestoesMerito.map((sug) => (
               <div
                 key={sug.id}
                 className="mb-2 rounded-lg overflow-hidden"
@@ -510,16 +766,20 @@ export function PeticaoAvaliacao({
                     <button
                       type="button"
                       onClick={() => void feedback(sug, 'aplicada')}
-                      className="flex-1 py-1 rounded-md text-[11px] font-bold"
-                      style={{ background: '#D4AF37', color: '#000' }}
+                      className="flex-1 py-2 rounded-md text-[13px] font-bold"
+                      style={{ minHeight: 40, background: '#D4AF37', color: '#000' }}
                     >
                       Aplicar
                     </button>
                     <button
                       type="button"
                       onClick={() => void feedback(sug, 'ignorada')}
-                      className="flex-1 py-1 rounded-md text-[11px]"
-                      style={{ border: '1px solid rgba(255,255,255,0.15)', color: '#888' }}
+                      className="flex-1 py-2 rounded-md text-[13px]"
+                      style={{
+                        minHeight: 40,
+                        border: '1px solid rgba(255,255,255,0.15)',
+                        color: '#888',
+                      }}
                     >
                       Ignorar
                     </button>

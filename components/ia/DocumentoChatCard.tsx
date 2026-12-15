@@ -354,7 +354,7 @@ export function DocumentoChatCard({
                   pedirConfirmacaoDados={false}
                   previewFirst={false}
                   labelPdf="Baixar PDF"
-                  labelDocx="Baixar .docx"
+                  labelDocx="Baixar Word (.docx)"
                 />
               </div>
             ) : null}

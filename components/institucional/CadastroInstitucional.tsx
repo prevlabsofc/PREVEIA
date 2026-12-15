@@ -57,6 +57,11 @@ import {
 } from '@/lib/permissions/office-roles'
 import { criarEscritorioParaDono } from '@/lib/criar-escritorio'
 import {
+  ROTULO_SOCIO_FUNDADOR,
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
+import {
   contarEtapasCompletas,
   progressoEtapa,
   type InstitucionalTabId,
@@ -416,16 +421,12 @@ export function CadastroInstitucional({ isLight: isLightProp }: CadastroProps) {
           office_name: office?.nome || l?.office_name,
           full_name: m.lawyer_id === user.id ? meuFullName : null,
         })
-        // Só offices.owner_id é "CEO / Dono". Demais: cargo real (não-sistema) ou "Advogado".
+        // Só offices.owner_id é sócio fundador. Demais: cargo real (não-sistema) ou "Advogado".
         let roleNome: string
         if (isDonoMem) {
-          roleNome = 'CEO / Dono'
-        } else if (
-          role?.nome &&
-          role.nome.toLowerCase() !== 'ceo / dono' &&
-          role.nome.toLowerCase() !== 'dono'
-        ) {
-          roleNome = role.nome
+          roleNome = ROTULO_SOCIO_FUNDADOR
+        } else if (role?.nome && !parecePapelSocioFundador(role.nome)) {
+          roleNome = rotuloPapel(role.nome)
         } else if (m.role === 'gestor') {
           roleNome = 'Gestor'
         } else {
@@ -583,7 +584,7 @@ export function CadastroInstitucional({ isLight: isLightProp }: CadastroProps) {
 
     if (next === 'autonomo') {
       if (!isDono) {
-        showToast('Só o dono pode mudar para autônomo.')
+        showToast('Só o sócio fundador pode mudar para autônomo.')
         return
       }
       const outros = await contarOutrosMembrosAtivos(supabase, officeId, meId)

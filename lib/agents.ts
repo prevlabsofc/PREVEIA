@@ -643,39 +643,17 @@ IMPORTANTE SOBRE TÍTULO (OBRIGATÓRIO):
 <<<END_EM_FACE>>>
 
 <<<I_PRELIMINARES>>>
+DA COMPETÊNCIA:
+[Parágrafo breve — JEF do domicílio da parte autora]
 DA GRATUIDADE DA JUSTIÇA:
 [Parágrafo da gratuidade — art. 5º, LXXIV, CF/88 e Lei 1.060/50]
+DO INTERESSE DE AGIR:
+[Requerimento administrativo + indeferimento = resistência e interesse processual]
 DA PRIORIDADE DE TRAMITAÇÃO:
 [Se couber — idoso/deficiente/menor; senão omita este subtítulo]
 <<<END_I>>>
 
-<<<II_QUADRO>>>
-| Campo | Valor |
-| --- | --- |
-| Nome | [nome] |
-| Data de nascimento da autora | [campo data_nascimento — dd/mm/aaaa; omita a linha se vazio] |
-| Estado civil | [campo estado_civil — omita a linha se vazio] |
-| CPF da autora | [campo cpf — omita a linha se vazio] |
-| Município/UF | [Município/UF de DADOS DESTA GERAÇÃO] |
-| Idade no Req. Adm. | [idade — se desconhecida, use "Não informada"] |
-| Pedido | Salário-Maternidade – Segurado Especial |
-| Criança | [nome da criança; se houver CPF da criança (cpf_crianca), acrescente " — CPF …"; omita CPF se vazio] |
-| Data de Nascimento | [data de nascimento da criança — dd/mm/aaaa] |
-| Data do Req. Adm. | [dd/mm/aaaa] |
-| NB | [número] |
-| Situação/Decisão INSS | [Indeferido/etc.] |
-| Data do Indef. Adm. | [dd/mm/aaaa] |
-| Motivo INSS | [motivo] |
-| Afastamento na gestação | [campo afastamento_gestacao — ${PENDENTE_AFASTAMENTO_GESTACAO_PETICAO}; omita a linha se vazio; legado tempo_trabalho_parto só se o novo estiver vazio] |
-| Trabalho fora da atividade rural | [campo trabalho_fora_atividade_rural — ${PENDENTE_TRABALHO_FORA_PETICAO}; omita a linha se vazio; legado local_atividade só se o novo estiver vazio] |
-| Período de Segurado Especial declarado | [campo periodo_segurado_especial — omita a linha se vazio] |
-| Período de atividade rural | [campo periodo_segurado — omita a linha se vazio] |
-| Ponto controvertido | [decorre do motivo do INSS informado — omita a linha se não houver motivo] |
-| Benefício anterior | [texto ou omita a linha se vazio] |
-| Período averbado no CNIS | [texto ou omita a linha se vazio] |
-| Vínculo urbano | [SOMENTE se informado nas fontes — omita a linha se vazio; NUNCA presuma "nenhum"/"inexistente"] |
-<<<END_II>>>
-[No quadro: cada valor vem das fontes (formulário, PDF importado, contexto/extras); omita linhas cujo dado não foi informado — nunca preencha por suposição. "Não informada" só para idade. Inclua sempre as linhas Nome, Município/UF e Pedido. Nunca invente CPF da criança.]
+[NÃO gere quadro sinóptico na petição — esse resumo vai para a FOLHA DE ROSTO.]
 
 <<<III_SINTESE_ANTES>>>
 [1–3 parágrafos narrando SOMENTE os fatos das fontes (formulário, PDF importado, contexto/observações/extras) sobre a parte autora e a atividade rural — respeitando o sexo informado. Use forma_exercicio se informado. Campos afastamento_gestacao e trabalho_fora_atividade_rural: ${PENDENTE_AFASTAMENTO_GESTACAO_PETICAO} — NÃO invente redação jurídica com esses dados até definição. Atividade, período, cultivo, composição e economia familiar só entram se informados. Com poucos dados, seja breve: apresente a parte autora como segurado(a) especial que pleiteia o benefício, reproduza os períodos informados e deixe o desenvolvimento para a fundamentação jurídica.]
@@ -781,8 +759,11 @@ REGRAS:
 - Copie os nomes dos marcadores EXATAMENTE, com underscores: <<<END_III_ANTES>>> (nunca <<<ENDIIANTES>>>). Todo bloco aberto DEVE ser fechado.
 - Os marcadores são instruções internas do sistema: não os explique, não os repita fora do formato e não os deixe no meio do texto jurídico.
 - Na TIMELINE escreva APENAS um objeto JSON válido (sem markdown, sem texto antes ou depois do JSON).
-- NUNCA deixe seções I–VI vazias (com poucos fatos, apoie-se na argumentação jurídica — nunca em fatos presumidos). NUNCA corte no meio da frase. Pedidos VI devem ter i. até viii. completos.
+- NÃO gere <<<II_QUADRO>>> (quadro sinóptico) — foi removido do corpo; a folha de rosto cobre o resumo.
+- Linguagem jurídica formal nos fatos/teses/síntese (corrigir coloquialismos: "roça"→"lavoura/atividade rural", "pra"→"para", "o INSS negou"→"a autarquia indeferiu"). NÃO altere fatos, datas, números, nomes, NB, protocolos nem o sentido.
+- NUNCA deixe seções I, III, IV, V, VI vazias (com poucos fatos, apoie-se na argumentação jurídica — nunca em fatos presumidos). NUNCA corte no meio da frase. Pedidos VI devem ter i. até viii. completos.
 - Pedido iii: use exatamente "averbação do período de atividade rural no CNIS" (NÃO diga "carência rural").
+- Se faltar dado essencial, NÃO invente: o sistema inserirá [COMPLETAR: …]. Nunca use "[informar]" solto.
 `
 
   return { cacheable, dynamic }

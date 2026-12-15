@@ -70,6 +70,13 @@ import { uploadAnexo } from '@/lib/anexos/upload'
 import { createClientComponentClient } from '@/lib/supabase/client'
 import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
+import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
+import { CampoTextoLongo } from '@/components/ui/CampoTextoLongo'
+import { useLawyerProfile } from '@/components/providers/ProfileProvider'
+import {
+  CHAVE_FORM_POSICAO_FOLHA,
+  lerPosicaoPreferida,
+} from '@/lib/folha-rosto/preferencia'
 
 type ErrosFormulario = Record<string, string | undefined>
 
@@ -157,9 +164,26 @@ export function FormularioSeguroDefeso({
   const [fixFixar, setFormFixar] = useState(false)
   const [salvandoCliente, setSalvandoCliente] = useState(false)
   const [cepStatus, setCepStatus] = useState<string | null>(null)
+  const { lawyer } = useLawyerProfile()
+  const posicaoFolhaAplicadaRef = useRef(false)
 
   // TODO-INTEGRACAO: sugestão por IA para entrevista/teses/síntese — desligada por padrão.
   const sugestaoIaHabilitada = false
+
+  useEffect(() => {
+    if (posicaoFolhaAplicadaRef.current) return
+    if (String(formData[CHAVE_FORM_POSICAO_FOLHA] || '').trim()) {
+      posicaoFolhaAplicadaRef.current = true
+      return
+    }
+    const padrao = lerPosicaoPreferida({ lawyer })
+    posicaoFolhaAplicadaRef.current = true
+    setFormData((prev) => {
+      if (String(prev[CHAVE_FORM_POSICAO_FOLHA] || '').trim()) return prev
+      return { ...prev, [CHAVE_FORM_POSICAO_FOLHA]: padrao }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pref. uma vez ao carregar advogado
+  }, [lawyer, setFormData])
 
   // Rascunho automático (sem CPF em texto aberto).
   useEffect(() => {
@@ -985,7 +1009,13 @@ export function FormularioSeguroDefeso({
           error={err('endereco_completo')}
           fieldKey="endereco_completo"
         >
-          <textarea className={inputCls} rows={2} value={formData.endereco_completo || ''} onChange={onChange('endereco_completo')} />
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="curto"
+            value={formData.endereco_completo || ''}
+            onChange={onChange('endereco_completo')}
+            spellCheck
+          />
         </FormField>
         <FormField
           label={
@@ -1097,10 +1127,22 @@ export function FormularioSeguroDefeso({
         </FormField>
         <p className={labelMuted}>Anexo §6 — Procedimento (opcionais):</p>
         <FormField label="documentos apresentados">
-          <textarea className={inputCls} rows={2} value={formData.documentos_apresentados || ''} onChange={onChange('documentos_apresentados')} />
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="curto"
+            value={formData.documentos_apresentados || ''}
+            onChange={onChange('documentos_apresentados')}
+            spellCheck
+          />
         </FormField>
         <FormField label="motivo efetivo da negativa">
-          <textarea className={inputCls} rows={2} value={formData.motivo_efetivo_negativa || ''} onChange={onChange('motivo_efetivo_negativa')} />
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="curto"
+            value={formData.motivo_efetivo_negativa || ''}
+            onChange={onChange('motivo_efetivo_negativa')}
+            spellCheck
+          />
         </FormField>
       </FormSection>
 
@@ -1368,12 +1410,13 @@ export function FormularioSeguroDefeso({
           {sugestaoIaHabilitada ? null : ' Sugestão por IA desligada.'}
         </p>
         <FormField label="Entrevista integral" error={err('entrevista_integral')} fieldKey="entrevista_integral">
-          <textarea
-            className={inputCls}
-            rows={8}
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="longo"
             placeholder="Uma pergunta/resposta por parágrafo, na ordem original."
             value={formData.entrevista_integral || ''}
             onChange={onChange('entrevista_integral')}
+            spellCheck
           />
         </FormField>
         <FormField
@@ -1381,14 +1424,26 @@ export function FormularioSeguroDefeso({
           error={err('teses_individualizadas')}
           fieldKey="teses_individualizadas"
         >
-          <textarea className={inputCls} rows={5} value={formData.teses_individualizadas || ''} onChange={onChange('teses_individualizadas')} />
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="longo"
+            value={formData.teses_individualizadas || ''}
+            onChange={onChange('teses_individualizadas')}
+            spellCheck
+          />
         </FormField>
         <FormField
           label="Síntese das respostas favoráveis"
           error={err('sintese_respostas_favoraveis')}
           fieldKey="sintese_respostas_favoraveis"
         >
-          <textarea className={inputCls} rows={5} value={formData.sintese_respostas_favoraveis || ''} onChange={onChange('sintese_respostas_favoraveis')} />
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="longo"
+            value={formData.sintese_respostas_favoraveis || ''}
+            onChange={onChange('sintese_respostas_favoraveis')}
+            spellCheck
+          />
         </FormField>
         <p className={labelMuted}>Anexo §6 — Entrevista (opcionais, quando conhecidos):</p>
         <FormField label="comparecimento">
@@ -1415,7 +1470,14 @@ export function FormularioSeguroDefeso({
           <input className={inputCls} value={formData.auxilio_terceiros_entrevista || ''} onChange={onChange('auxilio_terceiros_entrevista')} />
         </FormField>
         <FormField label="acesso digital">
-          <textarea className={inputCls} rows={2} value={formData.acesso_digital || ''} onChange={onChange('acesso_digital')} placeholder="Limitações de transporte e internet, quando conhecidos" />
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="curto"
+            value={formData.acesso_digital || ''}
+            onChange={onChange('acesso_digital')}
+            placeholder="Limitações de transporte e internet, quando conhecidos"
+            spellCheck
+          />
         </FormField>
       </FormSection>
 
@@ -1432,12 +1494,13 @@ export function FormularioSeguroDefeso({
           />
         </FormField>
         <FormField label="Síntese dos indeferimentos">
-          <textarea
-            className={inputCls}
-            rows={2}
+          <CampoTextoLongo
+            className={`w-full ${inputCls}`}
+            variante="curto"
             value={formData.sintese_indeferimentos || ''}
             onChange={onChange('sintese_indeferimentos')}
             placeholder="Ex.: o benefício foi indeferido"
+            spellCheck
           />
         </FormField>
         <FormField label="Poderes conforme procuração">
@@ -1545,7 +1608,16 @@ export function FormularioSeguroDefeso({
       </FormSection>
 
       {showFooter && onGerar ? (
-        <div className="pt-2 space-y-2">
+        <div className="pt-2 space-y-3">
+          <CampoPosicaoFolhaRosto
+            value={formData[CHAVE_FORM_POSICAO_FOLHA]}
+            onChange={(posicao) =>
+              setFormData((prev) => ({
+                ...prev,
+                [CHAVE_FORM_POSICAO_FOLHA]: posicao,
+              }))
+            }
+          />
           {gerando ? (
             <StatusAnimado ativo etapas={ETAPAS_GERAR_PETICAO} variante="inline" />
           ) : (

@@ -213,7 +213,32 @@ export type IaToolCard =
       /** Labels dos sim/não que serão assumidos como Não. */
       assumirNao?: string[]
       rascunho: Record<string, string>
+      /** Mostrar chips capa vs separada. */
+      perguntarFolha?: boolean
       status?: 'active' | 'done'
+    }
+  | {
+      /** Faltam campos — Salário-Maternidade. */
+      kind: 'salario_maternidade_faltando'
+      prompt: string
+      faltantes: Array<{ campo: string; label: string; opcoes?: string[] }>
+      rascunho: Record<string, string>
+      agentType?: string | null
+      perguntarFolha?: boolean
+      status?: 'active' | 'done'
+    }
+  | {
+      /** Petição SM gerada no chat. */
+      kind: 'salario_maternidade_gerado'
+      prompt: string
+      documentId: string | null
+      title: string
+      formData: Record<string, string>
+      texto?: string | null
+      agentType?: string | null
+      hrefResultado?: string | null
+      status?: 'active' | 'done' | 'error'
+      erro?: string | null
     }
   | {
       /** Petição + folha geradas no chat (mesmo motor do formulário). */
@@ -407,6 +432,7 @@ function resumoCard(card: IaToolCard): unknown {
     case 'aviso_documento':
       return { prompt: card.prompt, status: card.status }
     case 'seguro_defeso_faltando':
+    case 'salario_maternidade_faltando':
       return {
         prompt: card.prompt,
         faltantes: card.faltantes.map((f) => f.label),
@@ -419,6 +445,13 @@ function resumoCard(card: IaToolCard): unknown {
         title: card.title,
         resumo: card.resumo,
         avisos: card.avisos,
+        status: card.status,
+      }
+    case 'salario_maternidade_gerado':
+      return {
+        prompt: card.prompt,
+        documentId: card.documentId,
+        title: card.title,
         status: card.status,
       }
     default:

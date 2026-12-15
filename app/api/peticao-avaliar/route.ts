@@ -6,7 +6,7 @@ import {
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-/** Hobby: teto 300s; avaliação com Sonnet costuma ficar < 2 min. */
+/** Hobby/Pro Fluid: teto 300s. Timeout interno da IA ~75s (cliente AbortController 90s). */
 export const maxDuration = 300
 
 const ROTA = '/api/peticao-avaliar'

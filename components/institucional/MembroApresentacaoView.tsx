@@ -36,6 +36,7 @@ import {
 import { RoleTag } from '@/components/institucional/RoleTag'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { urlFotoPerfil } from '@/lib/selfie/upload'
+import { parecePapelSocioFundador } from '@/lib/papeis/rotulos'
 import { COR_CARGO_DONO } from '@/lib/role-color'
 
 type Dados = {
@@ -326,7 +327,7 @@ export function MembroApresentacaoView({ open, onClose, lawyerId, isLight }: Pro
             isOwner={
               String(dados?.perfil.role_cor || '').toLowerCase() ===
                 COR_CARGO_DONO.toLowerCase() ||
-              /ceo\s*\/\s*dono|^dono$/i.test(String(dados?.perfil.role_nome || ''))
+              parecePapelSocioFundador(dados?.perfil.role_nome)
             }
             surfaceColor={bgCard}
           />

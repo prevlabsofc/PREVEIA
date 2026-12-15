@@ -133,6 +133,13 @@ export const CAMPOS_FORMULARIO_SD: CampoFormularioSdMeta[] = [
     label: 'Perfil de compreensão',
     opcoes: ['sim', 'não'],
   },
+  {
+    key: 'folha_rosto_posicao',
+    label: 'Folha de rosto',
+    opcoes: ['capa', 'separada'],
+    descricao:
+      'capa = na primeira página da petição; separada = arquivo à parte (padrão)',
+  },
 ]
 
 const META_POR_CHAVE = new Map(

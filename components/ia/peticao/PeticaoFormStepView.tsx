@@ -26,6 +26,8 @@ import {
   buscarSubsecao,
 } from '@/lib/jurisdicao/subsecoes'
 import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
+import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
+import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import type { LawyerOab } from '@/lib/lawyer-oabs'
 import { PROVAS_OPCOES_SM_RURAL } from '@/lib/peticoes/provas-rurais-sm'
@@ -939,12 +941,18 @@ function SecaoCampos({
       )}
 
       {step === 'personalizacao' && (
-        <EstiloFormatacao
-          estilo={estilo}
-          onEstilo={handlers.onEstilo}
-          cor={cor}
-          onCor={handlers.onCor}
-        />
+        <>
+          <CampoPosicaoFolhaRosto
+            value={form[CHAVE_FORM_POSICAO_FOLHA]}
+            onChange={(posicao) => set({ [CHAVE_FORM_POSICAO_FOLHA]: posicao })}
+          />
+          <EstiloFormatacao
+            estilo={estilo}
+            onEstilo={handlers.onEstilo}
+            cor={cor}
+            onCor={handlers.onCor}
+          />
+        </>
       )}
     </div>
   )

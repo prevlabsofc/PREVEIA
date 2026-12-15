@@ -112,8 +112,8 @@ export function ModalVisualizarPeticao({
           </p>
           <button
             type="button"
-            onClick={onBaixarPdf}
-            disabled={busy || !pdfUrl}
+            onClick={onBaixarDocx}
+            disabled={busy}
             className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
             style={{
               background: 'linear-gradient(135deg,#D4AF37,#F0D060)',
@@ -121,17 +121,17 @@ export function ModalVisualizarPeticao({
             }}
           >
             {baixando ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-            Baixar PDF
+            Baixar em Word (.docx)
           </button>
           <button
             type="button"
-            onClick={onBaixarDocx}
-            disabled={busy}
+            onClick={onBaixarPdf}
+            disabled={busy || !pdfUrl}
             className="px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
-            style={{ border: '1px solid rgba(59,130,246,0.4)', color: '#3B82F6' }}
+            style={{ border: '1px solid rgba(255,255,255,0.2)', color: '#ddd' }}
           >
             {baixando ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-            Baixar em Word (.docx)
+            Baixar PDF
           </button>
           <button
             type="button"

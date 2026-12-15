@@ -28,6 +28,11 @@ import {
   ensureDefaultRoles,
   listarCargosEscritorio,
 } from '@/lib/permissions/office-roles'
+import {
+  ROTULO_SOCIO_FUNDADOR,
+  parecePapelSocioFundador,
+  rotuloPapel,
+} from '@/lib/papeis/rotulos'
 import { showToast } from '@/lib/ui/toast'
 import type { Database } from '@/lib/supabase/database.types'
 
@@ -243,13 +248,11 @@ export default function EscritorioUnidadePage() {
             role: isDonoMem ? 'dono' : 'advogado',
             role_id: m.role_id || null,
             role_nome: isDonoMem
-              ? 'CEO / Dono'
+              ? ROTULO_SOCIO_FUNDADOR
               : m.role === 'gestor'
                 ? 'Gestor'
-                : role?.nome &&
-                    role.nome.toLowerCase() !== 'ceo / dono' &&
-                    role.nome.toLowerCase() !== 'dono'
-                  ? role.nome
+                : role?.nome && !parecePapelSocioFundador(role.nome)
+                  ? rotuloPapel(role.nome)
                   : 'Advogado',
             role_cor: isDonoMem ? '#D9A21B' : role?.cor || null,
             selfie_url: (l as { selfie_url?: string | null } | undefined)?.selfie_url || null,

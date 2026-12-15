@@ -7,6 +7,8 @@ import rehypeSanitize from 'rehype-sanitize'
 import { FontesReferencias } from '@/components/FontesReferencias'
 import { ScrollFade } from '@/components/ScrollFade'
 import { extrairFontes } from '@/lib/fontes-juridicas'
+import { fontesCartaoSeguroDefeso } from '@/lib/seguro-defeso/fontes-matriz'
+import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import { REHYPE_SANITIZE_SCHEMA } from '@/lib/seguranca/sanitize-html'
 
 const GOLD = '#D4AF37'
@@ -216,6 +218,11 @@ interface MarkdownMessageProps {
    * com links para os portais oficiais. Use em respostas jurídicas de IA.
    */
   fontes?: boolean
+  /**
+   * Quando for Seguro-Defeso, usa só as fontes da matriz (nunca 8.213 genérica).
+   * Se a matriz estiver vazia, o cartão não aparece.
+   */
+  agentType?: string | null
 }
 
 export function MarkdownMessage({
@@ -226,6 +233,7 @@ export function MarkdownMessage({
   size = 'sm',
   className = '',
   fontes = false,
+  agentType = null,
 }: MarkdownMessageProps) {
   const p = useMemo(() => palette(isLight), [isLight])
   const components = useMemo(() => buildComponents(p, compact, isLight), [p, compact, isLight])
@@ -234,8 +242,15 @@ export function MarkdownMessage({
     // Durante o streaming a seção final ainda não chegou; varrer o corpo faria a lista "pular".
     if (!fontes) return { corpo: content, fontesResolvidas: [] }
     const extraido = extrairFontes(content, { varrerCorpo: !streaming })
+    if (agentType === AGENT_SEGURO_DEFESO) {
+      const matriz = fontesCartaoSeguroDefeso()
+      return {
+        corpo: extraido.corpo,
+        fontesResolvidas: matriz.length ? matriz : [],
+      }
+    }
     return { corpo: extraido.corpo, fontesResolvidas: extraido.fontes }
-  }, [content, fontes, streaming])
+  }, [content, fontes, streaming, agentType])
 
   return (
     <div

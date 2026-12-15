@@ -103,7 +103,7 @@ export function gerarFolhaRosto(
   const valores = montarValoresFolha(entrada)
   const pendencias = [...valores.pendencias]
   const temPendenteNoMapa = Object.values(valores.mapa).some((v) =>
-    String(v).includes('[PENDENTE:'),
+    /\[(?:PENDENTE|COMPLETAR):/i.test(String(v)),
   )
   const bloquearPorPendencia =
     (pendencias.length > 0 || temPendenteNoMapa) &&

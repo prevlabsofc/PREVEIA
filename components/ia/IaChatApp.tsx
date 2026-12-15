@@ -2752,6 +2752,7 @@ function IAPageInner({
     const msg = raw.trim()
     const temAnexos = anexos.pending.length > 0
     if ((!msg && !temAnexos) || loading || petStreaming) return
+    if (temAnexos && anexos.uploading) return
 
     // Atalhos com /
     const atalhoExato = msg && !temAnexos ? resolverAtalhoExato(msg) : null
@@ -2991,12 +2992,14 @@ function IAPageInner({
     let uploadedMetas: AnexoMeta[] = []
     let partesAnexo: string[] = []
     let cardsAnexo: IaMessage[] = []
+    let avisoAnexoTexto = ''
     try {
       if (temAnexos) {
         const proc = await processarAnexosNaConversa(convId, msg)
         uploadedMetas = proc.uploaded
         partesAnexo = proc.partesConteudo
         cardsAnexo = proc.cardsExtra
+        if (proc.avisoTexto) avisoAnexoTexto = proc.avisoTexto
       }
     } catch (e: unknown) {
       limparTimerDemoraStream()
@@ -3004,7 +3007,14 @@ function IAPageInner({
       setAwaitingFirstToken(false)
       setStatusFase('aguardando')
       const msgErr = e instanceof Error ? e.message : 'Erro ao processar anexos'
-      if (msgErr !== 'CADASTRO_INCOMPLETO') {
+      // Nunca trava o texto: se há mensagem, segue sem anexos.
+      if (msg && msgErr !== 'CADASTRO_INCOMPLETO') {
+        showToast(`${msgErr} — enviando só o texto.`)
+        avisoAnexoTexto = msgErr
+        uploadedMetas = []
+        partesAnexo = []
+        cardsAnexo = []
+      } else if (msgErr !== 'CADASTRO_INCOMPLETO') {
         showToast(msgErr)
         setRetryPrompt(msg || null)
         const errAnexo: IaMessage = {
@@ -3016,15 +3026,22 @@ function IAPageInner({
           { role: 'user', content: msg || 'Anexo' },
           errAnexo,
         ])
+        return
+      } else {
+        return
       }
-      return
     }
 
     const contentUser =
-      msg ||
-      (uploadedMetas.length
-        ? `Anexei: ${uploadedMetas.map((a) => a.name).join(', ')}`
-        : '')
+      [
+        msg ||
+          (uploadedMetas.length
+            ? `Anexei: ${uploadedMetas.map((a) => a.name).join(', ')}`
+            : ''),
+        avisoAnexoTexto ? `(Aviso anexos: ${avisoAnexoTexto})` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
     const anexosComoDados = partesAnexo.map((p, i) =>
       marcarComoDados(uploadedMetas[i]?.name || `anexo-${i + 1}`, p),
     )
@@ -4269,6 +4286,40 @@ function IAPageInner({
       }
       window.location.href = `/login?next=${encodeURIComponent('/ia')}`
     },
+    onResponderChipChat: (texto) => {
+      const t = String(texto || '').trim()
+      if (!t) return
+      if (t === 'abrir_documento') {
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const m = messages[i]
+          if (!isToolCardMessage(m)) continue
+          const c = m.toolCard
+          if (
+            (c.kind === 'seguro_defeso_gerado' ||
+              c.kind === 'salario_maternidade_gerado') &&
+            (c.documentId || ('hrefResultado' in c && c.hrefResultado))
+          ) {
+            const href =
+              ('hrefResultado' in c && c.hrefResultado) ||
+              (c.documentId ? `/documentos/${c.documentId}` : null)
+            if (href) {
+              window.location.href = href
+              return
+            }
+          }
+        }
+        return
+      }
+      if (t === 'enviar_email') {
+        void enviar('Quero enviar o documento por e-mail')
+        return
+      }
+      if (t === 'Vou mandar mais dados') {
+        // Só confirma — o advogado continua digitando no composer.
+        return
+      }
+      void enviar(t)
+    },
   }
 
   async function carregarValoresClienteModelo(
@@ -4395,13 +4446,23 @@ function IAPageInner({
     if (!token) throw new Error('Sessão expirada')
 
     const snapshot = anexos.pending.slice()
-    const uploaded = await anexos.uploadAll({
+    const uploadRes = await anexos.uploadAll({
       supabase,
       officeId,
       contexto: 'ia',
       refId: convId,
     })
+    const uploaded = uploadRes.uploaded
+    const avisosUpload: string[] = [...uploadRes.avisos]
+    if (uploadRes.falhas.length) {
+      avisosUpload.push(
+        `Fora: ${uploadRes.falhas.map((f) => f.name).join(', ')}`,
+      )
+    }
+    if (avisosUpload.length) showToast(avisosUpload.join(' · '))
+    // Sem anexos ok: segue só com o texto (nunca trava o envio).
 
+    const LIMITE_CHARS_ANEXO = 8000
     const querClonarModelo =
       /clonar|reaproveitar|usar (como |meu )?modelo|fazer para outro|copiar (a |o )?(formata|layout)|mesmo modelo|para o(a)? cliente|preencher (com|para)|reutilizar/i.test(
         textoUsuario || '',
@@ -4410,11 +4471,12 @@ function IAPageInner({
     const partesConteudo: string[] = []
     const cardsExtra: IaMessage[] = []
     let algumClienteDetectado = false
-
-    for (let i = 0; i < snapshot.length; i++) {
-      const pend = snapshot[i]
-      const meta = uploaded[i]
-      if (!pend || !meta) continue
+    for (const meta of uploaded) {
+      const pend =
+        snapshot.find((p) => p.name === meta.name && p.size === meta.size) ||
+        snapshot.find((p) => p.name === meta.name) ||
+        null
+      if (!pend) continue
 
       const ehModeloDoc =
         meta.kind === 'pdf' || meta.kind === 'docx' || meta.kind === 'doc'
@@ -4435,7 +4497,11 @@ function IAPageInner({
               resumo_texto?: string
             }
             if (salvo.encontrado && (salvo.contexto || salvo.resumo_texto)) {
-              trecho = String(salvo.contexto || salvo.resumo_texto).slice(0, 12000)
+              const bruto = String(salvo.contexto || salvo.resumo_texto)
+              trecho =
+                bruto.length > LIMITE_CHARS_ANEXO
+                  ? `${bruto.slice(0, LIMITE_CHARS_ANEXO)}\n[…texto do anexo cortado para o limite do modelo]`
+                  : bruto
               usouResumoSalvo = true
             }
           }
@@ -4460,7 +4526,11 @@ function IAPageInner({
         })
         json = (await res.json()) as Record<string, unknown>
         if (!res.ok) throw new Error(String(json.error || `Falha ao analisar ${pend.name}`))
-        trecho = String(json.resumo || json.texto || '').slice(0, 12000)
+        const bruto = String(json.resumo || json.texto || '')
+        trecho =
+          bruto.length > LIMITE_CHARS_ANEXO
+            ? `${bruto.slice(0, LIMITE_CHARS_ANEXO)}\n[…texto do anexo cortado para o limite do modelo]`
+            : bruto
       }
 
       if (querClonarModelo && ehModeloDoc) {
@@ -4541,7 +4611,12 @@ function IAPageInner({
       }
     }
 
-    return { uploaded, partesConteudo, cardsExtra }
+    return {
+      uploaded,
+      partesConteudo,
+      cardsExtra,
+      avisoTexto: avisosUpload.join(' · ') || null,
+    }
   }
 
   const aguardandoMensagensConversa =
@@ -4897,7 +4972,12 @@ function IAPageInner({
                       {anexos.erros.join(' · ')}
                     </p>
                   )}
-                  <AttachmentChips items={anexos.pending} onRemove={anexos.remove} isLight={isLight} />
+                  <AttachmentChips
+                    items={anexos.pending}
+                    onRemove={anexos.remove}
+                    isLight={isLight}
+                    contador={anexos.contador}
+                  />
                   <div
                     className="relative flex items-center gap-2 w-full rounded-[28px] pl-2 pr-2 py-1.5"
                     style={{
@@ -5427,7 +5507,12 @@ function IAPageInner({
                   {anexos.erros.join(' · ')}
                 </p>
               )}
-              <AttachmentChips items={anexos.pending} onRemove={anexos.remove} isLight={isLight} />
+              <AttachmentChips
+                items={anexos.pending}
+                onRemove={anexos.remove}
+                isLight={isLight}
+                contador={anexos.contador}
+              />
               <AttachmentSuggestionChips
                 items={anexos.pending}
                 inputValue={input}
@@ -5664,6 +5749,7 @@ function IAPageInner({
               items={anexos.pending}
               onRemove={anexos.remove}
               isLight={isLight}
+              contador={anexos.contador}
             />
             <AttachmentSuggestionChips
               items={anexos.pending}
@@ -5880,8 +5966,9 @@ function IAPageInner({
                   <Square size={14} fill="currentColor" />
                 </button>
               ) : (
-                  (input.trim() && !mensagemSemConteudoUtil(input)) ||
-                  anexos.pending.length > 0
+                  ((input.trim() && !mensagemSemConteudoUtil(input)) ||
+                    anexos.pending.length > 0) &&
+                  !anexos.uploading
                 ) ? (
                 <button
                   type="button"
@@ -5891,6 +5978,16 @@ function IAPageInner({
                   style={{ background: '#D4AF37', color: '#18213A' }}
                 >
                   <Send size={16} />
+                </button>
+              ) : anexos.uploading ? (
+                <button
+                  type="button"
+                  aria-label="Enviando anexos"
+                  disabled
+                  className="marple-ia-composer-btn w-10 h-10 min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center flex-shrink-0 opacity-60"
+                  style={{ background: '#D4AF37', color: '#18213A' }}
+                >
+                  <Loader2 size={16} className="animate-spin" />
                 </button>
               ) : null}
             </div>

@@ -1,5 +1,7 @@
 'use client'
 
+import { rotuloPapel } from '@/lib/papeis/rotulos'
+
 type Props = {
   nome?: string | null
   cor?: string | null
@@ -8,7 +10,8 @@ type Props = {
 
 /** Tag colorida do cargo ao lado do nome. */
 export function RoleTag({ nome, cor, className = '' }: Props) {
-  if (!nome) return null
+  const label = rotuloPapel(nome)
+  if (!label) return null
   const color = cor || '#D4AF37'
   return (
     <span
@@ -18,9 +21,9 @@ export function RoleTag({ nome, cor, className = '' }: Props) {
         color,
         border: `1px solid ${color}44`,
       }}
-      title={nome}
+      title={label}
     >
-      {nome}
+      {label}
     </span>
   )
 }

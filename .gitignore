@@ -43,6 +43,7 @@ next-env.d.ts
 
 .env.local
 tmp-*.html
+tmp-validacao-matriz/
 
 scripts/verificacao-*/
 

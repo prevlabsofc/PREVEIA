@@ -1,6 +1,7 @@
 
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { OFFICE_INVITE_LINK_TTL_MINUTES } from '@/lib/office-invites'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 
 export const runtime = 'nodejs'
 
@@ -111,7 +112,7 @@ async function nomeDoCargo(
       .select('nome')
       .eq('id', roleId)
       .maybeSingle()
-    if (data?.nome?.trim()) return data.nome.trim()
+    if (data?.nome?.trim()) return rotuloPapel(data.nome.trim())
   }
   if (officeId) {
     const { data } = await supabaseAdmin

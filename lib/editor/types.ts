@@ -4,7 +4,12 @@
  * Após aplicar a migration F e regenerar types, pode-se alinhar com Database.
  */
 
-export type OrigemVersao = 'manual' | 'chat'
+export type OrigemVersao =
+  | 'gerado'
+  | 'manual'
+  | 'chat'
+  | 'correcao_automatica'
+  | 'restaurado'
 
 /** Linha de public.documento_versoes (migration 20261216_F). */
 export type DocumentoVersao = {

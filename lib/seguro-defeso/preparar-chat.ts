@@ -1,7 +1,8 @@
 /**
  * Preparação/validação Seguro-Defeso no chat (puro — sem I/O).
  * Parada única: falta algo → uma mensagem (Faltam / Vou assumir Não / Gerar);
- * «Gerar» aplica Não nos sim/não ausentes; sem cartão Confirmar.
+ * «Gerar» aplica Não nos sim/não ausentes e gera com [COMPLETAR] nos
+ * obrigatórios vazios; sem cartão Confirmar e sem repetir a lista.
  */
 
 import {
@@ -25,6 +26,12 @@ import {
   labelCampoFormularioSd,
   opcoesCampoFormularioSd,
 } from '@/lib/seguro-defeso/schema-chat'
+import {
+  CHAVE_FORM_POSICAO_FOLHA,
+  POSICAO_FOLHA_PADRAO,
+  normalizarPosicaoFolha,
+} from '@/lib/folha-rosto/posicao'
+import { posicaoDoTextoChat } from '@/lib/folha-rosto/preferencia'
 
 export type InputPrepararSeguroDefesoChat = {
   form_data?: Record<string, string | number | boolean | null> | null
@@ -190,6 +197,8 @@ export type PreparacaoSeguroDefesoChat =
       faltantes: FaltanteSeguroDefeso[]
       assumirNao: string[]
       rascunho: Record<string, string>
+      /** true se ainda não escolheu capa vs separada — UI mostra chips. */
+      perguntarFolha: boolean
     }
   | {
       status: 'bloqueio_obrigatorios'
@@ -256,6 +265,15 @@ export function prepararGeracaoSeguroDefesoChat(
   }
   if (!merged.percentual_honorarios) merged.percentual_honorarios = '30'
 
+  const posicaoMsg = posicaoDoTextoChat(String(input.mensagem || ''))
+  if (posicaoMsg) {
+    merged[CHAVE_FORM_POSICAO_FOLHA] = posicaoMsg
+  } else if (String(merged[CHAVE_FORM_POSICAO_FOLHA] || '').trim()) {
+    merged[CHAVE_FORM_POSICAO_FOLHA] = normalizarPosicaoFolha(
+      merged[CHAVE_FORM_POSICAO_FOLHA],
+    )
+  }
+
   const paradaFeita = merged[META_PARADA_UNICA_SD] === '1'
   const pedidoGerar = Boolean(opts?.pedidoGerar)
 
@@ -272,6 +290,9 @@ export function prepararGeracaoSeguroDefesoChat(
     faltantes.length === 0 && simNaoAusentes.length === 0
 
   if (tudoPreenchido) {
+    if (!String(merged[CHAVE_FORM_POSICAO_FOLHA] || '').trim()) {
+      merged[CHAVE_FORM_POSICAO_FOLHA] = POSICAO_FOLHA_PADRAO
+    }
     return {
       status: 'pronto',
       form: merged,
@@ -281,22 +302,11 @@ export function prepararGeracaoSeguroDefesoChat(
   }
 
   if (pedidoGerar) {
+    // Gera imediatamente: sim/não ausentes → Não; obrigatórios vazios
+    // viram [COMPLETAR]/[PENDENTE] na matriz — sem nova confirmação.
     const assumidos = aplicarDefaultsSimNaoAusentes(merged)
-    const errosDepois = validarFormularioSeguroDefeso(merged)
-    const faltDepois = [
-      ...faltantesObrigatoriosLista(errosDepois),
-      ...faltantesFolhaRostoSeguroDefeso(merged),
-    ]
-    if (faltDepois.length > 0) {
-      merged[META_PARADA_OBRIGATORIOS_SD] = faltDepois
-        .map((f) => f.campo)
-        .join(',')
-      return {
-        status: 'bloqueio_obrigatorios',
-        mensagem: mensagemBloqueioObrigatoriosSeguroDefeso(faltDepois),
-        faltantes: faltDepois,
-        rascunho: merged,
-      }
+    if (!String(merged[CHAVE_FORM_POSICAO_FOLHA] || '').trim()) {
+      merged[CHAVE_FORM_POSICAO_FOLHA] = POSICAO_FOLHA_PADRAO
     }
     return {
       status: 'pronto',
@@ -318,12 +328,14 @@ export function prepararGeracaoSeguroDefesoChat(
 
   const rascunhoParada = { ...merged }
   marcarMetaParada(rascunhoParada, faltantes)
+  const perguntarFolha = !String(merged[CHAVE_FORM_POSICAO_FOLHA] || '').trim()
   return {
     status: 'parada',
     mensagem: mensagemParadaUnicaSeguroDefeso({ faltantes, assumirNao }),
     faltantes,
     assumirNao,
     rascunho: rascunhoParada,
+    perguntarFolha,
   }
 }
 

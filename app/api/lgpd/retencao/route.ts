@@ -115,7 +115,7 @@ export async function PATCH(req: Request) {
     )
     if (!office) {
       return Response.json(
-        { error: 'Apenas o dono do escritório pode alterar a retenção.' },
+        { error: 'Apenas o sócio fundador do escritório pode alterar a retenção.' },
         { status: 403 },
       )
     }

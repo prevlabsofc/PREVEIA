@@ -13,6 +13,7 @@ import {
   type OfficeRoleRow,
   type PermissaoKey,
 } from '@/lib/permissions/can'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 import { COR_CARGO_DONO } from '@/lib/role-color'
 
 type Props = {
@@ -103,7 +104,7 @@ export function CargosPermissoesTab({
 
   async function apagarCargo(role: OfficeRoleRow) {
     if (role.is_system) {
-      showToast('O cargo do dono não pode ser apagado.')
+      showToast('O cargo do sócio fundador não pode ser apagado.')
       return
     }
     const count = memberCounts[role.id] || 0
@@ -113,7 +114,7 @@ export function CargosPermissoesTab({
         showToast('Escolha um cargo de destino para mover os membros antes de apagar.')
         return
       }
-      if (!confirm(`Mover ${count} membro(s) e apagar "${role.nome}"?`)) return
+      if (!confirm(`Mover ${count} membro(s) e apagar "${rotuloPapel(role.nome)}"?`)) return
       const dest = roles.find((r) => r.id === destino)
       const { error: moveErr } = await supabase
         .from('office_members')
@@ -127,7 +128,7 @@ export function CargosPermissoesTab({
         showToast(moveErr.message)
         return
       }
-    } else if (!confirm(`Apagar o cargo "${role.nome}"?`)) {
+    } else if (!confirm(`Apagar o cargo "${rotuloPapel(role.nome)}"?`)) {
       return
     }
 
@@ -145,8 +146,8 @@ export function CargosPermissoesTab({
           Cargos
         </h2>
         <p className="text-xs mb-4" style={{ color: muted }}>
-          Nome e cor editáveis. O cargo do dono pode ser renomeado, mas não perde permissões nem pode ser apagado.
-          A bolinha no avatar usa estas cores (dono do escritório permanece dourado {COR_CARGO_DONO}).
+          Nome e cor editáveis. O cargo do sócio fundador pode ser renomeado, mas não perde permissões nem pode ser apagado.
+          A bolinha no avatar usa estas cores (sócio fundador permanece dourado {COR_CARGO_DONO}).
         </p>
         <RoleColorLegend
           className="mb-4"
@@ -174,11 +175,15 @@ export function CargosPermissoesTab({
                 <input
                   className="flex-1 min-w-[160px] px-3 rounded-xl text-sm outline-none"
                   style={inputStyle}
-                  defaultValue={role.nome}
+                  defaultValue={rotuloPapel(role.nome) || role.nome}
                   key={`${role.id}-${role.nome}`}
                   onBlur={(e) => {
                     const nome = e.target.value.trim()
-                    if (nome && nome !== role.nome) void patchRole(role.id, { nome })
+                    if (!nome) return
+                    if (nome === role.nome) return
+                    // Rótulo mapeado do nome legado — não regrava o banco.
+                    if (rotuloPapel(role.nome) === nome) return
+                    void patchRole(role.id, { nome })
                   }}
                 />
                 <span className="text-[11px]" style={{ color: muted }}>
@@ -201,7 +206,7 @@ export function CargosPermissoesTab({
                           .filter((r) => r.id !== role.id)
                           .map((r) => (
                             <option key={r.id} value={r.id}>
-                              {r.nome}
+                              {rotuloPapel(r.nome)}
                             </option>
                           ))}
                       </select>
@@ -266,7 +271,7 @@ export function CargosPermissoesTab({
           Matriz de permissões
         </h2>
         <p className="text-xs mb-4" style={{ color: muted }}>
-          Só o dono edita. O cargo de sistema mantém todas as permissões.
+          Só o sócio fundador edita. O cargo de sistema mantém todas as permissões.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-xs min-w-[720px]">
@@ -277,7 +282,7 @@ export function CargosPermissoesTab({
                 </th>
                 {roles.map((r) => (
                   <th key={r.id} className="text-center py-2 px-2 font-medium" style={{ color: r.cor }}>
-                    {r.nome}
+                    {rotuloPapel(r.nome)}
                   </th>
                 ))}
               </tr>
@@ -309,7 +314,7 @@ export function CargosPermissoesTab({
                             opacity: locked ? 0.7 : 1,
                             cursor: locked ? 'not-allowed' : 'pointer',
                           }}
-                          title={locked ? 'Cargo do dono: sempre permitido' : undefined}
+                          title={locked ? 'Cargo do sócio fundador: sempre permitido' : undefined}
                         >
                           {checked && <Check size={14} color={r.cor} />}
                         </button>

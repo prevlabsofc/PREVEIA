@@ -79,15 +79,21 @@ export async function POST(req: Request) {
       return Response.json({ error: upErr.message }, { status: 500 })
     }
 
+    const sugestaoBody =
+      body.sugestao && typeof body.sugestao === 'object'
+        ? (body.sugestao as Record<string, unknown>)
+        : null
+    const categoriaRaw = String(sugestaoBody?.categoria || '').toLowerCase()
     const sugestao: SugestaoMelhoria | undefined =
       atualizadas.find((s) => s.id === sugestaoId) ||
-      (body.sugestao && typeof body.sugestao === 'object'
+      (sugestaoBody
         ? {
             id: sugestaoId,
-            titulo: String(body.sugestao.titulo || ''),
-            atual: String(body.sugestao.atual || ''),
-            proposto: String(body.sugestao.proposto || ''),
+            titulo: String(sugestaoBody.titulo || ''),
+            atual: String(sugestaoBody.atual || ''),
+            proposto: String(sugestaoBody.proposto || ''),
             status: acao,
+            categoria: categoriaRaw === 'merito' ? 'merito' : 'forma',
           }
         : undefined)
 

@@ -27,6 +27,7 @@ import { RoleTag } from '@/components/institucional/RoleTag'
 import { LargeModal } from '@/components/ui/LargeModal'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { RoleColorLegend } from '@/components/avatar/RoleColorLegend'
+import { rotuloPapel } from '@/lib/papeis/rotulos'
 import { urlFotoPerfil } from '@/lib/selfie/upload'
 import type { OfficeRoleRow } from '@/lib/permissions/can'
 import { can, type CanContext } from '@/lib/permissions/can'
@@ -263,7 +264,7 @@ export function EquipeTab({
       const donos = members.filter((m) => m.role === 'dono')
       const alvo = members.find((m) => m.lawyer_id === lawyerId)
       if (alvo?.role === 'dono' && donos.length <= 1) {
-        showToast('Não é possível remover o único dono do escritório.')
+        showToast('Não é possível remover o único sócio fundador do escritório.')
         return
       }
     }
@@ -293,7 +294,7 @@ export function EquipeTab({
     }
     const m = members.find((x) => x.lawyer_id === lawyerId)
     if (m?.role === 'dono') {
-      showToast('Não é possível remover o dono.')
+      showToast('Não é possível remover o sócio fundador.')
       return
     }
     if (!confirm(`Remover ${m?.name || 'membro'} da equipe?`)) return
@@ -481,7 +482,8 @@ export function EquipeTab({
 
   function renderInviteRow(inv: InviteRow) {
     const st = statusLabel(inv.status, inv.expires_at, nowMs)
-    const roleNome = roles.find((r) => r.id === inv.role_id)?.nome || '—'
+    const roleNome =
+      rotuloPapel(roles.find((r) => r.id === inv.role_id)?.nome) || '—'
     const link = linkDoConvite(inv)
     const isLink = inv.invite_type === 'link'
     const msLeft = inv.expires_at ? new Date(inv.expires_at).getTime() - nowMs : null
@@ -620,7 +622,7 @@ export function EquipeTab({
                   >
                     {rolesNaoCeo.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.nome}
+                        {rotuloPapel(r.nome)}
                       </option>
                     ))}
                   </select>
@@ -660,7 +662,7 @@ export function EquipeTab({
                   >
                     {rolesNaoCeo.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.nome}
+                        {rotuloPapel(r.nome)}
                       </option>
                     ))}
                   </select>
@@ -896,7 +898,7 @@ export function EquipeTab({
                 >
                   {roles.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.nome}
+                      {rotuloPapel(r.nome)}
                     </option>
                   ))}
                 </select>

@@ -32,7 +32,7 @@ function t(s: string | undefined | null): string {
 
 /** Lacuna visível na prévia/docx — nunca espaço em branco silencioso. */
 export function marcadorPendente(label: string): string {
-  return `[PENDENTE: ${label}]`
+  return `[COMPLETAR: ${label}]`
 }
 
 /** Interpreta select houve_recurso do formulário. */
@@ -75,11 +75,11 @@ function paragrafosEntrevista(raw: string): string {
 
 /**
  * Remove vazamentos de marcadores/instruções da matriz.
- * Preserva [PENDENTE: …] (lacunas explícitas da peça).
+ * Preserva [PENDENTE]/[COMPLETAR: …] (lacunas explícitas da peça).
  */
 export function sanitizarTextoPeca(s: string): string {
   return s
-    .replace(/\[(?!PENDENTE:)[^\]]{1,200}\]/g, '')
+    .replace(/\[(?!(?:PENDENTE|COMPLETAR):)[^\]]{1,200}\]/g, '')
     .replace(/COMPLEMENTO COMUM\s*—[^\n]*/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
@@ -826,10 +826,13 @@ Tal circunstância é compatível com a realidade territorial das comunidades ri
         }))
       : [{ nome: marcadorPendente('advogado'), oab: marcadorPendente('OAB') }]
   for (const a of assinaturas) {
-    if (a.oab.startsWith('[PENDENTE:') && !pendencias.includes('OAB')) {
+    if (/^\[(?:PENDENTE|COMPLETAR):/i.test(a.oab) && !pendencias.includes('OAB')) {
       pendencias.push('OAB')
     }
-    if (a.nome.startsWith('[PENDENTE:') && !pendencias.includes('advogado')) {
+    if (
+      /^\[(?:PENDENTE|COMPLETAR):/i.test(a.nome) &&
+      !pendencias.includes('advogado')
+    ) {
       pendencias.push('advogado')
     }
   }

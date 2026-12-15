@@ -2,6 +2,10 @@
 
 export const ANEXO_MAX_BYTES = 20 * 1024 * 1024 // 20 MB (teto client; servidor usa plano)
 export const ANEXO_MAX_ARQUIVOS = 10
+/** Soma dos anexos de uma mensagem (client). */
+export const ANEXO_MAX_TOTAL_BYTES = 100 * 1024 * 1024 // 100 MB
+/** Uploads simultâneos no composer. */
+export const ANEXO_UPLOAD_PARALELO = 3
 /** @deprecated use COMPRESSAO_IMG.maxPx em lib/armazenamento */
 export const ANEXO_IMG_MAX_PX = 2000
 export const BUCKET_ANEXOS = 'conversation-attachments'

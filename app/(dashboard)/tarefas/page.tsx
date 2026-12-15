@@ -33,6 +33,7 @@ import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoP
 import { TarefaChecklist } from '@/components/tarefas/TarefaChecklist'
 import { MembroMultiSelect, type MembroOpt } from '@/components/tarefas/MembroMultiSelect'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
+import { ROTULO_SOCIO_FUNDADOR } from '@/lib/papeis/rotulos'
 import { resolverCorCargo } from '@/lib/role-color'
 import { urlFotoPerfil } from '@/lib/selfie/upload'
 import {
@@ -460,7 +461,7 @@ function TarefasPageInner() {
         setIsDono(!!json.permissoes?.isDono)
         setMeuRoleNome(
           json.permissoes?.roleNome ||
-            (json.permissoes?.isDono ? 'CEO / Dono' : null)
+            (json.permissoes?.isDono ? ROTULO_SOCIO_FUNDADOR : null)
         )
         setMeuRoleCor(
           resolverCorCargo({
@@ -477,7 +478,7 @@ function TarefasPageInner() {
                   roleNome:
                     json.permissoes?.roleNome ||
                     (json.permissoes?.isOwner || json.permissoes?.isDono
-                      ? 'CEO / Dono'
+                      ? ROTULO_SOCIO_FUNDADOR
                       : m.roleNome),
                   roleCor: resolverCorCargo({
                     isOwner: !!json.permissoes?.isOwner,

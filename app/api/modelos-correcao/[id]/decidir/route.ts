@@ -60,7 +60,7 @@ export async function POST(req: Request, ctx: Ctx) {
     } else {
       if (!perms.isOwner && !isSuper) {
         return Response.json(
-          { error: 'Modelos do escritório: apenas o dono pode decidir.' },
+          { error: 'Modelos do escritório: apenas o sócio fundador pode decidir.' },
           { status: 403 },
         )
       }

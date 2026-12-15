@@ -24,6 +24,8 @@ import {
   EstiloFormatacao,
 } from '@/components/ia/peticao/form'
 import { CamposJurisdicaoOab } from '@/components/peticao/CamposJurisdicaoOab'
+import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
+import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import { ClienteCombobox } from '@/components/clientes/ClienteCombobox'
 import { getModelosByAgente } from '@/lib/modelos-peticao'
 import { flexionarAtividadeTimeline } from '@/lib/peticao-sm-rural'
@@ -749,6 +751,15 @@ export function FormularioAgenteGenerico({
             spellCheck={true}
           />
         </FormField>
+      </FormSection>
+
+      <FormSection title="Folha de rosto">
+        <CampoPosicaoFolhaRosto
+          value={formData[CHAVE_FORM_POSICAO_FOLHA]}
+          onChange={(posicao) =>
+            setFormData((p) => ({ ...p, [CHAVE_FORM_POSICAO_FOLHA]: posicao }))
+          }
+        />
       </FormSection>
 
       <FormSection title="Estilo de formatação">
