@@ -51,6 +51,9 @@ export const CHAT_ACOES_META_CLIENTE: readonly ChatAcaoMetaCliente[] = [
   { nome: 'clonar_peticao_em_modelo', rotulo: 'Clonar em modelo' },
   { nome: 'criar_modelo', rotulo: 'Criar modelo' },
   { nome: 'gerar_contrato', rotulo: 'Gerar contrato' },
+  { nome: 'gerar_documentos_cliente', rotulo: 'Gerar kit contrato' },
+  { nome: 'analise_previdenciaria', rotulo: 'Análise previdenciária' },
+  { nome: 'ler_cnis', rotulo: 'Ler CNIS' },
 ] as const
 
 export function rotuloAcaoChat(nome: string): string {

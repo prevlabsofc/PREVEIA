@@ -20,6 +20,8 @@ export type CampoFormularioSdMeta = {
   descricao?: string
   /** Tipo no JSON Schema Anthropic. */
   tipo?: 'string' | 'entrevista' | 'teses'
+  /** Modelo de preenchimento do formulário. */
+  salvavelEmModelo?: false | 'texto' | 'marcacao'
 }
 
 /** Metadados alinhados ao FormularioSeguroDefeso (rótulos da UI). */

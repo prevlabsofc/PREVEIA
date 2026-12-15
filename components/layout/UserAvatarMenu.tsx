@@ -57,6 +57,8 @@ type Props = {
   roleCor?: string | null
   roleNome?: string | null
   isOwner?: boolean
+  /** Diâmetro do avatar no botão (header Liquid Glass = 44). */
+  avatarSize?: number
 }
 
 function useIsMobileMd() {
@@ -89,7 +91,9 @@ export function UserAvatarMenu({
   roleCor = null,
   roleNome = null,
   isOwner = false,
+  avatarSize,
 }: Props) {
+  const resolvedAvatarSize = avatarSize ?? (variant === 'header' ? 36 : 36)
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -195,7 +199,7 @@ export function UserAvatarMenu({
       <PersonAvatar
         name={nomeExibido}
         src={logoUrl}
-        size={36}
+        size={resolvedAvatarSize}
         roleCor={effectiveRoleCor}
         roleNome={effectiveRoleNome}
         isOwner={effectiveIsOwner}

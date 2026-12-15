@@ -1,6 +1,6 @@
 /**
  * Dados fixos de qualificação do INSS na petição.
- * EDITÁVEL pelo revisor jurídico — preencha CNPJ e endereço reais antes de produção.
+ * EDITÁVEL pelo revisor jurídico.
  * Não coloque esses valores no prompt da IA; o pós-processamento injeta o texto abaixo.
  */
 
@@ -12,9 +12,9 @@ export const INSS_SIGLA = 'INSS'
 
 /**
  * CNPJ do INSS (formato 00.000.000/0000-00).
- * Deixe vazio até validar o número oficial; a peça exibirá o placeholder.
+ * confirmar com o Fernando
  */
-export const INSS_CNPJ = ''
+export const INSS_CNPJ = '29.979.036/0001-40'
 
 /** Cidade/UF da sede (Brasília/DF). */
 export const INSS_SEDE_CIDADE = 'Brasília'
@@ -22,9 +22,10 @@ export const INSS_SEDE_UF = 'DF'
 
 /**
  * Endereço completo da sede em Brasília.
- * Preencher com o endereço oficial (logradouro, nº, bairro, CEP).
+ * confirmar com o Fernando
  */
-export const INSS_ENDERECO_SEDE = ''
+export const INSS_ENDERECO_SEDE =
+  'Setor de Autarquias Sul, Quadra 2, Bloco O, Brasília/DF, CEP 70070-946'
 
 /** Representação processual padrão. */
 export const INSS_REPRESENTACAO = 'Procuradoria Federal'
@@ -57,7 +58,8 @@ export function textoCitacaoInss(endereco?: string | null): string {
 
 function campoOuPlaceholder(valor: string, rotulo: string): string {
   const v = String(valor || '').trim()
-  return v || `[${rotulo} — preencher em lib/peticoes/inss.ts]`
+  // Nunca vazar caminho de arquivo / "preencher em" na peça.
+  return v || `[COMPLETAR: ${rotulo}]`
 }
 
 /**

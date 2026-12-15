@@ -74,10 +74,10 @@ const schemaGerarContrato = z.object({
 export const gerarContrato: ChatAcaoDefinicao<typeof schemaGerarContrato> = {
   nome: 'gerar_contrato',
   descricao:
-    'Gera Contrato de Honorários pelo mesmo fluxo de /contratos: tabela OAB por estado (oab_tabelas), tipo de honorário (êxito/fixo/misto), percentuais (retroativo, proveito econômico + meses, danos morais/astreintes), majoração em recurso, pagamento mínimo, prazo ou sem prazo estimado, modelo próprio e opção de procuração independente. Pergunte só o que faltar. Salva o documento com status de revisão e link para editor/download. Exige confirmação; consome cota de contrato_ia se personalizar_ia/instruções forem usadas (a confirmação já mostra a cota).',
+    'Gera Contrato de Honorários no chat (mesmo motor de /contratos). Cliente existente (busca nome/CPF) ou dados novos (cadastra junto com cadastrar_cliente se preciso). Peça só o que faltar: percentual/valor, forma de pagamento, objeto (benefício). Se faltar: UMA pergunta + “Executar agora”/“Vou mandar mais”; se disser faz/gera/manda, gere com [COMPLETAR]/branco nos faltantes — NÃO invente. Prefira gerar_documentos_cliente quando o pedido for kit contrato+procuração. Enviar ao cliente para assinatura/aceite exige confirmação explícita (ação externa). Sem cartão Confirmar na geração. Consome cota contrato_ia só se personalizar_ia/instruções.',
   schema: schemaGerarContrato,
   permissao: 'generate_contracts',
-  precisaConfirmacao: true,
+  precisaConfirmacao: false,
   consomeCota: { tipo: 'contrato_ia', quantidade: 1 },
   reversivel: true,
   resumoConfirmacao: (input) => {
@@ -200,10 +200,10 @@ export const gerarDocumentosCliente: ChatAcaoDefinicao<
 > = {
   nome: 'gerar_documentos_cliente',
   descricao:
-    'Gera o kit Contrato de Honorários + procuração certa (adulto / a rogo / menor-incapaz) a partir dos modelos prontos (Custódio ou genérico aprovado). A escolha da procuração é por regra de código (idade, curatela, sabe assinar) — não por IA. Se faltar dado, lista os campos e pergunta se preenche agora ou gera com espaço em branco. Se o cliente não estiver vinculado, pergunte se quer cadastrar/vincular. NÃO consome cota (só preenche campos). Se o advogado pedir alteração de cláusula jurídica, avise que muda o texto do modelo e peça confirmação antes (só naquele documento).',
+    'Gera o kit Contrato de Honorários + procuração certa (adulto / a rogo / menor-incapaz) a partir dos modelos prontos. Escolha da procuração por regra de código (idade, curatela, sabe assinar). Se faltar dado: UMA lista + pergunta se preenche agora ou gera com espaço (permitir_vazios / confirmar_campos_faltantes); se disser faz/gera/manda, gere. Sem cartão Confirmar. NÃO consome cota. Enviar ao cliente exige confirmação separada.',
   schema: schemaGerarDocumentosCliente,
   permissao: 'generate_contracts',
-  precisaConfirmacao: true,
+  precisaConfirmacao: false,
   consomeCota: false,
   reversivel: false,
   resumoConfirmacao: (input) => {

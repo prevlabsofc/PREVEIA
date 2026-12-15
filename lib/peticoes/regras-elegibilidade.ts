@@ -367,7 +367,6 @@ export const REGRAS_ELEGIBILIDADE: RegraElegibilidade[] = [
       const periodo = formStr(
         form,
         'periodo_segurado',
-        'periodo_segurado_especial',
         'periodo_atividade',
       )
       const parsed = parsePeriodoInicioFim(periodo)
@@ -625,7 +624,7 @@ export const REGRAS_ELEGIBILIDADE: RegraElegibilidade[] = [
     fonte: 'art. 25 / art. 71 da Lei nº 8.213/1991 — a validar',
     validado_por_fernando: false,
     avaliar(form, _c, agentType) {
-      const periodo = formStr(form, 'periodo_segurado', 'periodo_segurado_especial')
+      const periodo = formStr(form, 'periodo_segurado')
       if (!periodo && isAgenteSmRural(agentType)) {
         return 'Período de atividade rural não informado — confira carência (10 meses) antes de gerar.'
       }

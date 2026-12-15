@@ -3,11 +3,14 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ScrollPills } from '@/components/layout/ScrollPills'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
+
+export type ConfigTabIcon = LucideIcon | typeof MarpleLogoIcon
 
 export type ConfigTabDef = {
   id: string
   label: string
-  icon: LucideIcon
+  icon: ConfigTabIcon
 }
 
 export const CONFIG_TAB_GRUPOS: {
@@ -105,11 +108,19 @@ export function ConfiguracoesNavGrupos({ tabs, tab, onTabChange, isLight, childr
           value={tab}
           onChange={onTabChange}
           items={pillsDoGrupo.map((t) => {
-            const Icon = t.icon
+            const icon =
+              t.icon === MarpleLogoIcon ? (
+                <MarpleLogoIcon size={14} />
+              ) : (
+                (() => {
+                  const Icon = t.icon as LucideIcon
+                  return <Icon size={14} aria-hidden />
+                })()
+              )
             return {
               id: t.id,
               label: t.label,
-              icon: <Icon size={14} />,
+              icon,
             }
           })}
         />

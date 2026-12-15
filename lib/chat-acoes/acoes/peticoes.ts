@@ -64,6 +64,7 @@ const schemaPonto = z.object({
   descricao: z.string().optional().default(''),
   atual: z.string(),
   proposto: z.string(),
+  categoria: z.enum(['forma', 'merito']).optional(),
 })
 
 const schemaAnalisarPeticao = z.object({
@@ -150,7 +151,7 @@ export const gerarPeticao: ChatAcaoDefinicao<typeof schemaGerarPeticao> = {
 export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = {
   nome: 'analisar_peticao',
   descricao:
-    'Analisa (leitura) uma petição apontando erros de português, citações, desencontro fatos×pedidos e possível lei desatualizada em lista numerada. Na mesma resposta pergunta se pode corrigir (Corrigir todos / Escolher / Manter como está). Não aplica correções sozinha — use corrigir_peticao depois.',
+    'Analisa petição anexada (.docx/.pdf) ou colada. APLICA AUTOMATICAMENTE correções de forma (ortografia, concordância, gênero, numeração, coerência nomes/CPF/datas, linguagem formal) e lista sugestões de mérito à parte (use corrigir_peticao com indices para aplicar uma a uma). Sem cartão Confirmar.',
   schema: schemaAnalisarPeticao,
   permissao: 'generate_petitions',
   precisaConfirmacao: false,
@@ -178,18 +179,41 @@ export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = 
     }
 
     const { resultado } = r
+    let correcoesAplicadas = 0
+    if (resultado.pontosForma.length > 0 && resultado.documento.id) {
+      const corr = await corrigirPeticaoPeloChat(ctx.supabase, {
+        userId: ctx.userId,
+        officeId: ctx.officeId,
+        documentId: resultado.documento.id,
+        modo: 'todos',
+        pontos: resultado.pontosForma,
+      })
+      if (corr.ok) correcoesAplicadas = corr.aplicados
+    }
+
+    const cabeca =
+      correcoesAplicadas > 0
+        ? `${correcoesAplicadas} correção(ões) de forma aplicadas automaticamente.\n\n`
+        : ''
+
     return {
       ok: true,
-      mensagem: resultado.textoResposta,
+      mensagem: `${cabeca}${resultado.textoResposta}`.trim(),
       href: resultado.documento.id
         ? `/documentos/${resultado.documento.id}`
         : null,
-      hrefLabel: resultado.documento.id ? 'Abrir petição' : null,
+      hrefLabel: resultado.documento.id ? 'Abrir no editor' : null,
       dados: {
+        ui: 'analise_peticao_resultado',
         documentId: resultado.documento.id || null,
         pontos: resultado.pontos,
-        opcoesCorrecao: ['Corrigir todos', 'Escolher', 'Manter como está'],
-        podeCorrigir: resultado.pontos.length > 0,
+        pontosForma: resultado.pontosForma,
+        pontosMerito: resultado.pontosMerito,
+        correcoesAplicadas,
+        opcoesCorrecao: resultado.pontosMerito.length
+          ? ['Aplicar mérito', 'Manter como está']
+          : [],
+        podeCorrigir: resultado.pontosMerito.length > 0,
       },
     }
   },
@@ -198,10 +222,10 @@ export const analisarPeticao: ChatAcaoDefinicao<typeof schemaAnalisarPeticao> = 
 export const corrigirPeticao: ChatAcaoDefinicao<typeof schemaCorrigirPeticao> = {
   nome: 'corrigir_peticao',
   descricao:
-    'Aplica correções aprovadas após analisar_peticao (consome 1 mensagem). modo=todos|escolher|manter; se escolher, passe indices (1-based). Passe os pontos devolvidos em analisar_peticao.dados.pontos. Usa /api/peticao-ajustar-trecho e salva nova edição do documento.',
+    'Aplica correções (em especial sugestões de mérito) após analisar_peticao. modo=todos|escolher|manter; se escolher, passe indices (1-based). Passe os pontos de analisar_peticao.dados.pontos ou pontosMerito. Sem cartão Confirmar. Consome 1 mensagem.',
   schema: schemaCorrigirPeticao,
   permissao: 'generate_petitions',
-  precisaConfirmacao: true,
+  precisaConfirmacao: false,
   consomeCota: { tipo: 'mensagem', quantidade: 1 },
   reversivel: false,
   resumoConfirmacao: (input) => {

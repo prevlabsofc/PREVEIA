@@ -150,14 +150,35 @@ export async function POST(req: Request) {
   })
 
   if (!result.ok) {
+    if (result.codigo === 'limite') {
+      const { respostaPlanLimiteAtingido } = await import(
+        '@/lib/planos/plan-limite.server'
+      )
+      const { limiteWhatsAppEscritorio } = await import('@/lib/whatsapp/custos')
+      const { plano } = await limiteWhatsAppEscritorio(admin, officeId)
+      return respostaPlanLimiteAtingido({
+        body: {
+          recurso: 'whatsapp',
+          planoAtual: plano,
+          usado: result.uso?.atual ?? 0,
+          limite: result.uso?.limite ?? 0,
+          userId: contexto.sessao.user.id,
+          officeId,
+          supabase: admin,
+          escopo: 'escritorio',
+          message: result.erro,
+        },
+        userId: contexto.sessao.user.id,
+        officeId,
+        distinctId: contexto.sessao.user.id,
+      })
+    }
     const status =
-      result.codigo === 'limite'
-        ? 429
-        : result.codigo === 'sem_opt_in' || result.codigo === 'opt_out'
-          ? 403
-          : result.codigo === 'desligado'
-            ? 503
-            : 400
+      result.codigo === 'sem_opt_in' || result.codigo === 'opt_out'
+        ? 403
+        : result.codigo === 'desligado'
+          ? 503
+          : 400
     return Response.json(
       {
         error: result.codigo,

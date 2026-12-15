@@ -309,17 +309,34 @@ export async function POST(req: Request) {
       sessao.user.id,
     )
     if (!limiteMem.ok) {
-      return Response.json(
-        {
-          error: limiteMem.message,
-          codigo: limiteMem.codigo,
-          usados: limiteMem.usados,
-          limite: limiteMem.limite,
-          hrefGerenciar: HREF_GERENCIAR_ARMAZENAMENTO,
-          hrefComprar: HREF_COMPRAR_ESPACO,
-        },
-        { status: 403 },
+      const { respostaPlanLimiteAtingido } = await import(
+        '@/lib/planos/plan-limite.server'
       )
+      const { tryCreateAdminClient } = await import('@/lib/supabase/admin')
+      const { resolverEscopoArmazenamento } = await import(
+        '@/lib/armazenamento/uso'
+      )
+      const escopoArm = await resolverEscopoArmazenamento(
+        sessao.supabase,
+        sessao.user.id,
+      )
+      return respostaPlanLimiteAtingido({
+        body: {
+          recurso: 'memoria',
+          planoAtual: escopoArm.planId,
+          usado: limiteMem.usados,
+          limite: limiteMem.limite,
+          userId: sessao.user.id,
+          officeId: acesso.officeId,
+          supabase: tryCreateAdminClient(),
+          escopo: 'usuario',
+          renova_em: null,
+          message: limiteMem.message,
+        },
+        userId: sessao.user.id,
+        officeId: acesso.officeId,
+        distinctId: sessao.user.id,
+      })
     }
 
     const { data, error } = await upsertItemMemoria(sessao.supabase, {

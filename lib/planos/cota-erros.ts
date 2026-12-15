@@ -21,11 +21,32 @@ export function mensagemErroPerfilAmigavel(): string {
 
 export function ehErroLimiteCota(codigo: string | null | undefined): boolean {
   return (
+    codigo === 'PLAN_LIMIT_REACHED' ||
+    codigo === 'CHAT_LIMIT_REACHED' ||
     codigo === 'cota_esgotada' ||
     codigo === 'trial_expirado' ||
     codigo === 'trial_expired' ||
+    // Anti-abuso do trial — NÃO abrem o pop-up de plano (só mensagem).
     codigo === 'email_nao_confirmado' ||
     codigo === 'email_descartavel' ||
     codigo === 'trial_ip_limite'
+  )
+}
+
+/** Só cotas/limites de plano — abre LimitePlanoModal. */
+export function ehErroPopUpPlano(codigo: string | null | undefined): boolean {
+  return (
+    codigo === 'PLAN_LIMIT_REACHED' ||
+    codigo === 'CHAT_LIMIT_REACHED' ||
+    codigo === 'cota_esgotada' ||
+    codigo === 'trial_expirado' ||
+    codigo === 'trial_expired' ||
+    codigo === 'limite_usuarios_plano' ||
+    codigo === 'equipe_plano_indisponivel' ||
+    codigo === 'espaco_cheio' ||
+    codigo === 'cota_pdf' ||
+    codigo === 'cota_imagem' ||
+    codigo === 'memoria_cheia' ||
+    codigo === 'importacao_plano'
   )
 }

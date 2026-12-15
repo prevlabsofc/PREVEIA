@@ -20,11 +20,10 @@ import {
   Trash2,
   Users,
   X,
-  Zap,
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { RoleTag } from '@/components/institucional/RoleTag'
-import { LargeModal } from '@/components/ui/LargeModal'
+import { emitirLimitePlano } from '@/components/planos/LimitePlanoProvider'
 import { PersonAvatar } from '@/components/avatar/PersonAvatar'
 import { RoleColorLegend } from '@/components/avatar/RoleColorLegend'
 import { rotuloPapel } from '@/lib/papeis/rotulos'
@@ -37,15 +36,6 @@ import {
   OFFICE_INVITE_LINK_TTL_MINUTES,
 } from '@/lib/office-invites'
 import { salvarEscritorioRpc } from '@/lib/salvar-escritorio'
-
-type LimiteUsuariosAviso = {
-  message: string
-  usados?: number
-  limite?: number
-  upgradeNome?: string
-  planNome?: string
-  codigo?: string
-}
 
 function toastEquipe(msg: string, tipo: 'ok' | 'aviso' | 'erro' = 'ok') {
   showToast(msg, tipo === 'ok' ? 'ok' : tipo === 'erro' ? 'erro' : 'aviso')
@@ -132,14 +122,13 @@ export function EquipeTab({
 }: Props) {
   const podeConvidar = can(canCtx, 'invite_members')
   const podeGerenciar = podeConvidar
-  const [limiteUsuarios, setLimiteUsuarios] = useState<LimiteUsuariosAviso | null>(
-    null,
-  )
+  // Modal de limite de equipe unificado via LimitePlanoProvider (emitirLimitePlano).
   const [ultimoLink, setUltimoLink] = useState<string | null>(null)
   const title = isLight ? '#1E1E1E' : '#fff'
 
   function tratarErroConvite(data: Record<string, unknown>, fallback: string) {
     if (
+      data.code === 'PLAN_LIMIT_REACHED' ||
       data.codigo === 'limite_usuarios_plano' ||
       data.error === 'limite_usuarios_plano' ||
       data.erro === 'limite_usuarios_plano' ||
@@ -147,22 +136,16 @@ export function EquipeTab({
       data.error === 'equipe_plano_indisponivel' ||
       data.erro === 'equipe_plano_indisponivel'
     ) {
-      setLimiteUsuarios({
+      emitirLimitePlano({
+        ...data,
+        code: 'PLAN_LIMIT_REACHED',
+        recurso: 'equipe',
+        plano_atual: data.plano_atual || data.plan,
+        usado: data.usado ?? data.usados,
+        limite: data.limite,
+        escopo: 'escritorio',
+        codigo: String(data.codigo || data.error || data.erro || 'limite_usuarios_plano'),
         message: String(data.message || fallback),
-        usados: typeof data.usados === 'number' ? data.usados : undefined,
-        limite: typeof data.limite === 'number' ? data.limite : undefined,
-        planNome:
-          typeof data.planNome === 'string' && data.planNome
-            ? data.planNome
-            : undefined,
-        codigo: String(data.codigo || data.error || data.erro || ''),
-        upgradeNome: String(
-          data.upgradeNome ||
-            (data.codigo === 'equipe_plano_indisponivel' ||
-            data.error === 'equipe_plano_indisponivel'
-              ? 'Pequeno'
-              : 'Médio'),
-        ),
       })
       return
     }
@@ -951,54 +934,6 @@ export function EquipeTab({
         </GlassCard>
       )}
 
-      <LargeModal
-        open={Boolean(limiteUsuarios)}
-        onClose={() => setLimiteUsuarios(null)}
-        title={
-          limiteUsuarios?.codigo === 'equipe_plano_indisponivel' ||
-          limiteUsuarios?.message?.includes('Disponível a partir do plano Pequeno')
-            ? 'Equipe'
-            : 'Limite de usuários do plano'
-        }
-        isLight={isLight}
-        footer={
-          limiteUsuarios ? (
-            <Link
-              href={
-                limiteUsuarios.upgradeNome === 'Pequeno'
-                  ? '/checkout/plus?ciclo=mensal'
-                  : '/assinatura'
-              }
-              className="btn-gold flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold"
-              onClick={() => setLimiteUsuarios(null)}
-            >
-              <Zap size={13} />{' '}
-              {limiteUsuarios.upgradeNome === 'Pequeno'
-                ? 'Upgrade para Pequeno'
-                : `Upgrade para ${limiteUsuarios.upgradeNome || 'Médio'}`}
-            </Link>
-          ) : null
-        }
-      >
-        {limiteUsuarios && (
-          <div className="space-y-3">
-            {limiteUsuarios.planNome && (
-              <p className="text-sm" style={{ color: muted }}>
-                Plano atual: <strong style={{ color: title }}>{limiteUsuarios.planNome}</strong>
-              </p>
-            )}
-            <p className="text-sm" style={{ color: muted }}>
-              {limiteUsuarios.message}
-            </p>
-            {typeof limiteUsuarios.usados === 'number' &&
-              typeof limiteUsuarios.limite === 'number' && (
-                <p className="text-xs" style={{ color: muted }}>
-                  Assentos: {limiteUsuarios.usados}/{limiteUsuarios.limite}
-                </p>
-              )}
-          </div>
-        )}
-      </LargeModal>
     </div>
   )
 }

@@ -45,12 +45,10 @@ const nextConfig: NextConfig = {
   },
   // sharp: rasterização opcional da timeline no DOCX SM Rural
   serverExternalPackages: ['sharp', '@resvg/resvg-js'],
-  // Modelos .docx lidos via fs em runtime — NFT não rastreia path.join dinâmico.
+  // Modelos .docx — só a pasta templates/folha-rosto (caminho estático no gerador).
   outputFileTracingIncludes: {
-    '/api/seguro-defeso/*': [
-      './templates/*.docx',
-      './assets/modelos/*.docx',
-    ],
+    '/api/folha-rosto': ['./templates/folha-rosto/**/*'],
+    '/api/seguro-defeso/folha-rosto': ['./templates/folha-rosto/**/*'],
   },
   async headers() {
     return [

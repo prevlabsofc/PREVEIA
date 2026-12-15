@@ -28,8 +28,12 @@ import {
   resolverDataPrazoInput,
   type ContagemPrazo,
 } from '@/lib/chat-acoes/app/prazos-calc'
+import { analisePrevidenciariaPeloChat } from '@/lib/chat-acoes/app/analise-previdenciaria'
+import { lerCnisPeloChat } from '@/lib/chat-acoes/app/ler-cnis'
 import { isTaskStatus, STATUS_ROTULO } from '@/lib/tasks'
 import { TASK_CATEGORIA_ROTULO } from '@/lib/tarefas/checklists'
+import type { CnisVinculoExtraido } from '@/lib/cnis'
+import type { VinculoCnis } from '@/lib/calculos-previdenciarios'
 
 const schemaConsultarMeuPlano = z.object({})
 
@@ -122,7 +126,10 @@ export const mostrarComo: ChatAcaoDefinicao<typeof schemaMostrarComo> = {
 }
 
 const schemaCriarTarefa = z.object({
-  categoria: z.enum(['judicial', 'administrativo']),
+  categoria: z
+    .enum(['judicial', 'administrativo'])
+    .optional()
+    .describe('Padrão administrativo se omitido'),
   titulo: z.string().optional(),
   descricao: z.string().optional(),
   beneficio: z.string().optional(),
@@ -137,15 +144,16 @@ const schemaCriarTarefa = z.object({
 export const criarTarefa: ChatAcaoDefinicao<typeof schemaCriarTarefa> = {
   nome: 'criar_tarefa',
   descricao:
-    'Cria tarefa Judicial ou Administrativo com checklist pronto e responsável entre os membros. Peça confirmação antes. Use benefício e nome do cliente quando souber; responsável por id ou nome.',
+    'Cria tarefa Judicial ou Administrativo com checklist pronto. Linguagem natural: “amanhã às 10h ligar para a Maria… responsável Pedro”. Extraia título, descrição, data/hora, responsável (membro), prioridade, cliente/processo. Se faltar obrigatório: UMA pergunta; se disser faz/cria/pode, execute com o que tiver. Sem cartão Confirmar — Desfazer 10 min.',
   schema: schemaCriarTarefa,
   /** Qualquer membro autenticado pode criar; atribuição a colegas é validada no helper. */
   permissao: null,
-  precisaConfirmacao: true,
+  precisaConfirmacao: false,
   consomeCota: false,
   reversivel: true,
   resumoConfirmacao: (input) => {
-    const cat = TASK_CATEGORIA_ROTULO[input.categoria]
+    const catKey = input.categoria || 'administrativo'
+    const cat = TASK_CATEGORIA_ROTULO[catKey]
     const benef = input.beneficio ? ` · ${input.beneficio}` : ''
     const resp =
       input.responsavel_nome || input.responsavel_id
@@ -156,7 +164,7 @@ export const criarTarefa: ChatAcaoDefinicao<typeof schemaCriarTarefa> = {
   },
   async handler(ctx, input) {
     const r = await criarTarefaChat(ctx.supabase, ctx.userId, ctx.officeId, {
-      categoria: input.categoria,
+      categoria: input.categoria || 'administrativo',
       titulo: input.titulo,
       descricao: input.descricao,
       beneficio: input.beneficio,
@@ -180,9 +188,9 @@ export const criarTarefa: ChatAcaoDefinicao<typeof schemaCriarTarefa> = {
     }
     return {
       ok: true,
-      mensagem: `Tarefa criada ✓ “${r.tarefa.titulo}” (${TASK_CATEGORIA_ROTULO[input.categoria]}) · responsável: ${r.responsavelNome}`,
+      mensagem: `Tarefa criada ✓ “${r.tarefa.titulo}” (${TASK_CATEGORIA_ROTULO[input.categoria || 'administrativo']}) · responsável: ${r.responsavelNome}`,
       href: '/tarefas',
-      hrefLabel: 'Ver tarefas',
+      hrefLabel: 'Abrir',
       dados: {
         tarefaId: r.tarefa.id,
         titulo: r.tarefa.titulo,
@@ -348,10 +356,10 @@ function resumoCriarPrazo(input: z.infer<typeof schemaCriarPrazo>): string {
 export const criarPrazo: ChatAcaoDefinicao<typeof schemaCriarPrazo> = {
   nome: 'criar_prazo',
   descricao:
-    'Cria um prazo processual (confirmação). Se houver intimação/decisão anexada, use data_base + dias + contagem (uteis|corridos); o código calcula a data e o resumo mostra o cálculo antes de confirmar. Também aceita data_prazo explícita.',
+    'Cria prazo a partir de intimação/publicação (texto ou anexo). Extraia: nº do processo, órgão/vara, partes, tipo de ato, data de disponibilização/publicação, prazo em dias e natureza (úteis CPC/JEF ou corridos). Use data_base + dias + contagem (uteis|corridos) — o código calcula a data final (1º dia útil após publicação, feriados). Vincule cliente/processo se achar; senão pergunte com chips. Se faltar dado: UMA pergunta; se disser faz/cria, execute. Sem cartão Confirmar — Desfazer 10 min. Em dúvida na contagem, inclua “Conferir: <motivo>” na mensagem.',
   schema: schemaCriarPrazo,
   permissao: null,
-  precisaConfirmacao: true,
+  precisaConfirmacao: false,
   consomeCota: false,
   reversivel: true,
   resumoConfirmacao: resumoCriarPrazo,
@@ -402,11 +410,14 @@ export const criarPrazo: ChatAcaoDefinicao<typeof schemaCriarPrazo> = {
         resolved.calculo ? ` (${resolved.calculo.resumo})` : ''
       }`,
       href: '/prazos',
-      hrefLabel: 'Ver prazos',
+      hrefLabel: 'Abrir prazo',
       dados: {
         prazoId: row.id,
         data_prazo: row.data_prazo,
         calculo: resolved.calculo,
+        chips: [
+          { label: 'Editar', value: `Editar o prazo ${row.titulo}` },
+        ],
       },
       undoPayload: { prazo_id: row.id },
     }
@@ -516,6 +527,148 @@ export const abrirDocumento: ChatAcaoDefinicao<typeof schemaAbrirDocumento> = {
   },
 }
 
+const schemaAnalisePrevidenciaria = z.object({
+  tipo_beneficio: z
+    .string()
+    .min(1)
+    .describe('Benefício pretendido (aposentadoria, BPC, auxílio…)'),
+  data_nascimento: z.string().optional().nullable(),
+  data_requerimento: z.string().optional().nullable(),
+  tempo_contribuicao: z.string().optional().nullable(),
+  renda_familiar: z.number().optional().nullable(),
+  situacao_atual: z.string().optional().nullable(),
+  observacoes: z.string().optional().nullable(),
+  cliente_id: z.string().optional().nullable(),
+  cliente_nome: z.string().optional().nullable(),
+  cliente_cpf: z.string().optional().nullable(),
+  zona: z.enum(['rural', 'urbana']).optional().nullable(),
+  profissao: z.string().optional().nullable(),
+  sexo: z.enum(['M', 'F']).optional().nullable(),
+  vinculos: z
+    .array(
+      z.object({
+        inicio: z.string(),
+        fim: z.string().nullable().optional(),
+        rotulo: z.string().nullable().optional(),
+        contaCarencia: z.boolean().optional(),
+        contaTempo: z.boolean().optional(),
+      }),
+    )
+    .optional()
+    .nullable(),
+  vinculos_cnis: z
+    .array(
+      z.object({
+        empregador: z.string(),
+        inicio: z.string().nullable(),
+        fim: z.string().nullable(),
+        tipo_filiado: z.string().nullable().optional(),
+      }),
+    )
+    .optional()
+    .nullable(),
+})
+
+export const analisePrevidenciaria: ChatAcaoDefinicao<
+  typeof schemaAnalisePrevidenciaria
+> = {
+  nome: 'analise_previdenciaria',
+  descricao:
+    'Gera análise previdenciária no chat (mesmo motor de /analise-previdenciaria). Use após ler_cnis ou com dados informados (nascimento, sexo, zona rural/urbana, atividade especial). Se faltar benefício pretendido: UMA pergunta; se disser faz/analisa, execute. Responda com resumo (tempo, carência, idade), regras aplicáveis, melhor cenário e pontos de atenção + fontes. Aviso: estimativa sujeita à conferência. Consome 1 mensagem de cota.',
+  schema: schemaAnalisePrevidenciaria,
+  permissao: null,
+  precisaConfirmacao: false,
+  /** Cota consumida dentro do helper (evita cartão Confirmar). */
+  consomeCota: false,
+  reversivel: false,
+  async handler(ctx, input) {
+    const r = await analisePrevidenciariaPeloChat(ctx.supabase, {
+      userId: ctx.userId,
+      officeId: ctx.officeId,
+      input: {
+        tipo_beneficio: input.tipo_beneficio,
+        data_nascimento: input.data_nascimento,
+        data_requerimento: input.data_requerimento,
+        tempo_contribuicao: input.tempo_contribuicao,
+        renda_familiar: input.renda_familiar,
+        situacao_atual: input.situacao_atual,
+        observacoes: input.observacoes,
+        cliente_id: input.cliente_id,
+        cliente_nome: input.cliente_nome,
+        cliente_cpf: input.cliente_cpf,
+        zona: input.zona,
+        profissao: input.profissao,
+        sexo: input.sexo,
+        vinculos: (input.vinculos || null) as VinculoCnis[] | null,
+        vinculos_cnis: (input.vinculos_cnis || null) as CnisVinculoExtraido[] | null,
+      },
+    })
+    if (!r.ok) {
+      return {
+        ok: false,
+        codigo: r.codigo === 'validacao' ? 'validacao' : 'erro',
+        mensagem: r.mensagem,
+      }
+    }
+    return {
+      ok: true,
+      mensagem: r.texto.slice(0, 12000),
+      href: null,
+      hrefLabel: null,
+      dados: {
+        ui: 'analise_previdenciaria',
+        resumoCalculos: r.resumoCalculos,
+        modo: r.modo,
+        chips: [
+          'Gerar petição a partir desta análise',
+          'Salvar na ficha do cliente',
+        ],
+      },
+    }
+  },
+}
+
+const schemaLerCnis = z.object({
+  anexo_path: z
+    .string()
+    .optional()
+    .nullable()
+    .describe('Path do PDF no storage; senão usa o último anexo da conversa'),
+  cliente_id: z.string().optional().nullable(),
+})
+
+export const lerCnis: ChatAcaoDefinicao<typeof schemaLerCnis> = {
+  nome: 'ler_cnis',
+  descricao:
+    'Extrai vínculos, remuneração e indicadores de um CNIS em PDF anexado (mesmo motor de /api/cnis/extrair). Use quando o usuário pedir “ler CNIS”, “extrair CNIS” ou antes de analise_previdenciaria. Sem cartão Confirmar.',
+  schema: schemaLerCnis,
+  permissao: null,
+  precisaConfirmacao: false,
+  consomeCota: false,
+  reversivel: false,
+  async handler(ctx, input) {
+    const r = await lerCnisPeloChat(ctx.supabase, {
+      userId: ctx.userId,
+      officeId: ctx.officeId,
+      conversationId: ctx.conversationId,
+      anexo_path: input.anexo_path,
+      cliente_id: input.cliente_id,
+    })
+    if (!r.ok) {
+      return {
+        ok: false,
+        codigo: r.codigo === 'validacao' ? 'validacao' : 'erro',
+        mensagem: r.mensagem,
+      }
+    }
+    return {
+      ok: true,
+      mensagem: r.mensagem,
+      dados: r.dados,
+    }
+  },
+}
+
 export const ACOES_APP: ChatAcaoDefinicao[] = [
   consultarMeuPlano,
   mostrarComo,
@@ -525,4 +678,6 @@ export const ACOES_APP: ChatAcaoDefinicao[] = [
   criarPrazo,
   buscarDocumentos,
   abrirDocumento,
+  analisePrevidenciaria,
+  lerCnis,
 ]

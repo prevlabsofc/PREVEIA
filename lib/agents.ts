@@ -33,7 +33,14 @@ import { labelTrf, trfPorUf } from '@/lib/jurisdicao/trf'
 import {
   PENDENTE_AFASTAMENTO_GESTACAO_PETICAO,
   PENDENTE_TRABALHO_FORA_PETICAO,
+  lerDataRecursoSm,
+  lerProtocoloRecursoSm,
+  resolverHouveRecursoSm,
 } from '@/lib/agentes/sm-rural-campos'
+import {
+  subtituloSmPorSexoEAtividade,
+  tipoAcaoSmPorSexo,
+} from '@/lib/peticao-sm-rural'
 
 function lerCampo(fd: Record<string, unknown>, ...keys: string[]): string {
   for (const k of keys) {
@@ -189,7 +196,17 @@ DOMICÍLIO DA PARTE AUTORA (qualificação e competência territorial JEF):
         municipioUfAutor,
         motivoInss: lerCampo(fd, 'motivo_inss', 'motivo_indeferimento', 'motivo'),
         nomeParteAutora: lerCampo(fd, 'nome', 'nome_completo', 'name'),
+        atividade: lerCampo(
+          fd,
+          'profession',
+          'profissao',
+          'atividade',
+          'ocupacao',
+        ),
         docsProvaRural,
+        houveRecurso: resolverHouveRecursoSm(fd),
+        protocoloRecurso: lerProtocoloRecursoSm(fd),
+        dataRecurso: lerDataRecursoSm(fd),
       },
     )
     return {
@@ -426,38 +443,52 @@ function instrucaoGeneroCrianca(sexoRaw: string): string {
 - Evite assumir masculino ou feminino.`
 }
 
-function instrucaoGeneroParteAutora(sexoRaw: string): {
+function instrucaoGeneroParteAutora(
+  sexoRaw: string,
+  atividadeRaw?: string,
+): {
   bloco: string
   subtitulo: string
 } {
   const sexo = normalizarSexo(sexoRaw)
+  const subtitulo = subtituloSmPorSexoEAtividade(sexoRaw, atividadeRaw)
+  const prof =
+    String(atividadeRaw || '').trim() ||
+    (sexo === 'masculino'
+      ? 'agricultor'
+      : sexo === 'feminino'
+        ? 'agricultora'
+        : 'agricultor(a)')
   if (sexo === 'masculino') {
     return {
-      subtitulo: '(SEGURADO ESPECIAL – AGRICULTOR)',
+      subtitulo,
       bloco: `SEXO DA PARTE AUTORA (obrigatório): masculino.
 CONCORDÂNCIA EM TODA A PEÇA (sem exceção):
-- Use SEMPRE: "o autor", "agricultor", "segurado especial", "portador", "domiciliado", "nascido", "seu" (quando se referir ao autor).
-- NUNCA use: "a autora", "agricultora", "segurada especial", "portadora", "domiciliada", "nascida" para a parte autora.
+- Use SEMPRE: "o autor", "segurado especial", "portador", "domiciliado", "nascido", "seu" (quando se referir ao autor).
+- Profissão/atividade na peça e no subtítulo: use exatamente a informada ("${prof}") — NÃO fixe "agricultor" se for pescador/extrativista.
+- NUNCA use: "a autora", "segurada especial", "portadora", "domiciliada", "nascida" para a parte autora.
 - Homem pode requerer SM (adoção/guarda/falecimento da mãe) — NÃO force feminino.
-- Subtítulo FIXO em <<<SUBTITULO>>>: (SEGURADO ESPECIAL – AGRICULTOR)`,
+- Subtítulo em <<<SUBTITULO>>>: ${subtitulo}`,
     }
   }
   if (sexo === 'feminino') {
     return {
-      subtitulo: '(SEGURADA ESPECIAL – AGRICULTORA)',
+      subtitulo,
       bloco: `SEXO DA PARTE AUTORA (obrigatório): feminino.
 CONCORDÂNCIA EM TODA A PEÇA (sem exceção):
-- Use SEMPRE: "a autora", "agricultora", "segurada especial", "portadora", "domiciliada", "nascida".
+- Use SEMPRE: "a autora", "segurada especial", "portadora", "domiciliada", "nascida".
+- Profissão/atividade na peça e no subtítulo: use exatamente a informada ("${prof}") — NÃO fixe "agricultora" se for pescadora/extrativista.
 - NUNCA use formas masculinas para a parte autora.
-- Subtítulo FIXO em <<<SUBTITULO>>>: (SEGURADA ESPECIAL – AGRICULTORA)`,
+- Subtítulo em <<<SUBTITULO>>>: ${subtitulo}`,
     }
   }
   return {
-    subtitulo: '(SEGURADO(A) ESPECIAL – AGRICULTOR(A))',
+    subtitulo,
     bloco: `SEXO DA PARTE AUTORA: não informado.
-- Use formas neutras: "a parte autora", "segurado(a) especial", "agricultor(a)", "portador(a)", "domiciliado(a)".
+- Use formas neutras: "a parte autora", "segurado(a) especial", "portador(a)", "domiciliado(a)".
+- Profissão/atividade: use a informada ("${prof || 'conforme DADOS DESTA GERAÇÃO'}").
 - NÃO assuma feminino nem masculino.
-- Subtítulo em <<<SUBTITULO>>>: (SEGURADO(A) ESPECIAL – AGRICULTOR(A))`,
+- Subtítulo em <<<SUBTITULO>>>: ${subtitulo}`,
   }
 }
 
@@ -473,7 +504,13 @@ type SmRuralCtx = {
   municipioUfAutor?: string
   motivoInss?: string
   nomeParteAutora?: string
+  /** Profissão/atividade (agricultora, pescadora artesanal…). */
+  atividade?: string
   docsProvaRural?: readonly DocProvaRural[]
+  /** true = incluir bloco de recurso; false/null = omitir. */
+  houveRecurso?: boolean | null
+  protocoloRecurso?: string
+  dataRecurso?: string
 }
 
 /**
@@ -493,7 +530,11 @@ function buildPromptSalMatRuralParts(
     exigirDataDoFato: true,
   })
   const generoCrianca = instrucaoGeneroCrianca(sexoCriancaRaw)
-  const generoAutor = instrucaoGeneroParteAutora(sexoAutorRaw)
+  const generoAutor = instrucaoGeneroParteAutora(
+    sexoAutorRaw,
+    ctx.atividade || '',
+  )
+  const tipoAcaoMeta = tipoAcaoSmPorSexo(sexoAutorRaw)
   const munUf =
     ctx.municipioUfAutor ||
     (ctx.municipioAutor && ctx.ufAutor
@@ -560,6 +601,11 @@ Salário mínimo na data do parto: ${smValor.mensalFmt} (vigência desde ${smVal
 Valor da causa (4×): ${smValor.totalFmt} (${smValor.total.toLocaleString('pt-BR')} reais)
 Nota da planilha: ${smValor.nota}
 Motivo INSS: ${motivoInss || '(não informado)'}
+Recurso administrativo: ${
+    ctx.houveRecurso === true
+      ? `SIM — protocolo ${ctx.protocoloRecurso || '(não informado)'}; data ${ctx.dataRecurso || '(não informada)'}. INCLUIR subtítulo "DO RECURSO ADMINISTRATIVO" em <<<I_PRELIMINARES>>> com protocolo, data e o motivo do indeferimento.`
+      : 'NÃO — OMITA qualquer subtítulo/parágrafo de recurso administrativo na petição.'
+  }
 Cidade do escritório (somente assinatura — NÃO usar no endereçamento): ${ctx.cidadeEscritorio || '[Cidade]/[UF]'}
 Documentos-chave anexados: ${docsProva.length ? docsProva.map((d) => d.nomePeticao).join('; ') : '(nenhum específico)'}
 ${blocoDocsRurais}
@@ -603,7 +649,7 @@ O sistema renderiza o PDF no layout Custódio Advogados (6 páginas) a partir de
 
 <<<SM_RURAL_V2>>>
 <<<META>>>
-tipo_acao: SALÁRIO MATERNIDADE - SEGURADO ESPECIAL
+tipo_acao: ${tipoAcaoMeta}
 juizo_digital: true
 prioridade_idoso: false
 prioridade_deficiente: false
@@ -649,6 +695,8 @@ DA GRATUIDADE DA JUSTIÇA:
 [Parágrafo da gratuidade — art. 5º, LXXIV, CF/88 e Lei 1.060/50]
 DO INTERESSE DE AGIR:
 [Requerimento administrativo + indeferimento = resistência e interesse processual]
+DO RECURSO ADMINISTRATIVO:
+[SOMENTE se DADOS DESTA GERAÇÃO disser Recurso administrativo: SIM — protocolo, data e motivo do indeferimento. Se NÃO, OMITA este subtítulo por completo.]
 DA PRIORIDADE DE TRAMITAÇÃO:
 [Se couber — idoso/deficiente/menor; senão omita este subtítulo]
 <<<END_I>>>
@@ -663,7 +711,7 @@ DA PRIORIDADE DE TRAMITAÇÃO:
 <<<END_III_ANTES>>>
 
 <<<TIMELINE>>>
-{"nome":"[NOME DA PARTE AUTORA]","atividade":"[OBRIGATÓRIO: 'Agricultor' se sexo masculino; 'Agricultora' se sexo feminino; NUNCA use Agricultora para autor masculino]","local":"[Município/UF de DADOS DESTA GERAÇÃO]","estilo":"horizontal","eventos":[{"data":"AAAA ou dd/mm/aaaa (informada nas fontes)","titulo":"Evento curto","detalhe":"detalhe opcional"},{"data":"...","titulo":"...","detalhe":"..."}]}
+{"nome":"[NOME DA PARTE AUTORA]","atividade":"[OBRIGATÓRIO: use a profissão/atividade de DADOS DESTA GERAÇÃO (Agricultora, Pescadora artesanal, Extrativista…), flexionada pelo sexo — NUNCA fixe Agricultora se a atividade for outra]","local":"[Município/UF de DADOS DESTA GERAÇÃO]","estilo":"horizontal","eventos":[{"data":"AAAA ou dd/mm/aaaa (informada nas fontes)","titulo":"Evento curto","detalhe":"detalhe opcional"},{"data":"...","titulo":"...","detalhe":"..."}]}
 <<<END_TIMELINE>>>
 
 <<<III_SINTESE_DEPOIS>>>

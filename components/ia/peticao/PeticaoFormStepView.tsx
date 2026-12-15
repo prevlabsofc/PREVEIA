@@ -10,8 +10,19 @@ import { ICONE_GRUPO_MAP, iconeDoAgente } from '@/lib/agentes/icones-catalogo'
 import {
   labelDaSecao,
   secoesDoAgente,
+  type PeticaoChatStepId,
   type PeticaoFormStepData,
 } from '@/lib/agentes/peticao-chat-fluxo'
+import {
+  BarraModeloPreenchimento,
+  type BarraModeloPreenchimentoProps,
+} from '@/components/modelos-preenchimento/BarraModeloPreenchimento'
+import type { EstadoFormularioModelo } from '@/lib/modelos-preenchimento/extrair'
+import { CampoTextoLongo, type EstadoSugestaoUi } from '@/components/ui/CampoTextoLongo'
+import {
+  patchRestaurarSugestao,
+  sugestaoEfetivaCampo,
+} from '@/lib/modelos-preenchimento/sugestao-campo'
 import {
   ESTADOS_CIVIS_SM,
   LABELS_ESTADO_CIVIL,
@@ -49,14 +60,32 @@ import { alertasConsistenciaPeca } from '@/lib/validacao/consistenciaPeca'
 import { AlertasConsistenciaPeca } from '@/components/peticao/AlertasConsistenciaPeca'
 import {
   CAMPO_AFASTAMENTO_GESTACAO,
+  CAMPO_FORMA_TRABALHO,
+  CAMPO_HISTORICO_FATOS,
+  CAMPO_INSTRUCOES_PETICAO,
+  CAMPO_MOTIVO_INDEFERIMENTO,
+  CAMPO_OBSERVACOES_CLIENTE,
   CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL,
   LABEL_AFASTAMENTO_GESTACAO,
   LABEL_TRABALHO_FORA_ATIVIDADE_RURAL,
   PLACEHOLDER_AFASTAMENTO_GESTACAO,
   PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL,
+  chaveEstadoSugestao,
   lerAfastamentoGestacao,
+  lerEstadoSugestao,
   lerTrabalhoForaAtividadeRural,
+  sugestaoCampoSm,
 } from '@/lib/agentes/sm-rural-campos'
+
+export type ModeloPreenchimentoBridge = {
+  estado: EstadoFormularioModelo
+  onAplicar: BarraModeloPreenchimentoProps['onAplicar']
+}
+
+function passoComBarraModelo(step: PeticaoChatStepId, agentKey?: string): boolean {
+  if (!agentKey) return false
+  return !['categoria', 'agente', 'gerando', 'resultado'].includes(step)
+}
 
 type ClienteOpt = { id: string; name: string; cpf?: string | null }
 
@@ -112,6 +141,7 @@ export function PeticaoFormStepView({
   liveEstilo,
   liveClientId,
   oabs = [],
+  modeloPreenchimento = null,
 }: {
   data: PeticaoFormStepData
   isLight: boolean
@@ -131,7 +161,18 @@ export function PeticaoFormStepView({
   liveEstilo: EstiloPeticao
   liveClientId: string
   oabs?: LawyerOab[]
+  modeloPreenchimento?: ModeloPreenchimentoBridge | null
 }) {
+  const barraModelo =
+    passoComBarraModelo(data.step, data.agentKey) && modeloPreenchimento && data.agentKey ? (
+      <BarraModeloPreenchimento
+        tipoPeca={data.agentKey}
+        isLight={isLight}
+        estado={modeloPreenchimento.estado}
+        onAplicar={modeloPreenchimento.onAplicar}
+      />
+    ) : null
+
   const done = data.status === 'done'
   const optStyle = isLight
     ? { background: '#FFFFFF', color: '#1E1E1E' }
@@ -309,6 +350,7 @@ export function PeticaoFormStepView({
     const alertasConsistencia = alertasConsistenciaPeca(liveForm)
     return (
       <div className="peticao-form w-full">
+        {barraModelo}
         <FormSection title="Resumo — conferir antes de gerar">
           {done ? (
             <span className="text-xs" style={{ color: '#888' }}>
@@ -451,6 +493,7 @@ export function PeticaoFormStepView({
 
   return (
     <div className="peticao-form w-full">
+      {barraModelo}
       {done ? (
         <PeticaoChatCard isLight={isLight} title={title} done>
           <span>{summaryDone}</span>
@@ -529,6 +572,35 @@ function SecaoCampos({
   oabs?: LawyerOab[]
 }) {
   const set = handlers.onChangeForm
+
+  const propsSugestao = useCallback(
+    (campo: string) => {
+      const fallback = sugestaoCampoSm(campo)
+      const sug = sugestaoEfetivaCampo(form, campo, fallback)
+      return {
+        sugestao: sug || undefined,
+        estadoSugestao: lerEstadoSugestao(form, campo),
+        onSugestaoEstadoChange: (est: EstadoSugestaoUi) =>
+          set({ [chaveEstadoSugestao(campo)]: est }),
+        onRestaurarSugestao: () => {
+          const t = sugestaoEfetivaCampo(form, campo, fallback)
+          if (campo === CAMPO_HISTORICO_FATOS || campo === 'contexto') {
+            handlers.onContexto(t)
+            set(patchRestaurarSugestao(form, 'contexto', t))
+          } else if (
+            campo === CAMPO_OBSERVACOES_CLIENTE ||
+            campo === 'observacoes_cliente'
+          ) {
+            handlers.onObservacoes(t)
+            set(patchRestaurarSugestao(form, 'observacoes_cliente', t))
+          } else {
+            set(patchRestaurarSugestao(form, campo, t))
+          }
+        },
+      }
+    },
+    [form, handlers, set],
+  )
 
   const prefillNote = useMemo(() => {
     if (!prefill || !Object.keys(prefill).length) return null
@@ -803,55 +875,62 @@ function SecaoCampos({
       )}
 
       {step === 'atividade_rural' && (
-        <>
+        <div className="secao-atividade-rural-stack">
           <FormField label="Período de atividade rural" required error={errors.periodo_segurado} fieldKey="periodo_segurado">
             <input
               className="input-glass w-full"
               value={form.periodo_segurado || ''}
               onChange={e => set({ periodo_segurado: e.target.value })}
-              placeholder="Ex.: 01/2018 até atualmente"
+              placeholder="[ano de início] até atualmente"
               style={errors.periodo_segurado ? { borderColor: '#ef4444' } : undefined}
             />
           </FormField>
-          <div className="peticao-form-grid-2">
-            <FormField
-              label={LABEL_AFASTAMENTO_GESTACAO}
-              required
-              error={errors.afastamento_gestacao}
-              fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
-            >
-              <input
-                className="input-glass w-full"
-                value={lerAfastamentoGestacao(form)}
-                onChange={e => set({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })}
-                placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
-                style={errors.afastamento_gestacao ? { borderColor: '#ef4444' } : undefined}
-              />
-            </FormField>
-            <FormField label="Período segurado especial">
-              <input className="input-glass w-full" value={form.periodo_segurado_especial || ''} onChange={e => set({ periodo_segurado_especial: e.target.value })} />
-            </FormField>
-          </div>
-          <div className="peticao-form-grid-2">
-            <FormField label="Forma de exercício">
-              <input className="input-glass w-full" value={form.forma_exercicio || ''} onChange={e => set({ forma_exercicio: e.target.value })} placeholder="Regime de economia familiar" />
-            </FormField>
-            <FormField
-              label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
-              required
-              error={errors.trabalho_fora_atividade_rural}
-              fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
-            >
-              <input
-                className="input-glass w-full"
-                value={lerTrabalhoForaAtividadeRural(form)}
-                onChange={e => set({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })}
-                placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
-                style={errors.trabalho_fora_atividade_rural ? { borderColor: '#ef4444' } : undefined}
-              />
-            </FormField>
-          </div>
-        </>
+          <FormField
+            label={LABEL_AFASTAMENTO_GESTACAO}
+            required
+            error={errors.afastamento_gestacao}
+            fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
+          >
+            <CampoTextoLongo
+              className="input-glass w-full"
+              value={lerAfastamentoGestacao(form)}
+              onChange={e => set({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })}
+              placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
+              style={errors.afastamento_gestacao ? { borderColor: '#ef4444' } : undefined}
+              {...propsSugestao(CAMPO_AFASTAMENTO_GESTACAO)}
+            />
+          </FormField>
+          <FormField label="Forma de trabalho" fieldKey={CAMPO_FORMA_TRABALHO}>
+            <CampoTextoLongo
+              className="input-glass w-full"
+              value={form.forma_exercicio || ''}
+              onChange={e => set({ forma_exercicio: e.target.value })}
+              placeholder="Regime de economia familiar"
+              {...propsSugestao(CAMPO_FORMA_TRABALHO)}
+            />
+          </FormField>
+          <FormField
+            label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
+            required
+            error={errors.trabalho_fora_atividade_rural}
+            fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
+          >
+            <CampoTextoLongo
+              className="input-glass w-full"
+              value={lerTrabalhoForaAtividadeRural(form)}
+              onChange={e =>
+                set({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })
+              }
+              placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
+              style={
+                errors.trabalho_fora_atividade_rural
+                  ? { borderColor: '#ef4444' }
+                  : undefined
+              }
+              {...propsSugestao(CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL)}
+            />
+          </FormField>
+        </div>
       )}
 
       {step === 'filho' && (
@@ -881,8 +960,13 @@ function SecaoCampos({
             <FormField label="NB" error={errors.nb}>
               <input className="input-glass w-full" value={form.nb || ''} onChange={e => set({ nb: e.target.value.replace(/[^\d.\-]/g, '') })} />
             </FormField>
-            <FormField label="Motivo do indeferimento" required>
-              <input className="input-glass w-full" value={form.motivo_inss || ''} onChange={e => set({ motivo_inss: e.target.value })} />
+            <FormField label="Motivo do indeferimento" required fieldKey={CAMPO_MOTIVO_INDEFERIMENTO}>
+              <CampoTextoLongo
+                className="input-glass w-full"
+                value={form.motivo_inss || ''}
+                onChange={e => set({ motivo_inss: e.target.value })}
+                {...propsSugestao(CAMPO_MOTIVO_INDEFERIMENTO)}
+              />
             </FormField>
           </div>
           <div className="peticao-form-grid-2">
@@ -891,6 +975,39 @@ function SecaoCampos({
             </FormField>
             <FormField label="Data do indeferimento" required error={errors.data_indeferimento} fieldKey="data_indeferimento">
               <input type="date" className="input-glass w-full" value={toDateInputValue(form.data_indeferimento)} onChange={e => set({ data_indeferimento: e.target.value })} />
+            </FormField>
+          </div>
+          <div className="peticao-form-grid-2">
+            <FormField label="Protocolo do recurso">
+              <input
+                className="input-glass w-full"
+                value={form.protocolo_recurso || ''}
+                onChange={e => {
+                  const v = e.target.value
+                  set({
+                    protocolo_recurso: v,
+                    ...(v.trim() || (form.data_recurso || '').trim()
+                      ? { houve_recurso: 'sim' }
+                      : {}),
+                  })
+                }}
+              />
+            </FormField>
+            <FormField label="Data do recurso">
+              <input
+                type="date"
+                className="input-glass w-full"
+                value={toDateInputValue(form.data_recurso)}
+                onChange={e => {
+                  const v = e.target.value
+                  set({
+                    data_recurso: v,
+                    ...(v.trim() || (form.protocolo_recurso || '').trim()
+                      ? { houve_recurso: 'sim' }
+                      : {}),
+                  })
+                }}
+              />
             </FormField>
           </div>
         </>
@@ -911,30 +1028,30 @@ function SecaoCampos({
 
       {step === 'complementos' && (
         <>
-          <FormField label="O que mais você quer na petição">
-            <textarea
+          <FormField label="O que mais você quer na petição" fieldKey={CAMPO_INSTRUCOES_PETICAO}>
+            <CampoTextoLongo
               className="input-glass w-full"
-              style={{ height: 88, resize: 'none' }}
               value={form.extras || ''}
               onChange={e => set({ extras: e.target.value })}
               placeholder="Tutela de urgência, citar ADI 2110, enfatizar economia familiar…"
+              {...propsSugestao(CAMPO_INSTRUCOES_PETICAO)}
             />
           </FormField>
-          <FormField label="Histórico e contexto do caso">
-            <textarea
+          <FormField label="Histórico e contexto do caso" fieldKey={CAMPO_HISTORICO_FATOS}>
+            <CampoTextoLongo
               className="input-glass w-full"
-              style={{ height: 72, resize: 'none' }}
               value={contexto}
               onChange={e => handlers.onContexto(e.target.value)}
               placeholder="Opcional — informação relevante sobre o caso (ex.: trabalha na roça desde criança…)"
+              {...propsSugestao(CAMPO_HISTORICO_FATOS)}
             />
           </FormField>
-          <FormField label="Observações do cliente (não entram na peça)">
-            <textarea
+          <FormField label="Observações do cliente (não entram na peça)" fieldKey={CAMPO_OBSERVACOES_CLIENTE}>
+            <CampoTextoLongo
               className="input-glass w-full"
-              style={{ height: 56, resize: 'none' }}
               value={observacoes}
               onChange={e => handlers.onObservacoes(e.target.value)}
+              {...propsSugestao(CAMPO_OBSERVACOES_CLIENTE)}
             />
           </FormField>
         </>

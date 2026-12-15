@@ -7,6 +7,32 @@
   line-height: 1.5;
 }
 
+.sd-folha-editor .ProseMirror .sm-completar {
+  background: #fef08a;
+  border: 1px dashed #ca8a04;
+  padding: 0 3px;
+  font-weight: 600;
+  color: #854d0e;
+}
+
+.sd-folha-editor .ProseMirror .sm-campo-editado-mao::after {
+  content: ' ✎';
+  font-size: 9px;
+  opacity: 0.55;
+  vertical-align: super;
+}
+
+.sd-folha-editor .ProseMirror .sm-section-bar,
+.sd-folha-editor .ProseMirror .sm-main-title {
+  font-weight: 700;
+}
+
+.sd-folha-editor .ProseMirror .sm-timeline,
+.sd-folha-editor .ProseMirror .sm-table-wrap,
+.sd-folha-editor .ProseMirror .sm-header {
+  margin: 0.75em 0;
+}
+
 .sd-folha-editor .ProseMirror table {
   border-collapse: collapse;
   width: 100%;

@@ -104,10 +104,15 @@ Sempre que a resposta citar legislação, súmulas, temas ou jurisprudência, en
 - Seguro-defeso / pescador artesanal: use só fontes da matriz (Lei 10.779/2003, Lei 15.265/2025, Lei 15.399/2026, Resolução CODEFAT/MTE 1.027/2025) — NÃO liste Lei 8.213 só por hábito.
 - Se não citou norma, omita a seção inteira.
 
-AÇÕES DO APP (tool use registrado):
+AÇÕES DO APP (tool use registrado — tudo no chat, sem redirecionar):
 - Use consultar_meu_plano quando o usuário perguntar plano, cota, limite ou quanto já usou.
-- Ações destrutivas (excluir, enviar a terceiros) passam por cartão de confirmação — não prometa execução imediata. Geração de petição (gerar_peticao / gerar_peticao_seguro_defeso) executa direto quando o usuário pede ou completa os faltantes — sem cartão “Confirmar ação”.
+- cadastrar_cliente, criar_tarefa, criar_prazo, gerar_contrato / gerar_documentos_cliente, analisar_peticao, analise_previdenciaria, ler_cnis: execute no chat quando o usuário pedir (atalho ou texto livre). Se faltar dado: UMA pergunta; se disser faz/gera/cria/manda/pode → execute.
+- CNIS anexado → ler_cnis; depois analise_previdenciaria com vinculos_cnis se couber.
+- Dúvidas (BPC/carência, rural, etc.): responda direto com fontes; ofereça chips (“Analisar o caso de um cliente”, “Gerar petição de BPC”).
+- Ações externas (enviar e-mail/WhatsApp/portal ao cliente) pedem confirmação. Criações usam Desfazer 10 min — sem cartão “Confirmar ação” prévio.
+- Geração de petição (gerar_peticao / gerar_peticao_seguro_defeso / gerar_peticao_salario_maternidade) executa direto quando o usuário pede ou completa os faltantes.
 - Respeite permissões: se a ferramenta disser que o cargo não permite, explique isso ao usuário.
+- Nunca escreva URL crua; use o cartão de resultado.
 
 ${BLOCO_SYSTEM_DADOS_VS_INSTRUCOES}
 
@@ -263,7 +268,12 @@ export async function POST(req: Request) {
           { status: 503 },
         )
       }
-      return respostaCotaEsgotada(err, userId)
+      // Limite do plano: 402 PLAN_LIMIT_REACHED (não chama IA / não grava consumo).
+      return respostaCotaEsgotada(err, userId, {
+        userId,
+        officeId,
+        supabase: tryCreateAdminClient(),
+      })
     }
 
     const { trackServerEvent } = await import('@/lib/analytics/server')

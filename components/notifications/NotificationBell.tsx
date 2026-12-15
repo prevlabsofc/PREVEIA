@@ -61,6 +61,8 @@ type Props = {
   onCloseOthers?: () => void
   systemNotices?: SystemNotice[]
   onDismissSystemNotice?: (id: string) => void
+  /** Classes extras no botão do sino (ex.: tamanho na top bar). */
+  buttonClassName?: string
 }
 
 const ABAS: { id: NotifAba; label: string }[] = [
@@ -107,6 +109,7 @@ export function NotificationBell({
   onCloseOthers,
   systemNotices = [],
   onDismissSystemNotice,
+  buttonClassName = '',
 }: Props) {
   const router = useRouter()
   const supabase = createClientComponentClient()
@@ -497,13 +500,14 @@ export function NotificationBell({
             onCloseOthers?.()
             onOpenChange(!open)
           }}
-          className="relative w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
+          className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5 ${buttonClassName}`}
           style={{ color: isLight ? '#2C2C2C' : '#999' }}
         >
           <Bell size={17} />
           {unreadTotal > 0 && (
             <span
-              className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full text-[8px] flex items-center justify-center font-bold"
+              key={badge}
+              className="marple-notif-badge-pulse absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full text-[8px] flex items-center justify-center font-bold"
               style={{ background: '#3B82F6', color: '#fff' }}
             >
               {badge}

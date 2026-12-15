@@ -13,27 +13,10 @@ import {
   useState,
 } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import Underline from '@tiptap/extension-underline'
-import TextAlign from '@tiptap/extension-text-align'
-import {
-  TextStyle,
-  Color,
-  FontFamily,
-  FontSize,
-  LineHeight,
-} from '@tiptap/extension-text-style'
-import Highlight from '@tiptap/extension-highlight'
-import Placeholder from '@tiptap/extension-placeholder'
-import { Table } from '@tiptap/extension-table'
-import { TableRow } from '@tiptap/extension-table-row'
-import { TableCell } from '@tiptap/extension-table-cell'
-import { TableHeader } from '@tiptap/extension-table-header'
 import { SdEditorToolbar } from '@/components/agentes/SdEditorToolbar'
-import {
-  htmlCorpoParaEditor,
-  ocultarMarcadoresEstruturaSd,
-} from '@/lib/seguro-defeso/edicao-manual'
+import { extensoesEditorPeticao } from '@/lib/editor/peticao-editor-extensions'
+import { prepararHtmlParaEditor } from '@/lib/editor/peticao-html-fonte'
+import { ocultarMarcadoresEstruturaSd } from '@/lib/seguro-defeso/edicao-manual'
 import '@/components/editor/folha-documento.css'
 import '@/components/agentes/sd-documento-editor.css'
 
@@ -92,34 +75,13 @@ export function SdDocumentoRichEditor({
   onSaveRef.current = onSave
 
   const contentInicial = useMemo(() => {
-    const corpo = htmlCorpoParaEditor(htmlInicial)
+    const corpo = prepararHtmlParaEditor(htmlInicial)
     return ocultarMarcadoresEstruturaSd(corpo, mostrarEstrutura) || '<p></p>'
   }, [htmlInicial, mostrarEstrutura])
 
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-      }),
-      Underline,
-      TextStyle,
-      Color,
-      FontFamily,
-      FontSize,
-      LineHeight,
-      Highlight.configure({ multicolor: false }),
-      TextAlign.configure({
-        types: ['heading', 'paragraph'],
-      }),
-      Table.configure({ resizable: false }),
-      TableRow,
-      TableHeader,
-      TableCell,
-      Placeholder.configure({
-        placeholder: 'Clique no texto e edite como no Word…',
-      }),
-    ],
+    extensions: extensoesEditorPeticao(),
     content: contentInicial,
     editorProps: {
       attributes: {

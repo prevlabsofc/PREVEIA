@@ -183,6 +183,8 @@ export type IaToolCard =
       hrefLabel?: string | null
       undoToken?: string | null
       undoExpiresAt?: string | null
+      /** Chips de próximo passo (enviam mensagem no chat). */
+      chips?: Array<{ label: string; value: string; primary?: boolean }>
       status?: 'done' | 'error' | 'undone'
     }
   | {

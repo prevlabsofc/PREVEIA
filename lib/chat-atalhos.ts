@@ -1,6 +1,7 @@
 /**
  * Atalhos com `/` e chips da tela vazia do chat IA.
- * Só metadados de UI — a execução continua em enviar()/resolverAtalhoExato.
+ * Clique só preenche o composer — nunca navega para outra página.
+ * A execução continua em enviar() / tools do chat-acoes.
  */
 
 export type ChatAtalhoGrupo =
@@ -39,11 +40,14 @@ export type ChatAtalho = {
   icone: ChatAtalhoIcone
   /** Destaca nos 8 chips da tela vazia. */
   destaque?: boolean
-  /** Navegação direta quando o fluxo vive em outra página. */
+  /**
+   * @deprecated Não redirecionar — ações rodam no chat.
+   * Mantido só para compatibilidade; IaChatApp ignora.
+   */
   href?: string
-  /** Texto enviado ao chat para acionar fluxo. */
+  /** Texto enviado ao chat se o usuário mandar o comando exato sem preencher. */
   promptChat?: string
-  /** Preenche o campo (não envia) — ex.: "Gere uma petição de …". */
+  /** Preenche o campo (não envia) — template com campos a completar. */
   preencher?: string
 }
 
@@ -66,23 +70,25 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     id: 'peticao',
     comando: '/peticao',
     rotulo: 'Gerar petição',
-    descricao: 'Abre o fluxo de gerar petição no chat',
+    descricao: 'Gera a peça no chat (texto e/ou anexos)',
     grupo: 'peticoes',
     icone: 'file-pen',
     destaque: true,
     promptChat: 'Gerar petição',
-    preencher: 'Gere uma petição de ',
+    preencher:
+      'Gerar petição: benefício/tipo, nome do cliente, CPF, fatos principais, DER/NB… (pode anexar CNIS, docs ou minuta)',
   },
   {
     id: 'analisar_peticao',
     comando: '/analisar-peticao',
     rotulo: 'Analisar e corrigir uma petição',
-    descricao: 'Avalie e corrija uma peça anexada',
+    descricao: 'Avalia e corrige forma; sugere mérito',
     grupo: 'peticoes',
     icone: 'file-search',
     destaque: true,
     promptChat: 'Analisar e corrigir uma petição',
-    preencher: 'Analise e corrija a petição anexada: ',
+    preencher:
+      'Analisar e corrigir a petição: (cole o texto ou anexe .docx/.pdf)',
   },
   {
     id: 'clonar_peticao',
@@ -92,19 +98,21 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'peticoes',
     icone: 'copy',
     promptChat: 'Clonar petição em modelo',
-    preencher: 'Quero clonar esta petição em um modelo pessoal',
+    preencher:
+      'Clonar esta petição em modelo pessoal: (anexe .docx/.pdf ou indique o documento)',
   },
   // Clientes
   {
     id: 'cliente',
     comando: '/cliente',
     rotulo: 'Cadastrar cliente',
-    descricao: 'Cadastrar ou buscar cliente',
+    descricao: 'Cadastra no chat a partir de texto/anexos',
     grupo: 'clientes',
     icone: 'user-plus',
     destaque: true,
-    href: '/clientes',
     promptChat: 'Quero cadastrar um cliente',
+    preencher:
+      'Cadastrar cliente: nome, CPF, nascimento, telefone, e-mail, endereço, estado civil, profissão, NIT/NB… (pode anexar RG, CNH, CNIS ou comprovante)',
   },
   {
     id: 'buscar_peticoes_cliente',
@@ -114,7 +122,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'clientes',
     icone: 'search',
     promptChat: 'Busque as petições do cliente ',
-    preencher: 'Busque as petições do cliente ',
+    preencher: 'Buscar petições do cliente: nome ou CPF…',
   },
   {
     id: 'portal_cliente',
@@ -124,19 +132,21 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'clientes',
     icone: 'link',
     promptChat: 'Enviar link do portal ao cliente',
-    preencher: 'Envie o link do portal para o cliente ',
+    preencher:
+      'Enviar link do portal para o cliente: nome ou CPF… (e-mail/WhatsApp se quiser enviar)',
   },
   // Contratos
   {
     id: 'contrato',
     comando: '/contrato',
     rotulo: 'Contrato de honorários',
-    descricao: 'Contrato de honorários',
+    descricao: 'Gera contrato (+ procuração) no chat',
     grupo: 'contratos',
     icone: 'scroll',
     destaque: true,
-    href: '/contratos',
     promptChat: 'Gerar contrato de honorários',
+    preencher:
+      'Contrato de honorários: cliente (nome/CPF), percentual ou valor, forma de pagamento, objeto/benefício… (pode cadastrar o cliente junto)',
   },
   {
     id: 'procuracao',
@@ -146,18 +156,21 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'contratos',
     icone: 'stamp',
     promptChat: 'Gerar procuração',
-    preencher: 'Gere uma procuração para ',
+    preencher:
+      'Gerar procuração para: cliente (nome/CPF), poderes/objeto…',
   },
   // Análise
   {
     id: 'analise',
     comando: '/analise',
     rotulo: 'Análise previdenciária',
-    descricao: 'Análise previdenciária do caso',
+    descricao: 'Parecer técnico no chat',
     grupo: 'analise',
     icone: 'scale',
     destaque: true,
-    href: '/analise-previdenciaria',
+    promptChat: 'Fazer análise previdenciária',
+    preencher:
+      'Análise previdenciária: benefício pretendido, nascimento, sexo, zona (rural/urbana), atividade especial… (anexe o CNIS se tiver)',
   },
   {
     id: 'ler_cnis',
@@ -167,30 +180,33 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'analise',
     icone: 'file-spreadsheet',
     promptChat: 'Ler um CNIS',
-    preencher: 'Leia o CNIS anexado e resuma os vínculos',
+    preencher:
+      'Ler o CNIS anexado e resumir vínculos, carência e tempo de contribuição',
   },
   // Prazos e tarefas
   {
     id: 'prazo',
     comando: '/prazo',
     rotulo: 'Criar prazo a partir de intimação',
-    descricao: 'Registrar prazo processual',
+    descricao: 'Extrai intimação e cria o prazo',
     grupo: 'prazos',
     icone: 'calendar-clock',
     destaque: true,
-    href: '/prazos',
     promptChat: 'Criar prazo a partir de intimação',
+    preencher:
+      'Criar prazo a partir desta intimação: (cole o texto ou anexe a publicação) — processo, órgão, ato, data de publicação, prazo em dias…',
   },
   {
     id: 'tarefa',
     comando: '/tarefa',
     rotulo: 'Criar tarefa',
-    descricao: 'Criar tarefa judicial/administrativa',
+    descricao: 'Cria tarefa no chat',
     grupo: 'prazos',
     icone: 'list-todo',
     destaque: true,
-    href: '/tarefas',
     promptChat: 'Criar tarefa',
+    preencher:
+      'Criar tarefa: título, data/hora, responsável, prioridade, cliente/processo, o que fazer…',
   },
   // Dúvidas
   {
@@ -202,6 +218,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     icone: 'help-circle',
     destaque: true,
     promptChat: 'Qual a carência do BPC/LOAS?',
+    preencher: 'Qual a carência do BPC/LOAS e quais os requisitos?',
   },
   {
     id: 'duvida_rural',
@@ -211,6 +228,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'duvidas',
     icone: 'help-circle',
     promptChat: 'Como provar atividade rural?',
+    preencher: 'Como provar atividade rural?',
   },
   {
     id: 'duvida_docs_rural',
@@ -220,6 +238,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'duvidas',
     icone: 'help-circle',
     promptChat: 'Documentos para aposentadoria rural?',
+    preencher: 'Quais documentos para aposentadoria rural?',
   },
   {
     id: 'duvida_sm',
@@ -229,6 +248,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'duvidas',
     icone: 'help-circle',
     promptChat: 'Valor do salário-maternidade no ano?',
+    preencher: 'Qual o valor do salário-maternidade neste ano?',
   },
   {
     id: 'duvida_auxilio',
@@ -238,6 +258,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'duvidas',
     icone: 'help-circle',
     promptChat: 'Requisitos para auxílio por incapacidade?',
+    preencher: 'Quais os requisitos do auxílio por incapacidade?',
   },
   // Ajuda
   {
@@ -248,6 +269,7 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     grupo: 'ajuda',
     icone: 'users',
     promptChat: 'Como convidar minha equipe?',
+    preencher: 'Como convidar minha equipe no Marple?',
   },
   {
     id: 'consumo_plano',
@@ -256,8 +278,8 @@ export const CHAT_ATALHOS: readonly ChatAtalho[] = [
     descricao: 'Uso e limites do plano',
     grupo: 'ajuda',
     icone: 'gauge',
-    href: '/assinatura',
     promptChat: 'Ver meu consumo do plano',
+    preencher: 'Ver meu consumo do plano neste mês',
   },
 ] as const
 

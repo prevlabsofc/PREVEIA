@@ -55,11 +55,11 @@ O requerimento administrativo nº {{nb}} foi apresentado em {{der}}. O indeferim
 <<<END_I>>>
 `.trim()
 
-/** Bloco condicional: recurso administrativo. */
-// TODO matriz Fernando
+/** Bloco condicional: recurso administrativo (só se houve_recurso=sim). */
+// TODO matriz Fernando — redação oficial
 export const BLOCO_CONDICIONAL_RECURSO = `
 DO RECURSO ADMINISTRATIVO:
-A parte autora interpôs recurso administrativo nº {{numero_recurso}} em {{data_recurso}}, com decisão recursal em {{data_decisao_recursal}}, mantendo-se o indeferimento.
+A parte autora interpôs recurso administrativo nº {{numero_recurso}} em {{data_recurso}}, contra o indeferimento motivado por "{{motivo_inss}}", com decisão recursal em {{data_decisao_recursal}}, mantendo-se a negativa administrativa.
 `.trim()
 
 // TODO matriz Fernando — fundamentação jurídica padrão (qualidade SE, carência 10 meses, prova material+testemunhal)

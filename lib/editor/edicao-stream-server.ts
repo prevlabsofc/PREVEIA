@@ -17,6 +17,7 @@ import {
 } from '@/lib/planos/cota'
 import { ipDaRequisicao } from '@/lib/planos/anti-abuso'
 import { LIMITES_CHAMADA } from '@/lib/planos/limites'
+import { tryCreateAdminClient } from '@/lib/supabase/admin'
 import {
   anotarRiscosOp,
   normalizarOpsDaIa,
@@ -84,14 +85,23 @@ export async function handleDocumentoEditarStream(req: Request) {
       return Response.json({ error: 'Documento sem texto' }, { status: 400 })
     }
 
-    // Cota: edição pelo chat = 1 mensagem (não petição)
+    // Cota: edição pelo chat = 1 mensagem (não petição). Antes da IA.
+    const userId = contexto.sessao.user.id
+    const officeId = contexto.acesso.officeId
     const cota = await checarEConsumirCota({
-      userId: contexto.sessao.user.id,
-      officeId: contexto.acesso.officeId,
+      userId,
+      officeId,
       tipo: 'mensagem',
       ip,
     })
-    if (!cota.ok) return respostaCotaEsgotada(cota as CotaErro)
+    if (!cota.ok) {
+      const err = cota as CotaErro
+      return respostaCotaEsgotada(err, userId, {
+        userId,
+        officeId,
+        supabase: tryCreateAdminClient(),
+      })
+    }
 
     const paragrafos = textoParaParagrafos(textoDocumento)
     const listaParaIa = paragrafos

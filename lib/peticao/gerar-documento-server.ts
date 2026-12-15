@@ -96,7 +96,8 @@ import {
 } from '@/lib/folha-rosto/posicao'
 import {
   checarEConsumirCota,
-  corpoCotaEsgotada,
+  respostaCotaEsgotada,
+  type CotaErro,
 } from '@/lib/planos/cota'
 import { resumoMemoriaParaGeracao } from '@/lib/ia/memoria'
 import type { Database } from '@/lib/supabase/database.types'
@@ -467,6 +468,40 @@ export async function handleGerarDocumento(
             : {}) as Record<string, unknown>,
         ))
 
+    // Cota ANTES do stream → HTTP 402 PLAN_LIMIT_REACHED (cliente checa status antes de ler).
+    // Contrato/procuração por modelo (sem IA) não consome.
+    if (!modeloFixoSemIaApi && user?.id) {
+      const { data: lawyerCota } = await supabase
+        .from('lawyers')
+        .select('office_id, is_super_admin')
+        .eq('id', user.id)
+        .maybeSingle()
+      const officeIdCota = (lawyerCota?.office_id as string | null) ?? null
+      const isSuperAdminCota = Boolean(lawyerCota?.is_super_admin)
+      const formCotaPre =
+        normalizedFormData && typeof normalizedFormData === 'object'
+          ? (normalizedFormData as Record<string, unknown>)
+          : {}
+      const tipoCotaPre =
+        temInstrucoesPersonalizacaoIa(formCotaPre) &&
+        (ehContratoDocumento(agentType) || ehProcuracaoDocumento(agentType))
+          ? 'contrato_ia'
+          : 'peticao'
+      const cotaPre = await checarEConsumirCota({
+        userId: user.id,
+        officeId: officeIdCota,
+        tipo: tipoCotaPre,
+        ip,
+        bypass: isSuperAdminCota,
+      })
+      if (!cotaPre.ok) {
+        return respostaCotaEsgotada(cotaPre as CotaErro, user.id, {
+          userId: user.id,
+          officeId: officeIdCota,
+        })
+      }
+    }
+
     const apiKey = process.env.ANTHROPIC_API_KEY
     if (!apiKey && !modeloFixoSemIaApi) {
       return Response.json(
@@ -699,51 +734,8 @@ export async function handleGerarDocumento(
             return
           }
 
-          // Cota unificada (formulário, chat→form, ficha, tarefas, etc.)
-          // Contrato/procuração por MODELO (sem IA) NÃO consome.
-          const formCota =
-            normalizedFormData && typeof normalizedFormData === 'object'
-              ? (normalizedFormData as Record<string, unknown>)
-              : {}
-          const modeloFixoSemIa =
-            (ehContratoDocumento(agentType) ||
-              ehProcuracaoDocumento(agentType)) &&
-            !temInstrucoesPersonalizacaoIa(formCota)
-
-          if (!modeloFixoSemIa && user?.id) {
-            const tipoCota =
-              temInstrucoesPersonalizacaoIa(formCota) &&
-              (ehContratoDocumento(agentType) ||
-                ehProcuracaoDocumento(agentType))
-                ? 'contrato_ia'
-                : 'peticao'
-
-            const cota = await checarEConsumirCota({
-              userId: user.id,
-              officeId,
-              tipo: tipoCota,
-              ip,
-              bypass: isSuperAdmin,
-            })
-            if (!cota.ok) {
-              const payload = corpoCotaEsgotada(cota)
-              const codigo =
-                payload.codigo === 'trial_expirado'
-                  ? 'trial_expired'
-                  : payload.codigo || cota.codigo
-              emit({
-                type: 'error',
-                message: codigo,
-                codigo,
-                tipo: payload.tipo,
-                usado: payload.usado,
-                limite: payload.limite,
-                label: payload.label,
-                escopoCota: payload.escopoCota,
-              })
-              return
-            }
-          }
+          // Cota já consumida antes do stream (HTTP 402 se esgotada).
+          // Contrato/procuração por MODELO (sem IA) não consome.
 
           const manualClientName = String(
             normalizedClientName || (normalizedFormData as any)?.nome || '',

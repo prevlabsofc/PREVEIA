@@ -230,7 +230,123 @@ export type Database = {
       }
       Relationships: []
     }
-      documents: {
+    /** Migration 20270357 — modelos de preenchimento de formulário. */
+    modelos_preenchimento: {
+      Row: {
+        id: string
+        office_id: string
+        autor_id: string
+        tipo_peca: string
+        nome: string
+        conteudo: Json
+        padrao: boolean
+        compartilhado: boolean
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        office_id: string
+        autor_id: string
+        tipo_peca: string
+        nome: string
+        conteudo?: Json
+        padrao?: boolean
+        compartilhado?: boolean
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        office_id?: string
+        autor_id?: string
+        tipo_peca?: string
+        nome?: string
+        conteudo?: Json
+        padrao?: boolean
+        compartilhado?: boolean
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: [
+        {
+          foreignKeyName: 'modelos_preenchimento_office_id_fkey'
+          columns: ['office_id']
+          isOneToOne: false
+          referencedRelation: 'offices'
+          referencedColumns: ['id']
+        },
+        {
+          foreignKeyName: 'modelos_preenchimento_autor_id_fkey'
+          columns: ['autor_id']
+          isOneToOne: false
+          referencedRelation: 'lawyers'
+          referencedColumns: ['id']
+        },
+      ]
+    }
+    /** Migration 20270356 — anexos da petição (aba Anexos). */
+    document_anexos: {
+      Row: {
+        id: string
+        document_id: string
+        office_id: string
+        lawyer_id: string | null
+        client_id: string | null
+        nome: string
+        mime: string | null
+        size_bytes: number | null
+        storage_path: string
+        tipo_detectado: string | null
+        status: string
+        erro_msg: string | null
+        campos_json: Json | null
+        citar_nas_provas: boolean
+        origem: string
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        document_id: string
+        office_id: string
+        lawyer_id?: string | null
+        client_id?: string | null
+        nome: string
+        mime?: string | null
+        size_bytes?: number | null
+        storage_path: string
+        tipo_detectado?: string | null
+        status?: string
+        erro_msg?: string | null
+        campos_json?: Json | null
+        citar_nas_provas?: boolean
+        origem?: string
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        document_id?: string
+        office_id?: string
+        lawyer_id?: string | null
+        client_id?: string | null
+        nome?: string
+        mime?: string | null
+        size_bytes?: number | null
+        storage_path?: string
+        tipo_detectado?: string | null
+        status?: string
+        erro_msg?: string | null
+        campos_json?: Json | null
+        citar_nas_provas?: boolean
+        origem?: string
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: []
+    }
+    documents: {
       Row: {
         id: string
         lawyer_id: string | null

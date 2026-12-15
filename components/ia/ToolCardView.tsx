@@ -764,23 +764,31 @@ export function ToolCardView({
 
   if (card.kind === 'resultado_acao') {
     const ok = card.ok && card.status !== 'error'
+    const btnBase =
+      'min-h-[44px] px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center'
+    const border = isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.14)'
+    const bg = isLight ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.05)'
     return (
       <PeticaoChatCard
         isLight={isLight}
         title={ok ? 'Ação concluída' : 'Ação não executada'}
         done
       >
-        <p className="text-xs mb-2" style={{ color: isLight ? '#333' : '#ddd' }}>
+        <p className="text-xs mb-3" style={{ color: isLight ? '#333' : '#ddd' }}>
           {ok ? `${card.prompt}${card.prompt.includes('✓') ? '' : ' ✓'}` : card.prompt}
         </p>
         <div className="flex flex-wrap gap-2 items-center">
           {ok && card.href && (
             <Link
               href={card.href}
-              className="text-xs font-bold"
-              style={{ color: '#D4AF37' }}
+              className={btnBase}
+              style={{
+                background: 'rgba(212,175,55,0.22)',
+                border: '1px solid rgba(212,175,55,0.5)',
+                color: isLight ? '#18213A' : '#F5F0E6',
+              }}
             >
-              {card.hrefLabel || 'Abrir'} →
+              {card.hrefLabel || 'Abrir'}
             </Link>
           )}
           {ok &&
@@ -790,8 +798,8 @@ export function ToolCardView({
               new Date(card.undoExpiresAt).getTime() > Date.now()) && (
               <button
                 type="button"
-                className="text-[11px] font-semibold underline"
-                style={{ color: isLight ? '#666' : '#aaa' }}
+                className={btnBase}
+                style={{ background: bg, border: `1px solid ${border}`, color: isLight ? '#18213A' : '#F5F0E6' }}
                 onClick={() => handlers.onDesfazerAcaoChat?.(card.undoToken!)}
               >
                 Desfazer
@@ -803,6 +811,13 @@ export function ToolCardView({
             </span>
           )}
         </div>
+        {ok && card.chips && card.chips.length > 0 && (
+          <ChatReplyChips
+            chips={card.chips}
+            isLight={isLight}
+            onSelect={(v) => handlers.onResponderChipChat?.(v)}
+          />
+        )}
       </PeticaoChatCard>
     )
   }

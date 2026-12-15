@@ -4,7 +4,8 @@ import { useParams, useRouter } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { createBrowserClient } from '@supabase/ssr'
 import { motion } from 'framer-motion'
-import { Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Sparkles, Plus, Eye, Briefcase, User, Scale, Handshake, Users } from 'lucide-react'
+import { Phone, Mail, MapPin, FileText, Archive, Edit2, Save, X, Bot, Clock, Plus, Eye, Briefcase, User, Scale, Handshake, Users } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import Link from 'next/link'
 import { GlassCard } from '@/components/GlassCard'
 import { PageContainer } from '@/components/layout/PageContainer'
@@ -1077,7 +1078,7 @@ export default function ClienteDetalhesPage() {
         </div>
         <div className="grid grid-cols-2 gap-3 mb-6">
           <Link href={`/ia?cliente=${encodeURIComponent(client.name)}`} className="flex items-center justify-center gap-2 py-2.5 rounded-2xl text-sm font-medium transition-all hover:bg-white/5" style={{ border: '1px solid rgba(212,175,55,0.25)', color: '#D4AF37' }}>
-            <Sparkles size={16}/> Consultar IA
+            <MarpleLogoIcon size={16} /> Consultar IA
           </Link>
           <Link href={`/jurisprudencia`} className="flex items-center justify-center gap-2 py-2.5 rounded-2xl text-sm font-medium transition-all hover:bg-white/5" style={{ border: '1px solid rgba(255,255,255,0.1)', color: '#888' }}>
             <FileText size={16}/> Jurisprudência

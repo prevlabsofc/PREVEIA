@@ -408,6 +408,43 @@ export function mapearToolResultParaCard(
       }
     }
 
+    const chipsRaw = Array.isArray(dados?.chips)
+      ? dados!.chips
+      : Array.isArray(r.chips)
+        ? r.chips
+        : []
+    let chips = chipsRaw
+      .map((c) => {
+        if (typeof c === 'string') {
+          return { label: c, value: c }
+        }
+        if (!c || typeof c !== 'object') return null
+        const x = c as Record<string, unknown>
+        const label = String(x.label || x.value || '').trim()
+        if (!label) return null
+        return {
+          label,
+          value: String(x.value || label),
+          ...(x.primary === true ? { primary: true as const } : {}),
+        }
+      })
+      .filter((c): c is { label: string; value: string; primary?: true } => Boolean(c))
+
+    // Atalhos pós-cadastro
+    if (dadosUi === 'cliente_cadastrado' && chips.length === 0) {
+      chips = [
+        {
+          label: 'Gerar petição para este cliente',
+          value: 'Gerar petição para este cliente',
+          primary: true,
+        },
+        {
+          label: 'Fazer contrato de honorários',
+          value: 'Fazer contrato de honorários',
+        },
+      ]
+    }
+
     return {
       kind: 'resultado_acao',
       prompt: String(r.prompt || r.mensagem || ''),
@@ -417,6 +454,7 @@ export function mapearToolResultParaCard(
       hrefLabel: r.hrefLabel ? String(r.hrefLabel) : null,
       undoToken: r.undoToken ? String(r.undoToken) : null,
       undoExpiresAt: r.undoExpiresAt ? String(r.undoExpiresAt) : null,
+      ...(chips.length ? { chips } : {}),
       status: r.ok === false || r.status === 'error' ? 'error' : 'done',
     }
   }

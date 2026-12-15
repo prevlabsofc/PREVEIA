@@ -44,7 +44,11 @@ import { ConversaContextMenu } from '@/components/ia/ConversaContextMenu'
 import { useChatLayoutMobile } from '@/lib/chat'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import { PeticaoChecklist } from '@/components/ia/peticao/PeticaoChecklist'
-import { PeticaoFormStepView, type PeticaoFormStepHandlers } from '@/components/ia/peticao/PeticaoFormStepView'
+import {
+  PeticaoFormStepView,
+  type ModeloPreenchimentoBridge,
+  type PeticaoFormStepHandlers,
+} from '@/components/ia/peticao/PeticaoFormStepView'
 import { PetitionLivePreview } from '@/components/peticao/PetitionLivePreview'
 import { ToolCardView, ModalCienciaAlertas, type ToolCardHandlers } from '@/components/ia/ToolCardView'
 import { DocumentoChatProvider, useDocumentoChat } from '@/components/ia/DocumentoChatContext'
@@ -120,11 +124,16 @@ import { useCadastroIncompleto } from '@/components/cadastro/CadastroIncompletoP
 import { useLawyerProfile } from '@/components/perfil/LawyerProfileProvider'
 import { useLawyerOabs } from '@/components/perfil/LawyerOabsProvider'
 import {
-  ehErroLimiteCota,
+  ehErroPopUpPlano,
   ehErroTecnicoCota,
   mensagemErroPerfilAmigavel,
 } from '@/lib/planos/cota-erros'
-import { emitirLimiteCota, refreshConsumo } from '@/components/planos/ConsumoSidebar'
+import { ehPlanLimitReached } from '@/lib/planos/plan-limite'
+import { refreshConsumo } from '@/components/planos/ConsumoSidebar'
+import {
+  emitirLimitePlano,
+  useLimitePlanoModal,
+} from '@/components/planos/LimitePlanoProvider'
 import { mapearToolResultParaCard } from '@/lib/ia/mapear-tool-card'
 import {
   AVISO_DOCUMENTO_INSTRUCOES,
@@ -392,6 +401,7 @@ function IAPageInner({
   const { selectedOfficeId, currentOffice } = useOfficeScope()
   const anexos = useFileAttachments()
   const [sairConfirmOpen, setSairConfirmOpen] = useState(false)
+  const limitePlanoModal = useLimitePlanoModal()
   const [importOpen, setImportOpen] = useState(false)
   const [importLinhas, setImportLinhas] = useState<LinhaImportCliente[]>([])
   const [importHeaders, setImportHeaders] = useState<string[]>([])
@@ -447,6 +457,34 @@ function IAPageInner({
   const [petObs, setPetObs] = useState('')
   const [petCor, setPetCor] = useState('#1d4ed8')
   const [petEstilo, setPetEstilo] = useState<EstiloPeticao>('moderno')
+
+  const petEstadoModelo = useMemo<ModeloPreenchimentoBridge['estado']>(
+    () => ({
+      formData: petForm,
+      contexto: petContexto,
+      observacoesCliente: petObs,
+      provas: petProvas,
+      estiloPeticao: petEstilo,
+      corPeticao: petCor,
+    }),
+    [petForm, petContexto, petObs, petProvas, petEstilo, petCor],
+  )
+
+  const aplicarModeloPetNoForm = useCallback<
+    ModeloPreenchimentoBridge['onAplicar']
+  >(
+    patch => {
+      setPetForm(prev => ({ ...prev, ...patch.formData }))
+      setPetContexto(patch.contexto)
+      if (patch.observacoesCliente !== undefined) {
+        setPetObs(patch.observacoesCliente)
+      }
+      if (patch.provas) setPetProvas(patch.provas)
+      if (patch.estiloPeticao) setPetEstilo(patch.estiloPeticao)
+      if (patch.corPeticao) setPetCor(patch.corPeticao)
+    },
+    [],
+  )
   const [petClientId, setPetClientId] = useState('')
   const [petErrors, setPetErrors] = useState<ErrosFormSm>({})
   const [imagensPreview, setImagensPreview] = useState<string[]>([])
@@ -2339,18 +2377,14 @@ function IAPageInner({
       const codigo = String(
         detail?.codigo || detail?.error || codigoOuMsg || '',
       )
-      if (ehErroLimiteCota(codigo)) {
-        emitirLimiteCota({
+      if (ehErroPopUpPlano(codigo) || ehPlanLimitReached(detail)) {
+        limitePlanoModal.abrirSeLimite({
+          ...detail,
           codigo: codigo === 'trial_expired' ? 'trial_expirado' : codigo,
           tipo: detail?.tipo || 'peticao',
           message:
             (detail?.message as string) ||
             'Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
-          usado: detail?.usado,
-          limite: detail?.limite,
-          label: detail?.label,
-          podeComprarPacote: detail?.podeComprarPacote ?? true,
-          escopoCota: detail?.escopoCota,
         })
         reativarResumoAposErro(convId)
         return
@@ -2593,7 +2627,7 @@ function IAPageInner({
         }
       } else {
         const msg = e instanceof Error ? e.message : 'Erro ao gerar'
-        if (ehErroLimiteCota(msg) || ehErroTecnicoCota(msg)) {
+        if (ehErroPopUpPlano(msg) || ehErroTecnicoCota(msg)) {
           await tratarErroGeracao(msg)
         } else {
           reativarResumoAposErro(convId)
@@ -2754,16 +2788,12 @@ function IAPageInner({
     if ((!msg && !temAnexos) || loading || petStreaming) return
     if (temAnexos && anexos.uploading) return
 
-    // Atalhos com /
+    // Atalhos com / — nunca redirecionam; executam no chat via prompt/tools.
     const atalhoExato = msg && !temAnexos ? resolverAtalhoExato(msg) : null
     if (atalhoExato) {
       setInput('')
       if (atalhoExato.id === 'peticao') {
         await iniciarFluxoPeticao(CHIP_GERAR_PETICAO)
-        return
-      }
-      if (atalhoExato.href) {
-        router.push(atalhoExato.href)
         return
       }
       if (atalhoExato.promptChat) {
@@ -3162,6 +3192,20 @@ function IAPageInner({
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({} as Record<string, unknown>))
+        // Status lido antes de qualquer stream — pop-up de upgrade, sem balão/erro na conversa.
+        if (limitePlanoModal.abrirSeLimite(err)) {
+          setConversas((prev) =>
+            prev.map((c) =>
+              c.id === convId ? { ...c, messages } : c,
+            ),
+          )
+          setInput(msg)
+          setLoading(false)
+          setAwaitingFirstToken(false)
+          setStatusFase('aguardando')
+          limparTimerDemoraStream()
+          return
+        }
         if (
           err.error === 'rate_mensagens' ||
           err.codigo === 'rate_mensagens'
@@ -3178,19 +3222,15 @@ function IAPageInner({
           err.codigo === 'trial_expirado' ||
           err.error === 'trial_expired'
         ) {
-          window.dispatchEvent(
-            new CustomEvent('marple:limite-cota', {
-              detail: {
-                codigo: err.codigo || err.error,
-                tipo: err.tipo || 'mensagem',
-                message: err.message || 'Limite de mensagens atingido.',
-                usado: err.usado,
-                limite: err.limite,
-                label: err.label,
-                podeComprarPacote: true,
-              },
-            }),
-          )
+          emitirLimitePlano({
+            codigo: err.codigo || err.error,
+            tipo: err.tipo || 'mensagem',
+            message: err.message || 'Limite de mensagens atingido.',
+            usado: err.usado,
+            limite: err.limite,
+            label: err.label,
+            podeComprarPacote: true,
+          })
           throw new Error(String(err.message || 'Limite de uso atingido'))
         }
         const codigo = String(err.codigo || err.error || '')
@@ -3627,18 +3667,28 @@ function IAPageInner({
     }
   }
 
+  /** Clique no chip: só preenche o composer (nunca navega nem envia). */
   function aplicarAtalho(atalho: ChatAtalho) {
     setInput((v) => v.replace(/(^|\s)\/[a-zA-Z0-9\-]*$/, '$1').trimEnd())
-    if (atalho.preencher) {
-      setInput(atalho.preencher)
-      requestAnimationFrame(() => {
-        const el = desktopInputRef.current || mobileInputRef.current || inputRef.current
-        el?.focus()
-        autoResizeComposer()
-      })
-      return
-    }
-    void enviar(atalho.comando)
+    const modelo = atalho.preencher || atalho.promptChat || atalho.comando
+    setInput(modelo)
+    requestAnimationFrame(() => {
+      const el = desktopInputRef.current || mobileInputRef.current || inputRef.current
+      if (!el) return
+      el.focus()
+      // Cursor no primeiro campo após ":" (ex.: "Cadastrar cliente: |nome…")
+      const doisPontos = modelo.indexOf(':')
+      const pos =
+        doisPontos >= 0 && doisPontos + 1 < modelo.length
+          ? doisPontos + 2
+          : modelo.length
+      try {
+        el.setSelectionRange(pos, pos)
+      } catch {
+        /* input sem seleção */
+      }
+      autoResizeComposer()
+    })
   }
 
   function patchToolCard(pred: (m: IaMessage, idx: number) => boolean, patch: (card: NonNullable<IaMessage['toolCard']>) => NonNullable<IaMessage['toolCard']>) {
@@ -5184,6 +5234,10 @@ function IAPageInner({
                         liveEstilo={petEstilo}
                         liveClientId={petClientId}
                         oabs={lawyerOabs}
+                        modeloPreenchimento={{
+                          estado: petEstadoModelo,
+                          onAplicar: aplicarModeloPetNoForm,
+                        }}
                       />
                     ) : isToolCardMessage(msg) ? (
                       <div className="w-full max-w-[920px]">

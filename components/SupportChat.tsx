@@ -8,6 +8,7 @@ import type { Database } from '@/lib/supabase/database.types'
 import { ReportarProblemaBotao } from '@/components/feedback/ReportarProblemaBotao'
 import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
 import { useFeedback } from '@/components/feedback/FeedbackProvider'
+import { useLimitePlanoModal } from '@/components/planos/LimitePlanoProvider'
 
 const supabase = createBrowserClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -35,6 +36,7 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
   const [hideFab, setHideFab] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const { abrirReportarProblema } = useFeedback()
+  const limitePlanoModal = useLimitePlanoModal()
 
   useEffect(() => {
     if (defaultOpen) setOpen(true)
@@ -105,7 +107,8 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
 
   async function enviar() {
     if (!input.trim() || loading) return
-    const userMsg: Msg = { role: 'user', content: input }
+    const textoDigitado = input
+    const userMsg: Msg = { role: 'user', content: textoDigitado }
     const newMsgs = [...messages, userMsg]
     setMessages(newMsgs)
     setInput('')
@@ -119,7 +122,16 @@ export function SupportChat({ defaultOpen = false }: { defaultOpen?: boolean }) 
           { role: 'user', content: `Você é o suporte ao cliente da plataforma Marple (SaaS jurídico com IA para advogados previdenciaristas). Responda de forma objetiva e amigável sobre dúvidas de uso da plataforma, funcionalidades, planos e problemas técnicos. Pergunta: ${userMsg.content}` }
         ] }),
       })
-      if (!res.ok || !res.body) throw new Error()
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        if (limitePlanoModal.abrirSeLimite(err)) {
+          setMessages(messages)
+          setInput(textoDigitado)
+          return
+        }
+        throw new Error()
+      }
+      if (!res.body) throw new Error()
       setMessages(prev => [...prev, { role: 'assistant', content: '' }])
       const reader = res.body.getReader()
       const decoder = new TextDecoder()

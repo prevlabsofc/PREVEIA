@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Send, Sparkles } from 'lucide-react'
+import { Loader2, Send } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import { AvisoCitacao } from '@/components/AvisoCitacao'
 import {
   StatusAnimado,
@@ -240,7 +241,7 @@ export function PeticaoAssistente({
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {messages.length === 0 && (
           <div className="py-6 px-2 text-center">
-            <Sparkles size={20} className="mx-auto mb-2" style={{ color: '#D4AF37' }} />
+            <MarpleLogoIcon size={20} className="mx-auto mb-2" />
             <p className="text-xs mb-3" style={{ color: '#888' }}>
               Peça alterações em linguagem natural. Nada é aplicado sem a sua aprovação.
             </p>

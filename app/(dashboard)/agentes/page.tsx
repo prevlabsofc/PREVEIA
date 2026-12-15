@@ -16,6 +16,12 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { useFocusTrap } from '@/lib/use-focus-trap'
 import { MarpleModalPortal } from '@/components/ui/MarpleModalPortal'
+import {
+  emitirLimitePlano,
+  useLimitePlanoModal,
+} from '@/components/planos/LimitePlanoProvider'
+import { ehPlanLimitReached } from '@/lib/planos/plan-limite'
+import { fetchConsumoComLimite } from '@/lib/planos/consumo-fetch'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ChevronDown,
@@ -85,6 +91,15 @@ import {
   eventosRevisaoSeguroDefeso,
   eventosRevisaoSmRural,
 } from '@/lib/peticao/eventos-revisao'
+import {
+  aplicarSugestoesSeVazio,
+  CAMPOS_ESCRITA_SM_RURAL,
+  colchetesParaCompletar,
+  normalizarCamposSmRuralLegados,
+  valoresIniciaisSugestoesSmRural,
+} from '@/lib/agentes/sm-rural-campos'
+import { BarraPendenciasSm } from '@/components/agentes/BarraPendenciasSm'
+import { BarraModeloPreenchimento } from '@/components/modelos-preenchimento/BarraModeloPreenchimento'
 import { CHAVE_FORM_POSICAO_FOLHA } from '@/lib/folha-rosto/posicao'
 import type { PosicaoFolhaRosto } from '@/lib/folha-rosto/posicao'
 import {
@@ -208,6 +223,7 @@ export default function AgentesPage() {
 export function AgentesPageContent({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter()
   const { runWithPeticaoGate } = usePeticaoGate()
+  const limitePlanoModal = useLimitePlanoModal()
   const [openGroups, setOpenGroups] = useState<number[]>([1])
   const [search, setSearch] = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todos')
@@ -218,6 +234,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const [observacoesCliente, setObservacoesCliente] = useState('')
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [formErrors, setFormErrors] = useState<ErrosFormSm>({})
+  const [correcoesAuto, setCorrecoesAuto] = useState<
+    { campo: string; antes: string; depois: string }[]
+  >([])
+  const [autosaveStatus, setAutosaveStatus] = useState<
+    'idle' | 'salvando' | 'salvo'
+  >('idle')
   const [alertasAbrirSinal, setAlertasAbrirSinal] = useState(0)
   const [alertasFecharSinal, setAlertasFecharSinal] = useState(0)
   const [userId, setUserId] = useState<string | null>(null)
@@ -290,37 +312,105 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   const formDataRef = useRef(formData)
   formDataRef.current = formData
 
+  const estadoModeloPreenchimento = useMemo(
+    () => ({
+      formData,
+      contexto,
+      observacoesCliente,
+      provas,
+      estiloPeticao,
+      corPeticao,
+    }),
+    [
+      formData,
+      contexto,
+      observacoesCliente,
+      provas,
+      estiloPeticao,
+      corPeticao,
+    ],
+  )
+
+  const aplicarModeloPreenchimentoNoForm = useCallback(
+    (patch: {
+      formData: Record<string, string>
+      contexto: string
+      observacoesCliente?: string
+      provas?: string[]
+      estiloPeticao?: EstiloPeticao
+      corPeticao?: string
+    }) => {
+      setFormData(prev => ({ ...prev, ...patch.formData }))
+      setContexto(patch.contexto)
+      if (patch.observacoesCliente !== undefined) {
+        setObservacoesCliente(patch.observacoesCliente)
+      }
+      if (patch.provas) setProvas(patch.provas)
+      if (patch.estiloPeticao) setEstiloPeticao(patch.estiloPeticao)
+      if (patch.corPeticao) setCorPeticao(patch.corPeticao)
+    },
+    [],
+  )
+
   const searchParams = useSearchParams()
 
-  const salvarRascunhoLocal = useCallback(() => {
-    if (!selectedAgent?.key) return
-    try {
-      const payload = {
-        formData: formDataRef.current,
-        provas,
-        contexto,
-        observacoesCliente,
-        estiloPeticao,
-        corPeticao,
-        selectedClientId,
-        savedAt: new Date().toISOString(),
+  const salvarRascunhoLocal = useCallback(
+    (opts?: { silencioso?: boolean }) => {
+      if (!selectedAgent?.key) return
+      try {
+        const payload = {
+          formData: formDataRef.current,
+          provas,
+          contexto,
+          observacoesCliente,
+          estiloPeticao,
+          corPeticao,
+          selectedClientId,
+          savedAt: new Date().toISOString(),
+        }
+        localStorage.setItem(
+          `marple:form-rascunho:${selectedAgent.key}`,
+          JSON.stringify(payload),
+        )
+        if (!opts?.silencioso) {
+          showToast('Rascunho salvo neste navegador.')
+        } else {
+          setAutosaveStatus('salvo')
+        }
+      } catch {
+        if (!opts?.silencioso) {
+          showToast('Não foi possível salvar o rascunho.')
+        }
       }
-      localStorage.setItem(
-        `marple:form-rascunho:${selectedAgent.key}`,
-        JSON.stringify(payload),
-      )
-      showToast('Rascunho salvo neste navegador.')
-    } catch {
-      showToast('Não foi possível salvar o rascunho.')
-    }
+    },
+    [
+      selectedAgent?.key,
+      provas,
+      contexto,
+      observacoesCliente,
+      estiloPeticao,
+      corPeticao,
+      selectedClientId,
+    ],
+  )
+
+  // Autosave ~1.5s + indicador
+  useEffect(() => {
+    if (!selectedAgent?.key?.includes('salario-maternidade')) return
+    if (modalEtapa !== 'form') return
+    setAutosaveStatus('salvando')
+    const t = window.setTimeout(() => {
+      salvarRascunhoLocal({ silencioso: true })
+    }, 1500)
+    return () => window.clearTimeout(t)
   }, [
-    selectedAgent?.key,
+    formData,
     provas,
     contexto,
     observacoesCliente,
-    estiloPeticao,
-    corPeticao,
-    selectedClientId,
+    selectedAgent?.key,
+    modalEtapa,
+    salvarRascunhoLocal,
   ])
 
   const fecharModalAgente = useCallback(() => {
@@ -350,7 +440,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     if (
       dirty &&
       typeof window !== 'undefined' &&
-      !window.confirm('Há campos preenchidos. Fechar mesmo assim?')
+      !window.confirm('Sair sem gerar?')
     ) {
       return
     }
@@ -722,7 +812,55 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setOpenGroups(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
 
+  async function checarCotaPeticaoAntesDeAbrir(): Promise<boolean> {
+    try {
+      const result = await fetchConsumoComLimite('peticao-abrir', {})
+      const data = (result?.data || {}) as {
+        peticoes?: { usado?: number; limite?: number }
+        plan?: string
+        escopoCota?: string
+        podeComprarPacote?: boolean
+        trialExpirado?: boolean
+      }
+      const usado = Number(data.peticoes?.usado) || 0
+      const limite = Number(data.peticoes?.limite) || 0
+      if (data.trialExpirado || (limite > 0 && usado >= limite)) {
+        emitirLimitePlano({
+          code: 'PLAN_LIMIT_REACHED',
+          recurso: 'peticoes',
+          plano_atual: data.plan || 'trial',
+          usado,
+          limite,
+          renova_em: null,
+          escopo: data.escopoCota === 'office' ? 'escritorio' : 'usuario',
+          pode_alterar_plano: true,
+          codigo: data.trialExpirado ? 'trial_expirado' : 'cota_esgotada',
+          tipo: 'peticao',
+          podeComprarPacote: data.podeComprarPacote,
+        })
+        return false
+      }
+    } catch {
+      /* se consumo falhar, deixa o servidor barrar na geração */
+    }
+    return true
+  }
+
   function openAgent(
+    agent: { key?: string; name?: string; [k: string]: unknown },
+    grupo: unknown,
+    opts?: {
+      formOverride?: Record<string, string>
+      clienteId?: string | null
+    },
+  ) {
+    void checarCotaPeticaoAntesDeAbrir().then((ok) => {
+      if (!ok) return
+      openAgentAposCota(agent, grupo, opts)
+    })
+  }
+
+  function openAgentAposCota(
     agent: { key?: string; name?: string; [k: string]: unknown },
     grupo: unknown,
     opts?: {
@@ -742,14 +880,64 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setErroGeracao(null)
     setResult('')
     setResultDocumentId(null)
-    setContexto('')
     const isSm = String(agent?.key || '').includes('salario-maternidade')
     const isSd = String(agent?.key || '') === AGENT_SEGURO_DEFESO
     const prefillIa = consumirIaFormPrefill()
     const override = opts?.formOverride || {}
+    // Rascunho local (sugestões + estado) — só se não houver override/prefill da IA
+    let rascunhoLocal: Record<string, string> = {}
+    let rascunhoExtra: {
+      provas?: string[]
+      contexto?: string
+      observacoesCliente?: string
+    } = {}
+    if (isSm && !opts?.formOverride && Object.keys(prefillIa).length === 0) {
+      try {
+        const raw = localStorage.getItem(
+          `marple:form-rascunho:${String(agent?.key || '')}`,
+        )
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            formData?: Record<string, string>
+            provas?: string[]
+            contexto?: string
+            observacoesCliente?: string
+          }
+          if (parsed.formData && typeof parsed.formData === 'object') {
+            rascunhoLocal = parsed.formData
+          }
+          if (Array.isArray(parsed.provas)) rascunhoExtra.provas = parsed.provas
+          if (typeof parsed.contexto === 'string') {
+            rascunhoExtra.contexto = parsed.contexto
+          }
+          if (typeof parsed.observacoesCliente === 'string') {
+            rascunhoExtra.observacoesCliente = parsed.observacoesCliente
+          }
+        }
+      } catch {
+        // ignora rascunho corrompido
+      }
+    }
     setFormData(
       isSm
-        ? { sexo_parte_autora: 'feminino', ...prefillIa, ...override }
+        ? (() => {
+            const base = {
+              sexo_parte_autora: 'feminino',
+              ...valoresIniciaisSugestoesSmRural(),
+              ...rascunhoLocal,
+              ...prefillIa,
+              ...override,
+            }
+            const legado = normalizarCamposSmRuralLegados(base) as Record<
+              string,
+              string
+            >
+            return aplicarSugestoesSeVazio(
+              Object.fromEntries(
+                Object.entries(legado).map(([k, v]) => [k, String(v ?? '')]),
+              ),
+            )
+          })()
         : isSd
           ? {
               _draft_id: novoDraftIdSd(),
@@ -762,7 +950,26 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           : { ...prefillIa, ...override },
     )
     setFormErrors({})
-    setProvas([])
+    setProvas(isSm && rascunhoExtra.provas ? rascunhoExtra.provas : [])
+    setContexto(
+      isSm && rascunhoExtra.contexto
+        ? rascunhoExtra.contexto
+        : isSm
+          ? String(
+              rascunhoLocal.contexto ||
+                valoresIniciaisSugestoesSmRural().contexto ||
+                '',
+            )
+          : '',
+    )
+    if (isSm) {
+      setObservacoesCliente(
+        rascunhoExtra.observacoesCliente ||
+          String(rascunhoLocal.observacoes_cliente || '') ||
+          valoresIniciaisSugestoesSmRural().observacoes_cliente ||
+          '',
+      )
+    }
     setDocFileName(
       isSd
         ? tituloDocumentoSeguroDefeso('Cliente')
@@ -1393,9 +1600,32 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         body: JSON.stringify({
           agentType: selectedAgent.key,
           formData: {
-            ...formData,
+            ...(() => {
+              const base = { ...formData }
+              if (selectedAgent.key === 'salario-maternidade-rural') {
+                const legado = normalizarCamposSmRuralLegados(base)
+                for (const [k, v] of Object.entries(legado)) {
+                  base[k] = String(v ?? '')
+                }
+                for (const c of CAMPOS_ESCRITA_SM_RURAL) {
+                  if (base[c.key]) {
+                    base[c.key] = colchetesParaCompletar(base[c.key])
+                  }
+                }
+                if (contexto) {
+                  base.contexto = colchetesParaCompletar(contexto)
+                }
+              }
+              return base
+            })(),
             provas,
-            contexto: contextoParaIa(contexto) + (imagensPreview.length > 0 ? `\n\n[${imagensPreview.length} imagem(ns) de prova anexada(s) pelo advogado]` : ''),
+            contexto:
+              (selectedAgent.key === 'salario-maternidade-rural'
+                ? colchetesParaCompletar(contextoParaIa(contexto))
+                : contextoParaIa(contexto)) +
+              (imagensPreview.length > 0
+                ? `\n\n[${imagensPreview.length} imagem(ns) de prova anexada(s) pelo advogado]`
+                : ''),
             ...(timeline
               ? {
                   timeline_estilo: timeline.estilo || 'horizontal',
@@ -1415,29 +1645,19 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       if (!response.ok) {
         const err = await response.json().catch(() => ({}))
         if (
+          ehPlanLimitReached(err) ||
           err.error === 'trial_expired' ||
           err.codigo === 'trial_expirado' ||
           err.codigo === 'cota_esgotada'
         ) {
-          window.dispatchEvent(
-            new CustomEvent('marple:limite-cota', {
-              detail: {
-                codigo: err.codigo || err.error,
-                tipo: err.tipo || 'peticao',
-                message:
-                  err.message ||
-                  'Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.',
-                usado: err.usado,
-                limite: err.limite,
-                label: err.label,
-              },
-            }),
-          )
-          const msgLimite =
-            'Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.'
-          setErroGeracao(msgLimite)
+          limitePlanoModal.abrirSeLimite({
+            ...err,
+            codigo: err.codigo || err.error,
+            tipo: err.tipo || 'peticao',
+            recurso: err.recurso || 'peticoes',
+          })
+          setErroGeracao(null)
           setResult('')
-          showToast(msgLimite)
           setStreaming(false)
           setProgressStage(null)
           return
@@ -1507,21 +1727,17 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
             if (
               errMsg === 'trial_expired' ||
               errMsg === 'trial_expirado' ||
-              errMsg === 'cota_esgotada'
+              errMsg === 'cota_esgotada' ||
+              errMsg === 'PLAN_LIMIT_REACHED'
             ) {
-              window.dispatchEvent(
-                new CustomEvent('marple:limite-cota', {
-                  detail: {
-                    codigo: errMsg === 'trial_expired' ? 'trial_expirado' : errMsg,
-                    tipo: 'peticao',
-                    message:
-                      'Seu trial expirou ou você atingiu o limite de petições. Assine um plano para continuar.',
-                  },
-                }),
-              )
-              setResult(
-                '⚠️ Limite de uso atingido. Veja as opções de upgrade ou pacotes extras.',
-              )
+              limitePlanoModal.abrirSeLimite({
+                codigo: errMsg === 'trial_expired' ? 'trial_expirado' : errMsg,
+                tipo: 'peticao',
+                recurso: 'peticoes',
+                ...(msg as Record<string, unknown>),
+              })
+              setResult('')
+              setErroGeracao(null)
             } else if (errMsg === 'cargo_sem_permissao') {
               setResult('')
               setErroGeracao('Seu cargo não permite gerar petições com estes dados.')
@@ -2380,6 +2596,17 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                       gerando={streaming}
                       erroGeracao={erroGeracao}
                       onTentarDeNovo={confirmarEGerarDaRevisao}
+                      correcoes={correcoesAuto}
+                      onDesfazerCorrecoes={() => {
+                        setFormData((prev) => {
+                          const next = { ...prev }
+                          for (const c of correcoesAuto) {
+                            next[c.campo] = c.antes
+                          }
+                          return next
+                        })
+                        setCorrecoesAuto([])
+                      }}
                     />
                   </div>
                 </>
@@ -2388,6 +2615,15 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
               {/* Header sticky — título + X sempre visíveis */}
               {selectedAgent.key === 'salario-maternidade-rural' ? (
                 <div className="relative px-6 pt-6 pb-2 flex-shrink-0 sticky top-0 z-10" style={{ background: isLight ? '#FBF7EE' : '#000000' }}>
+                  {tab === 'form' && modalEtapa === 'form' ? (
+                    <BarraModeloPreenchimento
+                      noHeader
+                      tipoPeca={selectedAgent.key}
+                      isLight={isLight}
+                      estado={estadoModeloPreenchimento}
+                      onAplicar={aplicarModeloPreenchimentoNoForm}
+                    />
+                  ) : null}
                   <button
                     type="button"
                     onClick={fecharModalAgente}
@@ -2443,11 +2679,20 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   style={{ background: isLight ? '#FBF7EE' : '#000000' }}
                 >
                   <div
-                    className="flex items-start justify-between p-6 border-b"
+                    className="relative flex items-start justify-between p-6 border-b"
                     style={{
                       borderColor: isLight ? '#EDEDED' : 'rgba(255,255,255,0.06)',
                     }}
                   >
+                    {tab === 'form' && modalEtapa === 'form' ? (
+                      <BarraModeloPreenchimento
+                        noHeader
+                        tipoPeca={selectedAgent.key}
+                        isLight={isLight}
+                        estado={estadoModeloPreenchimento}
+                        onAplicar={aplicarModeloPreenchimentoNoForm}
+                      />
+                    ) : null}
                     <div className="flex items-center gap-3 min-w-0 pr-2">
                       <div
                         className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
@@ -2687,6 +2932,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                             gerando={streaming}
                             geracaoBloqueada={bloqueioGeracaoSmSexo}
                             clienteSexoCadastro={sexoClienteSelecionado}
+                            onRegistrarCorrecao={(c) =>
+                              setCorrecoesAuto((prev) => [...prev, c])
+                            }
+                            documentId={resultDocumentId}
+                            officeId={advPeticao.office_id || null}
                             progressoLabel={
                               progressStage === 'analisando'
                                 ? 'Analisando dados…'
@@ -2834,30 +3084,32 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     <div className="peticao-form-footer" style={{ position: 'relative' }}>
                       {selectedAgent.key === 'salario-maternidade-rural' ? (
                         <>
+                          <div className="w-full mb-2">
+                            <BarraPendenciasSm
+                              formData={formData}
+                              contexto={contexto}
+                              observacoesCliente={observacoesCliente}
+                              isLight={isLight}
+                              onFocarCampo={focarCampoForm}
+                            />
+                            {autosaveStatus !== 'idle' ? (
+                              <p
+                                className="text-[10px] mt-1 mb-0"
+                                style={{
+                                  color: autosaveStatus === 'salvo' ? '#22C55E' : '#9CA3AF',
+                                }}
+                                aria-live="polite"
+                              >
+                                {autosaveStatus === 'salvando'
+                                  ? 'Salvando rascunho…'
+                                  : 'Rascunho salvo'}
+                              </p>
+                            ) : null}
+                          </div>
                           <button
                             type="button"
                             className="peticao-btn-secondary"
-                            onClick={() => {
-                              try {
-                                const payload = {
-                                  formData,
-                                  provas,
-                                  contexto,
-                                  observacoesCliente,
-                                  estiloPeticao,
-                                  corPeticao,
-                                  selectedClientId,
-                                  savedAt: new Date().toISOString(),
-                                }
-                                localStorage.setItem(
-                                  `marple:form-rascunho:${selectedAgent.key}`,
-                                  JSON.stringify(payload),
-                                )
-                                showToast('Rascunho salvo neste navegador.')
-                              } catch {
-                                showToast('Não foi possível salvar o rascunho.')
-                              }
-                            }}
+                            onClick={() => salvarRascunhoLocal()}
                           >
                             Salvar rascunho
                           </button>
@@ -2899,9 +3151,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                   )}
                 </div>
 
-                {/* COLUNA PRÉVIA ~42% (desktop ≥1200px) */}
+                {/* COLUNA PRÉVIA ~42% — altura total (flex-1 min-h-0) */}
                 <div
-                  className={`hidden min-[1200px]:flex flex-col min-h-0 p-4 pl-0 ${
+                  className={`hidden min-[1200px]:flex flex-col min-h-0 self-stretch overflow-hidden p-4 pl-0 ${
                     modalPreviewCollapsed ? 'w-14 flex-none' : 'w-[42%] flex-none'
                   }`}
                 >
@@ -2916,7 +3168,7 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     agentType={selectedAgent?.key || null}
                     collapsed={modalPreviewCollapsed}
                     onToggleCollapse={() => setModalPreviewCollapsed(v => !v)}
-                    className="h-full"
+                    className="flex-1 min-h-0 h-full"
                   />
                 </div>
               </div>

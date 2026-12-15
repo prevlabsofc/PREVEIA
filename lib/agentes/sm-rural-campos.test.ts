@@ -4,17 +4,29 @@
 import assert from 'node:assert/strict'
 import {
   lerAfastamentoGestacao,
+  lerPeriodoAtividadeRural,
   lerTrabalhoForaAtividadeRural,
   normalizarCamposSmRuralLegados,
+  resolverHouveRecursoSm,
+  temColchetesPendentes,
   validarAfastamentoGestacao,
   validarTrabalhoForaAtividadeRural,
+  valoresIniciaisSugestoesSmRural,
 } from '@/lib/agentes/sm-rural-campos'
 import { formSmTemErros, validarFormularioSm } from '@/lib/validar-form-peticao'
 
 assert.equal(lerAfastamentoGestacao({}), '')
 assert.equal(
   lerAfastamentoGestacao({ tempo_trabalho_parto: '  3 anos  ' }),
-  '3 anos',
+  '  3 anos  ',
+)
+assert.equal(
+  lerAfastamentoGestacao({ afastamento_gestacao: 'teste com espaço' }),
+  'teste com espaço',
+)
+assert.equal(
+  lerAfastamentoGestacao({ afastamento_gestacao: 'teste ' }),
+  'teste ',
 )
 assert.equal(
   lerAfastamentoGestacao({
@@ -34,6 +46,12 @@ assert.equal(
 assert.equal(
   lerTrabalhoForaAtividadeRural({ local_atividade: 'sítio X' }),
   'sítio X',
+)
+assert.equal(
+  lerTrabalhoForaAtividadeRural({
+    trabalho_fora_atividade_rural: 'teste com espaço',
+  }),
+  'teste com espaço',
 )
 assert.equal(
   lerTrabalhoForaAtividadeRural({
@@ -104,5 +122,42 @@ const comNovos = validarFormularioSm(
 )
 assert.equal(comNovos.afastamento_gestacao, undefined)
 assert.equal(comNovos.trabalho_fora_atividade_rural, undefined)
+
+// Migração periodo_segurado_especial → periodo_segurado
+assert.equal(
+  lerPeriodoAtividadeRural({ periodo_segurado_especial: '2018 até atualmente' }),
+  '2018 até atualmente',
+)
+const migPeriodo = normalizarCamposSmRuralLegados({
+  periodo_segurado_especial: '2018 até atualmente',
+})
+assert.equal(String(migPeriodo.periodo_segurado), '2018 até atualmente')
+
+const iniciais = valoresIniciaisSugestoesSmRural()
+assert.ok(iniciais.periodo_segurado.includes('['))
+assert.ok(temColchetesPendentes(iniciais.periodo_segurado))
+assert.equal(iniciais['_sugestao_estado:periodo_segurado'], 'intacta')
+
+// Espaço preservado (frase completa do adendo)
+assert.equal(
+  lerAfastamentoGestacao({
+    afastamento_gestacao: 'teste com espaço e mais palavras',
+  }),
+  'teste com espaço e mais palavras',
+)
+
+assert.equal(resolverHouveRecursoSm({}), null)
+assert.equal(resolverHouveRecursoSm({ houve_recurso: 'nao' }), false)
+assert.equal(resolverHouveRecursoSm({ houve_recurso: 'sim' }), true)
+assert.equal(
+  resolverHouveRecursoSm({ protocolo_recurso: '12345' }),
+  true,
+  'protocolo sozinho implica recurso',
+)
+assert.equal(
+  resolverHouveRecursoSm({ data_recurso: '2025-01-10' }),
+  true,
+  'data do recurso sozinha implica recurso',
+)
 
 console.log('sm-rural-campos.test.ts: OK')

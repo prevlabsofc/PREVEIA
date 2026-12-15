@@ -60,16 +60,51 @@ import {
 import { CampoSexoParteAutoraSm } from '@/components/agentes/CampoSexoParteAutoraSm'
 import {
   CAMPO_AFASTAMENTO_GESTACAO,
+  CAMPO_DATA_RECURSO,
+  CAMPO_FORMA_TRABALHO,
+  CAMPO_HISTORICO_FATOS,
+  CAMPO_HOUVE_RECURSO,
+  CAMPO_INSTRUCOES_PETICAO,
+  CAMPO_MOTIVO_INDEFERIMENTO,
+  CAMPO_OBSERVACOES_CLIENTE,
+  CAMPO_PERIODO_ATIVIDADE_RURAL,
+  CAMPO_PROTOCOLO_RECURSO,
   CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL,
   LABEL_AFASTAMENTO_GESTACAO,
+  LABEL_DATA_RECURSO,
+  LABEL_FORMA_TRABALHO,
+  LABEL_HISTORICO_FATOS,
+  LABEL_INSTRUCOES_PETICAO,
+  LABEL_MOTIVO_INDEFERIMENTO,
+  LABEL_OBSERVACOES_CLIENTE,
+  LABEL_PERIODO_ATIVIDADE_RURAL,
+  LABEL_PROTOCOLO_RECURSO,
   LABEL_TRABALHO_FORA_ATIVIDADE_RURAL,
-  PLACEHOLDER_AFASTAMENTO_GESTACAO,
-  PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL,
+  TITULO_SECAO_ATIVIDADE_RURAL,
+  TITULO_SECAO_COMPLEMENTOS,
+  TITULO_SECAO_CRIANCA,
+  TITULO_SECAO_PROCESSO_ADMIN,
+  chaveEstadoSugestao,
   lerAfastamentoGestacao,
+  lerEstadoSugestao,
+  lerPeriodoAtividadeRural,
   lerTrabalhoForaAtividadeRural,
+  sugestaoCampoSm,
   validarAfastamentoGestacao,
   validarTrabalhoForaAtividadeRural,
+  type EstadoSugestaoCampo,
 } from '@/lib/agentes/sm-rural-campos'
+import {
+  chaveModeloTextoCampo,
+  sugestaoEfetivaCampo,
+  patchRestaurarSugestao,
+} from '@/lib/modelos-preenchimento/sugestao-campo'
+import { aplicarCorrecaoEmForm } from '@/lib/agentes/auto-corrigir-campo'
+import { BarraPendenciasSm } from '@/components/agentes/BarraPendenciasSm'
+import {
+  SecaoAnexarExtras,
+  useSecaoAnexar,
+} from '@/components/agentes/SecaoAnexarClip'
 
 function chaveProfissao(v: string): string {
   const s = v.toLowerCase()
@@ -128,6 +163,11 @@ export type FormularioSmRuralProps = {
   showFooter?: boolean
   geracaoBloqueada?: boolean
   clienteSexoCadastro?: string | null
+  /** Anexos por seção (opcional). */
+  documentId?: string | null
+  officeId?: string | null
+  /** Correções aplicadas (para Desfazer na geração). */
+  onRegistrarCorrecao?: (c: { campo: string; antes: string; depois: string }) => void
 }
 
 export function FormularioSmRural({
@@ -169,6 +209,9 @@ export function FormularioSmRural({
   showFooter = true,
   geracaoBloqueada = false,
   clienteSexoCadastro,
+  documentId = null,
+  officeId = null,
+  onRegistrarCorrecao,
 }: FormularioSmRuralProps) {
   void _clientes
   const avisoSexo = avisoNomeSexoIncompativel(
@@ -181,6 +224,12 @@ export function FormularioSmRural({
   const clienteSelectRef = useRef<ClienteComboboxHandle>(null)
   const modelos = getModelosByAgente(agentType)
   const [modeloId, setModeloIdState] = useState(formData._modelo_id || '')
+  const [avisoCorrecao, setAvisoCorrecao] = useState<{
+    campo: string
+    antes: string
+    depois: string
+  } | null>(null)
+  const avisoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   function setModeloId(id: string) {
     setModeloIdState(id)
@@ -198,6 +247,123 @@ export function FormularioSmRural({
 
   function setCampo(patch: Record<string, string>) {
     setFormData(p => ({ ...p, ...patch }))
+  }
+
+  function setEstadoSugestao(campo: string, estado: EstadoSugestaoCampo) {
+    setFormData(p => ({ ...p, [chaveEstadoSugestao(campo)]: estado }))
+  }
+
+  function sugestaoUi(campo: string): string {
+    return sugestaoEfetivaCampo(formData, campo, sugestaoCampoSm(campo))
+  }
+
+  function restaurarSugestao(campo: string) {
+    const s = sugestaoUi(campo)
+    if (!s && !formData[chaveModeloTextoCampo(campo)]) return
+    if (campo === CAMPO_HISTORICO_FATOS) {
+      setContexto(s)
+      setCampo(patchRestaurarSugestao(formData, 'contexto', s))
+    } else if (campo === CAMPO_OBSERVACOES_CLIENTE) {
+      setObservacoesCliente(s)
+      setCampo(patchRestaurarSugestao(formData, 'observacoes_cliente', s))
+    } else {
+      setCampo(patchRestaurarSugestao(formData, campo, s))
+    }
+    setEstadoSugestao(campo, 'intacta')
+  }
+
+  function blurComAutoCorrecao(
+    campo: string,
+    valor: string,
+    depois?: (v: string) => void,
+  ) {
+    const corr = aplicarCorrecaoEmForm(formData, campo, valor)
+    if (corr) {
+      setCampo({ [campo]: corr.depois })
+      onRegistrarCorrecao?.(corr)
+      if (avisoTimerRef.current) clearTimeout(avisoTimerRef.current)
+      setAvisoCorrecao(corr)
+      avisoTimerRef.current = setTimeout(() => setAvisoCorrecao(null), 4000)
+      depois?.(corr.depois)
+    } else {
+      depois?.(valor)
+    }
+  }
+
+  const patchForm = useCallback(
+    (patch: Record<string, string>) => {
+      setFormData(p => ({ ...p, ...patch }))
+    },
+    [setFormData],
+  )
+
+  const anexMae = useSecaoAnexar({
+    secao: 'mae',
+    formData,
+    onFormDataChange: patchForm,
+    documentId,
+    clientId: selectedClientId || null,
+    officeId,
+  })
+  const anexEnd = useSecaoAnexar({
+    secao: 'endereco',
+    formData,
+    onFormDataChange: patchForm,
+    documentId,
+    clientId: selectedClientId || null,
+    officeId,
+  })
+  const anexAtiv = useSecaoAnexar({
+    secao: 'atividade_rural',
+    formData,
+    onFormDataChange: patchForm,
+    documentId,
+    clientId: selectedClientId || null,
+    officeId,
+  })
+  const anexCrianca = useSecaoAnexar({
+    secao: 'crianca',
+    formData,
+    onFormDataChange: patchForm,
+    documentId,
+    clientId: selectedClientId || null,
+    officeId,
+  })
+  const anexProc = useSecaoAnexar({
+    secao: 'processo',
+    formData,
+    onFormDataChange: patchForm,
+    documentId,
+    clientId: selectedClientId || null,
+    officeId,
+  })
+  const anexComp = useSecaoAnexar({
+    secao: 'complementos',
+    formData,
+    onFormDataChange: (patch) => {
+      if (patch.contexto != null) setContexto(patch.contexto)
+      if (patch.observacoes_cliente != null) {
+        setObservacoesCliente(patch.observacoes_cliente)
+      }
+      const rest = { ...patch }
+      delete rest.contexto
+      delete rest.observacoes_cliente
+      if (Object.keys(rest).length) patchForm(rest)
+    },
+    documentId,
+    clientId: selectedClientId || null,
+    officeId,
+  })
+
+  function focarCampoLocal(campo: string) {
+    const el = document.querySelector(`[data-field="${campo}"]`)
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      const focusable = el.matches('input, textarea, select')
+        ? el
+        : el.querySelector('input, textarea, select')
+      if (focusable instanceof HTMLElement) focusable.focus()
+    }
   }
 
   const optStyle: CSSProperties = optionStyle ?? (isLight
@@ -232,7 +398,13 @@ export function FormularioSmRural({
       </FormSection>
 
       {/* INFORMAÇÕES DA MÃE */}
-      <FormSection title="Informações da mãe">
+      <FormSection title="Informações da mãe" onAnexar={anexMae.abrirPicker}>
+        <SecaoAnexarExtras
+          uploading={anexMae.uploading}
+          progresso={anexMae.progresso}
+          inputEl={anexMae.inputEl}
+          uiConflito={anexMae.uiConflito}
+        />
         <div className="peticao-form-grid-cliente">
           <FormField label="Cliente" required>
             <ClienteCombobox
@@ -427,7 +599,13 @@ export function FormularioSmRural({
       </FormSection>
 
       {/* ENDEREÇO */}
-      <FormSection title="Endereço">
+      <FormSection title="Endereço" onAnexar={anexEnd.abrirPicker}>
+        <SecaoAnexarExtras
+          uploading={anexEnd.uploading}
+          progresso={anexEnd.progresso}
+          inputEl={anexEnd.inputEl}
+          uiConflito={anexEnd.uiConflito}
+        />
         <p className="peticao-form-help" style={{ marginTop: -8 }}>
           Competência territorial do JEF pelo domicílio da autora — não use a cidade do escritório.
         </p>
@@ -647,97 +825,161 @@ export function FormularioSmRural({
         </FormField>
       </FormSection>
 
-      {/* ATIVIDADE RURAL */}
-      <FormSection title="Atividade rural">
-        <FormField
-          label="Período de atividade rural"
-          required
-          error={formErrors.periodo_segurado}
-          fieldKey="periodo_segurado"
-        >
-          <CampoTextoLongo
-            variante="curto"
-            placeholder="Ex.: 01/2018 até atualmente"
-            value={formData.periodo_segurado || ''}
-            onChange={e => setCampo({ periodo_segurado: e.target.value })}
-            onBlur={e => {
-              const msg = validarPeriodoSegurado(e.target.value)
-              setFormErrors(p => ({ ...p, periodo_segurado: msg || undefined }))
-            }}
-            style={errBorder(formErrors.periodo_segurado)}
-            spellCheck={true}
-          />
-        </FormField>
-        <FormField
-          label={LABEL_AFASTAMENTO_GESTACAO}
-          required
-          error={formErrors.afastamento_gestacao}
-          fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
-        >
-          <CampoTextoLongo
-            variante="curto"
-            placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
-            value={lerAfastamentoGestacao(formData)}
-            onChange={e =>
-              setCampo({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })
-            }
-            onBlur={e => {
-              const msg = validarAfastamentoGestacao(e.target.value)
-              setFormErrors(p => ({
-                ...p,
-                afastamento_gestacao: msg || undefined,
-              }))
-            }}
-            style={errBorder(formErrors.afastamento_gestacao)}
-            spellCheck={true}
-          />
-        </FormField>
-        <FormField label="Período de segurado especial">
-          <CampoTextoLongo
-            variante="curto"
-            placeholder="Ex.: 01/2018 a 12/2025"
-            value={formData.periodo_segurado_especial || ''}
-            onChange={e => setCampo({ periodo_segurado_especial: e.target.value })}
-            spellCheck={true}
-          />
-        </FormField>
-        <FormField label="Forma de exercício">
-          <CampoTextoLongo
-            variante="curto"
-            placeholder="Ex.: regime de economia familiar"
-            value={formData.forma_exercicio || ''}
-            onChange={e => setCampo({ forma_exercicio: e.target.value })}
-            spellCheck={true}
-          />
-        </FormField>
-        <FormField
-          label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
-          required
-          error={formErrors.trabalho_fora_atividade_rural}
-          fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
-        >
-          <CampoTextoLongo
-            variante="curto"
-            placeholder={PLACEHOLDER_TRABALHO_FORA_ATIVIDADE_RURAL}
-            value={lerTrabalhoForaAtividadeRural(formData)}
-            onChange={e =>
-              setCampo({ [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value })
-            }
-            onBlur={e => {
-              const msg = validarTrabalhoForaAtividadeRural(e.target.value)
-              setFormErrors(p => ({
-                ...p,
-                trabalho_fora_atividade_rural: msg || undefined,
-              }))
-            }}
-            style={errBorder(formErrors.trabalho_fora_atividade_rural)}
-            spellCheck={true}
-          />
-        </FormField>
+      {/* ATIVIDADE RURAL — coluna única, gap 16px; sem periodo_segurado_especial */}
+      <FormSection
+        title={TITULO_SECAO_ATIVIDADE_RURAL}
+        onAnexar={anexAtiv.abrirPicker}
+        className="secao-atividade-rural-coluna"
+      >
+        <SecaoAnexarExtras
+          uploading={anexAtiv.uploading}
+          progresso={anexAtiv.progresso}
+          inputEl={anexAtiv.inputEl}
+          uiConflito={anexAtiv.uiConflito}
+        />
+        <p className="peticao-form-help" style={{ marginTop: -8 }}>
+          Descreva o exercício rural da segurada especial no período de carência.
+        </p>
+        <div className="secao-atividade-rural-stack">
+          <FormField
+            label={LABEL_PERIODO_ATIVIDADE_RURAL}
+            required
+            error={formErrors.periodo_segurado}
+            fieldKey={CAMPO_PERIODO_ATIVIDADE_RURAL}
+          >
+            <CampoTextoLongo
+              value={lerPeriodoAtividadeRural(formData)}
+              sugestao={sugestaoUi(CAMPO_PERIODO_ATIVIDADE_RURAL)}
+              estadoSugestao={lerEstadoSugestao(formData, CAMPO_PERIODO_ATIVIDADE_RURAL)}
+              onSugestaoEstadoChange={est =>
+                setEstadoSugestao(CAMPO_PERIODO_ATIVIDADE_RURAL, est)
+              }
+              onRestaurarSugestao={() =>
+                restaurarSugestao(CAMPO_PERIODO_ATIVIDADE_RURAL)
+              }
+              onChange={e =>
+                setCampo({ [CAMPO_PERIODO_ATIVIDADE_RURAL]: e.target.value })
+              }
+              onBlur={e => {
+                blurComAutoCorrecao(CAMPO_PERIODO_ATIVIDADE_RURAL, e.target.value, v => {
+                  const msg = validarPeriodoSegurado(v)
+                  setFormErrors(p => ({
+                    ...p,
+                    periodo_segurado: msg || undefined,
+                  }))
+                })
+              }}
+              style={errBorder(formErrors.periodo_segurado)}
+              spellCheck={true}
+              aria-label={LABEL_PERIODO_ATIVIDADE_RURAL}
+            />
+          </FormField>
+          <FormField
+            label={LABEL_AFASTAMENTO_GESTACAO}
+            required
+            error={formErrors.afastamento_gestacao}
+            fieldKey={CAMPO_AFASTAMENTO_GESTACAO}
+          >
+            <CampoTextoLongo
+              value={lerAfastamentoGestacao(formData)}
+              sugestao={sugestaoUi(CAMPO_AFASTAMENTO_GESTACAO)}
+              estadoSugestao={lerEstadoSugestao(formData, CAMPO_AFASTAMENTO_GESTACAO)}
+              onSugestaoEstadoChange={est =>
+                setEstadoSugestao(CAMPO_AFASTAMENTO_GESTACAO, est)
+              }
+              onRestaurarSugestao={() =>
+                restaurarSugestao(CAMPO_AFASTAMENTO_GESTACAO)
+              }
+              onChange={e =>
+                setCampo({ [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value })
+              }
+              onBlur={e => {
+                blurComAutoCorrecao(CAMPO_AFASTAMENTO_GESTACAO, e.target.value, v => {
+                  const msg = validarAfastamentoGestacao(v)
+                  setFormErrors(p => ({
+                    ...p,
+                    afastamento_gestacao: msg || undefined,
+                  }))
+                })
+              }}
+              style={errBorder(formErrors.afastamento_gestacao)}
+              spellCheck={true}
+              aria-label={LABEL_AFASTAMENTO_GESTACAO}
+            />
+          </FormField>
+          <FormField
+            label={LABEL_FORMA_TRABALHO}
+            fieldKey={CAMPO_FORMA_TRABALHO}
+          >
+            <CampoTextoLongo
+              value={formData[CAMPO_FORMA_TRABALHO] || ''}
+              sugestao={sugestaoUi(CAMPO_FORMA_TRABALHO)}
+              estadoSugestao={lerEstadoSugestao(formData, CAMPO_FORMA_TRABALHO)}
+              onSugestaoEstadoChange={est =>
+                setEstadoSugestao(CAMPO_FORMA_TRABALHO, est)
+              }
+              onRestaurarSugestao={() => restaurarSugestao(CAMPO_FORMA_TRABALHO)}
+              onChange={e => setCampo({ [CAMPO_FORMA_TRABALHO]: e.target.value })}
+              onBlur={e =>
+                blurComAutoCorrecao(CAMPO_FORMA_TRABALHO, e.target.value)
+              }
+              spellCheck={true}
+              aria-label={LABEL_FORMA_TRABALHO}
+            />
+          </FormField>
+          <FormField
+            label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
+            required
+            error={formErrors.trabalho_fora_atividade_rural}
+            fieldKey={CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL}
+          >
+            <CampoTextoLongo
+              value={lerTrabalhoForaAtividadeRural(formData)}
+              sugestao={sugestaoUi(CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL)}
+              estadoSugestao={lerEstadoSugestao(
+                formData,
+                CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL,
+              )}
+              onSugestaoEstadoChange={est =>
+                setEstadoSugestao(CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL, est)
+              }
+              onRestaurarSugestao={() =>
+                restaurarSugestao(CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL)
+              }
+              onChange={e =>
+                setCampo({
+                  [CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL]: e.target.value,
+                })
+              }
+              onBlur={e => {
+                blurComAutoCorrecao(
+                  CAMPO_TRABALHO_FORA_ATIVIDADE_RURAL,
+                  e.target.value,
+                  v => {
+                    const msg = validarTrabalhoForaAtividadeRural(v)
+                    setFormErrors(p => ({
+                      ...p,
+                      trabalho_fora_atividade_rural: msg || undefined,
+                    }))
+                  },
+                )
+              }}
+              style={errBorder(formErrors.trabalho_fora_atividade_rural)}
+              spellCheck={true}
+              aria-label={LABEL_TRABALHO_FORA_ATIVIDADE_RURAL}
+            />
+          </FormField>
+        </div>
       </FormSection>
 
-      {/* INFORMAÇÕES DO FILHO */}
-      <FormSection title="Informações do filho">
+      {/* INFORMAÇÕES DA CRIANÇA */}
+      <FormSection title={TITULO_SECAO_CRIANCA} onAnexar={anexCrianca.abrirPicker}>
+        <SecaoAnexarExtras
+          uploading={anexCrianca.uploading}
+          progresso={anexCrianca.progresso}
+          inputEl={anexCrianca.inputEl}
+          uiConflito={anexCrianca.uiConflito}
+        />
         <div className="peticao-form-grid-2">
           <FormField label="Nome completo" required error={formErrors.nome_crianca}>
             <input
@@ -792,11 +1034,13 @@ export function FormularioSmRural({
               value={formData.cpf_crianca || ''}
               onChange={e => setCampo({ cpf_crianca: mascaraCPF(e.target.value) })}
               onBlur={e => {
-                const erros = validarFormularioSm(
-                  { ...formData, cpf_crianca: e.target.value },
-                  { rural: true, agentType },
-                )
-                setFormErrors(p => ({ ...p, cpf_crianca: erros.cpf_crianca }))
+                blurComAutoCorrecao('cpf_crianca', e.target.value, v => {
+                  const erros = validarFormularioSm(
+                    { ...formData, cpf_crianca: v },
+                    { rural: true, agentType },
+                  )
+                  setFormErrors(p => ({ ...p, cpf_crianca: erros.cpf_crianca }))
+                })
               }}
               style={errBorder(formErrors.cpf_crianca)}
               inputMode="numeric"
@@ -817,8 +1061,17 @@ export function FormularioSmRural({
         </div>
       </FormSection>
 
-      {/* INFORMAÇÕES DO PROCESSO */}
-      <FormSection title="Informações do processo">
+      {/* INFORMAÇÕES DO PROCESSO ADMINISTRATIVO */}
+      <FormSection
+        title={TITULO_SECAO_PROCESSO_ADMIN}
+        onAnexar={anexProc.abrirPicker}
+      >
+        <SecaoAnexarExtras
+          uploading={anexProc.uploading}
+          progresso={anexProc.progresso}
+          inputEl={anexProc.inputEl}
+          uiConflito={anexProc.uiConflito}
+        />
         <div className="peticao-form-grid-2">
           <FormField label="NB (número do benefício)" error={formErrors.nb} fieldKey="nb">
             <input
@@ -839,14 +1092,32 @@ export function FormularioSmRural({
               spellCheck={false}
             />
           </FormField>
-          <FormField label="Motivo do indeferimento INSS" required fieldKey="motivo_inss">
-            <input
-              type="text"
-              placeholder="Ex: Falta de período de carência"
-              className="input-glass w-full"
-              value={formData.motivo_inss || ''}
-              onChange={e => setCampo({ motivo_inss: e.target.value })}
+          <FormField
+            label={LABEL_MOTIVO_INDEFERIMENTO}
+            required
+            fieldKey={CAMPO_MOTIVO_INDEFERIMENTO}
+          >
+            <CampoTextoLongo
+              value={formData[CAMPO_MOTIVO_INDEFERIMENTO] || ''}
+              sugestao={sugestaoUi(CAMPO_MOTIVO_INDEFERIMENTO)}
+              estadoSugestao={lerEstadoSugestao(
+                formData,
+                CAMPO_MOTIVO_INDEFERIMENTO,
+              )}
+              onSugestaoEstadoChange={est =>
+                setEstadoSugestao(CAMPO_MOTIVO_INDEFERIMENTO, est)
+              }
+              onRestaurarSugestao={() =>
+                restaurarSugestao(CAMPO_MOTIVO_INDEFERIMENTO)
+              }
+              onChange={e =>
+                setCampo({ [CAMPO_MOTIVO_INDEFERIMENTO]: e.target.value })
+              }
+              onBlur={e =>
+                blurComAutoCorrecao(CAMPO_MOTIVO_INDEFERIMENTO, e.target.value)
+              }
               spellCheck={true}
+              aria-label={LABEL_MOTIVO_INDEFERIMENTO}
             />
           </FormField>
         </div>
@@ -906,6 +1177,52 @@ export function FormularioSmRural({
             />
           </FormField>
         </div>
+        <div className="peticao-form-grid-2">
+          <FormField
+            label={LABEL_PROTOCOLO_RECURSO}
+            fieldKey={CAMPO_PROTOCOLO_RECURSO}
+          >
+            <input
+              type="text"
+              placeholder="Nº do protocolo do recurso"
+              className="input-glass w-full"
+              value={formData[CAMPO_PROTOCOLO_RECURSO] || ''}
+              onChange={e => {
+                const v = e.target.value
+                const patch: Record<string, string> = {
+                  [CAMPO_PROTOCOLO_RECURSO]: v,
+                }
+                if (v.trim() || (formData[CAMPO_DATA_RECURSO] || '').trim()) {
+                  patch[CAMPO_HOUVE_RECURSO] = 'sim'
+                }
+                setCampo(patch)
+              }}
+              spellCheck={false}
+            />
+          </FormField>
+          <FormField label={LABEL_DATA_RECURSO} fieldKey={CAMPO_DATA_RECURSO}>
+            <input
+              type="date"
+              min="1900-01-01"
+              max="2100-12-31"
+              className="input-glass w-full"
+              value={toDateInputValue(formData[CAMPO_DATA_RECURSO])}
+              onChange={e => {
+                const v = e.target.value
+                const patch: Record<string, string> = {
+                  [CAMPO_DATA_RECURSO]: v,
+                }
+                if (
+                  v.trim() ||
+                  (formData[CAMPO_PROTOCOLO_RECURSO] || '').trim()
+                ) {
+                  patch[CAMPO_HOUVE_RECURSO] = 'sim'
+                }
+                setCampo(patch)
+              }}
+            />
+          </FormField>
+        </div>
         {avisoPrescricaoQuinquenal(formData.data_indeferimento || '') ? (
           <div
             className="rounded-lg px-3 py-2 text-[12px] leading-snug"
@@ -935,42 +1252,103 @@ export function FormularioSmRural({
         />
       </FormSection>
 
-      {/* COMPLEMENTOS */}
-      <FormSection title="Complementos">
+      {/* COMPLEMENTOS — ordem: Histórico; Instruções; Observações (última) */}
+      <FormSection
+        title={TITULO_SECAO_COMPLEMENTOS}
+        onAnexar={anexComp.abrirPicker}
+      >
+        <SecaoAnexarExtras
+          uploading={anexComp.uploading}
+          progresso={anexComp.progresso}
+          inputEl={anexComp.inputEl}
+          uiConflito={anexComp.uiConflito}
+        />
         <FormField
-          label="Observações sobre o cliente"
-          help="Fica salvo na ficha do cliente e não entra na petição. Útil para quem for atender depois."
-        >
-          <textarea
-            placeholder="Ex.: telefone do filho para recado, ponto de referência da casa, prefere ser contatado à tarde."
-            className="input-glass w-full"
-            value={observacoesCliente}
-            onChange={e => setObservacoesCliente(e.target.value)}
-            spellCheck={true}
-          />
-        </FormField>
-        <FormField
-          label="Histórico e contexto do caso"
+          label={LABEL_HISTORICO_FATOS}
           help="A IA usa estas informações para escrever a petição. Quanto mais detalhe, mais a peça reflete a realidade do cliente."
+          fieldKey={CAMPO_HISTORICO_FATOS}
         >
-          <textarea
-            placeholder="Opcional — informação relevante sobre o caso (ex.: trabalha na roça desde criança, INSS negou por falta de prova…)"
-            className="input-glass w-full"
+          <CampoTextoLongo
             value={contexto}
-            onChange={e => setContexto(e.target.value)}
+            sugestao={sugestaoUi(CAMPO_HISTORICO_FATOS)}
+            estadoSugestao={lerEstadoSugestao(formData, CAMPO_HISTORICO_FATOS)}
+            onSugestaoEstadoChange={est =>
+              setEstadoSugestao(CAMPO_HISTORICO_FATOS, est)
+            }
+            onRestaurarSugestao={() => restaurarSugestao(CAMPO_HISTORICO_FATOS)}
+            onChange={e => {
+              setContexto(e.target.value)
+              setCampo({ [CAMPO_HISTORICO_FATOS]: e.target.value })
+            }}
+            onBlur={e =>
+              blurComAutoCorrecao(CAMPO_HISTORICO_FATOS, e.target.value, v => {
+                setContexto(v)
+                setCampo({ [CAMPO_HISTORICO_FATOS]: v })
+              })
+            }
             spellCheck={true}
+            aria-label={LABEL_HISTORICO_FATOS}
           />
         </FormField>
         <FormField
-          label="Instruções para a petição"
+          label={LABEL_INSTRUCOES_PETICAO}
           help="Orientações específicas que você quer que a IA siga ao redigir."
+          fieldKey={CAMPO_INSTRUCOES_PETICAO}
         >
-          <textarea
-            placeholder="Ex.: destacar que os documentos rurais estão no nome do pai e explicar que ela faz parte do mesmo núcleo familiar."
-            className="input-glass w-full"
-            value={formData.extras || ''}
-            onChange={e => setCampo({ extras: e.target.value })}
+          <CampoTextoLongo
+            value={formData[CAMPO_INSTRUCOES_PETICAO] || ''}
+            sugestao={sugestaoUi(CAMPO_INSTRUCOES_PETICAO)}
+            estadoSugestao={lerEstadoSugestao(formData, CAMPO_INSTRUCOES_PETICAO)}
+            onSugestaoEstadoChange={est =>
+              setEstadoSugestao(CAMPO_INSTRUCOES_PETICAO, est)
+            }
+            onRestaurarSugestao={() =>
+              restaurarSugestao(CAMPO_INSTRUCOES_PETICAO)
+            }
+            onChange={e =>
+              setCampo({ [CAMPO_INSTRUCOES_PETICAO]: e.target.value })
+            }
+            onBlur={e =>
+              blurComAutoCorrecao(CAMPO_INSTRUCOES_PETICAO, e.target.value)
+            }
             spellCheck={true}
+            aria-label={LABEL_INSTRUCOES_PETICAO}
+          />
+        </FormField>
+        <FormField
+          label={LABEL_OBSERVACOES_CLIENTE}
+          help="Fica salvo na ficha do cliente e não entra na petição. Útil para quem for atender depois."
+          fieldKey={CAMPO_OBSERVACOES_CLIENTE}
+        >
+          <CampoTextoLongo
+            value={observacoesCliente}
+            sugestao={sugestaoUi(CAMPO_OBSERVACOES_CLIENTE)}
+            estadoSugestao={lerEstadoSugestao(
+              formData,
+              CAMPO_OBSERVACOES_CLIENTE,
+            )}
+            onSugestaoEstadoChange={est =>
+              setEstadoSugestao(CAMPO_OBSERVACOES_CLIENTE, est)
+            }
+            onRestaurarSugestao={() =>
+              restaurarSugestao(CAMPO_OBSERVACOES_CLIENTE)
+            }
+            onChange={e => {
+              setObservacoesCliente(e.target.value)
+              setCampo({ [CAMPO_OBSERVACOES_CLIENTE]: e.target.value })
+            }}
+            onBlur={e =>
+              blurComAutoCorrecao(
+                CAMPO_OBSERVACOES_CLIENTE,
+                e.target.value,
+                v => {
+                  setObservacoesCliente(v)
+                  setCampo({ [CAMPO_OBSERVACOES_CLIENTE]: v })
+                },
+              )
+            }
+            spellCheck={true}
+            aria-label={LABEL_OBSERVACOES_CLIENTE}
           />
         </FormField>
       </FormSection>
@@ -992,6 +1370,45 @@ export function FormularioSmRural({
           onCor={setCorPeticao}
         />
       </FormSection>
+
+      {avisoCorrecao ? (
+        <div className="aviso-auto-correcao" role="status">
+          <span>
+            Corrigimos automaticamente “{avisoCorrecao.antes.slice(0, 40)}
+            {avisoCorrecao.antes.length > 40 ? '…' : ''}”.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCampo({ [avisoCorrecao.campo]: avisoCorrecao.antes })
+              if (
+                avisoCorrecao.campo === CAMPO_HISTORICO_FATOS ||
+                avisoCorrecao.campo === 'contexto'
+              ) {
+                setContexto(avisoCorrecao.antes)
+              }
+              if (avisoCorrecao.campo === CAMPO_OBSERVACOES_CLIENTE) {
+                setObservacoesCliente(avisoCorrecao.antes)
+              }
+              setAvisoCorrecao(null)
+            }}
+          >
+            Desfazer
+          </button>
+        </div>
+      ) : null}
+
+      <BarraPendenciasSm
+        formData={{
+          ...formData,
+          contexto,
+          observacoes_cliente: observacoesCliente,
+        }}
+        contexto={contexto}
+        observacoesCliente={observacoesCliente}
+        isLight={isLight}
+        onFocarCampo={focarCampoLocal}
+      />
 
       {showFooter ? (
         <div className="peticao-form-footer">

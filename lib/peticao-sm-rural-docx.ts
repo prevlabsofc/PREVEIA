@@ -676,7 +676,7 @@ function metaBox(c: ConteudoSmRural): Table {
   const p = c.meta.prioridades
   const innerW = Math.round(width * 0.54)
   const lines = [
-    c.meta.tipoAcao || 'SALÁRIO MATERNIDADE - SEGURADO ESPECIAL',
+    c.meta.tipoAcao || 'SALÁRIO-MATERNIDADE – SEGURADO(A) ESPECIAL',
     c.meta.juizoDigital !== false ? 'JUÍZO 100% DIGITAL' : '',
     'Prioridade Legal na tramitação processual:',
     `${chk(p.idoso)} Idoso(a) maior de 60 anos – Lei 10.741/2003;`,

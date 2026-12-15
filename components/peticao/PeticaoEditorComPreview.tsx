@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createBrowserClient } from '@supabase/ssr'
 import {
@@ -26,6 +26,12 @@ import { PontosAtencaoRevisao } from '@/components/peticao/PontosAtencaoRevisao'
 import { BannerCamposCompletar } from '@/components/peticao/BannerCamposCompletar'
 import { SalvarAcessoPeticao } from '@/components/peticao/SalvarAcessoPeticao'
 import { criarVersao } from '@/lib/editor/versoes'
+import {
+  atualizarCamposNoHtml,
+  atualizarProvasNoHtml,
+  marcarCamposDadosNoHtml,
+  montarHtmlFonteUnica,
+} from '@/lib/editor/peticao-html-fonte'
 import type { RevisaoStatus } from '@/lib/documento-revisao'
 import type { DadosAdvogadoPeticao, EstiloPeticao } from '@/lib/peticao-export'
 import {
@@ -40,6 +46,10 @@ import {
   isProjecaoEditorSeguroDefeso,
   textoEditavelParaSerializado,
 } from '@/lib/seguro-defeso/editor-projection'
+import {
+  chaveEditorSd,
+  gravarHtmlEditorNoForm,
+} from '@/lib/seguro-defeso/edicao-manual'
 import { isSeguroDefesoStructured } from '@/lib/seguro-defeso/montar-conteudo'
 import { showToast, showToastComLink } from '@/lib/ui/toast'
 import {
@@ -53,6 +63,29 @@ const PeticaoRichEditor = dynamic(
       default: m.PeticaoRichEditor,
     })),
   { ssr: false, loading: () => <div className="p-6 text-xs" style={{ color: '#888' }}>Carregando editor…</div> },
+)
+
+const SdDocumentoRichEditor = dynamic(
+  () =>
+    import('@/components/agentes/SdDocumentoRichEditor').then((m) => ({
+      default: m.SdDocumentoRichEditor,
+    })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-6 text-xs" style={{ color: '#888' }}>
+        Carregando editor…
+      </div>
+    ),
+  },
+)
+
+const PeticaoAnexos = dynamic(
+  () =>
+    import('@/components/peticao/PeticaoAnexos').then((m) => ({
+      default: m.PeticaoAnexos,
+    })),
+  { ssr: false },
 )
 
 const PeticaoPreview = dynamic(
@@ -105,7 +138,14 @@ type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 const AUTOSAVE_MS = 3000
 const BREAKPOINT_PREVIEW_FIXA = 1280
 
-type LeftTab = 'texto' | 'dados' | 'assistente' | 'avaliar' | 'versoes' | 'previa'
+type LeftTab =
+  | 'texto'
+  | 'dados'
+  | 'anexos'
+  | 'assistente'
+  | 'avaliar'
+  | 'versoes'
+  | 'previa'
 
 type Props = {
   text: string
@@ -152,6 +192,10 @@ type Props = {
   onDocumentIdChange?: (id: string) => void
   /** Preenche a altura do container (modal tela cheia): cabeçalho fixo, scroll só no editor/prévia. */
   fillHeight?: boolean
+  /** HTML TipTap já persistido (documents.content_html) — fonte única com a prévia. */
+  contentHtml?: string | null
+  /** Dispara avaliação automática ao montar (pós-geração). */
+  autoAvaliar?: boolean
 }
 
 function formatarHoraSalvo(d: Date): string {
@@ -201,6 +245,8 @@ export function PeticaoEditorComPreview({
   modoResultadoSd = false,
   onDocumentIdChange,
   fillHeight = false,
+  contentHtml: contentHtmlProp = null,
+  autoAvaliar = false,
 }: Props) {
   const [revisaoStatus, setRevisaoStatus] = useState<RevisaoStatus | null>(
     revisaoStatusProp,
@@ -216,6 +262,11 @@ export function PeticaoEditorComPreview({
       ? draftParaEditor(text)
       : text,
   )
+  const [htmlEditado, setHtmlEditado] = useState<string>(() =>
+    String(contentHtmlProp || '').trim(),
+  )
+  const [mostrarEstruturaHtml, setMostrarEstruturaHtml] = useState(false)
+  const [htmlSeedKey, setHtmlSeedKey] = useState(0)
   const [titleDraft, setTitleDraft] = useState(fileName)
   const [editingTitle, setEditingTitle] = useState(false)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
@@ -282,8 +333,18 @@ export function PeticaoEditorComPreview({
         ? toStorage(draft)
         : text
     setDraft(toEditorView(text))
+    // Nova geração: reseeda HTML a partir do documento montado
+    if (!String(contentHtmlProp || '').trim()) {
+      setHtmlEditado('')
+      setHtmlSeedKey((k) => k + 1)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sincroniza quando o pai troca o storage
   }, [text])
+
+  useEffect(() => {
+    const h = String(contentHtmlProp || '').trim()
+    if (h) setHtmlEditado(h)
+  }, [contentHtmlProp])
 
   useEffect(() => {
     setTitleDraft(fileName)
@@ -370,6 +431,84 @@ export function PeticaoEditorComPreview({
     agentType === 'salario-maternidade-rural' ||
     draft.includes('<<<SM_RURAL_V2>>>') ||
     Boolean(formData || formSnapshot)
+
+  const previewTextStorage = ehSd ? toStorage(draft) : draft
+
+  const htmlFonteUnica = useMemo(() => {
+    if (htmlEditado.trim()) return htmlEditado
+    return montarHtmlFonteUnica({
+      text: previewTextStorage,
+      adv,
+      estilo,
+      agentType,
+      contentHtmlSalvo: contentHtmlProp,
+      sexoParteAutora: dadosLocais.sexo || dadosLocais.sexo_parte_autora || null,
+      nomeCliente:
+        clientName ||
+        dadosLocais.nome ||
+        dadosLocais.nome_completo ||
+        null,
+    })
+    // htmlSeedKey força remonte após nova geração
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    htmlEditado,
+    previewTextStorage,
+    adv,
+    estilo,
+    agentType,
+    contentHtmlProp,
+    dadosLocais.sexo,
+    dadosLocais.sexo_parte_autora,
+    dadosLocais.nome,
+    dadosLocais.nome_completo,
+    clientName,
+    htmlSeedKey,
+  ])
+
+  const usarEditorHtml = Boolean(!streaming && editable && htmlFonteUnica.trim())
+
+  async function salvarHtmlPeticao(html: string) {
+    const marcado = marcarCamposDadosNoHtml(html, dadosLocais)
+    setHtmlEditado(marcado)
+    setSaveStatus('dirty')
+    if (docIdLocal) {
+      const { error } = await supabase
+        .from('documents')
+        .update({
+          content_html: marcado,
+          editado_manualmente: true,
+        })
+        .eq('id', docIdLocal)
+      if (error) {
+        setSaveStatus('error')
+        showToast('Erro ao salvar o texto editado', 'erro')
+        return
+      }
+      void fetch(`/api/documentos/${docIdLocal}/pdf`, { method: 'DELETE' }).catch(
+        () => {},
+      )
+    }
+    if (onFormDataChange) {
+      const nextForm = gravarHtmlEditorNoForm(
+        { ...dadosLocais, [chaveEditorSd('html_peticao')]: marcado },
+        'peticao',
+        marcado,
+      )
+      setDadosLocais(nextForm)
+      onFormDataChange(nextForm)
+    }
+    setSaveStatus('saved')
+    setSalvoEm(new Date())
+    window.setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 4000)
+  }
+
+  function aplicarDadosNoTexto(updates: Record<string, string>) {
+    const base = htmlEditado.trim() || htmlFonteUnica
+    const next = atualizarCamposNoHtml(base, updates)
+    setHtmlEditado(next)
+    void salvarHtmlPeticao(next)
+  }
 
   async function persist(
     nextTitle: string,
@@ -708,6 +847,11 @@ export function PeticaoEditorComPreview({
       hide: !ehSm || (modoResultadoSd && !painelDireitoAberto),
     },
     {
+      id: 'anexos',
+      label: 'Anexos',
+      hide: modoResultadoSd && !painelDireitoAberto,
+    },
+    {
       id: 'assistente',
       label: 'Assistente',
       hide: modoResultadoSd && !painelDireitoAberto,
@@ -730,7 +874,6 @@ export function PeticaoEditorComPreview({
   const showPreviewPane =
     (previewFixa && !modoResultadoSd) ||
     (abaPrevia && (!modoResultadoSd || mostrarPrevia))
-  const previewTextStorage = ehSd ? toStorage(draft) : draft
 
   useEffect(() => {
     return () => {
@@ -1490,6 +1633,18 @@ export function PeticaoEditorComPreview({
             {leftTab === 'texto' && (
               editable ? (
                 <div className={fillHeight ? 'flex-1 min-h-0 overflow-hidden' : undefined}>
+                {usarEditorHtml ? (
+                  <SdDocumentoRichEditor
+                    key={`html-editor-${htmlSeedKey}`}
+                    htmlInicial={htmlFonteUnica}
+                    onSave={salvarHtmlPeticao}
+                    mostrarEstrutura={mostrarEstruturaHtml}
+                    onMostrarEstruturaChange={setMostrarEstruturaHtml}
+                    isLight={isLight}
+                    label="Petição"
+                    className="h-full"
+                  />
+                ) : (
                 <PeticaoRichEditor
                   value={draft}
                   onChange={handleEdit}
@@ -1557,6 +1712,7 @@ export function PeticaoEditorComPreview({
                     }
                   }}
                 />
+                )}
                 </div>
               ) : (
                 <div
@@ -1580,11 +1736,49 @@ export function PeticaoEditorComPreview({
                 onTextChange={handleEdit}
                 formData={dadosLocais}
                 formSnapshot={formSnapshot}
-                onFormDataChange={handleFormDataChange}
+                onFormDataChange={(data) => {
+                  handleFormDataChange(data)
+                  // Propaga campos de dados (não chaves internas _*) no HTML
+                  const mudancas: Record<string, string> = {}
+                  for (const [k, v] of Object.entries(data)) {
+                    if (k.startsWith('_')) continue
+                    if (String(dadosLocais[k] || '') !== String(v || '')) {
+                      mudancas[k] = String(v || '')
+                    }
+                  }
+                  if (Object.keys(mudancas).length > 0 && htmlEditado.trim()) {
+                    aplicarDadosNoTexto(mudancas)
+                  }
+                }}
                 clientId={clientId}
                 isLight={isLight}
                 onDirtyChange={setDadosDirty}
               />
+              </div>
+            )}
+
+            {leftTab === 'anexos' && (
+              <div className={fillHeight ? 'flex-1 min-h-0 overflow-auto' : undefined}>
+                <PeticaoAnexos
+                  documentId={docIdLocal}
+                  clientId={clientId}
+                  officeId={officeId}
+                  formData={dadosLocais}
+                  agentType={agentType}
+                  isLight={isLight}
+                  onFormDataChange={(data) => {
+                    handleFormDataChange(data)
+                  }}
+                  onAplicarCamposNoTexto={(updates) => {
+                    aplicarDadosNoTexto(updates)
+                  }}
+                  onAtualizarProvas={(provas) => {
+                    const base = htmlEditado.trim() || htmlFonteUnica
+                    const next = atualizarProvasNoHtml(base, provas)
+                    setHtmlEditado(next)
+                    void salvarHtmlPeticao(next)
+                  }}
+                />
               </div>
             )}
 
@@ -1602,14 +1796,22 @@ export function PeticaoEditorComPreview({
             {leftTab === 'avaliar' && (
               <div className={fillHeight ? 'flex-1 min-h-0 overflow-auto' : undefined}>
               <PeticaoAvaliacao
-                text={previewTextStorage}
-                onTextChange={handleEdit}
+                text={htmlEditado.trim() || previewTextStorage}
+                onTextChange={(novo) => {
+                  if (htmlEditado.trim() || (novo.includes('<') && novo.includes('>'))) {
+                    setHtmlEditado(novo)
+                    void salvarHtmlPeticao(novo)
+                    return
+                  }
+                  handleEdit(novo)
+                }}
                 documentId={docIdLocal}
                 agentType={agentType}
                 dadosCaso={dadosLocais}
                 isLight={isLight}
                 lawyerId={lawyerId}
                 officeId={officeId}
+                autoStart={autoAvaliar}
               />
               </div>
             )}
@@ -1749,6 +1951,7 @@ export function PeticaoEditorComPreview({
             >
               <PeticaoPreview
                 text={previewTextStorage}
+                htmlOverride={htmlEditado.trim() ? htmlEditado : null}
                 adv={adv}
                 estilo={estilo}
                 corPeticao={corPeticao || adv.cor_peticao || undefined}

@@ -4,6 +4,11 @@
 
 import type { EntradaFolhaRostoGenerica } from '@/lib/folha-rosto/tipos'
 import { valorCausaSalarioMaternidade } from '@/lib/salario-minimo'
+import {
+  lerDataRecursoSm,
+  lerProtocoloRecursoSm,
+  resolverHouveRecursoSm,
+} from '@/lib/agentes/sm-rural-campos'
 
 function s(form: Record<string, unknown>, ...keys: string[]): string {
   for (const k of keys) {
@@ -48,7 +53,9 @@ export function entradaFolhaSalarioMaternidade(opts: {
   const dataParto = s(f, 'data_nascimento_crianca', 'data_parto')
   const vc = valorCausaSalarioMaternidade(dataParto || null)
 
-  const houveRecurso = boolSimNao(s(f, 'houve_recurso', 'houveRecurso'))
+  const houveRecurso =
+    resolverHouveRecursoSm(f) ??
+    boolSimNao(s(f, 'houve_recurso', 'houveRecurso'))
 
   return {
     tipo: 'salario-maternidade',
@@ -65,8 +72,8 @@ export function entradaFolhaSalarioMaternidade(opts: {
       protocolo: s(f, 'nb', 'protocolo', 'numero_beneficio'),
       der: s(f, 'data_requerimento', 'der'),
       houveRecurso,
-      numeroRecurso: s(f, 'numero_recurso'),
-      dataRecurso: s(f, 'data_recurso'),
+      numeroRecurso: lerProtocoloRecursoSm(f) || s(f, 'numero_recurso'),
+      dataRecurso: lerDataRecursoSm(f) || s(f, 'data_recurso'),
       dataIndeferimento: s(f, 'data_indeferimento'),
       dataDecisaoRecursal: s(f, 'data_decisao_recursal'),
       valorCausaFmt: vc.totalFmt,

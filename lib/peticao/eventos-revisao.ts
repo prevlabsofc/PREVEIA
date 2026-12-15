@@ -139,7 +139,7 @@ export function eventosRevisaoSeguroDefeso(
   return out
 }
 
-/** Campos que, vazios, viram [COMPLETAR] na peça (aviso, sem bloquear). */
+/** Campos que, vazios ou com [colchetes], viram [COMPLETAR] na peça (aviso, sem bloquear). */
 export function camposCompletarPendentesSm(
   form: Record<string, string>,
 ): { campo: string; label: string }[] {
@@ -150,6 +150,19 @@ export function camposCompletarPendentesSm(
     { campo: 'sexo_crianca', label: 'Sexo da criança' },
     { campo: 'autor_cep', label: 'CEP' },
     { campo: 'subsecao_judiciaria', label: 'Subseção judiciária' },
+    { campo: 'periodo_segurado', label: 'Período de atividade rural' },
+    { campo: 'afastamento_gestacao', label: 'Afastamento na gestação' },
+    { campo: 'trabalho_fora_atividade_rural', label: 'Trabalho fora da atividade rural' },
+    { campo: 'forma_exercicio', label: 'Forma de trabalho' },
+    { campo: 'contexto', label: 'Histórico / contexto' },
+    { campo: 'extras', label: 'Instruções para a petição' },
   ]
-  return candidatos.filter((c) => !String(form[c.campo] || '').trim())
+  const out: { campo: string; label: string }[] = []
+  for (const c of candidatos) {
+    const v = String(form[c.campo] || '').trim()
+    if (!v || /\[[^\]]+\]/.test(v)) {
+      out.push(c)
+    }
+  }
+  return out
 }

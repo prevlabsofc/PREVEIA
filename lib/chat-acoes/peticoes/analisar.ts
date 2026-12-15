@@ -2,6 +2,7 @@ import 'server-only'
 
 /**
  * Análise de petição via /api/peticao-assistente e formatação da resposta.
+ * Correções de forma são aplicadas automaticamente; mérito fica como sugestão.
  */
 
 import type { AvaliacaoPeca } from '@/lib/ia/avaliacao-peca'
@@ -16,33 +17,62 @@ import {
   montarBlocoResumosAnexos,
 } from '@/lib/chat-acoes/peticoes/anexos'
 
+export type CategoriaPontoAnalise = 'forma' | 'merito'
+
 export type PontoAnalisePeticao = {
   indice: number
   titulo: string
   descricao: string
   atual: string
   proposto: string
+  categoria: CategoriaPontoAnalise
 }
 
 export type ResultadoAnalisePeticao = {
   documento: DocumentoPeticaoChat
   pontos: PontoAnalisePeticao[]
+  pontosForma: PontoAnalisePeticao[]
+  pontosMerito: PontoAnalisePeticao[]
   mensagemIa: string
   textoResposta: string
 }
 
-const PROMPT_ANALISE = `Analise esta petição previdenciária e aponte, de forma objetiva:
-1) erros de português / concordância;
-2) citações legais ou jurisprudenciais problemáticas;
-3) desencontro entre fatos narrados e pedidos;
-4) possível lei/súmula/entendimento desatualizado.
+const PROMPT_ANALISE = `Analise esta petição previdenciária e aponte alterações objetivas.
 
-Para CADA ponto, devolva uma alteração com:
-- "titulo": rótulo curto (ex.: "Português — parágrafo 3")
-- "atual": trecho EXATO do texto a corrigir
+Classifique CADA ponto em:
+- "forma": ortografia, concordância, gênero, numeração, coerência de nomes/CPF/datas, linguagem formal (pode aplicar automaticamente)
+- "merito": tese jurídica, pedidos, fundamentação, estratégia (só sugestão)
+
+Para CADA ponto, devolva:
+- "titulo": rótulo curto
+- "categoria": "forma" | "merito"
+- "atual": trecho EXATO a corrigir
 - "proposto": trecho corrigido/aprimorado
 
-Se não houver problemas em alguma categoria, não invente. Máximo 8 alterações.`
+Se não houver problemas, não invente. Máximo 10 alterações.`
+
+function classificarCategoria(
+  raw: string | undefined,
+  titulo: string,
+): CategoriaPontoAnalise {
+  const t = `${raw || ''} ${titulo}`.toLowerCase()
+  if (
+    /m[eé]rito|tese|pedido|fundament|estrat[eé]gia|jurisprud|s[uú]mula|prova|direito material/.test(
+      t,
+    )
+  ) {
+    return 'merito'
+  }
+  if (
+    /forma|portugu|concord|ortograf|g[eê]nero|numera|linguagem|formal|nome|cpf|data|coer[eê]ncia/.test(
+      t,
+    )
+  ) {
+    return 'forma'
+  }
+  // Default: forma (auto-aplicável) se parecer correção textual curta
+  return /m[eé]rito/.test(t) ? 'merito' : 'forma'
+}
 
 export async function analisarPeticaoPeloChat(
   supabase: ChatAcoesSupabase,
@@ -82,7 +112,7 @@ export async function analisarPeticaoPeloChat(
       ok: false,
       codigo: 'validacao',
       mensagem:
-        'Informe o document_id da petição (ou cole o texto) para analisar.',
+        'Informe o document_id da petição (ou cole/anexe o texto) para analisar.',
     }
   }
 
@@ -115,7 +145,12 @@ export async function analisarPeticaoPeloChat(
 
   const api = await chamarRotaPeticaoJson<{
     mensagem?: string
-    alteracoes?: Array<{ titulo?: string; atual?: string; proposto?: string }>
+    alteracoes?: Array<{
+      titulo?: string
+      atual?: string
+      proposto?: string
+      categoria?: string
+    }>
   }>({
     supabase,
     path: '/api/peticao-assistente',
@@ -133,45 +168,71 @@ export async function analisarPeticaoPeloChat(
 
   const alteracoes = Array.isArray(api.data.alteracoes) ? api.data.alteracoes : []
   const pontos: PontoAnalisePeticao[] = alteracoes
-    .map((a, i) => ({
-      indice: i + 1,
-      titulo: String(a.titulo || `Ponto ${i + 1}`).trim() || `Ponto ${i + 1}`,
-      descricao: String(a.titulo || '').trim(),
-      atual: String(a.atual || ''),
-      proposto: String(a.proposto || ''),
-    }))
+    .map((a, i) => {
+      const titulo = String(a.titulo || `Ponto ${i + 1}`).trim() || `Ponto ${i + 1}`
+      return {
+        indice: i + 1,
+        titulo,
+        descricao: titulo,
+        atual: String(a.atual || ''),
+        proposto: String(a.proposto || ''),
+        categoria: classificarCategoria(a.categoria, titulo),
+      }
+    })
     .filter((p) => p.atual.trim() || p.proposto.trim())
 
-  const lista =
-    pontos.length === 0
-      ? 'Não encontrei pontos objetivos de correção nesta leitura.'
-      : pontos
+  const pontosForma = pontos.filter((p) => p.categoria === 'forma')
+  const pontosMerito = pontos.filter((p) => p.categoria === 'merito')
+
+  const listaForma =
+    pontosForma.length === 0
+      ? 'Nenhuma correção de forma necessária.'
+      : pontosForma
           .map(
             (p) =>
               `${p.indice}. ${p.titulo}${
                 p.atual
-                  ? `\n   Trecho: “${p.atual.slice(0, 160)}${p.atual.length > 160 ? '…' : ''}”`
+                  ? `\n   Antes: “${p.atual.slice(0, 120)}${p.atual.length > 120 ? '…' : ''}”`
+                  : ''
+              }${
+                p.proposto
+                  ? `\n   Depois: “${p.proposto.slice(0, 120)}${p.proposto.length > 120 ? '…' : ''}”`
                   : ''
               }`,
           )
           .join('\n')
 
-  const pergunta =
-    pontos.length > 0
-      ? '\n\nPosso corrigir esses pontos?\nOpções: Corrigir todos / Escolher (informe os números) / Manter como está.'
-      : ''
+  const listaMerito =
+    pontosMerito.length === 0
+      ? ''
+      : `\n\nSugestões de mérito (${pontosMerito.length}):\n` +
+        pontosMerito
+          .map(
+            (p) =>
+              `${p.indice}. ${p.titulo}${
+                p.proposto
+                  ? `\n   Proposta: “${p.proposto.slice(0, 160)}${p.proposto.length > 160 ? '…' : ''}”`
+                  : ''
+              }`,
+          )
+          .join('\n')
 
   const intro = api.data.mensagem?.trim()
     ? `${api.data.mensagem.trim()}\n\n`
     : ''
+
+  const textoResposta =
+    `${intro}Correções de forma:\n${listaForma}${listaMerito}`.trim()
 
   return {
     ok: true,
     resultado: {
       documento: doc,
       pontos,
+      pontosForma,
+      pontosMerito,
       mensagemIa: String(api.data.mensagem || ''),
-      textoResposta: `${intro}${lista}${pergunta}`.trim(),
+      textoResposta,
     },
   }
 }

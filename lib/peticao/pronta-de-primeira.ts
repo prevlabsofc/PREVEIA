@@ -39,13 +39,35 @@ export function checarProntaDePrimeira(
 
   // 1) Remover marcas internas óbvias
   for (const re of MARCAS_INTERNAS) {
+    re.lastIndex = 0
     if (re.test(texto)) {
+      re.lastIndex = 0
       avisos.push({
         codigo: 'marca_interna',
         mensagem: 'Removida marca interna residual',
         corrigido: true,
       })
       texto = texto.replace(re, '')
+    }
+  }
+
+  // 1b) Ortografia mecânica — só em texto livre (não em JSON estruturado SD)
+  const ehJsonEstruturado = /<<<\s*SEGURO_DEFESO/i.test(texto) && texto.includes('{')
+  if (!ehJsonEstruturado) {
+    const ORTO: Array<[RegExp, string, string]> = [
+      [/\bnao\b/g, 'não', 'acentuação: nao→não'],
+      [/\bvoce\b/g, 'você', 'acentuação: voce→você'],
+      [/\btambem\b/g, 'também', 'acentuação: tambem→também'],
+      [/\bnecessario\b/g, 'necessário', 'acentuação: necessario→necessário'],
+      [/\bjah\b/gi, 'já', 'ortografia: jah→já'],
+    ]
+    for (const [re, sub, msg] of ORTO) {
+      re.lastIndex = 0
+      if (re.test(texto)) {
+        re.lastIndex = 0
+        texto = texto.replace(re, sub)
+        avisos.push({ codigo: 'ortografia', mensagem: msg, corrigido: true })
+      }
     }
   }
 
@@ -124,6 +146,27 @@ export function checarProntaDePrimeira(
     avisos.push({
       codigo: 'null_undefined',
       mensagem: 'Substituído undefined/null por caixa COMPLETAR',
+      corrigido: true,
+    })
+  }
+
+  // 6) Vazamento de placeholders de desenvolvedor (caminho de arquivo, TODO, etc.)
+  const VAZAMENTO_DEV =
+    /\[[^\]]*(?:preencher em\s+lib\/|\.ts|TODO|FIXME)[^\]]*\]|\blib\/[\w./-]+\.ts\b/gi
+  if (VAZAMENTO_DEV.test(texto)) {
+    VAZAMENTO_DEV.lastIndex = 0
+    texto = texto.replace(VAZAMENTO_DEV, (full) => {
+      const dentro = full.replace(/^\[|\]$/g, '').trim()
+      const rotulo = /CNPJ/i.test(dentro)
+        ? 'CNPJ do INSS'
+        : /endereço|sede/i.test(dentro)
+          ? 'endereço da sede do INSS'
+          : 'dado a completar'
+      return marcadorCompletar(rotulo)
+    })
+    avisos.push({
+      codigo: 'placeholder_dev',
+      mensagem: 'Substituído placeholder de desenvolvedor por caixa COMPLETAR',
       corrigido: true,
     })
   }

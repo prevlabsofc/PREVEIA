@@ -71,7 +71,12 @@ import { createClientComponentClient } from '@/lib/supabase/client'
 import { asDbPatch } from '@/lib/supabase/as-db-patch'
 import { AGENT_SEGURO_DEFESO } from '@/lib/seguro-defeso/constantes'
 import { CampoPosicaoFolhaRosto } from '@/components/peticao/CampoPosicaoFolhaRosto'
-import { CampoTextoLongo } from '@/components/ui/CampoTextoLongo'
+import { CampoTextoLongo, type EstadoSugestaoUi } from '@/components/ui/CampoTextoLongo'
+import {
+  chaveEstadoSugestao,
+  lerEstadoSugestao,
+} from '@/lib/agentes/sm-rural-campos'
+import { sugestaoEfetivaCampo } from '@/lib/modelos-preenchimento/sugestao-campo'
 import { useLawyerProfile } from '@/components/providers/ProfileProvider'
 import {
   CHAVE_FORM_POSICAO_FOLHA,
@@ -166,6 +171,21 @@ export function FormularioSeguroDefeso({
   const [cepStatus, setCepStatus] = useState<string | null>(null)
   const { lawyer } = useLawyerProfile()
   const posicaoFolhaAplicadaRef = useRef(false)
+
+  function sugestaoSd(campo: string): string {
+    return sugestaoEfetivaCampo(formData, campo, '')
+  }
+
+  function setEstadoSugestaoSd(campo: string, estado: EstadoSugestaoUi) {
+    setFormData(prev => ({ ...prev, [chaveEstadoSugestao(campo)]: estado }))
+  }
+
+  function restaurarSd(campo: string) {
+    const t = sugestaoSd(campo)
+    if (!t) return
+    setField(setFormData, setFormErrors, campo, t)
+    setEstadoSugestaoSd(campo, 'intacta')
+  }
 
   // TODO-INTEGRACAO: sugestão por IA para entrevista/teses/síntese — desligada por padrão.
   const sugestaoIaHabilitada = false
@@ -1429,6 +1449,10 @@ export function FormularioSeguroDefeso({
             variante="longo"
             value={formData.teses_individualizadas || ''}
             onChange={onChange('teses_individualizadas')}
+            sugestao={sugestaoSd('teses_individualizadas') || undefined}
+            estadoSugestao={lerEstadoSugestao(formData, 'teses_individualizadas')}
+            onSugestaoEstadoChange={est => setEstadoSugestaoSd('teses_individualizadas', est)}
+            onRestaurarSugestao={() => restaurarSd('teses_individualizadas')}
             spellCheck
           />
         </FormField>
@@ -1442,6 +1466,12 @@ export function FormularioSeguroDefeso({
             variante="longo"
             value={formData.sintese_respostas_favoraveis || ''}
             onChange={onChange('sintese_respostas_favoraveis')}
+            sugestao={sugestaoSd('sintese_respostas_favoraveis') || undefined}
+            estadoSugestao={lerEstadoSugestao(formData, 'sintese_respostas_favoraveis')}
+            onSugestaoEstadoChange={est =>
+              setEstadoSugestaoSd('sintese_respostas_favoraveis', est)
+            }
+            onRestaurarSugestao={() => restaurarSd('sintese_respostas_favoraveis')}
             spellCheck
           />
         </FormField>
@@ -1500,6 +1530,12 @@ export function FormularioSeguroDefeso({
             value={formData.sintese_indeferimentos || ''}
             onChange={onChange('sintese_indeferimentos')}
             placeholder="Ex.: o benefício foi indeferido"
+            sugestao={sugestaoSd('sintese_indeferimentos') || undefined}
+            estadoSugestao={lerEstadoSugestao(formData, 'sintese_indeferimentos')}
+            onSugestaoEstadoChange={est =>
+              setEstadoSugestaoSd('sintese_indeferimentos', est)
+            }
+            onRestaurarSugestao={() => restaurarSd('sintese_indeferimentos')}
             spellCheck
           />
         </FormField>

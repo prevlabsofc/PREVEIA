@@ -41,7 +41,45 @@ export async function POST(req: Request) {
   )
 
   if (!resultado.ok) {
-    const status = resultado.codigo === 'espaco_cheio' ? 403 : 400
+    if (
+      resultado.codigo === 'espaco_cheio' ||
+      resultado.codigo === 'cota_pdf' ||
+      resultado.codigo === 'cota_imagem'
+    ) {
+      const { respostaPlanLimiteAtingido } = await import(
+        '@/lib/planos/plan-limite.server'
+      )
+      const { tryCreateAdminClient } = await import('@/lib/supabase/admin')
+      const recurso =
+        resultado.codigo === 'cota_pdf'
+          ? 'pdfs'
+          : resultado.codigo === 'cota_imagem'
+            ? 'imagens'
+            : 'armazenamento'
+      const uso = resultado.uso
+      return respostaPlanLimiteAtingido({
+        body: {
+          recurso,
+          planoAtual: uso?.planId || 'trial',
+          usado:
+            recurso === 'armazenamento'
+              ? uso?.bytes_usados ?? 0
+              : 0,
+          limite:
+            recurso === 'armazenamento'
+              ? uso?.limite_bytes ?? 0
+              : 0,
+          userId: contexto.sessao.user.id,
+          officeId: contexto.acesso.officeId,
+          supabase: tryCreateAdminClient(),
+          renova_em: recurso === 'armazenamento' ? null : undefined,
+          message: resultado.message,
+        },
+        userId: contexto.sessao.user.id,
+        officeId: contexto.acesso.officeId,
+        distinctId: contexto.sessao.user.id,
+      })
+    }
     return Response.json(
       {
         ok: false,
@@ -52,7 +90,7 @@ export async function POST(req: Request) {
         hrefGerenciar: HREF_GERENCIAR_ARMAZENAMENTO,
         hrefComprar: HREF_COMPRAR_ESPACO,
       },
-      { status },
+      { status: 400 },
     )
   }
 

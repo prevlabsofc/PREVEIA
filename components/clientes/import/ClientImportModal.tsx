@@ -217,7 +217,16 @@ export function ClientImportModal({
         }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error || json.mensagem || 'Falha na importação')
+      if (!res.ok) {
+        if (json?.code === 'PLAN_LIMIT_REACHED') {
+          const { emitirLimitePlano } = await import(
+            '@/components/planos/LimitePlanoProvider'
+          )
+          emitirLimitePlano(json)
+          return
+        }
+        throw new Error(json.error || json.mensagem || 'Falha na importação')
+      }
       const r = json as ResultadoImportacao
       setResultado(r)
       onDone?.(r)

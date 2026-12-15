@@ -29,6 +29,9 @@ export type EtapaRevisarConfirmarProps = {
   gerando?: boolean
   erroGeracao?: string | null
   onTentarDeNovo?: () => void
+  /** Auto-correções aplicadas no formulário (aviso + Desfazer todas). */
+  correcoes?: { campo: string; antes: string; depois: string }[]
+  onDesfazerCorrecoes?: () => void
 }
 
 export function EtapaRevisarConfirmar({
@@ -45,6 +48,8 @@ export function EtapaRevisarConfirmar({
   gerando = false,
   erroGeracao = null,
   onTentarDeNovo,
+  correcoes = [],
+  onDesfazerCorrecoes,
 }: EtapaRevisarConfirmarProps) {
   const muted = isLight ? '#6B7280' : '#888'
   const texto = isLight ? '#1E1E1E' : '#eee'
@@ -162,7 +167,40 @@ export function EtapaRevisarConfirmar({
         </section>
       ) : null}
 
-      {/* c) Campos → [COMPLETAR] */}
+      {correcoes.length > 0 ? (
+        <section
+          className="rounded-xl px-3 py-2.5 space-y-1.5"
+          style={{ background: cardBg, border }}
+        >
+          <p className="text-xs font-semibold m-0" style={{ color: texto }}>
+            {correcoes.length} correção(ões) automática(s)
+          </p>
+          <ul
+            className="m-0 pl-4 space-y-1 text-[11px]"
+            style={{ color: muted }}
+          >
+            {correcoes.map((c, i) => (
+              <li key={`${c.campo}-${i}`}>
+                {c.campo}: “{c.antes.slice(0, 40)}
+                {c.antes.length > 40 ? '…' : ''}” → “{c.depois.slice(0, 40)}
+                {c.depois.length > 40 ? '…' : ''}”
+              </li>
+            ))}
+          </ul>
+          {onDesfazerCorrecoes ? (
+            <button
+              type="button"
+              className="text-[11px] font-bold underline"
+              style={{ color: '#D9A21B' }}
+              onClick={onDesfazerCorrecoes}
+            >
+              Desfazer todas
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* c) Campos → [COMPLETAR] / Só o que falta */}
       {camposCompletar.length > 0 ? (
         <section
           className="rounded-xl px-3 py-2.5 space-y-1.5"

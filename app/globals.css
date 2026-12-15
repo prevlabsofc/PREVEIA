@@ -364,13 +364,12 @@ body.marple-keyboard-open .marple-support-fab {
   display: none !important;
 }
 
-/* Marple IA mobile: conversa em tela cheia (estilo ChatGPT), sem chrome do sistema */
+/* Marple IA mobile: barra Liquid Glass compacta no topo + composer fixo embaixo */
 @media (max-width: 767px) {
-  body.marple-ia-mobile .marple-dashboard-header {
-    display: none !important;
+  body.marple-ia-mobile .marple-dashboard-header .marple-liquid-glass-bar {
+    height: 52px !important;
   }
   body.marple-ia-mobile .marple-dashboard-main {
-    padding-top: 0 !important;
     padding-bottom: 0 !important;
     height: 100dvh;
     max-height: 100dvh;
@@ -381,8 +380,8 @@ body.marple-keyboard-open .marple-support-fab {
     display: none !important;
   }
   body.marple-ia-mobile .marple-ia-page {
-    height: 100dvh !important;
-    max-height: 100dvh !important;
+    height: 100% !important;
+    max-height: 100% !important;
     padding: 0 !important;
   }
 }
@@ -429,7 +428,6 @@ body.marple-keyboard-open .marple-support-fab {
     ) !important;
   }
   body.marple-ia-mobile .marple-dashboard-main:has(.marple-ia-page) {
-    padding-top: 0 !important;
     padding-bottom: 0 !important;
   }
   .marple-chat-page,
@@ -532,42 +530,142 @@ html.light .marple-sidebar-tooltip {
   display: none;
 }
 
-/* Header fixo do dashboard com safe-area iPhone */
+/* Header flutuante Liquid Glass (app autenticado) */
 .marple-dashboard-header {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   z-index: 40;
-  padding-top: env(safe-area-inset-top, 0px);
-  background: var(--bg-primary, #050505);
+  padding-top: 0;
+  background: transparent;
   overflow: visible;
+  pointer-events: none;
 }
-html.light .marple-dashboard-header {
-  background: #F8F8F8;
+.marple-dashboard-header > * {
+  pointer-events: auto;
 }
 @media (min-width: 1024px) {
   .marple-dashboard-header {
     left: var(--marple-sidebar-w, 240px);
   }
 }
+
+/* Altura útil = margem 12 + barra (~58) + folga 8 + safe-area */
 .marple-dashboard-main {
-  padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+  padding-top: calc(4.875rem + env(safe-area-inset-top, 0px));
 }
 @media (max-width: 767px) {
   .marple-dashboard-main {
-    /* Barra flutuante (~56px) + offset 12px + safe-area + 16px de folga */
     padding-bottom: calc(var(--marple-bottom-nav-space, 5.5rem) + env(safe-area-inset-bottom, 0px) + 16px);
   }
   .marple-page-pad {
-    /* Não zerar o respiro inferior: campos/botões não ficam sob a barra */
     padding-bottom: 1rem !important;
   }
 }
 @media (min-width: 1024px) {
   .marple-dashboard-main {
-    padding-top: calc(5rem + env(safe-area-inset-top, 0px));
+    padding-top: calc(4.875rem + env(safe-area-inset-top, 0px));
   }
+}
+
+.marple-liquid-glass-bar,
+.marple-liquid-glass-panel {
+  position: relative;
+  isolation: isolate;
+  background: var(--lg-bg, rgba(255, 255, 255, 0.55));
+  border: 1px solid var(--lg-border, rgba(255, 255, 255, 0.35));
+  border-radius: 9999px;
+  box-shadow:
+    inset 0 1px 0 var(--lg-inset, rgba(255, 255, 255, 0.6)),
+    0 8px 32px rgba(0, 0, 0, 0.12);
+  -webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(180%);
+  backdrop-filter: blur(var(--lg-blur, 20px)) saturate(180%);
+  overflow: visible;
+}
+.marple-liquid-glass-panel {
+  border-radius: 1.25rem;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .marple-liquid-glass-bar,
+  .marple-liquid-glass-panel {
+    background: var(--lg-bg-solid, #fff);
+  }
+}
+
+.marple-liquid-glass-specular {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+  background: radial-gradient(
+    120px 60px at var(--lg-spot-x, 50%) var(--lg-spot-y, 40%),
+    rgba(255, 255, 255, 0.35),
+    transparent 70%
+  );
+  opacity: 0.55;
+  mix-blend-mode: soft-light;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marple-liquid-glass-specular {
+    display: none;
+  }
+}
+
+.marple-liquid-glass-active-pill {
+  background: var(--lg-bg, rgba(255, 255, 255, 0.72));
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow:
+    inset 0 1px 0 var(--lg-inset, rgba(255, 255, 255, 0.55)),
+    0 2px 10px rgba(212, 175, 55, 0.12);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+}
+html:not(.light) .marple-liquid-glass-active-pill {
+  background: rgba(30, 28, 24, 0.72);
+}
+.marple-liquid-glass-active-pill--ghost {
+  opacity: 0.45;
+  border-color: rgba(212, 175, 55, 0.22);
+  box-shadow: none;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .marple-liquid-glass-active-pill {
+    background: var(--lg-bg-solid, #fff);
+  }
+}
+
+.marple-liquid-glass-nav-item:focus-visible,
+.marple-liquid-glass-icon:focus-visible {
+  outline: 2px solid rgba(212, 175, 55, 0.85);
+  outline-offset: 2px;
+}
+
+.marple-liquid-glass-icon {
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+.marple-liquid-glass-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.18);
+}
+
+@keyframes marple-notif-pulse-once {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+.marple-notif-badge-pulse {
+  animation: marple-notif-pulse-once 0.55s ease-out 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marple-notif-badge-pulse {
+    animation: none;
+  }
+}
+
+.marple-dashboard-main.marple-topbar-hidden {
+  padding-top: 0 !important;
 }
 
 /*
@@ -1394,13 +1492,16 @@ html.light .form-sm-rural textarea.input-glass {
 .campo-texto-longo.input-glass,
 .peticao-form .campo-texto-longo.input-glass,
 .form-sm-rural .campo-texto-longo.input-glass {
-  min-height: 96px;
-  height: auto;
+  /* Adendo C: 2 linhas fixas (16px × 1.5 × 2) + padding 24px = 72px */
+  min-height: 72px !important;
+  max-height: 72px !important;
+  height: 72px !important;
   font-size: 16px;
   line-height: 1.5;
   padding: 12px 14px;
   resize: vertical;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   width: 100%;
 }
 
@@ -1408,6 +1509,193 @@ html.light .form-sm-rural textarea.input-glass {
   grid-column: 1 / -1;
   width: 100%;
   position: relative;
+}
+
+.campo-texto-longo-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  min-height: 0;
+}
+
+.campo-texto-selo-sugestao {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(217, 162, 27, 0.14);
+  color: #B8860B;
+}
+
+.campo-texto-restaurar {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 162, 27, 0.35);
+  background: transparent;
+  color: #D9A21B;
+  cursor: pointer;
+}
+
+.campo-texto-sugestao-intacta {
+  background-color: rgba(217, 162, 27, 0.06) !important;
+}
+
+.campo-texto-longo-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  font-size: 16px;
+  line-height: 1.5;
+  padding: 12px 14px;
+  padding-right: 72px;
+  color: var(--form-text, #18213A);
+  box-sizing: border-box;
+}
+
+.campo-texto-longo-mirror + .campo-texto-longo,
+.campo-texto-longo-wrap .campo-texto-longo {
+  position: relative;
+  z-index: 1;
+}
+
+.campo-texto-colchete {
+  background: rgba(250, 204, 21, 0.55);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+  font-style: normal;
+}
+
+.secao-atividade-rural-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.peticao-form-section-anexar {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--form-input-border, #ccc);
+  background: transparent;
+  color: var(--form-accent, #D9A21B);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.peticao-form-section-anexar:hover {
+  background: rgba(217, 162, 27, 0.1);
+}
+
+.barra-pendencias-sm {
+  border: 1px solid;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.barra-pendencias-titulo {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 0 0 6px;
+}
+
+.barra-pendencias-grupo {
+  margin-top: 6px;
+}
+
+.barra-pendencias-grupo-titulo {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.barra-pendencias-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.barra-pendencias-item {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 162, 27, 0.35);
+  background: rgba(217, 162, 27, 0.08);
+  color: inherit;
+  cursor: pointer;
+}
+
+.campo-destaque-pendencia {
+  outline: 2px solid #D9A21B !important;
+  outline-offset: 2px;
+  transition: outline 0.2s;
+}
+
+.aviso-auto-correcao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  font-size: 12px;
+}
+
+.aviso-auto-correcao button {
+  font-size: 12px;
+  font-weight: 700;
+  color: #16a34a;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.secao-anexo-conflito {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(217, 162, 27, 0.4);
+  background: rgba(217, 162, 27, 0.08);
+  margin-bottom: 8px;
+}
+
+.peticao-form textarea.input-glass,
+.form-sm-rural textarea.input-glass,
+html.light .peticao-form textarea.input-glass,
+html.light .form-sm-rural textarea.input-glass {
+  min-height: 72px;
+  height: 72px;
+  max-height: 72px;
+  padding: 12px 14px;
+  font-size: 16px;
+  line-height: 1.5;
+  resize: vertical;
+  overflow-y: auto;
 }
 
 .campo-texto-expandir {

@@ -209,7 +209,6 @@ export function alertasConsistenciaPeca(
   const periodoTxt = formStr(
     form,
     'periodo_segurado',
-    'periodo_segurado_especial',
     'periodo_atividade',
   )
   if (periodoTxt) {

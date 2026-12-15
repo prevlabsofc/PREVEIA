@@ -71,7 +71,30 @@ async function checarEspacoNoServidor(file: File): Promise<void> {
     return
   }
   if (!res.ok || json.ok === false) {
-    if (json.codigo === 'espaco_cheio') {
+    const body = json as Record<string, unknown>
+    if (
+      body.code === 'PLAN_LIMIT_REACHED' ||
+      json.codigo === 'espaco_cheio' ||
+      json.codigo === 'cota_pdf' ||
+      json.codigo === 'cota_imagem'
+    ) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('marple:limite-plano', {
+            detail: {
+              ...body,
+              codigo: json.codigo || 'espaco_cheio',
+              recurso:
+                body.recurso ||
+                (json.codigo === 'cota_pdf'
+                  ? 'pdfs'
+                  : json.codigo === 'cota_imagem'
+                    ? 'imagens'
+                    : 'armazenamento'),
+            },
+          }),
+        )
+      }
       throw new EspacoCheioError(json.message || json.error || MSG_ESPACO_CHEIO)
     }
     throw new Error(json.message || json.error || 'Não foi possível validar o espaço.')

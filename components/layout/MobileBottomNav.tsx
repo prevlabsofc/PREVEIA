@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { subscribeChatUnreadBadge } from '@/lib/chat-unread-realtime'
 import { CHAT_UNREAD_REFRESH_EVENT } from '@/lib/chat-unread-events'
-import { FileText, LayoutGrid, Menu, Sparkles, Users } from 'lucide-react'
+import { FileText, House, Menu, Users } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import { type ModulosAtivos } from '@/lib/modulos-escritorio'
 import { type ThemePreference } from '@/lib/theme-preference'
 
@@ -23,8 +24,8 @@ type Props = {
 }
 
 const PRIMARY = [
-  { id: 'inicio', href: '/dashboard', label: 'Início', icon: LayoutGrid },
-  { id: 'ia', href: '/ia', label: 'IA', icon: Sparkles },
+  { id: 'inicio', href: '/dashboard', label: 'Início', icon: House },
+  { id: 'ia', href: '/ia', label: 'Marple IA', icon: MarpleLogoIcon },
   { id: 'gerar-peca', href: '/gerar-peca', label: 'Peças', icon: FileText },
   { id: 'clientes', href: '/clientes', label: 'Clientes', icon: Users },
 ] as const
@@ -91,6 +92,7 @@ export function MobileBottomNav({
         >
           {PRIMARY.map((item) => {
             const Icon = item.icon
+            const marcaIa = item.id === 'ia'
             const active = activePrimary === item.id
             const tourMobile =
               item.id === 'inicio'
@@ -113,8 +115,13 @@ export function MobileBottomNav({
                   color: active ? activeText : muted,
                 }}
                 aria-current={active ? 'page' : undefined}
+                aria-label={item.label}
               >
-                <Icon size={18} strokeWidth={active ? 2.25 : 1.75} />
+                {marcaIa ? (
+                  <MarpleLogoIcon size={18} />
+                ) : (
+                  <Icon size={18} strokeWidth={active ? 2.25 : 1.75} aria-hidden />
+                )}
                 <span className="text-[9px] font-semibold leading-none whitespace-nowrap">
                   {item.label}
                 </span>

@@ -145,6 +145,7 @@ export function secaoDoCampo(
     subsecao_judiciaria: 'endereco',
     periodo_segurado: 'atividade_rural',
     afastamento_gestacao: 'atividade_rural',
+    forma_exercicio: 'atividade_rural',
     trabalho_fora_atividade_rural: 'atividade_rural',
     nome_crianca: 'filho',
     data_nascimento_crianca: 'filho',
@@ -152,6 +153,9 @@ export function secaoDoCampo(
     data_indeferimento: 'processo',
     nb: 'processo',
     motivo_inss: 'processo',
+    protocolo_recurso: 'processo',
+    data_recurso: 'processo',
+    houve_recurso: 'processo',
   }
   const step = map[campo]
   if (!step) return 'resumo'

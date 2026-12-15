@@ -3,7 +3,8 @@ import { showToast } from '@/lib/ui/toast'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { createBrowserClient } from '@supabase/ssr'
-import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, Sparkles, HardDrive, FileText, Shield, MessageSquare } from 'lucide-react'
+import { User, Briefcase, Building2, PenTool, Percent, Lock, Upload, Check, Loader2, Settings, Image as ImageIcon, LayoutGrid, CreditCard, Bell, Link2, Unlink, Compass, HardDrive, FileText, Shield, MessageSquare } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import { useOfficeScopeOptional } from '@/components/providers/OfficeProvider'
 import {
   LOGO_ALIGN_UPDATED_EVENT,
@@ -40,6 +41,7 @@ import { NotifPrefsPanel } from '@/components/notifications/NotifPrefsPanel'
 import { MemoriaIaTab } from '@/components/configuracoes/MemoriaIaTab'
 import { ArmazenamentoTab } from '@/components/configuracoes/ArmazenamentoTab'
 import { PrivacidadeDadosTab } from '@/components/configuracoes/PrivacidadeDadosTab'
+import { GestaoModelosPreenchimento } from '@/components/modelos-preenchimento/GestaoModelosPreenchimento'
 import {
   avaliarSituacaoEquipe,
   textoFazParteDoEscritorio,
@@ -535,7 +537,7 @@ export default function ConfiguracoesPage() {
     { id: 'profissional', label: 'Profissional', icon: Briefcase },
     { id: 'escritorio', label: 'Escritório', icon: Building2 },
     { id: 'documentos', label: 'Documentos', icon: FileText },
-    { id: 'ia', label: 'IA', icon: Sparkles },
+    { id: 'ia', label: 'IA', icon: MarpleLogoIcon },
     { id: 'armazenamento', label: 'Armazenamento', icon: HardDrive },
     { id: 'privacidade', label: 'Privacidade e dados', icon: Shield },
     { id: 'modulos', label: 'Módulos', icon: LayoutGrid },
@@ -1011,6 +1013,7 @@ export default function ConfiguracoesPage() {
 
         {tab === 'documentos' && (
           <div className="space-y-5">
+            <GestaoModelosPreenchimento isLight={isLight} />
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <FileText size={16} color="#D4AF37" />

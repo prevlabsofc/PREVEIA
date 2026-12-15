@@ -12,6 +12,11 @@ import {
 } from '@/lib/peticoes/hibrida/blocos-sm-rural'
 import type { GeracaoTiming } from '@/lib/gerar-documento-claude'
 import { valorCausaSalarioMaternidade } from '@/lib/salario-minimo'
+import {
+  lerDataRecursoSm,
+  lerProtocoloRecursoSm,
+  resolverHouveRecursoSm,
+} from '@/lib/agentes/sm-rural-campos'
 
 const SYSTEM_HIBRIDA = `Você redige PARTES de uma petição de salário-maternidade rural (segurada especial).
 ${RESUMO_BLOCOS_FIXOS_PARA_IA}
@@ -98,15 +103,8 @@ export async function gerarPeticaoHibridaSmRural(
   } catch {
     formParsed = {}
   }
-  const houveRecursoRaw = String(formParsed.houve_recurso || '')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-  const houveRecurso = /^(sim|s|true|1)$/.test(houveRecursoRaw.trim())
-    ? true
-    : /^(nao|n|false|0)$/.test(houveRecursoRaw.trim())
-      ? false
-      : null
+  // Bloco de recurso só entra se houve_recurso=sim (ou protocolo/data preenchidos).
+  const houveRecurso = resolverHouveRecursoSm(formParsed)
   const provasRaw = formParsed.provas
   const provas = Array.isArray(provasRaw)
     ? provasRaw.map((p) => String(p || '').trim()).filter(Boolean)
@@ -190,8 +188,10 @@ export function varsHibridaDeForm(
     nb: s('nb', 'protocolo', 'numero_beneficio'),
     der: s('data_requerimento', 'der'),
     data_indeferimento: s('data_indeferimento'),
-    numero_recurso: s('numero_recurso'),
-    data_recurso: s('data_recurso'),
+    motivo_inss: s('motivo_inss', 'motivo_indeferimento', 'motivo'),
+    // Canônico: protocolo_recurso; legado: numero_recurso
+    numero_recurso: lerProtocoloRecursoSm(form) || s('numero_recurso'),
+    data_recurso: lerDataRecursoSm(form) || s('data_recurso'),
     data_decisao_recursal: s('data_decisao_recursal'),
     honorarios: s('honorarios', 'percentual_honorarios') || '30',
     valor_causa: vc.totalFmt,

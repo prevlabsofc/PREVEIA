@@ -1,5 +1,10 @@
 
-import { normalizeAdminSupabaseError, isUnregisteredApiKeyError, supabaseAdmin } from '@/lib/supabase/admin'
+import {
+  normalizeAdminSupabaseError,
+  isUnregisteredApiKeyError,
+  supabaseAdmin,
+  tryCreateAdminClient,
+} from '@/lib/supabase/admin'
 import { Resend } from 'resend'
 import { sessaoDaRequisicao } from '@/lib/permissions/sessao'
 import { carregarPermissoesUsuario, usuarioPode } from '@/lib/permissions/office-roles'
@@ -12,6 +17,7 @@ import {
 import { criarNotificacoes } from '@/lib/notifications'
 import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
 import { checarLimiteUsuariosConvite } from '@/lib/planos/limite-usuarios-escritorio'
+import { respostaPlanLimiteAtingido } from '@/lib/planos/plan-limite.server'
 
 export const runtime = 'nodejs'
 
@@ -65,25 +71,23 @@ export async function POST(req: Request) {
       isSuperAdmin: Boolean(meLawyer?.is_super_admin),
     })
     if (!limiteAssentos.ok) {
-      const msg = limiteAssentos.message || 'Limite de usuários do plano atingido'
-      return jsonErro(
-        msg,
-        403,
-        {
-          codigo: limiteAssentos.codigo,
-          message: limiteAssentos.message,
-          usados: limiteAssentos.usados,
+      return respostaPlanLimiteAtingido({
+        body: {
+          recurso: 'equipe',
+          planoAtual: limiteAssentos.plan,
+          usado: limiteAssentos.usados,
           limite: limiteAssentos.limite,
-          plan: limiteAssentos.plan,
-          planNome: limiteAssentos.planNome,
-          upgradePara: limiteAssentos.upgradePara,
-          upgradeNome: limiteAssentos.upgradeNome,
-          upgradeUrl:
-            limiteAssentos.upgradePara === 'plus'
-              ? '/checkout/plus?ciclo=mensal'
-              : '/assinatura',
+          userId: sessao.user.id,
+          officeId,
+          supabase: tryCreateAdminClient(),
+          escopo: 'escritorio',
+          renova_em: null,
+          message: limiteAssentos.message,
         },
-      )
+        userId: sessao.user.id,
+        officeId,
+        distinctId: sessao.user.id,
+      })
     }
 
     if (revogarId) {

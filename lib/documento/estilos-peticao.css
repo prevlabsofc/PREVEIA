@@ -1,0 +1,105 @@
+/**
+ * Folha de estilos compartilhada da petição (prévia HTML + editor Texto).
+ * Espelha as classes usadas em lib/peticao-sm-rural.ts (montarHtmlSmRural).
+ * O DOCX mapeia os mesmos papéis em lib/documento/estilos-peticao-docx.ts.
+ */
+
+.peticao-estilo .sm-endereco,
+.folha-pagina .sm-endereco,
+.pdf-page .sm-endereco {
+  font-weight: bold;
+  font-size: 12px;
+  text-transform: uppercase;
+  text-align: justify;
+  margin: 22px 0 20px;
+  line-height: 1.55;
+}
+
+.peticao-estilo .sm-main-title,
+.folha-pagina .sm-main-title,
+.pdf-page .sm-main-title {
+  text-align: center;
+  font-weight: bold;
+  font-size: 13px;
+  color: #0a2540;
+  margin: 18px 0 6px;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.peticao-estilo .sm-sub-title,
+.folha-pagina .sm-sub-title,
+.pdf-page .sm-sub-title {
+  text-align: center;
+  font-weight: bold;
+  font-size: 11px;
+  color: #0a2540;
+  margin: 0 0 16px;
+}
+
+/* Faixa azul de capítulo (I – PRELIMINARMENTE …) */
+.peticao-estilo .sm-section-bar,
+.folha-pagina .sm-section-bar,
+.pdf-page .sm-section-bar,
+.folha-pagina .folha-paragrafo[data-folha-titulo='secao'] textarea,
+.folha-pagina .folha-faixa-capitulo {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  background: #0a2540 !important;
+  color: #ffffff !important;
+  font-weight: bold;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  padding: 7px 10px;
+  margin: 16px 0 10px;
+  border: none;
+  text-align: left;
+}
+
+.folha-pagina .folha-paragrafo[data-folha-titulo='secao'] {
+  margin: 16px 0 10px;
+}
+
+.folha-pagina .folha-paragrafo[data-folha-titulo='secao'] textarea {
+  min-height: 28px !important;
+  line-height: 1.3 !important;
+  resize: none;
+  overflow: hidden;
+}
+
+/* Quadro / prioridade (borda pontilhada) */
+.peticao-estilo table.sm-meta-box,
+.folha-pagina .folha-quadro-meta,
+.pdf-page table.sm-meta-box {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1.5px dashed #0a2540;
+  background: #ffffff;
+}
+
+.folha-pagina .folha-quadro-meta {
+  display: block;
+  padding: 10px 12px;
+  font-size: 9.5px;
+  line-height: 1.45;
+  margin: 0 0 14px;
+  max-width: 54%;
+  margin-left: auto;
+}
+
+.peticao-estilo .sm-para,
+.folha-pagina .sm-para,
+.pdf-page .sm-para {
+  text-align: justify;
+  text-indent: 1.25cm;
+  margin: 0 0 10px;
+  line-height: 1.5;
+  font-size: 12pt;
+}
+
+.peticao-estilo .sm-para-qualif,
+.folha-pagina .sm-para-qualif {
+  text-indent: 0;
+}

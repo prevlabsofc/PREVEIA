@@ -51,10 +51,10 @@ const schemaCadastrar = z.object({
 export const cadastrarCliente: ChatAcaoDefinicao<typeof schemaCadastrar> = {
   nome: 'cadastrar_cliente',
   descricao:
-    'Cadastra um cliente no escritório (mesma rota do app). Colete com perguntas curtas o que faltar: nome, CPF, contato (telefone/WhatsApp/e-mail) e benefício/caso. Verifica duplicado por CPF/nome e devolve cartão. Se aparecer na conversa ou no resumo de um anexo um nome/CPF que NÃO está nos clientes, pergunte “Quer adicionar <nome> aos seus clientes?” e, se sim, chame com confirmado_nao_vinculado=true e caso preenchido com o que já souber. Exige confirmação no cartão antes de gravar.',
+    'Cadastra um cliente no escritório (mesma lógica do app). Extraia de texto/anexos (RG, CNH, CNIS, comprovante): nome, CPF, nascimento, telefone, e-mail, endereço, estado civil, profissão, NIT/NB. Se vierem todos os dados → execute direto. Se faltar algo: UMA mensagem listando só o que falta + chips “Executar agora” / “Vou mandar mais”; se o usuário disser faz/gera/pode/cria/manda, cadastre com o que tiver (faltantes ficam vazios — NÃO invente). Verifica duplicados por CPF/nome; se existir, ofereça Atualizar o existente ou Criar mesmo assim (ignorar_homonimo). Sem cartão Confirmar — usa Desfazer 10 min. Dados de cliente não vão para logs nem memória da IA.',
   schema: schemaCadastrar,
   permissao: null,
-  precisaConfirmacao: true,
+  precisaConfirmacao: false,
   consomeCota: false,
   reversivel: true,
   resumoConfirmacao: (input) =>
@@ -94,11 +94,22 @@ export const cadastrarCliente: ChatAcaoDefinicao<typeof schemaCadastrar> = {
       ok: true,
       mensagem: `Cliente cadastrado ✓ — ${textoCartaoCliente(resultado.cartao)}`,
       href: `/clientes/${resultado.id}`,
-      hrefLabel: 'Abrir cliente',
+      hrefLabel: 'Abrir ficha',
       dados: {
         cartao: resultado.cartao,
         ui: 'cliente_cadastrado',
         nao_vinculado: Boolean(input.confirmado_nao_vinculado),
+        chips: [
+          {
+            label: 'Gerar petição para este cliente',
+            value: 'Gerar petição para este cliente',
+            primary: true,
+          },
+          {
+            label: 'Fazer contrato de honorários',
+            value: 'Fazer contrato de honorários',
+          },
+        ],
       },
       undoPayload: { cliente_id: resultado.id },
     }

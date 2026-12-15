@@ -171,6 +171,7 @@ export function DocumentoTelaCheia({ documentId }: Props) {
   const [reloadKey, setReloadKey] = useState(0)
   const [isLight, setIsLight] = useState(false)
   const [text, setText] = useState('')
+  const [contentHtml, setContentHtml] = useState<string | null>(null)
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [fileName, setFileName] = useState('Documento')
   const [agentType, setAgentType] = useState<string | null>(null)
@@ -243,7 +244,7 @@ export function DocumentoTelaCheia({ documentId }: Props) {
         const { data: doc, error } = await supabase
           .from('documents')
           .select(
-            'id, title, content, form_data, agent_type, client_id, client_name, lawyer_snapshot, updated_at, created_at',
+            'id, title, content, content_html, form_data, agent_type, client_id, client_name, lawyer_snapshot, updated_at, created_at',
           )
           .eq('id', documentId)
           .maybeSingle()
@@ -266,8 +267,13 @@ export function DocumentoTelaCheia({ documentId }: Props) {
 
         const fd = formDataFromJson(doc.form_data)
         const conteudo = String(doc.content || '')
+        const htmlSalvo =
+          typeof doc.content_html === 'string' && doc.content_html.trim()
+            ? doc.content_html
+            : String(fd._sd_html_peticao || '').trim() || null
         setDocId(doc.id)
         setText(conteudo)
+        setContentHtml(htmlSalvo)
         setFormData(fd)
         setUpdatedAt(
           typeof doc.updated_at === 'string' && doc.updated_at
@@ -578,6 +584,8 @@ export function DocumentoTelaCheia({ documentId }: Props) {
                 layoutMode="split"
                 formData={Object.keys(formData).length ? formData : null}
                 onFormDataChange={setFormData}
+                contentHtml={contentHtml}
+                autoAvaliar={false}
                 onSaved={({ title, content }) => {
                   setFileName(title)
                   setText(content)

@@ -2,11 +2,24 @@
  * Detecção de «Gerar» / equivalentes e ações que nunca usam cartão Confirmar.
  */
 
-/** Geração de petição/folha: a resposta «Gerar» no chat é a confirmação. */
+/**
+ * Ações que executam direto (sem cartão «Confirmar»).
+ * Criações reversíveis usam Desfazer (10 min); geração de petição
+ * trata «Gerar/faz/manda» no chat como confirmação.
+ */
 export const ACOES_GERACAO_SEM_CONFIRMAR_CARTAO = new Set([
   'gerar_peticao',
   'gerar_peticao_seguro_defeso',
   'gerar_peticao_salario_maternidade',
+  'cadastrar_cliente',
+  'criar_tarefa',
+  'criar_prazo',
+  'gerar_contrato',
+  'gerar_documentos_cliente',
+  'corrigir_peticao',
+  'analisar_peticao',
+  'analise_previdenciaria',
+  'ler_cnis',
 ])
 
 export function geracaoPeticaoPulaConfirmacao(nomeAcao: string): boolean {

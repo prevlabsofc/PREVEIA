@@ -239,6 +239,15 @@ export function ProvasChecklist({
               onClick={() => toggleProva(item.id)}
               onKeyDown={e => {
                 if (editing) return
+                const t = e.target as HTMLElement | null
+                if (
+                  t &&
+                  (t.tagName === 'INPUT' ||
+                    t.tagName === 'TEXTAREA' ||
+                    t.isContentEditable)
+                ) {
+                  return
+                }
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
                   toggleProva(item.id)

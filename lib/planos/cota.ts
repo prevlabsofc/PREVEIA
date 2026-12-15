@@ -1413,23 +1413,47 @@ export function corpoCotaEsgotada(resultado: CotaErro): CotaErroBody {
   }
 }
 
-export function respostaCotaEsgotada(
+/**
+ * Resposta unificada de cota.
+ * `cota_esgotada` / `trial_expirado` → 402 com `code: PLAN_LIMIT_REACHED`.
+ * Demais códigos (e-mail, IP, config) mantêm o formato legado — NÃO abrem o pop-up de plano.
+ */
+export async function respostaCotaEsgotada(
   resultado: CotaErro,
   distinctId?: string | null,
-): Response {
+  opts?: {
+    userId?: string | null
+    officeId?: string | null
+    supabase?: import('@supabase/supabase-js').SupabaseClient | null
+  },
+): Promise<Response> {
+  if (
+    resultado.codigo === 'cota_esgotada' ||
+    resultado.codigo === 'trial_expirado'
+  ) {
+    const { respostaPlanLimiteAtingido } = await import(
+      '@/lib/planos/plan-limite.server'
+    )
+    const { tryCreateAdminClient } = await import('@/lib/supabase/admin')
+    return respostaPlanLimiteAtingido({
+      resultado,
+      userId: opts?.userId || distinctId || 'anonymous',
+      officeId: opts?.officeId,
+      supabase: opts?.supabase ?? tryCreateAdminClient(),
+      distinctId: distinctId || opts?.userId,
+    })
+  }
+
   const body = corpoCotaEsgotada(resultado)
   const status =
-    resultado.codigo === 'trial_expirado' ||
-    resultado.codigo === 'cota_esgotada'
-      ? 402
-      : resultado.codigo === 'email_nao_confirmado' ||
-          resultado.codigo === 'email_descartavel' ||
-          resultado.codigo === 'trial_ip_limite'
-        ? 403
-        : resultado.codigo === 'cota_indisponivel' ||
-            resultado.codigo === 'config_ausente'
-          ? 503
-          : 400
+    resultado.codigo === 'email_nao_confirmado' ||
+    resultado.codigo === 'email_descartavel' ||
+    resultado.codigo === 'trial_ip_limite'
+      ? 403
+      : resultado.codigo === 'cota_indisponivel' ||
+          resultado.codigo === 'config_ausente'
+        ? 503
+        : 400
   try {
     void import('@/lib/analytics/server').then(({ trackServerEvent }) => {
       trackServerEvent(distinctId || 'anonymous', 'limite_atingido', {

@@ -95,6 +95,41 @@ export async function POST(req: Request) {
 
     const { sessao } = contexto
     const userId = sessao.user.id
+
+    // Flag de plano já existente (importacaoMassa) — antes só no catálogo.
+    {
+      const { obterPlanoEfetivoDoUsuario, limitesDoPlano } = await import(
+        '@/lib/planos/limites'
+      )
+      const { respostaPlanLimiteAtingido } = await import(
+        '@/lib/planos/plan-limite.server'
+      )
+      const { tryCreateAdminClient } = await import('@/lib/supabase/admin')
+      const efetivo = await obterPlanoEfetivoDoUsuario({
+        userId,
+        officeId,
+      })
+      if (!limitesDoPlano(efetivo.planId).importacaoMassa) {
+        return respostaPlanLimiteAtingido({
+          body: {
+            recurso: 'importacoes',
+            planoAtual: efetivo.planId,
+            usado: 1,
+            limite: 0,
+            userId,
+            officeId,
+            supabase: tryCreateAdminClient(),
+            escopo: 'escritorio',
+            renova_em: null,
+            message:
+              'Importação em massa disponível a partir do plano Médio.',
+          },
+          userId,
+          officeId,
+          distinctId: userId,
+        })
+      }
+    }
     const source = String(body.source || 'csv').slice(0, 20)
 
     const { data: imp, error: impErr } = await sessao.supabase

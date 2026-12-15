@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, Sparkles } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import { BarraAceiteEdicao } from '@/components/editor/BarraAceiteEdicao'
 import { ConfirmacaoEdicaoModal } from '@/components/editor/ConfirmacaoEdicaoModal'
 import { ParagrafosAoVivo } from '@/components/editor/ParagrafosAoVivo'
@@ -20,6 +21,7 @@ import {
 } from '@/lib/editor/edicao-cliente'
 import { paragrafosParaTexto } from '@/lib/editor/paragrafo-ops'
 import { AvisoMarpleIa } from '@/components/ia/AvisoMarpleIa'
+import { useLimitePlanoModal } from '@/components/planos/LimitePlanoProvider'
 
 type Props = {
   documentId?: string | null
@@ -55,6 +57,15 @@ export function EdicaoAoVivoChat({
   const [avisoSalvo, setAvisoSalvo] = useState<string | null>(null)
   const abortRef = useRef<{ abort: () => void } | null>(null)
   const autoStarted = useRef(false)
+  const limitePlanoModal = useLimitePlanoModal()
+
+  useEffect(() => {
+    if (!estado.chatLimite) return
+    limitePlanoModal.abrirSeLimite(estado.chatLimite)
+    setEstado((e) => ({ ...e, chatLimite: null }))
+    // Mantém a instrução no campo (não limpar).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- abre modal uma vez por payload
+  }, [estado.chatLimite])
 
   useEffect(() => {
     setEstado(estadoEdicaoInicial(textoInicial))
@@ -166,7 +177,7 @@ export function EdicaoAoVivoChat({
         }}
       >
         <div className="flex items-center gap-2 text-xs font-semibold">
-          <Sparkles size={14} style={{ color: '#D4AF37' }} />
+          <MarpleLogoIcon size={14} />
           Edição pelo chat (prévia ao vivo)
         </div>
         <p className="text-[11px]" style={{ color: '#888' }}>
@@ -196,7 +207,7 @@ export function EdicaoAoVivoChat({
           {estado.streaming ? (
             <Loader2 size={14} className="animate-spin" />
           ) : (
-            <Sparkles size={14} />
+            <MarpleLogoIcon size={14} />
           )}
           Pedir alteração
         </button>
@@ -304,6 +315,7 @@ export function EdicaoAoVivoChat({
           setEstado(confirmarOpPendente(estado, estado.confirmacao.opId, false))
         }}
       />
+
     </div>
   )
 }

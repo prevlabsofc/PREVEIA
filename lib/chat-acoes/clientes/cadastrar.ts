@@ -45,19 +45,31 @@ export type ResultadoCadastroCliente =
       duplicados?: CartaoClienteChat[]
     }
 
+/**
+ * Obrigatório duro: só o nome.
+ * Demais campos são sugeridos à IA (uma pergunta); com «faz» ficam vazios.
+ */
 export function camposFaltandoCadastro(
   d: Partial<DadosCadastroClienteChat>,
 ): string[] {
   const faltam: string[] = []
   if (!(d.name || '').trim()) faltam.push('nome')
-  if (!(d.cpf || '').trim()) faltam.push('CPF')
+  return faltam
+}
+
+/** Campos recomendados (não bloqueiam o insert). */
+export function camposRecomendadosCadastro(
+  d: Partial<DadosCadastroClienteChat>,
+): string[] {
+  const sugeridos: string[] = []
+  if (!(d.cpf || '').trim()) sugeridos.push('CPF')
   const contato =
     (d.phone || '').trim() ||
     (d.whatsapp || '').trim() ||
     (d.email || '').trim()
-  if (!contato) faltam.push('contato (telefone, WhatsApp ou e-mail)')
-  if (!(d.caso || '').trim()) faltam.push('benefício/caso')
-  return faltam
+  if (!contato) sugeridos.push('contato (telefone, WhatsApp ou e-mail)')
+  if (!(d.caso || '').trim()) sugeridos.push('benefício/caso')
+  return sugeridos
 }
 
 export async function cadastrarClienteChat(

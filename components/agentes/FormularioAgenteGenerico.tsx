@@ -507,38 +507,36 @@ export function FormularioAgenteGenerico({
                 spellCheck={true}
               />
             </FormField>
-            <div className="peticao-form-grid-2">
-              <FormField label={LABEL_AFASTAMENTO_GESTACAO}>
-                <input
-                  type="text"
-                  placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
-                  className="input-glass w-full"
-                  value={lerAfastamentoGestacao(formData)}
-                  onChange={e =>
-                    setFormData(p => ({
-                      ...p,
-                      [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value,
-                    }))
-                  }
-                  spellCheck={true}
-                />
-              </FormField>
-              <FormField label="Período de segurado especial">
-                <input
-                  type="text"
-                  placeholder="Ex.: 01/2018 a 12/2025"
-                  className="input-glass w-full"
-                  value={formData.periodo_segurado_especial || ''}
-                  onChange={e =>
-                    setFormData(p => ({
-                      ...p,
-                      periodo_segurado_especial: e.target.value,
-                    }))
-                  }
-                  spellCheck={true}
-                />
-              </FormField>
-            </div>
+            <FormField label={LABEL_AFASTAMENTO_GESTACAO}>
+              <input
+                type="text"
+                placeholder={PLACEHOLDER_AFASTAMENTO_GESTACAO}
+                className="input-glass w-full"
+                value={lerAfastamentoGestacao(formData)}
+                onChange={e =>
+                  setFormData(p => ({
+                    ...p,
+                    [CAMPO_AFASTAMENTO_GESTACAO]: e.target.value,
+                  }))
+                }
+                spellCheck={true}
+              />
+            </FormField>
+            <FormField label="Forma de trabalho">
+              <input
+                type="text"
+                placeholder="Ex.: regime de economia familiar"
+                className="input-glass w-full"
+                value={formData.forma_exercicio || ''}
+                onChange={e =>
+                  setFormData(p => ({
+                    ...p,
+                    forma_exercicio: e.target.value,
+                  }))
+                }
+                spellCheck={true}
+              />
+            </FormField>
           </FormSection>
 
           <FormSection title="Informações do processo">

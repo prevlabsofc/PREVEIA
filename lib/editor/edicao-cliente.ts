@@ -15,6 +15,10 @@ import {
   type ParagrafoOp,
   type StatusOpLocal,
 } from '@/lib/editor/paragrafo-ops'
+import {
+  ehPlanLimitReached,
+  type PlanLimitReachedBody,
+} from '@/lib/planos/plan-limite'
 
 export type EstadoEdicaoAoVivo = {
   streaming: boolean
@@ -23,6 +27,8 @@ export type EstadoEdicaoAoVivo = {
   paragrafos: ParagrafoDoc[]
   ops: OpAplicadaLocal[]
   erro: string | null
+  /** Pop-up de upgrade quando a API devolve PLAN_LIMIT_REACHED. */
+  chatLimite: PlanLimitReachedBody | null
   done: boolean
   highlightOpId: string | null
   confirmacao: {
@@ -42,6 +48,7 @@ export function estadoEdicaoInicial(texto: string): EstadoEdicaoAoVivo {
     paragrafos: pars,
     ops: [],
     erro: null,
+    chatLimite: null,
     done: false,
     highlightOpId: null,
     confirmacao: null,
@@ -88,13 +95,30 @@ export function iniciarEdicaoViaChat(opts: {
 
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}))
+        if (ehPlanLimitReached(errBody)) {
+          estado = {
+            ...estado,
+            streaming: false,
+            erro: null,
+            chatLimite: errBody,
+            done: true,
+          }
+          opts.onEstado(estado)
+          return estado
+        }
         const msg =
           String(
             (errBody as { error?: string; message?: string }).error ||
               (errBody as { message?: string }).message ||
               '',
           ) || `Falha HTTP ${res.status}`
-        estado = { ...estado, streaming: false, erro: msg, done: true }
+        estado = {
+          ...estado,
+          streaming: false,
+          erro: msg,
+          chatLimite: null,
+          done: true,
+        }
         opts.onEstado(estado)
         return estado
       }

@@ -4,45 +4,43 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { createClientComponentClient } from '@/lib/supabase/client'
 import Link from 'next/link'
+import type { LucideIcon } from 'lucide-react'
 import {
-  LayoutGrid,
+  House,
   FileText,
   Users,
   Briefcase,
   CreditCard,
   BookOpen,
-  BookTemplate,
   MapPin,
-  Search,
-  Moon,
-  Sun,
-  LogOut,
-  Settings,
-  Scale,
-  LifeBuoy,
-  Menu,
   X,
   Calculator,
   Clock,
   Mail,
   MessageSquare,
   ShieldCheck,
-  Receipt,
   BarChart3,
   Building2,
   CheckSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Wallet,
-  Sparkles,
+  Settings,
+  Scale,
+  LifeBuoy,
 } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
+import { LiquidGlassTopBar } from '@/components/layout/LiquidGlassTopBar'
+import {
+  TOP_BAR_SIDEBAR_EXCLUDED_HREFS,
+  shouldHideTopBar,
+} from '@/lib/layout/liquid-glass-nav'
 import { podeAcessarControladoria } from '@/lib/permissions/controladoria'
 import { podeAcessarFinanceiro } from '@/lib/permissions/financeiro'
 import { carregarPermissoesUsuario, type CanContext } from '@/lib/permissions/office-roles'
 import { SupportChat } from '@/components/SupportChat'
 import { ReaceiteTermosModal } from '@/components/lgpd/ReaceiteTermosModal'
 import { ChatUnreadBadge } from '@/components/chat/ChatUnreadBadge'
-import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { contemTodasPalavras, palavrasBusca } from '@/lib/busca-texto'
 import {
@@ -79,6 +77,7 @@ import { PeticaoGateProvider } from '@/components/peticao/PeticaoGateProvider'
 import { AtalhosTecladoModal } from '@/components/layout/AtalhosTecladoModal'
 import { VersionUpdateNotice } from '@/components/VersionUpdateNotice'
 import { ConsumoSidebar } from '@/components/planos/ConsumoSidebar'
+import { LimitePlanoProvider } from '@/components/planos/LimitePlanoProvider'
 import { AvisoPlano } from '@/components/planos/AvisoPlano'
 import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { LoadingGate } from '@/components/layout/LoadingGate'
@@ -112,8 +111,6 @@ import {
   applyThemePreference,
   normalizeThemePreference,
   readStoredThemePreference,
-  themeMenuLabel,
-  THEME_MENU_OPTIONS,
   toggleThemePreference,
   writeStoredThemePreference,
   type ThemePreference,
@@ -122,16 +119,26 @@ import { urlFotoPerfil } from '@/lib/selfie/upload'
 
 type Lawyer = SessionLawyer
 
+type DashboardNavIcon = LucideIcon | typeof MarpleLogoIcon
+
 type DashboardNavItem = {
   href: string
   label: string
-  icon: typeof LayoutGrid
+  icon: DashboardNavIcon
+}
+
+function SidebarItemIcon({ item, size }: { item: DashboardNavItem; size: number }) {
+  if (item.icon === MarpleLogoIcon) {
+    return <MarpleLogoIcon size={size} className="flex-shrink-0" />
+  }
+  const Icon = item.icon
+  return <Icon size={size} className="flex-shrink-0" aria-hidden />
 }
 
 /** Fonte única de rotas/rótulos da sidebar (também usada no título do header). */
 const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
-  { href: '/dashboard', icon: LayoutGrid, label: 'Início' },
-  { href: '/ia', icon: Sparkles, label: 'Marple IA' },
+  { href: '/dashboard', icon: House, label: 'Início' },
+  { href: '/ia', icon: MarpleLogoIcon, label: 'Marple IA' },
   { href: '/gerar-peca', icon: FileText, label: 'Gerar peça' },
   { href: '/documentos', icon: FileText, label: 'Meus documentos' },
   { href: '/tarefas', icon: CheckSquare, label: 'Tarefas' },
@@ -173,38 +180,11 @@ function navItem(href: string): DashboardNavItem {
   return item
 }
 
-/** Resolve o nome da página atual a partir do pathname (prefixo mais longo). Sem match → null. */
-function resolveDashboardPageTitle(pathname: string): string | null {
-  const aliasHref = DASHBOARD_NAV_ALIASES[pathname]
-  if (aliasHref) return DASHBOARD_NAV_BY_HREF[aliasHref]?.label ?? null
-
-  const sorted = [...DASHBOARD_NAV_ITEMS].sort((a, b) => b.href.length - a.href.length)
-  for (const item of sorted) {
-    if (item.href === '/dashboard') {
-      if (pathname === '/dashboard') return item.label
-      continue
-    }
-    if (pathname === item.href || pathname.startsWith(`${item.href}/`)) {
-      return item.label
-    }
-  }
-  return null
-}
-
 /** Seções estáticas da sidebar — usadas só para expandir o grupo da rota atual. */
 const SIDEBAR_SECTION_HREFS: Array<{ key: string; hrefs: string[] }> = [
   {
     key: 'trabalho',
-    hrefs: [
-      '/dashboard',
-      '/ia',
-      '/gerar-peca',
-      '/documentos',
-      '/tarefas',
-      '/processos',
-      '/prazos',
-      '/ferramentas',
-    ],
+    hrefs: ['/processos', '/ferramentas'],
   },
   {
     key: 'clientes',
@@ -358,6 +338,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const [systemNotices, setSystemNotices] = useState<SystemNotice[]>([])
   const [supportOpen, setSupportOpen] = useState(false)
   const { tarefasAbertas, chatNaoLidas } = useMobileNavBadges()
+  const [prazosUrgentes, setPrazosUrgentes] = useState(0)
+  const topBarHidden = shouldHideTopBar(pathname)
 
   const layoutModalOpen =
     showSearch ||
@@ -701,6 +683,26 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, onAbrirNotificacoes)
   }, [])
 
+  useEffect(() => {
+    let cancelled = false
+    async function loadPrazosBadge() {
+      try {
+        const res = await fetch('/api/prazos/badge', { credentials: 'include' })
+        if (!res.ok || cancelled) return
+        const json = (await res.json()) as { urgentes?: number }
+        if (!cancelled) setPrazosUrgentes(Math.max(0, Number(json.urgentes) || 0))
+      } catch {
+        /* ignore */
+      }
+    }
+    void loadPrazosBadge()
+    const t = window.setInterval(() => void loadPrazosBadge(), 60_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(t)
+    }
+  }, [lawyer?.id])
+
   /* Evita abrir páginas (ex.: /equipe) já roladas — main guarda scroll entre rotas. */
   useEffect(() => {
     const main = document.querySelector('.marple-dashboard-main')
@@ -973,16 +975,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       title: 'Trabalho',
       items: filtrarPorFuncoes(
         filtrarPorModulos(
-          [
-            navItem('/dashboard'),
-            navItem('/ia'),
-            navItem('/gerar-peca'),
-            navItem('/documentos'),
-            navItem('/tarefas'),
-            navItem('/processos'),
-            navItem('/prazos'),
-            navItem('/ferramentas'),
-          ],
+          [navItem('/processos'), navItem('/ferramentas')],
           modulosAtivos,
         ),
         funcoesEfetivo,
@@ -1042,9 +1035,12 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         ...(isAdmin ? [navItem('/admin')] : []),
       ],
     },
-  ].filter((section) => section.items.length > 0)
-
-  const pageTitle = resolveDashboardPageTitle(pathname)
+  ]
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !TOP_BAR_SIDEBAR_EXCLUDED_HREFS.has(item.href)),
+    }))
+    .filter((section) => section.items.length > 0)
 
   function isSidebarItemActive(href: string) {
     return isSidebarHrefActive(pathname, href)
@@ -1077,6 +1073,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     >
     <PeticaoGateProvider>
     <MembroPerfilProvider>
+    <LimitePlanoProvider isLight={isLight}>
     <div
       className={[
         'flex min-h-[100dvh] min-w-0 overflow-x-hidden',
@@ -1172,7 +1169,6 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
               <div className="flex flex-col gap-0.5">
                 {section.items.map((item) => {
                   const active = isSidebarItemActive(item.href)
-                  const Icon = item.icon
                   return (
                     <Link
                       key={item.href}
@@ -1193,7 +1189,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
                         color: active ? (isLight ? '#B8860B' : '#D4AF37') : (isLight ? '#4F4F4F' : '#666'),
                       }}
                     >
-                      <Icon size={17} className="flex-shrink-0" aria-hidden />
+                      <SidebarItemIcon item={item} size={17} />
                       {!sidebarCollapsed && (
                         <span className="truncate" aria-hidden={false}>
                           {item.label}
@@ -1261,195 +1257,73 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         style={{
           background: 'var(--bg-primary)',
           ['--marple-sidebar-w' as string]: `${sidebarWidth + 24}px`,
-          // Main já tem padding-top do header; PageContainer app usa max-h-full no flex.
-          ['--marple-header-offset' as string]: 'calc(5rem + env(safe-area-inset-top, 0px))',
+          ['--marple-header-offset' as string]: topBarHidden
+            ? '0px'
+            : 'calc(4.875rem + env(safe-area-inset-top, 0px))',
         }}
       >
-        {/* TOP NAV fixo + safe-area — sem espaço vazio acima; fundo sólido */}
-        <header className="marple-dashboard-header flex items-center gap-2 sm:gap-3 px-3 sm:px-4 md:px-6 h-16 flex-shrink-0">
-          <div
-            className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 px-2.5 sm:px-3 md:px-5 h-14 rounded-2xl overflow-visible"
-            style={{
-              background: isLight ? '#FFFFFF' : '#14120C',
-              border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.1)',
-            }}
-          >
-            {/* Hambúrguer só entre 768px e 1023px — no celular a barra de baixo substitui o menu */}
-            <button
-              type="button"
-              className="marple-tablet-menu-btn items-center justify-center w-9 h-9 rounded-xl flex-shrink-0"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Abrir menu"
-              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: isLight ? '#1E1E1E' : '#fff' }}
-            >
-              <Menu size={18}/>
-            </button>
-            {/* Logo só na lateral (#18) — topo: título da página + busca / tema / perfil */}
-            <div className="flex-1 min-w-0" aria-hidden={pageTitle ? undefined : true}>
-              {pageTitle ? (
-                <span
-                  className="block text-sm font-medium truncate"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {pageTitle}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2 ml-auto relative flex-shrink-0">
-              {showSearch && (
-                <div className="absolute right-0 top-12 w-80 z-50">
-                  <input
-                    autoFocus
-                    value={searchTerm}
-                    onChange={(e) => doSearch(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && searchTerm) {
-                        const rota = rotaMap[categoriaTop || ''] || '/jurisprudencia'
-                        // Só grava filtro de clientes quando a navegação é para /clientes.
-                        if (rota.startsWith('/clientes')) {
-                          localStorage.setItem('marple_search_clientes', searchTerm)
-                        } else if (rota.startsWith('/jurisprudencia')) {
-                          localStorage.setItem('marple_search', searchTerm)
-                        } else if (rota.startsWith('/documentos')) {
-                          localStorage.setItem('marple_search', searchTerm)
-                        }
-                        router.push(rota)
-                        setShowSearch(false)
-                        setSearchTerm('')
-                        setSearchResults([])
-                      }
-                    }}
-                    placeholder="Buscar documentos, clientes, jurisprudência..."
-                    className="input-glass w-full px-4 text-sm"
-                    style={{ height: 44 }} spellCheck={true} />
-                  {searchResults.length > 0 && (
-                    <div
-                      className="mt-2 rounded-2xl p-2 max-h-80 overflow-auto"
-                      style={{
-                        background: isLight ? '#FFFFFF' : '#141410',
-                        border: isLight ? '1px solid #EDEDED' : '1px solid rgba(212,175,55,0.2)',
-                        boxShadow: isLight ? '0 12px 40px rgba(0,0,0,0.12)' : '0 12px 40px rgba(0,0,0,0.6)',
-                      }}
-                    >
-                      {searchResults.map((r, idx) => (
-                        <Link
-                          key={idx}
-                          href={r.href}
-                          onClick={() => {
-                            if (r.type === 'Cliente' || r.href.startsWith('/clientes')) {
-                              localStorage.setItem('marple_search_clientes', searchTerm)
-                            } else if (
-                              r.type === 'Jurisprudência' ||
-                              r.href.startsWith('/jurisprudencia') ||
-                              r.href.startsWith('/documentos')
-                            ) {
-                              localStorage.setItem('marple_search', searchTerm)
-                            }
-                            setShowSearch(false)
-                            setSearchTerm('')
-                            setSearchResults([])
-                          }}
-                          className="flex items-start gap-3 p-2.5 rounded-lg transition-all hover:bg-white/5"
-                        >
-                          <span
-                            className="text-[9px] px-2 py-0.5 rounded-full font-bold flex-shrink-0 mt-0.5"
-                            style={{
-                              background: r.type === 'Documento' ? 'rgba(96,165,250,0.15)' : 'rgba(212,175,55,0.15)',
-                              color: r.type === 'Documento' ? '#60A5FA' : '#D4AF37',
-                            }}
-                          >
-                            {r.type}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-xs truncate" style={{ color: isLight ? '#1E1E1E' : '#d1d5db' }}>{r.label}</span>
-                            {r.clienteNome && (
-                              <span className="block text-[10px] truncate" style={{ color: isLight ? '#6B7280' : '#888' }}>
-                                Cliente: {r.clienteNome}
-                              </span>
-                            )}
-                            {r.trecho && (
-                              <span className="block text-[10px] italic truncate" style={{ color: isLight ? '#9E9E9E' : '#666' }}>
-                                &ldquo;{r.trecho}&rdquo;
-                              </span>
-                            )}
-                          </span>
-                          {r.arquivado && (
-                            <span
-                              className="text-[9px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0 ml-auto mt-0.5"
-                              style={{ background: 'rgba(136,136,136,0.2)', color: '#999' }}
-                            >
-                              Arquivado
-                            </span>
-                          )}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              <button
-                aria-label="Buscar"
-                onClick={() => {
-                  setShowSearch((s) => !s)
-                  setShowNotif(false)
-                }}
-                className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
-                style={{ color: isLight ? '#2C2C2C' : '#999' }}
-              >
-                <Search size={17} />
-              </button>
-
-              <button
-                type="button"
-                aria-label="Alternar tema"
-                title={`Tema: ${themeMenuLabel(themePref)}`}
-                onClick={() => void persistThemePreference(toggleThemePreference(themePref))}
-                className="w-9 h-9 rounded-full flex items-center justify-center transition-all hover:bg-white/5"
-                style={{ color: isLight ? '#2C2C2C' : '#999' }}
-              >
-                {isLight ? <Sun size={17} /> : <Moon size={17} />}
-              </button>
-
-              <NotificationBell
-                isLight={isLight}
-                open={showNotif}
-                onOpenChange={setShowNotif}
-                onCloseOthers={() => {
-                  setShowSearch(false)
-                }}
-                systemNotices={systemNotices}
-                onDismissSystemNotice={(id) => {
-                  setSystemNotices((prev) => prev.filter((n) => n.id !== id))
-                  if (id.startsWith('system:legal')) marcarLegalNoticeVisto()
-                  if (id.startsWith('system:cadastro') && lawyer?.id) {
-                    dismissCadastroNotice(lawyer.id)
-                  }
-                }}
-              />
-
-              <UserAvatarMenu
-                variant="header"
-                isLight={isLight}
-                initials={initials}
-                name={lawyer?.name}
-                email={lawyer?.email}
-                logoUrl={urlFotoPerfil(lawyer?.selfie_url, lawyer?.logo_url)}
-                showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
-                themePref={themePref}
-                onThemeChange={(pref) => void persistThemePreference(pref)}
-                onOpen={() => {
-                  setShowNotif(false)
-                  setShowSearch(false)
-                }}
-                onOpenSupport={() => setSupportOpen(true)}
-                onSignOut={async () => {
-                  await supabase.auth.signOut()
-                  router.push('/login')
-                }}
-              />
-            </div>
-          </div>
-        </header>
+        <LiquidGlassTopBar
+          isLight={isLight}
+          themePref={themePref}
+          onThemeToggle={() => void persistThemePreference(toggleThemePreference(themePref))}
+          showSearch={showSearch}
+          onShowSearchChange={setShowSearch}
+          searchTerm={searchTerm}
+          searchResults={searchResults}
+          onSearchTermChange={(term) => void doSearch(term)}
+          onSearchSubmit={() => {
+            if (!searchTerm) return
+            const rota = rotaMap[categoriaTop || ''] || '/jurisprudencia'
+            if (rota.startsWith('/clientes')) {
+              localStorage.setItem('marple_search_clientes', searchTerm)
+            } else if (rota.startsWith('/jurisprudencia') || rota.startsWith('/documentos')) {
+              localStorage.setItem('marple_search', searchTerm)
+            }
+            router.push(rota)
+            setShowSearch(false)
+            setSearchTerm('')
+            setSearchResults([])
+          }}
+          onSearchResultClick={(r) => {
+            if (r.type === 'Cliente' || r.href.startsWith('/clientes')) {
+              localStorage.setItem('marple_search_clientes', searchTerm)
+            } else if (
+              r.type === 'Jurisprudência' ||
+              r.href.startsWith('/jurisprudencia') ||
+              r.href.startsWith('/documentos')
+            ) {
+              localStorage.setItem('marple_search', searchTerm)
+            }
+            setShowSearch(false)
+            setSearchTerm('')
+            setSearchResults([])
+            router.push(r.href)
+          }}
+          showNotif={showNotif}
+          onShowNotifChange={setShowNotif}
+          systemNotices={systemNotices}
+          onDismissSystemNotice={(id) => {
+            setSystemNotices((prev) => prev.filter((n) => n.id !== id))
+            if (id.startsWith('system:legal')) marcarLegalNoticeVisto()
+            if (id.startsWith('system:cadastro') && lawyer?.id) {
+              dismissCadastroNotice(lawyer.id)
+            }
+          }}
+          initials={initials}
+          name={lawyer?.name}
+          email={lawyer?.email}
+          logoUrl={urlFotoPerfil(lawyer?.selfie_url, lawyer?.logo_url)}
+          showCadastroDot={Boolean(progressoCadastro && !progressoCadastro.completo)}
+          onThemeChange={(pref) => void persistThemePreference(pref)}
+          onOpenSupport={() => setSupportOpen(true)}
+          onSignOut={async () => {
+            await supabase.auth.signOut()
+            router.push('/login')
+          }}
+          onOpenTabletMenu={() => setMenuOpen(true)}
+          tarefasBadge={tarefasAbertas}
+          prazosBadge={prazosUrgentes}
+        />
 
         <AvisoPlano isLight={isLight} />
 
@@ -1459,6 +1333,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
             isFullHeightAppPath(pathname)
               ? 'overflow-y-hidden pb-0'
               : 'overflow-y-auto pb-2',
+            topBarHidden ? 'marple-topbar-hidden' : '',
           ].join(' ')}
           style={{ background: 'var(--bg-primary)' }}
         >
@@ -1514,6 +1389,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       <AtalhosTecladoModal open={showAtalhos} isLight={isLight} onClose={() => setShowAtalhos(false)} />
       <VersionUpdateNotice />
     </div>
+    </LimitePlanoProvider>
     </MembroPerfilProvider>
     </PeticaoGateProvider>
     </TourProvider>

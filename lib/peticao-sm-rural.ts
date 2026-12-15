@@ -314,11 +314,15 @@ const TITULO_SM_PADRAO =
 export const SUBTITULO_SM_NEUTRO = '(SEGURADO(A) ESPECIAL – AGRICULTOR(A))'
 export const SUBTITULO_SM_MASCULINO = '(SEGURADO ESPECIAL – AGRICULTOR)'
 export const SUBTITULO_SM_FEMININO = '(SEGURADA ESPECIAL – AGRICULTORA)'
-/** Alias histórico (feminino). Preferir subtituloSmPorSexo. */
+/** Alias histórico (feminino). Preferir subtituloSmPorSexoEAtividade. */
 export const SUBTITULO_SM_PADRAO = SUBTITULO_SM_FEMININO
 
 const SUBTITULO_PAREN_RE =
-  /\(\s*SEGURAD[OA](?:\(A\))?\s+ESPECIAL\s*[–—\-]\s*AGRICULTOR(?:A|\(A\))?\s*\)/gi
+  /\(\s*SEGURAD[OA](?:\(A\))?\s+ESPECIAL\s*[–—\-]\s*(?:AGRICULTOR(?:A|\(A\))?|PESCADOR(?:A|\(A\))?(?:\s+ARTESANAL)?|EXTRATIVISTA)\s*\)/gi
+
+export const TIPO_ACAO_SM_NEUTRO = 'SALÁRIO-MATERNIDADE – SEGURADO(A) ESPECIAL'
+export const TIPO_ACAO_SM_MASCULINO = 'SALÁRIO-MATERNIDADE – SEGURADO ESPECIAL'
+export const TIPO_ACAO_SM_FEMININO = 'SALÁRIO-MATERNIDADE – SEGURADA ESPECIAL'
 
 export function normalizarSexoParteAutora(
   sexoRaw?: string | null,
@@ -329,11 +333,78 @@ export function normalizarSexoParteAutora(
   return ''
 }
 
-export function subtituloSmPorSexo(sexoRaw?: string | null): string {
+/** Chave de atividade para subtítulo (agricultor | pescador | extrativista). */
+export function chaveAtividadeSm(atividadeRaw?: string | null): string {
+  const s = String(atividadeRaw || '').toLowerCase()
+  if (/pescador/.test(s)) return 'pescador'
+  if (/extrativista/.test(s)) return 'extrativista'
+  if (/agricultor/.test(s)) return 'agricultor'
+  return ''
+}
+
+function labelAtividadeSubtitulo(
+  chave: string,
+  sexo: 'masculino' | 'feminino' | '',
+): string {
+  if (chave === 'pescador') {
+    if (sexo === 'feminino') return 'PESCADORA ARTESANAL'
+    if (sexo === 'masculino') return 'PESCADOR ARTESANAL'
+    return 'PESCADOR(A) ARTESANAL'
+  }
+  if (chave === 'extrativista') return 'EXTRATIVISTA'
+  if (sexo === 'feminino') return 'AGRICULTORA'
+  if (sexo === 'masculino') return 'AGRICULTOR'
+  return 'AGRICULTOR(A)'
+}
+
+/**
+ * Subtítulo a partir do sexo + profissão/atividade (nunca fixo em agricultora).
+ */
+export function subtituloSmPorSexoEAtividade(
+  sexoRaw?: string | null,
+  atividadeRaw?: string | null,
+): string {
   const sexo = normalizarSexoParteAutora(sexoRaw)
-  if (sexo === 'masculino') return SUBTITULO_SM_MASCULINO
-  if (sexo === 'feminino') return SUBTITULO_SM_FEMININO
-  return SUBTITULO_SM_NEUTRO
+  const chave = chaveAtividadeSm(atividadeRaw) || 'agricultor'
+  const seg =
+    sexo === 'feminino'
+      ? 'SEGURADA ESPECIAL'
+      : sexo === 'masculino'
+        ? 'SEGURADO ESPECIAL'
+        : 'SEGURADO(A) ESPECIAL'
+  return `(${seg} – ${labelAtividadeSubtitulo(chave, sexo)})`
+}
+
+/** @deprecated Preferir subtituloSmPorSexoEAtividade com a profissão. */
+export function subtituloSmPorSexo(sexoRaw?: string | null): string {
+  return subtituloSmPorSexoEAtividade(sexoRaw, 'agricultor')
+}
+
+/** Quadro de tipo da ação — gênero concordante. */
+export function tipoAcaoSmPorSexo(sexoRaw?: string | null): string {
+  const sexo = normalizarSexoParteAutora(sexoRaw)
+  if (sexo === 'feminino') return TIPO_ACAO_SM_FEMININO
+  if (sexo === 'masculino') return TIPO_ACAO_SM_MASCULINO
+  return TIPO_ACAO_SM_NEUTRO
+}
+
+/** Flexiona SEGURADO/SEGURADA no tipo_acao já gerado. */
+export function flexionarTipoAcaoSm(
+  tipoRaw?: string | null,
+  sexoRaw?: string | null,
+): string {
+  const sexo = normalizarSexoParteAutora(sexoRaw)
+  const base = String(tipoRaw || '').trim() || tipoAcaoSmPorSexo(sexoRaw)
+  if (!sexo) {
+    return base
+      .replace(/SAL[ÁA]RIO\s+MATERNIDADE/gi, 'SALÁRIO-MATERNIDADE')
+      .replace(/\s+-\s+/g, ' – ')
+  }
+  const desejado = tipoAcaoSmPorSexo(sexo)
+  if (/SAL[ÁA]RIO[-\s]?MATERNIDADE/i.test(base) && /SEGURAD/i.test(base)) {
+    return desejado
+  }
+  return desejado
 }
 
 /** Default de atividade na timeline conforme sexo da parte autora. */
@@ -342,6 +413,19 @@ export function atividadeAgricultorPorSexo(sexoRaw?: string | null): string {
   if (sexo === 'masculino') return 'Agricultor'
   if (sexo === 'feminino') return 'Agricultora'
   return 'Agricultor(a)'
+}
+
+/** Infere profissão a partir do texto da qualificação (pescadora, agricultora…). */
+export function inferirAtividadeDeQualificacao(qualificacao?: string | null): string {
+  const q = String(qualificacao || '')
+  if (/pescadora\s+artesanal/i.test(q)) return 'Pescadora artesanal'
+  if (/pescador\s+artesanal/i.test(q)) return 'Pescador artesanal'
+  if (/pescadora/i.test(q)) return 'Pescadora artesanal'
+  if (/pescador/i.test(q)) return 'Pescador artesanal'
+  if (/extrativista/i.test(q)) return 'Extrativista'
+  if (/agricultora/i.test(q)) return 'Agricultora'
+  if (/agricultor/i.test(q)) return 'Agricultor'
+  return ''
 }
 
 const ATIVIDADE_AGRICULTOR_RE = /^agricultor(?:a|\(a\))?$/i
@@ -394,6 +478,7 @@ export function normalizarTituloSubtitulo(
   tituloRaw: string,
   subtituloRaw: string,
   sexoParteAutora?: string | null,
+  atividadeRaw?: string | null,
 ): { titulo: string; subtitulo: string } {
   const limpar = (s: string) =>
     stripMarcadoresSm(limparMarkdownResidual(s || ''))
@@ -406,7 +491,15 @@ export function normalizarTituloSubtitulo(
 
   let titulo = limpar(tituloRaw)
   let subtitulo = limpar(subtituloRaw)
-  const desejado = subtituloSmPorSexo(sexoParteAutora)
+  const atividade =
+    atividadeRaw ||
+    (() => {
+      const sub = limpar(subtituloRaw)
+      if (/pescador/i.test(sub)) return 'pescadora artesanal'
+      if (/extrativista/i.test(sub)) return 'extrativista'
+      return ''
+    })()
+  const desejado = subtituloSmPorSexoEAtividade(sexoParteAutora, atividade)
   const sexo = normalizarSexoParteAutora(sexoParteAutora)
 
   const parenRe = SUBTITULO_PAREN_RE
@@ -423,7 +516,10 @@ export function normalizarTituloSubtitulo(
   }
 
   titulo = titulo
-    .replace(/\bSEGURAD[OA](?:\(A\))?\s+ESPECIAL\s*[–—\-]\s*AGRICULTOR(?:A|\(A\))?\b/gi, ' ')
+    .replace(
+      /\bSEGURAD[OA](?:\(A\))?\s+ESPECIAL\s*[–—\-]\s*(?:AGRICULTOR(?:A|\(A\))?|PESCADOR(?:A|\(A\))?(?:\s+ARTESANAL)?|EXTRATIVISTA)\b/gi,
+      ' ',
+    )
     .replace(/\s{2,}/g, ' ')
     .trim()
 
@@ -456,7 +552,7 @@ export function normalizarTituloSubtitulo(
   }
 
   subtitulo = subtitulo.replace(
-    /(\(\s*SEGURAD[OA](?:\(A\))?\s+ESPECIAL\s*[–—\-]\s*AGRICULTOR(?:A|\(A\))?\s*\))\s*\1+/gi,
+    /(\(\s*SEGURAD[OA](?:\(A\))?\s+ESPECIAL\s*[–—\-]\s*(?:AGRICULTOR(?:A|\(A\))?|PESCADOR(?:A|\(A\))?(?:\s+ARTESANAL)?|EXTRATIVISTA)\s*\))\s*\1+/gi,
     '$1',
   )
 
@@ -497,8 +593,7 @@ function parseMeta(raw: string): {
   prioridades: Prioridades
 } {
   const tipoAcao =
-    raw.match(/tipo_acao:\s*(.+)/i)?.[1]?.trim() ||
-    'SALÁRIO MATERNIDADE - SEGURADO ESPECIAL'
+    raw.match(/tipo_acao:\s*(.+)/i)?.[1]?.trim() || TIPO_ACAO_SM_NEUTRO
   const juizoDigital = !/juizo_digital:\s*false/i.test(raw)
   return {
     tipoAcao,
@@ -1494,6 +1589,32 @@ export function sugerirEventosTimeline(
       detalhe: (form.motivo_inss || '').trim().slice(0, 80),
     })
   }
+  // Recurso só na timeline se houve_recurso=sim (ou protocolo/data preenchidos)
+  {
+    const houveRaw = String(form.houve_recurso || '')
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .trim()
+    const proto = String(
+      form.protocolo_recurso || form.numero_recurso || '',
+    ).trim()
+    const dataRec = String(
+      form.data_recurso || form.data_recurso_administrativo || '',
+    ).trim()
+    const houve =
+      /^(sim|s|true|1|yes)$/.test(houveRaw) ||
+      (!/^(nao|n|false|0|no)$/.test(houveRaw) && Boolean(proto || dataRec))
+    if (houve && (dataRec || proto)) {
+      evs.push({
+        data: dataRec ? sanitizarDataPeticao(dataRec) : '—',
+        titulo: 'Recurso administrativo',
+        detalhe: [proto ? `Protocolo ${proto}` : '', (form.motivo_inss || '').trim().slice(0, 60)]
+          .filter(Boolean)
+          .join(' — '),
+      })
+    }
+  }
   return evs
 }
 
@@ -1957,8 +2078,7 @@ function metaBoxHtml(
   p: Prioridades,
 ): string {
   const chk = (on: boolean) => (on ? '(X)' : '( )')
-  const tipo =
-    (tipoAcao || '').trim() || 'SALÁRIO MATERNIDADE - SEGURADO ESPECIAL'
+  const tipo = (tipoAcao || '').trim() || TIPO_ACAO_SM_NEUTRO
   const digital =
     juizoDigital !== false
       ? '<div class="sm-meta-digital">JUÍZO 100% DIGITAL</div>'
@@ -2346,7 +2466,16 @@ export function extrairConteudoSmRural(opts: {
     ),
   )
 
-  const norm = normalizarTituloSubtitulo(titulo, subtitulo, opts.sexoParteAutora)
+  const atividadeHint =
+    timeline?.atividade ||
+    inferirAtividadeDeQualificacao(qualificacao) ||
+    ''
+  const norm = normalizarTituloSubtitulo(
+    titulo,
+    subtitulo,
+    opts.sexoParteAutora,
+    atividadeHint,
+  )
   titulo = norm.titulo
   subtitulo = norm.subtitulo
 
@@ -2389,7 +2518,10 @@ export function extrairConteudoSmRural(opts: {
     inferirNomeClienteSm(qualificacaoNorm, quadro)
 
   return {
-    meta,
+    meta: {
+      ...meta,
+      tipoAcao: flexionarTipoAcaoSm(meta.tipoAcao, opts.sexoParteAutora),
+    },
     enderecoTexto,
     qualificacao: qualificacaoNorm,
     titulo: titulo.replace(/\s*SALÁRIO-MATERNIDADE\s*/gi, ' SALÁRIO-MATERNIDADE ').trim(),
@@ -3006,7 +3138,16 @@ export function montarHtmlSmRural(opts: {
 
   let tituloBruto = ''
   {
-    const norm = normalizarTituloSubtitulo(titulo, subtitulo, opts.sexoParteAutora)
+    const atividadeHint =
+      timeline?.atividade ||
+      inferirAtividadeDeQualificacao(qualificacaoLimpa) ||
+      ''
+    const norm = normalizarTituloSubtitulo(
+      titulo,
+      subtitulo,
+      opts.sexoParteAutora,
+      atividadeHint,
+    )
     tituloBruto = norm.titulo
     subtitulo = norm.subtitulo
   }
@@ -3042,10 +3183,11 @@ export function montarHtmlSmRural(opts: {
       .trim()
   }
 
+  const tipoAcaoFlex = flexionarTipoAcaoSm(meta.tipoAcao, opts.sexoParteAutora)
   const corpo = `
     <div data-pdf-block="1">${cabecalhoSm(opts.adv)}</div>
     <div class="sm-endereco" data-pdf-block="1">${escapar(enderecoTexto)}</div>
-    <div data-pdf-block="atomic" data-pdf-nome="prioridade legal">${metaBoxHtml(meta.tipoAcao, meta.juizoDigital, meta.prioridades)}</div>
+    <div data-pdf-block="atomic" data-pdf-nome="prioridade legal">${metaBoxHtml(tipoAcaoFlex, meta.juizoDigital, meta.prioridades)}</div>
     ${parasHtml(qualificacaoLimpa, 'sm-para-qualif', nomeCliente)}
     <div class="sm-main-title" data-pdf-block="1" data-pdf-keep-with-next="1">${tituloHtml}</div>
     <div class="sm-sub-title" data-pdf-block="1">${escapar(subtitulo)}</div>

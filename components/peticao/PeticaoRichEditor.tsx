@@ -22,10 +22,10 @@ import {
   Minimize2,
   Pilcrow,
   Redo2,
-  Sparkles,
   Underline,
   Undo2,
 } from 'lucide-react'
+import { MarpleLogoIcon } from '@/components/brand/MarpleLogoIcon'
 import { VoiceDictationButton } from '@/components/ui/VoiceDictationButton'
 import {
   StatusAnimado,
@@ -45,6 +45,7 @@ import {
   type SegmentoPeticao,
 } from '@/lib/peticao-marcadores-ui'
 import '@/components/editor/folha-documento.css'
+import '@/lib/documento/estilos-peticao.css'
 
 export type EscopoAjusteIa = 'selecao' | 'paragrafo' | 'documento'
 
@@ -748,16 +749,19 @@ export function PeticaoRichEditor({
               <button
                 type="button"
                 title="Zoom −"
-                onClick={() => setZoom((z) => Math.max(0.7, z - 0.1))}
+                onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
                 className="h-8 px-2 rounded-lg text-[11px]"
                 style={btnStyle}
               >
                 −
               </button>
+              <span className="text-[10px] px-1 tabular-nums" style={{ color: btnStyle.color }}>
+                {Math.round(zoom * 100)}%
+              </span>
               <button
                 type="button"
                 title="Zoom +"
-                onClick={() => setZoom((z) => Math.min(1.4, z + 0.1))}
+                onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
                 className="h-8 px-2 rounded-lg text-[11px]"
                 style={btnStyle}
               >
@@ -795,7 +799,7 @@ export function PeticaoRichEditor({
                 className="h-8 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium hover:bg-white/5"
                 style={{ ...btnStyle, color: '#D4AF37' }}
               >
-                <Sparkles size={13} />
+                <MarpleLogoIcon size={13} />
                 Ajustar com IA
               </button>
             </>
@@ -935,7 +939,17 @@ export function PeticaoRichEditor({
               const travado = segmentoTravado(idx)
               const tagAntes = marcadorAntesDoTexto(idx) || ''
               const tagAntesU = tagAntes.replace(/^\//, '').toUpperCase()
+              const textoSeg =
+                seg.tipo === 'texto' ? String(seg.texto || '').trim() : ''
+              const ehFaixaCapituloSm =
+                /^[IVX]+\s*[–—\-]\s+\S+/i.test(textoSeg) ||
+                tagAntesU === 'I_PRELIMINARES' ||
+                tagAntesU.startsWith('II_') ||
+                tagAntesU.startsWith('III_') ||
+                tagAntesU.startsWith('V_') ||
+                tagAntesU.startsWith('VI_')
               const ehTituloSecao =
+                ehFaixaCapituloSm ||
                 tagAntesU.startsWith('SD_SECAO_') ||
                 tagAntesU === 'SD_TITULO' ||
                 tagAntesU.startsWith('SD_SUB_')
@@ -1097,7 +1111,7 @@ function BarraFlutuanteIa({ onAjustar }: { onAjustar: () => void }) {
           border: '1px solid rgba(184,150,46,0.8)',
         }}
       >
-        <Sparkles size={11} />
+        <MarpleLogoIcon size={11} />
         Ajustar com IA
       </button>
     </div>

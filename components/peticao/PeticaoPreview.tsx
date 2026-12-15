@@ -11,6 +11,7 @@ import {
 import { montarHtmlPeticao } from '@/lib/montar-html-peticao'
 import { comAssinaturaEscritorio } from '@/lib/assinatura-pdf-cliente'
 import '@/components/editor/folha-documento.css'
+import '@/lib/documento/estilos-peticao.css'
 
 type Props = {
   text: string
@@ -29,6 +30,11 @@ type Props = {
   fixedScale?: number
   /** Se false, o pai controla o scroll (host sem overflow). Default true. */
   hostScroll?: boolean
+  /**
+   * Fonte única: HTML já montado/editado (TipTap). Quando presente,
+   * a prévia usa este HTML em vez de remontar a partir de `text`.
+   */
+  htmlOverride?: string | null
 }
 
 const PLACEHOLDER_HTML =
@@ -44,6 +50,7 @@ const LOADING_LOGO_DATA_URL =
 export const PeticaoPreview = memo(function PeticaoPreview(props: Props) {
   const {
     text,
+    htmlOverride = null,
     streaming = false,
     debounceMs = 150,
     streamingDebounceMs = 80,
@@ -54,6 +61,7 @@ export const PeticaoPreview = memo(function PeticaoPreview(props: Props) {
   const wasStreamingRef = useRef(streaming)
 
   const [stableText, setStableText] = useState(text)
+  const [stableHtmlOverride, setStableHtmlOverride] = useState(htmlOverride)
   const delay = streaming ? streamingDebounceMs : debounceMs
 
   useEffect(() => {
@@ -63,19 +71,22 @@ export const PeticaoPreview = memo(function PeticaoPreview(props: Props) {
     // Ao concluir o stream, flush imediato para montar o HTML formatado.
     if (streamEnded) {
       setStableText(latestTextRef.current)
+      setStableHtmlOverride(htmlOverride)
       return
     }
 
     const t = window.setTimeout(() => {
       setStableText(latestTextRef.current)
+      setStableHtmlOverride(htmlOverride)
     }, delay)
     return () => window.clearTimeout(t)
-  }, [text, streaming, delay])
+  }, [text, htmlOverride, streaming, delay])
 
   return (
     <PeticaoPreviewInner
       {...props}
       text={stableText}
+      htmlOverride={stableHtmlOverride}
       streaming={streaming}
     />
   )
@@ -93,6 +104,7 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
   streaming = false,
   fixedScale,
   hostScroll = true,
+  htmlOverride = null,
 }: InnerProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
@@ -233,15 +245,18 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
       assinatura,
     }
 
-    const next = montarHtmlPeticao({
-      text: text || '',
-      adv: advForRender,
-      estilo: normalizarEstiloPeticao(estilo),
-      corPeticao,
-      comMargens: true,
-      agentType,
-      estabilizarPreview: false,
-    })
+    const override = String(htmlOverride || '').trim()
+    const next = override
+      ? `<style></style><div class="pdf-page sm-rural">${override}</div>`
+      : montarHtmlPeticao({
+          text: text || '',
+          adv: advForRender,
+          estilo: normalizarEstiloPeticao(estilo),
+          corPeticao,
+          comMargens: true,
+          agentType,
+          estabilizarPreview: false,
+        })
 
     const resolved = next || lastGoodHtmlRef.current
     if (!resolved || resolved === lastGoodHtmlRef.current) return
@@ -261,6 +276,7 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     text,
+    htmlOverride,
     streaming,
     estilo,
     corPeticao,
@@ -285,7 +301,8 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
     const el = hostRef.current
     if (!el) return
     const update = () => {
-      const w = el.clientWidth
+      // Folga de 2px evita barra de rolagem horizontal por arredondamento.
+      const w = el.clientWidth - 2
       if (w > 0) setScale(Math.min(1, Math.max(0.35, w / A4_WIDTH_PX)))
     }
     update()
@@ -357,7 +374,7 @@ const PeticaoPreviewInner = memo(function PeticaoPreviewInner({
   return (
     <div
       ref={hostRef}
-      className={`folha-mesa ${hostScroll ? 'w-full overflow-auto' : 'overflow-visible'} ${className}`}
+      className={`folha-mesa ${hostScroll ? 'w-full overflow-y-auto overflow-x-hidden' : 'overflow-visible'} ${className}`}
       style={{
         contain: 'content',
         overflowAnchor: 'none',

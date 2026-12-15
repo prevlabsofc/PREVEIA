@@ -24,14 +24,23 @@ export const LOCK_TAGS = {
   sintese: 'SD_LOCK_SINTESE',
 } as const
 
-const STRUCT_LABEL: Record<string, string> = {
-  TIMELINE_01: '[Linha do tempo 01 — não editável aqui]',
-  TIMELINE_02: '[Linha do tempo 02 — não editável aqui]',
-  QUADRO_01: '[Quadro 01 — não editável aqui]',
-  QUADRO_02: '[Quadro 02 — não editável aqui]',
-  FIGURA_0: '[Figura 01 — não editável aqui]',
-  FIGURA_1: '[Figura 02 — não editável aqui]',
-  DEMONSTRATIVO: '[Demonstrativo de cálculo — não editável aqui]',
+/** Fallback textual se o editor TipTap (HTML) não estiver ativo. */
+function formatarTimelineTexto(
+  titulo: string,
+  eventos: { data: string; titulo: string; detalhe?: string }[],
+): string {
+  const linhas = eventos.map(
+    (ev, i) => `${i + 1}. ${ev.data} — ${ev.titulo}${ev.detalhe ? ` (${ev.detalhe})` : ''}`,
+  )
+  return `${titulo}\n${linhas.join('\n')}`.trim()
+}
+
+function formatarQuadroTexto(
+  titulo: string,
+  rows: { campo: string; valor: string }[],
+): string {
+  const linhas = rows.map((r) => `${r.campo}: ${r.valor}`)
+  return `${titulo}\n${linhas.join('\n')}`.trim()
 }
 
 export function isProjecaoEditorSeguroDefeso(text: string): boolean {
@@ -91,6 +100,7 @@ function projetarBloco(
   item: { bloco: BlocoSeguroDefeso; lock?: keyof typeof LOCK_TAGS },
   secaoId: string,
   idx: number,
+  c: ConteudoSeguroDefeso,
 ) {
   const { bloco, lock } = item
   if (lock) {
@@ -116,29 +126,31 @@ function projetarBloco(
       pushMarker(parts, `SD_P_${secaoId}_${idx}`, bloco.texto)
       break
     case 'timeline': {
-      const key = `TIMELINE_${bloco.qual}`
+      const tl = bloco.qual === '01' ? c.timeline01 : c.timeline02
       pushMarker(
         parts,
-        `SD_STRUCT_${key}`,
-        STRUCT_LABEL[key] || '[Estrutura — não editável]',
+        `SD_STRUCT_TIMELINE_${bloco.qual}`,
+        formatarTimelineTexto(tl.titulo, tl.eventos),
       )
       break
     }
     case 'quadro': {
-      const key = `QUADRO_${bloco.qual}`
+      const q = bloco.qual === '01' ? c.quadro01 : c.quadro02
       pushMarker(
         parts,
-        `SD_STRUCT_${key}`,
-        STRUCT_LABEL[key] || '[Quadro — não editável]',
+        `SD_STRUCT_QUADRO_${bloco.qual}`,
+        formatarQuadroTexto(q.titulo, q.rows),
       )
       break
     }
     case 'figura': {
-      const key = `FIGURA_${bloco.index}`
+      const fig = c.figuras[bloco.index]
       pushMarker(
         parts,
-        `SD_STRUCT_${key}`,
-        STRUCT_LABEL[key] || '[Figura — não editável]',
+        `SD_STRUCT_FIGURA_${bloco.index}`,
+        fig
+          ? `${fig.titulo}\n${fig.legenda || fig.avisoSemAnexo || ''}`.trim()
+          : `[Figura ${bloco.index + 1}]`,
       )
       break
     }
@@ -146,7 +158,7 @@ function projetarBloco(
       pushMarker(
         parts,
         'SD_STRUCT_DEMONSTRATIVO',
-        STRUCT_LABEL.DEMONSTRATIVO || '[Demonstrativo]',
+        c.demonstrativo?.titulo || '[Demonstrativo de cálculo]',
       )
       break
     default:
@@ -168,7 +180,7 @@ export function conteudoParaTextoEditavel(c: ConteudoSeguroDefeso): string {
       secao.id === 'VI'
         ? classificarBlocosVi(secao.blocos)
         : secao.blocos.map((bloco) => ({ bloco }))
-    itens.forEach((item, idx) => projetarBloco(parts, item, secao.id, idx))
+    itens.forEach((item, idx) => projetarBloco(parts, item, secao.id, idx, c))
   }
 
   pushMarker(parts, 'SD_PEDIDOS_INTRO', c.pedidosIntro)

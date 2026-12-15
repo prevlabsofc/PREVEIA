@@ -36,9 +36,14 @@ import {
   textoPlanoDeXml,
 } from '@/lib/seguro-defeso/docx-xml'
 
+/**
+ * Caminho estático restrito a templates/folha-rosto (NFT/Vercel).
+ * Não usar path dinâmico com variáveis — empacota o projeto inteiro.
+ */
 export const CAMINHO_MODELO_FOLHA_PADRAO = path.join(
-  process.cwd(),
+  /* turbopackIgnore: true */ process.cwd(),
   'templates',
+  'folha-rosto',
   'Folha_de_Rosto_Padrao.docx',
 )
 
@@ -50,20 +55,6 @@ export const TEXTOS_FIXOS_FOLHA_ESTRUTURA = [
 ] as const
 
 export function resolverCaminhoModeloFolhaRosto(): string {
-  if (fs.existsSync(CAMINHO_MODELO_FOLHA_PADRAO)) return CAMINHO_MODELO_FOLHA_PADRAO
-  const legado = path.join(
-    process.cwd(),
-    'templates',
-    'Folha_de_Rosto_Matriz_Marple_Rural_V1.docx',
-  )
-  if (fs.existsSync(legado)) return legado
-  const fallback = path.join(
-    process.cwd(),
-    'assets',
-    'modelos',
-    'folha-rosto-seguro-defeso-v1.docx',
-  )
-  if (fs.existsSync(fallback)) return fallback
   return CAMINHO_MODELO_FOLHA_PADRAO
 }
 
