@@ -809,10 +809,10 @@ export async function handleGerarDocumento(
           }
 
           if (docsCliente?.length) {
+            // Só título e tipo: form_data antigo traz a folha em base64 e estoura o prompt/gravação.
             formComSexo.docs_anexados = docsCliente.map((d) => ({
               title: d.title,
               agent_type: d.agent_type,
-              form_data: d.form_data,
             }))
           }
 
@@ -877,8 +877,11 @@ export async function handleGerarDocumento(
           const memoriaBloco = memoriaResumo.texto
           const memoriaAviso = memoriaResumo.aviso
 
+          const formParaPrompt: Record<string, unknown> = { ...(formComSexo ?? {}) }
+          delete formParaPrompt.folha_rosto_docx_b64
+          delete formParaPrompt.folha_rosto_html
           let formJson = `DADOS DO CASO — única fonte dos fatos do caso concreto: campos do formulário, dados extraídos do PDF importado, provas marcadas ("provas") e instruções/observações do usuário ("contexto", "observacoes", "extras"). Não afirme como fato nada que não conste aqui (regra FATOS vs. ARGUMENTAÇÃO).
-${JSON.stringify(formComSexo ?? {})}`
+${JSON.stringify(formParaPrompt)}`
           if (memoriaBloco) {
             formJson = `${formJson}\n\n${memoriaBloco}`
           }
@@ -1345,11 +1348,12 @@ ${JSON.stringify(formComSexo ?? {})}`
             .maybeSingle()
 
           let novoDoc: { id: string } | null = null
+          delete formComSexo.docs_anexados
           const formDataPersistir =
             formComSexo as import('@/lib/supabase/database.types').Json
 
           if (docIdempotente?.id) {
-            const { data: atualizado } = await supabaseAdmin
+            const { data: atualizado, error: erroUpdate } = await supabaseAdmin
               .from('documents')
               .update({
                 content: textoPersistir,
@@ -1359,9 +1363,12 @@ ${JSON.stringify(formComSexo ?? {})}`
               .eq('id', docIdempotente.id)
               .select('id')
               .maybeSingle()
+            if (erroUpdate) {
+              throw new Error(erroUpdate.message)
+            }
             novoDoc = atualizado ?? { id: docIdempotente.id }
           } else {
-            const { data: inserido } = await supabaseAdmin
+            const { data: inserido, error: erroInsert } = await supabaseAdmin
               .from('documents')
               .insert({
                 lawyer_id: userId,
@@ -1380,6 +1387,11 @@ ${JSON.stringify(formComSexo ?? {})}`
               })
               .select('id')
               .maybeSingle()
+            if (erroInsert || !inserido?.id) {
+              throw new Error(
+                erroInsert?.message || 'Não foi possível gravar a petição.',
+              )
+            }
             novoDoc = inserido
           }
 
@@ -1623,7 +1635,13 @@ ${JSON.stringify(formComSexo ?? {})}`
               : err instanceof Error
                 ? err.message
                 : String(err)
-          emit({ type: 'error', message: msg })
+          const { gerarCodigoErro } = await import('@/lib/erros/codigo')
+          const codigoErro = gerarCodigoErro('SRV')
+          emit({
+            type: 'error',
+            message: msg.includes('MRP-') ? msg : `${msg} (${codigoErro})`,
+            codigo: codigoErro,
+          })
         } finally {
           console.timeEnd('[GERAR_DOCUMENTO] request_total')
           controller.close()

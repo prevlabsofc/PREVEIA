@@ -672,10 +672,7 @@ begin
       and policyname = 'rascunhos_peca_insert'
   ) then
     create policy rascunhos_peca_insert on public.rascunhos_peca
-      for insert with check (
-        user_id = auth.uid()
-        and public.is_office_member(office_id)
-      );
+      for insert with check (user_id = auth.uid());
   end if;
   if not exists (
     select 1 from pg_policies
@@ -699,6 +696,8 @@ $p$;
 
 comment on table public.rascunhos_peca is
   'Rascunhos manuais de formulários de peças (dados do caso). Privados do autor; distinto de modelos de preenchimento.';
+
+grant select, insert, update, delete on public.rascunhos_peca to authenticated;
 
 -- ###########################################################################
 -- COLUNAS EM TABELAS JÁ EXISTENTES

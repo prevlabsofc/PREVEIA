@@ -89,11 +89,13 @@ export function entradaFolhaSalarioMaternidade(opts: {
     },
     escritorio: opts.escritorio,
     extras: {
-      perfilEscolaridade: s(f, 'perfil_escolaridade'),
+      // O formulário SM não pede estes campos da folha; sem padrão a folha sai com [COMPLETAR].
+      perfilEscolaridade: s(f, 'perfil_escolaridade') || 'Não informado',
       sinteseIndeferimentos:
         s(f, 'motivo_indeferimento', 'motivo_inss', 'sintese_indeferimento') ||
         undefined,
-      poderesProcuracao: s(f, 'poderes_procuracao') || undefined,
+      poderesProcuracao:
+        s(f, 'poderes_procuracao') || 'Poderes da cláusula ad judicia',
       provas: opts.extras?.provas,
       temRequerimentoAdministrativo: true,
       ...opts.extras,

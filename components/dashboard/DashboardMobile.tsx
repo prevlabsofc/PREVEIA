@@ -343,7 +343,7 @@ export function DashboardMobile({
             {ultimasPeticoes.map((d) => (
               <li key={d.id}>
                 <Link
-                  href="/documentos"
+                  href={`/documentos/${d.id}`}
                   className="flex items-center gap-2 py-2.5 text-xs"
                   style={{ color: heroText }}
                 >

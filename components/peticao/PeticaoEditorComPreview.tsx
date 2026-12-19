@@ -554,66 +554,28 @@ export function PeticaoEditorComPreview({
     onFileNameChange?.(nextTitle)
     onChange?.(storageContent)
 
-    let id = docIdLocal
+    const id = docIdLocal
     if (!id) {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
-        const token = session?.access_token
-        const res = await apiFetch('/api/documento-acesso', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            content: storageContent,
-            title: titulo,
-            agent_type: agentType,
-            client_id: clientId,
-            client_name: clientName,
-          }),
-        })
-        const data = (await res.json().catch(() => ({}))) as {
-          document_id?: string
-          error?: string
-          detalhe?: string
-        }
-        if (!res.ok || !data.document_id) {
-          setSaveStatus('error')
-          if (opts?.toast) {
-            showToast(data.detalhe || data.error || 'Erro ao salvar', 'erro')
-          }
-          onSaved?.({ title: titulo, content: storageContent })
-          return
-        }
-        id = data.document_id
-        setDocIdLocal(id)
-        onDocumentIdChange?.(id)
-      } catch {
-        setSaveStatus('error')
-        if (opts?.toast) showToast('Erro ao salvar', 'erro')
-        onSaved?.({ title: titulo, content: storageContent })
-        return
-      }
-    } else {
-      const { error } = await supabase
-        .from('documents')
-        .update({
-          title: titulo,
-          content: storageContent,
-        })
-        .eq('id', id)
-
-      if (error) {
-        setSaveStatus('error')
-        if (opts?.toast) showToast('Erro ao salvar', 'erro')
-        return
-      }
-      // Invalida PDF cacheado no Storage (conteúdo mudou).
-      void fetch(`/api/documentos/${id}/pdf`, { method: 'DELETE' }).catch(() => {})
+      // Abrir documento existente não cria outro: sem id, só rascunho local.
+      setSaveStatus('idle')
+      onSaved?.({ title: titulo, content: storageContent })
+      return
     }
+    const { error } = await supabase
+      .from('documents')
+      .update({
+        title: titulo,
+        content: storageContent,
+      })
+      .eq('id', id)
+
+    if (error) {
+      setSaveStatus('error')
+      if (opts?.toast) showToast('Erro ao salvar', 'erro')
+      return
+    }
+    // Invalida PDF cacheado no Storage (conteúdo mudou).
+    void fetch(`/api/documentos/${id}/pdf`, { method: 'DELETE' }).catch(() => {})
 
     const agora = new Date()
     setSalvoEm(agora)
@@ -784,6 +746,10 @@ export function PeticaoEditorComPreview({
     const to = emailDestinoBarra.trim()
     if (!to) {
       showToast('Informe o e-mail', 'erro')
+      return
+    }
+    if (!docIdLocal) {
+      showToast('Salve o documento antes de enviar o e-mail', 'erro')
       return
     }
     setEnviandoEmailBarra(true)

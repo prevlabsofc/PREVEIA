@@ -1,6 +1,6 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
-import { apiFetch } from '@/lib/erros'
+import { apiFetch, reportarErro } from '@/lib/erros'
 import type { Database } from '@/lib/supabase/database.types'
 
 import {
@@ -13,6 +13,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEscapeKey } from '@/lib/use-escape-key'
 import { useFocusTrap } from '@/lib/use-focus-trap'
@@ -63,6 +64,7 @@ import {
   formSdTemPreenchimento,
   isoParaDataBr,
   nascidoAFromSexoCadastro,
+  limparRascunhoSd,
   novoDraftIdSd,
 } from '@/lib/seguro-defeso/form-helpers'
 import {
@@ -112,12 +114,12 @@ import { marcarPeticaoAtiva, consumirFilaPeticao, PETICAO_INSERIR_EVENT, PETICAO
 import {
   consumirContextoPeticao,
   consumirIaFormPrefill,
-  salvarIaFormPrefill,
+  EXTRACAO_PETICAO_KEY,
+  IA_FORM_PREFILL_KEY,
 } from '@/lib/extracao-documento-pdf'
 import {
   consumirPendingOpenAgent,
   limparRascunhoFormIa,
-  lerRascunhoFormIa,
 } from '@/lib/ia/rascunho-form'
 import {
   extrairContextoDoCaso,
@@ -189,6 +191,28 @@ const GRUPOS = GRUPOS_AGENTES.map(g => ({
   ...g,
   icon: ICONE_GRUPO_MAP[g.icon],
 }))
+
+/** Apaga cópias locais do formulário. Não mexe nos rascunhos salvos no banco. */
+function limparCopiasLocaisFormularioPeca(agentKey?: string | null) {
+  try {
+    sessionStorage.removeItem(IA_FORM_PREFILL_KEY)
+    sessionStorage.removeItem(EXTRACAO_PETICAO_KEY)
+    sessionStorage.removeItem('marple:pending-open-agent')
+    const chaves: string[] = []
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const chave = sessionStorage.key(i)
+      if (chave && chave.startsWith('marple:ia-rascunho:')) chaves.push(chave)
+    }
+    for (const chave of chaves) sessionStorage.removeItem(chave)
+  } catch {
+    /* ignore */
+  }
+  try {
+    limparRascunhoSd(agentKey || AGENT_SEGURO_DEFESO)
+  } catch {
+    /* ignore */
+  }
+}
 
 function AgentesRouteRedirect() {
   const router = useRouter()
@@ -427,10 +451,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       rascunhoTitulo.trim() ||
       tituloPadraoRascunhoPeca(String(selectedAgent.key), nomeCli)
     try {
-      const res = await fetch('/api/rascunhos-peca', {
+      const res = await apiFetch('/api/rascunhos-peca', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        avisar: false,
         body: JSON.stringify({
           id: rascunhoPecaIdRef.current,
           tipo_peca: selectedAgent.key,
@@ -438,11 +463,20 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
           dados,
         }),
       })
+      const json = (await res.json().catch(() => ({}))) as {
+        rascunho?: { id: string; titulo: string }
+        error?: string
+      }
       if (!res.ok) {
-        showToast('Não foi possível salvar o rascunho.')
+        const detalhe = String(json.error || 'Não foi possível salvar o rascunho.')
+        const relatorio = reportarErro(detalhe, {
+          statusHttp: res.status,
+          rotaApi: '/api/rascunhos-peca',
+          metodo: 'POST',
+        })
+        showToast(`${detalhe} (${relatorio.codigo})`)
         return false
       }
-      const json = (await res.json()) as { rascunho?: { id: string; titulo: string } }
       if (json.rascunho?.id) {
         setRascunhoPecaId(json.rascunho.id)
         setRascunhoTitulo(json.rascunho.titulo || titulo)
@@ -451,31 +485,15 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       showToast('Rascunho salvo')
       window.dispatchEvent(new Event('marple:rascunhos-atualizados'))
       return true
-    } catch {
-      showToast('Não foi possível salvar o rascunho.')
+    } catch (err) {
+      const relatorio = reportarErro(err, {
+        rotaApi: '/api/rascunhos-peca',
+        metodo: 'POST',
+      })
+      showToast(`Não foi possível salvar o rascunho. (${relatorio.codigo})`)
       return false
     }
   }, [selectedAgent?.key, advPeticao.office_id, montarSnapshotRascunho, rascunhoTitulo, sincronizarBaselineRascunho])
-
-  const descartarAlteracoesRascunho = useCallback(() => {
-    const base = baselineSnapshotRef.current
-    if (base) {
-      setFormData(base.formData)
-      setProvas(base.provas)
-      setContexto(base.contexto)
-      setObservacoesCliente(base.observacoesCliente)
-      setEstiloPeticao(base.estiloPeticao)
-      setCorPeticao(base.corPeticao)
-      if (base.subsecaoManual !== undefined) setSubsecaoManual(base.subsecaoManual)
-      if (base.selectedClientId) {
-        setSelectedClientId(base.selectedClientId)
-        void selecionarCliente(base.selectedClientId)
-      } else {
-        setSelectedClientId('')
-        setSelectedClient('')
-      }
-    }
-  }, [])
 
   const limparEstadoRascunhoPeca = useCallback(() => {
     setRascunhoPecaId(null)
@@ -483,6 +501,58 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     baselineRascunhoRef.current = ''
     baselineSnapshotRef.current = null
   }, [])
+
+  const zerarFormularioLocal = useCallback(
+    (agentKey?: string | null) => {
+      const key = String(agentKey || '')
+      const isSm = key.includes('salario-maternidade')
+      const isSd = key === AGENT_SEGURO_DEFESO
+      setFormData(
+        isSm
+          ? {
+              sexo_parte_autora: 'feminino',
+              ...valoresIniciaisSugestoesSmRural(),
+            }
+          : isSd
+            ? {
+                _draft_id: novoDraftIdSd(),
+                nacionalidade: 'brasileiro(a)',
+              }
+            : {},
+      )
+      setFormErrors({})
+      setProvas([])
+      setContexto(isSm ? String(valoresIniciaisSugestoesSmRural().contexto || '') : '')
+      setObservacoesCliente(
+        isSm ? String(valoresIniciaisSugestoesSmRural().observacoes_cliente || '') : '',
+      )
+      setSelectedClientId('')
+      setSelectedClient('')
+      setSubsecaoManual(false)
+      setResult('')
+      setResultDocumentId(null)
+      setImagensProva([])
+      setImagensPreview([])
+      pendingClienteIdRef.current = ''
+      limparCopiasLocaisFormularioPeca(key)
+      limparEstadoRascunhoPeca()
+      try {
+        router.replace('/gerar-peca?tab=fluxos', { scroll: false })
+      } catch {
+        /* ignore */
+      }
+    },
+    [limparEstadoRascunhoPeca, router],
+  )
+
+  const descartarAlteracoesRascunho = useCallback(() => {
+    zerarFormularioLocal(selectedAgent?.key ? String(selectedAgent.key) : '')
+  }, [selectedAgent?.key, zerarFormularioLocal])
+
+  const novaPeticaoLimparTudo = useCallback(() => {
+    zerarFormularioLocal(selectedAgent?.key ? String(selectedAgent.key) : '')
+    queueMicrotask(() => sincronizarBaselineRascunho())
+  }, [selectedAgent?.key, sincronizarBaselineRascunho, zerarFormularioLocal])
 
   const removerRascunhoPecaAtual = useCallback(async () => {
     const id = rascunhoPecaIdRef.current
@@ -525,13 +595,13 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   )
 
   const fecharModalAgenteInterno = useCallback(() => {
+    zerarFormularioLocal(selectedAgent?.key ? String(selectedAgent.key) : '')
     setSelectedAgent(null)
     setModalEtapa('form')
     setErroGeracao(null)
     setTab('form')
-    limparEstadoRascunhoPeca()
     marcarPeticaoAtiva(false)
-  }, [limparEstadoRascunhoPeca])
+  }, [selectedAgent?.key, zerarFormularioLocal])
 
   const { modal: modalSaida, executarSaida } = useConfirmarSaida({
     ativo: Boolean(selectedAgent) && modalEtapa === 'form' && !streaming,
@@ -706,28 +776,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
   }, [])
 
   useEffect(() => {
-    const clienteNome = searchParams.get('clienteNome')
-    const clienteCPF = searchParams.get('clienteCPF')
+    // Abrir peça não restaura caso anterior. Cliente só entra se a URL pediu este cadastro.
     const clienteId = searchParams.get('clienteId') || searchParams.get('cliente')
-    const numeroProcesso = searchParams.get('numeroProcesso')
-    const ctx = consumirContextoPeticao()
-    const idPendente = clienteId || ctx?.clientId || ''
-    if (idPendente) pendingClienteIdRef.current = idPendente
-
-    setFormData((prev: Record<string, string>) => ({
-      ...prev,
-      ...(ctx?.formPrefill || {}),
-      nome: clienteNome || ctx?.formPrefill?.nome || prev.nome || '',
-      cpf: clienteCPF || ctx?.formPrefill?.cpf || prev.cpf || '',
-      clienteId: idPendente || ctx?.formPrefill?.clienteId || prev.clienteId || '',
-      ...(numeroProcesso
-        ? { numero_processo: numeroProcesso, nb: numeroProcesso }
-        : {}),
-    }))
-    if (ctx?.texto) {
-      setResult((prev) => (prev ? `${prev.trim()}\n\n${ctx.texto}` : ctx.texto))
-    }
-    if (idPendente) setSelectedClientId(idPendente)
+    if (clienteId) pendingClienteIdRef.current = clienteId
+    consumirContextoPeticao()
+    consumirIaFormPrefill()
   }, [searchParams])
 
   const agenteUrlAplicadoRef = useRef(false)
@@ -779,89 +832,23 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     const found = encontrarAgenteNoCatalogo(agentKey)
     if (!found) return
     agenteUrlAplicadoRef.current = true
-    const rascunhoId = searchParams.get('rascunho') || pending?.rascunhoId || null
-    const rascunho = rascunhoId ? lerRascunhoFormIa(rascunhoId) : null
-    const dadosMerge = {
-      ...(rascunho?.dados || {}),
-      ...(rascunho?.clienteId ? { clienteId: rascunho.clienteId } : {}),
-    }
-    // Regrava prefill para remount (openAgent consome; agent= permanece na URL).
-    if (Object.keys(dadosMerge).length > 0) {
-      salvarIaFormPrefill(dadosMerge)
-    }
-    openAgent(
-      { ...found.agente },
-      found.grupo,
-      Object.keys(dadosMerge).length > 0
-        ? {
-            formOverride: dadosMerge,
-            clienteId: rascunho?.clienteId || null,
-          }
-        : undefined,
-    )
-    if (rascunho?.clienteId) {
-      pendingClienteIdRef.current = rascunho.clienteId
-      setSelectedClientId(rascunho.clienteId)
-    }
-    if (rascunhoId) limparRascunhoFormIa(rascunhoId)
-    // Mantém agent= na URL (sobrevive a remount). Só remove rascunho (já consumido).
+    // ?rascunho= e prefill da IA não reabrem o formulário preenchido.
+    if (pending?.rascunhoId) limparRascunhoFormIa(pending.rascunhoId)
+    const rascunhoQuery = searchParams.get('rascunho')
+    if (rascunhoQuery) limparRascunhoFormIa(rascunhoQuery)
+    openAgent({ ...found.agente }, found.grupo)
     const q = new URLSearchParams()
     q.set('tab', 'fluxos')
-    q.set('agent', agentKey)
-    const resultadoId = searchParams.get('resultado')
-    if (resultadoId) q.set('resultado', resultadoId)
     router.replace(`/gerar-peca?${q.toString()}`, { scroll: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openAgent após carga da lista
   }, [searchParams, carregandoLista, router])
 
-  // Chat → tela de resultado SD (4 abas) via ?resultado=<documentId>
+  // Documento existente abre em /documentos/[id], sem reencher o formulário.
   useEffect(() => {
-    if (carregandoLista) return
-    const resultadoId = searchParams.get('resultado')
-    const agentKey = searchParams.get('agent') || ''
-    if (!resultadoId || agentKey !== AGENT_SEGURO_DEFESO) return
-    if (resultDocumentId === resultadoId && result) return
-    let cancel = false
-    ;(async () => {
-      try {
-        const supabase = createBrowserClient<Database>(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        )
-        const { data, error } = await supabase
-          .from('documents')
-          .select('id, title, content, form_data, client_name')
-          .eq('id', resultadoId)
-          .maybeSingle()
-        if (cancel || error || !data) return
-        const fd: Record<string, string> = {}
-        if (data.form_data && typeof data.form_data === 'object') {
-          for (const [k, v] of Object.entries(
-            data.form_data as Record<string, unknown>,
-          )) {
-            fd[k] = v == null ? '' : String(v)
-          }
-        }
-        if (Object.keys(fd).length) setFormData((prev) => ({ ...prev, ...fd }))
-        setResult(String(data.content || ''))
-        setResultDocumentId(String(data.id))
-        if (data.title) setDocFileName(String(data.title))
-        else if (data.client_name || fd.nome) {
-          setDocFileName(
-            tituloDocumentoSeguroDefeso(
-              String(data.client_name || fd.nome || 'Cliente'),
-            ),
-          )
-        }
-      } catch {
-        /* ignore */
-      }
-    })()
-    return () => {
-      cancel = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, carregandoLista])
+    const resultadoId = searchParams.get('resultado') || searchParams.get('documento')
+    if (!resultadoId) return
+    router.replace(`/documentos/${resultadoId}`)
+  }, [searchParams, router])
 
   // Abre agente próprio vindo da ficha do cliente (?custom=id)
   useEffect(() => {
@@ -1021,13 +1008,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       rascunhoCarregado?: RascunhoPecaDetalhe
     },
   ) {
-    // Com rascunho da IA, só reaplica cliente se o card trouxe clienteId explícito
-    // (evita sobrescrever [PENDENTE] com cadastro anterior).
-    const keepClientId =
-      opts?.clienteId ||
-      (opts?.formOverride
-        ? null
-        : selectedClientId || pendingClienteIdRef.current)
+    // Abertura nova: formulário em branco. Cliente anterior e prefill órfão não entram.
+    const keepClientId = opts?.rascunhoCarregado ? null : opts?.clienteId || null
+    if (!opts?.rascunhoCarregado && !opts?.clienteId) {
+      pendingClienteIdRef.current = ''
+    }
+    limparCopiasLocaisFormularioPeca(String(agent?.key || ''))
     setSelectedAgent({ ...agent, grupo })
     setModalEtapa('form')
     setErroGeracao(null)
@@ -1035,8 +1021,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setResultDocumentId(null)
     const isSm = String(agent?.key || '').includes('salario-maternidade')
     const isSd = String(agent?.key || '') === AGENT_SEGURO_DEFESO
-    const prefillIa = consumirIaFormPrefill()
-    const override = opts?.formOverride || {}
+    const prefillIa: Record<string, string> = {}
+    const override = opts?.rascunhoCarregado ? {} : opts?.formOverride || {}
     if (!opts?.rascunhoCarregado) {
       limparEstadoRascunhoPeca()
     }
@@ -1077,11 +1063,12 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     setContexto(
       isSm ? String(valoresIniciaisSugestoesSmRural().contexto || '') : '',
     )
-    if (isSm) {
-      setObservacoesCliente(
-        String(valoresIniciaisSugestoesSmRural().observacoes_cliente || ''),
-      )
-    }
+    setObservacoesCliente(
+      isSm ? String(valoresIniciaisSugestoesSmRural().observacoes_cliente || '') : '',
+    )
+    setSubsecaoManual(false)
+    setSelectedClientId('')
+    setSelectedClient('')
     setDocFileName(
       isSd
         ? tituloDocumentoSeguroDefeso('Cliente')
@@ -1798,9 +1785,17 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
         const msgErr = String(
           err.error || 'Erro ao gerar petição. Verifique os dados do cliente.',
         )
-        setErroGeracao(msgErr)
+        const relatorio = reportarErro(msgErr, {
+          statusHttp: response.status,
+          rotaApi: '/api/gerar-documento',
+          metodo: 'POST',
+        })
+        const msgComCodigo = msgErr.includes('MRP-')
+          ? msgErr
+          : `${msgErr} (${relatorio.codigo})`
+        setErroGeracao(msgComCodigo)
         setResult('')
-        showToast(msgErr)
+        showToast(msgComCodigo)
         setStreaming(false)
         setProgressStage(null)
         return
@@ -2232,9 +2227,9 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs" style={{ color: isLight ? '#6B7280' : '#888' }}>
           Prefere clonar a formatação do seu próprio Word? Use{' '}
-          <a href="/modelos#meus-modelos" className="font-bold" style={{ color: '#D4AF37' }}>
+          <Link href="/modelos#meus-modelos" className="font-bold" style={{ color: '#D4AF37' }}>
             Meus modelos
-          </a>
+          </Link>
           .
         </p>
       </div>
@@ -2749,6 +2744,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                     <X size={20} />
                   </button>
                   <h2 className="peticao-form-page-title">Formulário da petição</h2>
+                  <button
+                    type="button"
+                    className="peticao-btn-secondary mt-2"
+                    onClick={novaPeticaoLimparTudo}
+                    disabled={streaming}
+                  >
+                    Nova petição (limpar tudo)
+                  </button>
                   <div className="peticao-form-agent">
                     <div className="peticao-form-agent-icon">
                       <SelectedAgentIcon size={18} />
@@ -2828,6 +2831,14 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
                         </div>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      className="peticao-btn-secondary flex-shrink-0"
+                      onClick={novaPeticaoLimparTudo}
+                      disabled={streaming}
+                    >
+                      Nova petição (limpar tudo)
+                    </button>
                     <button
                       type="button"
                       onClick={fecharModalAgente}

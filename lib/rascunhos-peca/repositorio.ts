@@ -96,12 +96,15 @@ export async function salvarRascunhoPeca(
     campos_faltando,
     updated_at: new Date().toISOString(),
   }
+  const linha = {
+    ...payload,
+    user_id: opts.userId,
+    office_id: opts.officeId,
+  }
   if (opts.id) {
     const { data, error } = await supabase
       .from('rascunhos_peca')
-      .update(payload)
-      .eq('id', opts.id)
-      .eq('user_id', opts.userId)
+      .upsert({ ...linha, id: opts.id }, { onConflict: 'id' })
       .select('id, tipo_peca, titulo, campos_faltando, updated_at, dados')
       .maybeSingle()
     if (error) return { data: null, error: error.message }
@@ -110,11 +113,7 @@ export async function salvarRascunhoPeca(
   }
   const { data, error } = await supabase
     .from('rascunhos_peca')
-    .insert({
-      ...payload,
-      user_id: opts.userId,
-      office_id: opts.officeId,
-    })
+    .insert(linha)
     .select('id, tipo_peca, titulo, campos_faltando, updated_at, dados')
     .single()
   if (error) return { data: null, error: error.message }

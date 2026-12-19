@@ -509,7 +509,7 @@ export default function Dashboard() {
                     return (
                       <Link
                         key={d.id}
-                        href="/documentos"
+                        href={`/documentos/${d.id}`}
                         className="flex items-center gap-2 py-2.5 text-xs transition-opacity hover:opacity-80"
                         style={{
                           borderBottom: `1px solid ${divider}`,

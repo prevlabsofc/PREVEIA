@@ -26,10 +26,9 @@ create policy rascunhos_peca_select on public.rascunhos_peca
 
 drop policy if exists rascunhos_peca_insert on public.rascunhos_peca;
 create policy rascunhos_peca_insert on public.rascunhos_peca
-  for insert with check (
-    user_id = auth.uid()
-    and public.is_office_member(office_id)
-  );
+  for insert with check (user_id = auth.uid());
+
+grant select, insert, update, delete on public.rascunhos_peca to authenticated;
 
 drop policy if exists rascunhos_peca_update on public.rascunhos_peca;
 create policy rascunhos_peca_update on public.rascunhos_peca

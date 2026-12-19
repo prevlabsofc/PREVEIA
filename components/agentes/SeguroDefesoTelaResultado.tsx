@@ -623,35 +623,9 @@ export function SeguroDefesoTelaResultado({
           .eq('id', docId)
         if (error) throw error
       } else {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
-        const token = session?.access_token
-        const res = await fetch('/api/documento-acesso', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            content,
-            title: titulo,
-            agent_type: AGENT_SEGURO_DEFESO,
-            client_id: clientId,
-            client_name: nomeCliente,
-          }),
-        })
-        const data = (await res.json().catch(() => ({}))) as {
-          document_id?: string
-          error?: string
-          detalhe?: string
-        }
-        if (!res.ok || !data.document_id) {
-          throw new Error(data.detalhe || data.error || 'Falha ao salvar')
-        }
-        idPersistido = data.document_id
-        setDocId(data.document_id)
-        onDocumentIdChange?.(data.document_id)
+        // Abrir documento existente não cria outro: sem id, não insere.
+        setSaveStatus('idle')
+        return
       }
       const agora = new Date()
       baselineRef.current = snapshotBaseline(content, titulo, formToSave)

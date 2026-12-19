@@ -35,9 +35,7 @@ import {
   flexionarEstadoCivilSd,
   flexionarNacionalidadeSd,
   flexionarProfissaoSd,
-  formSdTemPreenchimento,
   gravarRascunhoSd,
-  lerRascunhoSdAtivo,
   limparRascunhoSd,
   novoDraftIdSd,
 } from '@/lib/seguro-defeso/form-helpers'
@@ -224,29 +222,10 @@ export function FormularioSeguroDefeso({
     }
   }, [formData._preenchido_cadastro])
 
-  // Restaurar rascunho ativo (aviso descartar).
+  // Rascunho local do Seguro-Defeso só entra por "Continuar rascunho" ou documento aberto.
   useEffect(() => {
-    if (desabilitarRascunho) return
-    if (rascunhoChecadoRef.current) return
     rascunhoChecadoRef.current = true
-    try {
-      const ativo = lerRascunhoSdAtivo(AGENT_SEGURO_DEFESO)
-      if (!ativo?.formData) return
-      if (formSdTemPreenchimento(formData)) return
-      if (!formSdTemPreenchimento(ativo.formData)) return
-      setFormData((prev) => ({
-        ...prev,
-        ...ativo.formData,
-        _draft_id: ativo.draftId || prev._draft_id || novoDraftIdSd(),
-      }))
-      draftIdRef.current = ativo.draftId || draftIdRef.current
-      if (ativo.selectedClientId) onSelecionarCliente(ativo.selectedClientId)
-      setAvisoRascunho(true)
-    } catch {
-      /* ignore */
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem
-  }, [desabilitarRascunho])
+  }, [])
 
   // Prefs fixas do advogado (procuração, colônia, subseção…).
   useEffect(() => {
