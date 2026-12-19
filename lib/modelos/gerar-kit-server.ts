@@ -141,7 +141,11 @@ export async function criarDocumentoPreenchido(opts: {
   })
 
   const template = await baixarBytesTemplate(opts.supabase, modelo)
-  if (!template) throw new Error('Arquivo template indisponível')
+  if (!template) {
+    throw new Error(
+      'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.',
+    )
+  }
 
   const logo = await montarLogoCabecalho({
     supabase: opts.supabase,

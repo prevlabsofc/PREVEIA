@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import { showToast } from '@/lib/ui/toast'
+import { apiFetch } from '@/lib/erros'
 import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/lib/supabase/database.types'
 import type { ModeloPronto } from '@/lib/conteudo'
@@ -22,6 +23,7 @@ import {
   type DocRapidoCategoria,
 } from '@/lib/institucional/tipos'
 import { registrarUsoEvento } from '@/lib/institucional/uso-eventos'
+import { mensagemErroModeloDocx } from '@/lib/editor/docx-io'
 
 type Props = {
   isLight?: boolean
@@ -30,6 +32,21 @@ type Props = {
 }
 
 type ClienteOpt = { id: string; name: string }
+
+const MSG_MODELO_AUSENTE =
+  'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.'
+
+function erroModeloDaResposta(data: { error?: string; code?: string } | null): string {
+  const raw = String(data?.error || '')
+  if (
+    data?.code === 'arquivo_nao_encontrado' ||
+    data?.code === 'modelo_docx' ||
+    /could not find file|arquivo template|not_found|arquivo_indisponivel/i.test(raw)
+  ) {
+    return MSG_MODELO_AUSENTE
+  }
+  return mensagemErroModeloDocx(raw || 'Não foi possível abrir o modelo.')
+}
 
 export function DocsRapidosPanel({
   isLight = false,
@@ -48,6 +65,7 @@ export function DocsRapidosPanel({
   const [sub, setSub] = useState<DocRapidoCategoria | 'adicionar'>('contrato')
   const [modelos, setModelos] = useState<ModeloPronto[]>([])
   const [loading, setLoading] = useState(true)
+  const [modeloArquivoAusenteId, setModeloArquivoAusenteId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [preencherId, setPreencherId] = useState<string | null>(null)
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
@@ -68,7 +86,7 @@ export function DocsRapidosPanel({
     setLoading(true)
     try {
       const params = new URLSearchParams({ categoria: sub })
-      const res = await fetch(`/api/modelos-prontos?${params}`)
+      const res = await apiFetch(`/api/modelos-prontos?${params}`)
       const data = (await res.json()) as { modelos?: ModeloPronto[]; error?: string }
       setModelos(data.modelos || [])
     } catch {
@@ -104,13 +122,19 @@ export function DocsRapidosPanel({
 
   async function baixarBranco(id: string) {
     setBusyId(id)
+    setModeloArquivoAusenteId(null)
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/modelos-prontos/download-branco?id=${encodeURIComponent(id)}&formato=docx`,
       )
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string }
-        showToast(err.error || 'Falha no download', 'erro')
+        const err = (await res.json().catch(() => ({}))) as {
+          error?: string
+          code?: string
+        }
+        const msg = erroModeloDaResposta(err)
+        if (msg === MSG_MODELO_AUSENTE) setModeloArquivoAusenteId(id)
+        showToast(msg, 'erro')
         return
       }
       const blob = await res.blob()
@@ -136,15 +160,22 @@ export function DocsRapidosPanel({
 
   async function abrirEditor(id: string) {
     setBusyId(id)
+    setModeloArquivoAusenteId(null)
     try {
-      const res = await fetch('/api/modelos-prontos/abrir-editor', {
+      const res = await apiFetch('/api/modelos-prontos/abrir-editor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       })
-      const data = (await res.json()) as { editorUrl?: string; error?: string }
+      const data = (await res.json()) as {
+        editorUrl?: string
+        error?: string
+        code?: string
+      }
       if (!res.ok || !data.editorUrl) {
-        showToast(data.error || 'Não foi possível abrir', 'erro')
+        const msg = erroModeloDaResposta(data)
+        if (msg === MSG_MODELO_AUSENTE) setModeloArquivoAusenteId(id)
+        showToast(msg, 'erro')
         return
       }
       void registrarUsoEvento(supabase, {
@@ -168,15 +199,23 @@ export function DocsRapidosPanel({
       return
     }
     setBusyId(id)
+    setModeloArquivoAusenteId(null)
     try {
-      const res = await fetch('/api/modelos-prontos/preencher', {
+      const res = await apiFetch('/api/modelos-prontos/preencher', {
+        longRunning: true,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, clientId: clienteId, permitirVazios: true }),
       })
-      const data = (await res.json()) as { editorUrl?: string; error?: string }
+      const data = (await res.json()) as {
+        editorUrl?: string
+        error?: string
+        code?: string
+      }
       if (!res.ok || !data.editorUrl) {
-        showToast(data.error || 'Não foi possível preencher', 'erro')
+        const msg = erroModeloDaResposta(data)
+        if (msg === MSG_MODELO_AUSENTE) setModeloArquivoAusenteId(id)
+        showToast(msg, 'erro')
         return
       }
       void registrarUsoEvento(supabase, {
@@ -203,7 +242,7 @@ export function DocsRapidosPanel({
       fd.set('titulo', file.name.replace(/\.(docx|dotx|pdf)$/i, ''))
       fd.set('categoria', uploadCat)
       fd.set('visibilidade', uploadVis)
-      const res = await fetch('/api/modelos-prontos/upload-proprio', {
+      const res = await apiFetch('/api/modelos-prontos/upload-proprio', {
         method: 'POST',
         body: fd,
       })
@@ -409,6 +448,23 @@ export function DocsRapidosPanel({
                   <ExternalLink size={12} /> Editor
                 </button>
               </div>
+              {modeloArquivoAusenteId === m.id ? (
+                <div className="flex flex-col gap-2 pt-1">
+                  <p className="text-xs leading-snug" style={{ color: '#c45c5c' }}>
+                    {MSG_MODELO_AUSENTE}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-gold text-xs py-2 rounded-lg font-semibold inline-flex items-center justify-center gap-1.5"
+                    onClick={() => {
+                      setSub('adicionar')
+                      setModeloArquivoAusenteId(null)
+                    }}
+                  >
+                    <Upload size={12} /> Reenviar modelo
+                  </button>
+                </div>
+              ) : null}
               {preencherId === m.id ? (
                 <div className="flex flex-col gap-2 pt-1">
                   <select

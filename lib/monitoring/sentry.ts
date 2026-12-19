@@ -35,8 +35,9 @@ export function captureException(
     extra?: Record<string, unknown>
     level?: Sentry.SeverityLevel
   },
-): void {
-  if (!isSentryEnabled()) return
+): string | undefined {
+  if (!isSentryEnabled()) return undefined
+  let eventId: string | undefined
   Sentry.withScope((scope) => {
     if (context?.tags) {
       for (const [k, v] of Object.entries(context.tags)) {
@@ -49,8 +50,9 @@ export function captureException(
       }
     }
     if (context?.level) scope.setLevel(context.level)
-    scope.captureException(error)
+    eventId = scope.captureException(error)
   })
+  return eventId
 }
 
 export function captureMessage(

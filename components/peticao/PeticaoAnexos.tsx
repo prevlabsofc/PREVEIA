@@ -21,6 +21,7 @@ import {
   formatarTamanho,
 } from '@/lib/anexos/types'
 import { uploadAnexo } from '@/lib/anexos/upload'
+import { apiFetch } from '@/lib/erros'
 import {
   compararCamposComForm,
   DESCRICAO_PROVA,
@@ -146,7 +147,8 @@ export function PeticaoAnexos({
     try {
       const fd = new FormData()
       fd.append('file', file)
-      const res = await fetch('/api/anexos/analisar', {
+      const res = await apiFetch('/api/anexos/analisar', {
+        longRunning: true,
         method: 'POST',
         body: fd,
       })

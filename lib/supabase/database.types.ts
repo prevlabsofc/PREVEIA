@@ -2537,6 +2537,70 @@ export type Database = {
       Update: { [key: string]: any }
       Relationships: []
     }
+      /** Migration 20270363 — erros técnicos do cliente (MRP-*) */
+      erros_cliente: {
+        Row: {
+          id: string
+          codigo: string
+          tipo: string
+          origem: string | null
+          origem_registro: string
+          lawyer_id: string
+          office_id: string | null
+          rota_tela: string | null
+          rota_api: string | null
+          metodo: string | null
+          status_http: number | null
+          mensagem_tecnica: string | null
+          horario_cliente: string | null
+          versao_app: string | null
+          navegador: string | null
+          sentry_event_id: string | null
+          feedback_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          codigo: string
+          tipo: string
+          origem?: string | null
+          origem_registro?: string
+          lawyer_id: string
+          office_id?: string | null
+          rota_tela?: string | null
+          rota_api?: string | null
+          metodo?: string | null
+          status_http?: number | null
+          mensagem_tecnica?: string | null
+          horario_cliente?: string | null
+          versao_app?: string | null
+          navegador?: string | null
+          sentry_event_id?: string | null
+          feedback_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          codigo?: string
+          tipo?: string
+          origem?: string | null
+          origem_registro?: string
+          lawyer_id?: string
+          office_id?: string | null
+          rota_tela?: string | null
+          rota_api?: string | null
+          metodo?: string | null
+          status_http?: number | null
+          mensagem_tecnica?: string | null
+          horario_cliente?: string | null
+          versao_app?: string | null
+          navegador?: string | null
+          sentry_event_id?: string | null
+          feedback_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
       feature_flags: {
       Row: { [key: string]: any }
       Insert: { [key: string]: any }

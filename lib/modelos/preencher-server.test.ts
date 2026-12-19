@@ -7,6 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import PizZip from 'pizzip'
 import {
   preencherTemplateDocx,
   sobrouMarcadorNoDocx,
@@ -134,6 +135,10 @@ function main() {
   assert(dados.cliente.cpf === '000.000.000-00', 'cpf fictício')
 
   const nested = dadosParaDocxtemplater(dados)
+  assert(
+    nested['contrato.beneficio'] === 'Aposentadoria por Idade Rural',
+    'flat contrato.beneficio',
+  )
   const familias = ['custodio', 'generico'] as const
   let ok = 0
 
@@ -148,6 +153,13 @@ function main() {
         sobras.length === 0,
         `${familia}/${chave}: sobraram marcadores ${sobras.join(', ')}`,
       )
+      if (chave === 'contrato-honorarios') {
+        const xml = new PizZip(filled).file('word/document.xml')?.asText() || ''
+        assert(
+          xml.includes('Aposentadoria por Idade Rural'),
+          `${familia}/${chave}: benefício não entrou no XML`,
+        )
+      }
       ok += 1
       console.log(`OK ${familia}/${chave}`)
     }

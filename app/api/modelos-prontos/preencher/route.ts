@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseConteudoFromCookies } from '@/lib/conteudo/supabase-route'
 import { criarDocumentoPreenchido } from '@/lib/modelos/gerar-kit-server'
+import { mensagemErroModeloDocx } from '@/lib/editor/docx-io'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -48,7 +49,9 @@ export async function POST(req: NextRequest) {
       faltando: result.faltando,
     })
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'erro'
-    return NextResponse.json({ error: msg }, { status: 400 })
+    return NextResponse.json(
+      { error: mensagemErroModeloDocx(e), code: 'modelo_docx' },
+      { status: 400 },
+    )
   }
 }

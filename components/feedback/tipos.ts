@@ -33,3 +33,27 @@ export type FeedbackNps = {
 }
 
 export type NpsGatilho = '30_dias' | '3_peticoes' | 'manual'
+
+/** Registro técnico de erro do cliente (tabela erros_cliente). */
+export type ErroClienteAdmin = {
+  id: string
+  codigo: string
+  tipo: string
+  origem: string | null
+  origem_registro: string
+  lawyer_id: string
+  office_id: string | null
+  rota_tela: string | null
+  rota_api: string | null
+  metodo: string | null
+  status_http: number | null
+  mensagem_tecnica: string | null
+  horario_cliente: string | null
+  versao_app: string | null
+  navegador: string | null
+  sentry_event_id: string | null
+  feedback_id: string | null
+  created_at: string
+  lawyer_name?: string | null
+  lawyer_email?: string | null
+}

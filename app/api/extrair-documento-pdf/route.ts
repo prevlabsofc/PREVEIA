@@ -75,10 +75,21 @@ function extrairJsonBruto(texto: string): unknown | null {
 }
 
 function storagePathFromPublicUrl(url: string): string | null {
-  const marker = '/storage/v1/object/public/provas/'
-  const idx = url.indexOf(marker)
-  if (idx === -1) return null
-  return decodeURIComponent(url.slice(idx + marker.length))
+  // Aceita URL pública legada e signed/authenticated (bucket agora privado).
+  const markers = [
+    '/storage/v1/object/public/provas/',
+    '/storage/v1/object/sign/provas/',
+    '/storage/v1/object/authenticated/provas/',
+  ]
+  for (const marker of markers) {
+    const idx = url.indexOf(marker)
+    if (idx === -1) continue
+    const rest = url.slice(idx + marker.length)
+    const pathOnly = rest.split('?')[0] || ''
+    if (!pathOnly) return null
+    return decodeURIComponent(pathOnly)
+  }
+  return null
 }
 
 async function baixarPdfBytes(opts: {
@@ -254,11 +265,27 @@ export async function POST(req: Request) {
     const fileUrlForm =
       typeof formData.file_url === 'string' ? formData.file_url : null
 
-    // Path deve começar com id de membro do escritório (mesmo padrão do bucket provas).
+    // Path: offices/<office_id>/... (novo) ou <lawyer_id>/... (legado).
     let storagePath: string | null = storagePathRaw
     if (storagePath) {
-      const donoPath = storagePath.split('/')[0]
-      if (!idsEscritorio.includes(donoPath)) {
+      const parts = storagePath.split('/')
+      const legadoOk = idsEscritorio.includes(parts[0] || '')
+      let officePathOk = false
+      if (parts[0] === 'offices' && parts[1]) {
+        const officeSeg = parts[1]
+        const officeUuidOk =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(officeSeg)
+        if (officeUuidOk) {
+          const { data: donoDoc } = await supabaseAdmin
+            .from('lawyers')
+            .select('office_id')
+            .eq('id', doc.lawyer_id as string)
+            .maybeSingle()
+          officePathOk =
+            typeof donoDoc?.office_id === 'string' && donoDoc.office_id === officeSeg
+        }
+      }
+      if (!legadoOk && !officePathOk) {
         return Response.json({ error: 'Caminho de armazenamento fora do escopo do escritório.' }, { status: 403 })
       }
     }

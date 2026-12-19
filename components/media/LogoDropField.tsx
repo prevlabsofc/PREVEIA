@@ -86,9 +86,11 @@ export function LogoDropField({
           const res = await salvarLogoAdvogado(supabase, lawyerId, file, {
             transparente,
             mirrorOfficeId,
+            previousUrl: value,
           })
           if ('error' in res) {
             setError(res.error)
+            // Aviso Marple já emitido em logo-upload (RLS/rede/servidor).
             return
           }
           onChange(res.url)
@@ -104,12 +106,16 @@ export function LogoDropField({
           const res = await salvarLogoEscritorio(supabase, officeId, file, {
             transparente,
             persist: autoPersist,
+            previousUrl: value,
           })
           if ('error' in res) {
             setError(res.error)
             return
           }
           onChange(res.url)
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('marple:escritorio-refresh'))
+          }
           showToast(toastOk, 'ok')
         }
         setProgress(100)
@@ -130,6 +136,7 @@ export function LogoDropField({
       mirrorOfficeId,
       onChange,
       toastOk,
+      value,
     ],
   )
 

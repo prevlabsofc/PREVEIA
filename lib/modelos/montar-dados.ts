@@ -28,7 +28,12 @@ import {
 } from '@/lib/mascaras-documento'
 
 function txt(v: unknown): string {
-  const s = String(v ?? '').trim()
+  // Colapsa quebras — com linebreaks:true no docxtemplater, \n vira parágrafo extra.
+  const s = String(v ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
   return s
 }
 
@@ -263,7 +268,11 @@ export function listarCamposFaltantes(
   return faltando
 }
 
-/** Garante strings (nunca null) — docxtemplater + nullGetter. */
+/**
+ * Garante strings (nunca null) — docxtemplater + nullGetter.
+ * Achata chaves com ponto (`contrato.beneficio`) porque o parser padrão
+ * do docxtemplater não resolve objetos aninhados em `{{a.b}}`.
+ */
 export function dadosParaDocxtemplater(
   dados: DadosPreenchimentoModelo,
 ): Record<string, unknown> {
@@ -281,7 +290,20 @@ export function dadosParaDocxtemplater(
     }
     return null
   }
-  return walk(dados) as Record<string, unknown>
+  const nested = walk(dados) as Record<string, unknown>
+  const flat: Record<string, unknown> = { ...nested }
+  const flatten = (obj: Record<string, unknown>, prefix: string) => {
+    for (const [k, val] of Object.entries(obj)) {
+      const key = prefix ? `${prefix}.${k}` : k
+      if (val != null && typeof val === 'object' && !Array.isArray(val)) {
+        flatten(val as Record<string, unknown>, key)
+      } else {
+        flat[key] = val
+      }
+    }
+  }
+  flatten(nested, '')
+  return flat
 }
 
 export { PLACEHOLDER_CAMPO_VAZIO }

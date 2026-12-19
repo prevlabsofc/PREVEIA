@@ -29,11 +29,25 @@ export async function GET(req: NextRequest) {
   try {
     const modelo = await obterModeloPronto(supabase, id)
     if (!modelo) {
-      return NextResponse.json({ error: 'not_found' }, { status: 404 })
+      return NextResponse.json(
+        {
+          error:
+            'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.',
+          code: 'arquivo_nao_encontrado',
+        },
+        { status: 404 },
+      )
     }
     const buf = await baixarBytesImprimir(supabase, modelo)
     if (!buf) {
-      return NextResponse.json({ error: 'arquivo_indisponivel' }, { status: 404 })
+      return NextResponse.json(
+        {
+          error:
+            'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.',
+          code: 'arquivo_nao_encontrado',
+        },
+        { status: 404 },
+      )
     }
 
     const baseNome =

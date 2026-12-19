@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { createServerComponentClient } from '@/lib/supabase/server'
 import { logResendError, RESEND_REPLY_TO, resendFromEmail } from '@/lib/resend-from'
+import type { Json } from '@/lib/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,6 +33,8 @@ export async function POST(req: Request) {
     screenshot_data?: string | null
     console_erros?: unknown
     office_id?: string | null
+    codigo_erro?: string | null
+    meta?: Record<string, unknown> | null
   }
 
   const descricao = String(body.descricao || '').trim()
@@ -67,6 +70,36 @@ export async function POST(req: Request) {
     ? body.console_erros.slice(0, 30)
     : []
 
+  const metaSeguro: Record<string, unknown> = {}
+  if (body.meta && typeof body.meta === 'object') {
+    const permitir = new Set([
+      'codigo_erro',
+      'codigo',
+      'tipo',
+      'origem',
+      'rota_tela',
+      'rota_api',
+      'metodo',
+      'status_http',
+      'mensagem_tecnica',
+      'horario_iso',
+      'horario_brasilia',
+      'versao_app',
+      'navegador',
+      'user_id',
+      'office_id',
+      'sentry_event_id',
+    ])
+    for (const [k, v] of Object.entries(body.meta)) {
+      if (!permitir.has(k)) continue
+      if (typeof v === 'string') metaSeguro[k] = v.slice(0, 500)
+      else if (typeof v === 'number' || typeof v === 'boolean' || v == null) metaSeguro[k] = v
+    }
+  }
+  const codigoErro =
+    typeof body.codigo_erro === 'string' ? body.codigo_erro.slice(0, 32) : null
+  if (codigoErro) metaSeguro.codigo_erro = codigoErro
+
   const insert = {
     lawyer_id: user.id,
     office_id: officeId || lawyerRow?.office_id || null,
@@ -75,7 +108,7 @@ export async function POST(req: Request) {
     navegador: body.navegador ? String(body.navegador).slice(0, 1000) : null,
     screenshot_data: screenshot,
     console_erros: consoleErros,
-    meta: {},
+    meta: metaSeguro as Json,
     status: 'aberto',
   }
 
@@ -100,9 +133,12 @@ export async function POST(req: Request) {
         from: resendFromEmail(),
         to,
         replyTo: RESEND_REPLY_TO,
-        subject: `[Marple] Novo relato de problema — ${nome}`,
+        subject: codigoErro
+          ? `[Marple] Problema ${codigoErro} — ${nome}`
+          : `[Marple] Novo relato de problema — ${nome}`,
         html: `
           <p><strong>Advogado:</strong> ${escapeHtml(String(nome))} (${escapeHtml(String(email))})</p>
+          ${codigoErro ? `<p><strong>Código:</strong> ${escapeHtml(codigoErro)}</p>` : ''}
           <p><strong>Página:</strong> ${escapeHtml(String(body.pagina_atual || '—'))}</p>
           <p><strong>Descrição:</strong></p>
           <pre style="white-space:pre-wrap;font-family:sans-serif">${escapeHtml(descricao)}</pre>

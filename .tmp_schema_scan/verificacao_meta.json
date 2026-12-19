@@ -1,0 +1,5800 @@
+{
+  "tables": [
+    "admin_totp",
+    "aprovacoes_cliente",
+    "armazenamento_arquivos",
+    "armazenamento_cota_mensal",
+    "armazenamento_uso",
+    "artigos",
+    "assinaturas",
+    "audit_logs",
+    "base_juridica_citacao_decisoes",
+    "base_juridica_itens",
+    "base_juridica_parametros",
+    "cartilha_links_publicos",
+    "chat_acoes_log",
+    "chat_acoes_pendentes",
+    "chat_active_views",
+    "chat_conversation_members",
+    "chat_conversations",
+    "chat_messages",
+    "chat_reads",
+    "chat_user_prefs",
+    "checkout_pagamentos",
+    "client_imports",
+    "client_notes",
+    "clients",
+    "cnis_extracoes",
+    "conteudo_acessos",
+    "conteudo_aula_progresso",
+    "conteudo_curso_aulas",
+    "conteudo_curso_materiais",
+    "conteudo_curso_modulos",
+    "conteudo_institucional",
+    "conteudo_modelos_prontos",
+    "conteudo_versoes",
+    "contract_fees",
+    "conversa_compartilhamentos",
+    "conversa_pedidos_acesso",
+    "cota_eventos",
+    "cota_pacotes",
+    "cota_rate_hora",
+    "cota_uso",
+    "cron_execucoes",
+    "custom_agents",
+    "document_anexos",
+    "document_avaliacoes",
+    "documento_versoes",
+    "documents",
+    "email_lembretes",
+    "exportacao_solicitacoes",
+    "feature_flags",
+    "feedback_nps",
+    "feedback_problemas",
+    "finance_categories",
+    "finance_lancamentos",
+    "fontes_monitoradas",
+    "ia_anexos_resumo",
+    "ia_conversations",
+    "ia_custo_alertas",
+    "ia_faq",
+    "ia_memoria",
+    "ia_pausa",
+    "ia_usage",
+    "indicacoes",
+    "jurisprudencia_uso",
+    "jurisprudencia_visualizacoes",
+    "jurisprudencias",
+    "lawyer_oabs",
+    "lawyer_templates",
+    "lawyers",
+    "lgpd_acesso_documentos_log",
+    "lgpd_exclusoes_log",
+    "lgpd_retencao_avisos",
+    "login_falhas",
+    "member_permission_overrides",
+    "modelos_correcao_fila",
+    "modelos_pessoais",
+    "modelos_pessoais_revisao_itens",
+    "modelos_pessoais_revisoes",
+    "modelos_pessoais_usos",
+    "modelos_pessoais_versoes",
+    "modelos_preenchimento",
+    "modelos_sistema_versoes",
+    "monitor_gasto_diario",
+    "monitor_itens",
+    "newsletter_envios",
+    "newsletter_envios_destinatarios",
+    "newsletter_eventos",
+    "newsletter_subscribers",
+    "notification_preferences",
+    "notifications",
+    "oab_tabelas",
+    "office_checklist_templates",
+    "office_invites",
+    "office_members",
+    "office_roles",
+    "offices",
+    "payments",
+    "personalizacao",
+    "peticao_ab_avaliacoes",
+    "peticao_ab_sessoes",
+    "peticao_qa_gate",
+    "peticao_regressao_casos",
+    "peticao_regressao_runs",
+    "portal_checklist_itens",
+    "portal_cliente_acessos",
+    "portal_cliente_links",
+    "portal_etapas",
+    "portal_recados",
+    "portal_uploads",
+    "prazos",
+    "processos",
+    "processos_alertas_enviados",
+    "provas",
+    "rascunhos_peca",
+    "retencao_cancelamento_log",
+    "revisao_conteudo",
+    "revisao_conteudo_ignorados",
+    "secoes_institucionais",
+    "seguranca_eventos",
+    "stripe_events",
+    "support_chat_history",
+    "support_tickets",
+    "task_assignees",
+    "task_comments",
+    "task_events",
+    "task_watchers",
+    "tasks",
+    "trial_identidades",
+    "trial_signup_ips",
+    "uso_eventos",
+    "valores_oficiais",
+    "webhook_eventos",
+    "whatsapp_consentimentos",
+    "whatsapp_conversas",
+    "whatsapp_mensagens",
+    "whatsapp_uso_mensal"
+  ],
+  "columns": [
+    {
+      "table": "admin_totp",
+      "column": "habilitado"
+    },
+    {
+      "table": "admin_totp",
+      "column": "secret_encrypted"
+    },
+    {
+      "table": "admin_totp",
+      "column": "updated_at"
+    },
+    {
+      "table": "admin_totp",
+      "column": "user_id"
+    },
+    {
+      "table": "admin_totp",
+      "column": "verificado_em"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "accepted_at"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "accepted_ip"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "accepted_ua"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "client_id"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "created_at"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "declined_at"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "expires_at"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "id"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "office_id"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "revoked_at"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "snapshot"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "status"
+    },
+    {
+      "table": "aprovacoes_cliente",
+      "column": "token_hash"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "bucket"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "client_id"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "created_at"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "deleted_at"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "deleted_by"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "id"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "mime"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "nome"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "office_id"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "path"
+    },
+    {
+      "table": "armazenamento_arquivos",
+      "column": "size_bytes"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "escopo"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "id"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "imagem_count"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "office_id"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "paginas_leitura"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "pdf_count"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "periodo"
+    },
+    {
+      "table": "armazenamento_cota_mensal",
+      "column": "user_id"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "bytes_documento"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "bytes_imagem"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "bytes_outro"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "bytes_pdf"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "bytes_usados"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "escopo"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "id"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "office_id"
+    },
+    {
+      "table": "armazenamento_uso",
+      "column": "user_id"
+    },
+    {
+      "table": "artigos",
+      "column": "categoria"
+    },
+    {
+      "table": "artigos",
+      "column": "conteudo"
+    },
+    {
+      "table": "artigos",
+      "column": "created_at"
+    },
+    {
+      "table": "artigos",
+      "column": "destino_publicacao"
+    },
+    {
+      "table": "artigos",
+      "column": "id"
+    },
+    {
+      "table": "artigos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "artigos",
+      "column": "publicado"
+    },
+    {
+      "table": "artigos",
+      "column": "titulo"
+    },
+    {
+      "table": "assinaturas",
+      "column": "acesso_bloqueado_em"
+    },
+    {
+      "table": "assinaturas",
+      "column": "cancel_at_period_end"
+    },
+    {
+      "table": "assinaturas",
+      "column": "cancelado_em"
+    },
+    {
+      "table": "assinaturas",
+      "column": "created_at"
+    },
+    {
+      "table": "assinaturas",
+      "column": "current_period_end"
+    },
+    {
+      "table": "assinaturas",
+      "column": "id"
+    },
+    {
+      "table": "assinaturas",
+      "column": "indicacao_bonus_meses"
+    },
+    {
+      "table": "assinaturas",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "assinaturas",
+      "column": "lembrete_0_em"
+    },
+    {
+      "table": "assinaturas",
+      "column": "lembrete_d3_em"
+    },
+    {
+      "table": "assinaturas",
+      "column": "lembrete_d5_em"
+    },
+    {
+      "table": "assinaturas",
+      "column": "link"
+    },
+    {
+      "table": "assinaturas",
+      "column": "metadata"
+    },
+    {
+      "table": "assinaturas",
+      "column": "metodo_pagamento"
+    },
+    {
+      "table": "assinaturas",
+      "column": "office_id"
+    },
+    {
+      "table": "assinaturas",
+      "column": "periodo_pago_ate"
+    },
+    {
+      "table": "assinaturas",
+      "column": "pix_checkout_url"
+    },
+    {
+      "table": "assinaturas",
+      "column": "pix_order_nsu"
+    },
+    {
+      "table": "assinaturas",
+      "column": "plano"
+    },
+    {
+      "table": "assinaturas",
+      "column": "provedor"
+    },
+    {
+      "table": "assinaturas",
+      "column": "provedor_customer_id"
+    },
+    {
+      "table": "assinaturas",
+      "column": "provedor_subscription_id"
+    },
+    {
+      "table": "assinaturas",
+      "column": "status"
+    },
+    {
+      "table": "assinaturas",
+      "column": "ultima_falha_asaas"
+    },
+    {
+      "table": "assinaturas",
+      "column": "ultima_falha_em"
+    },
+    {
+      "table": "assinaturas",
+      "column": "ultima_recompensa_indicacao"
+    },
+    {
+      "table": "assinaturas",
+      "column": "ultima_renovacao_asaas"
+    },
+    {
+      "table": "assinaturas",
+      "column": "updated_at"
+    },
+    {
+      "table": "assinaturas",
+      "column": "valor_centavos"
+    },
+    {
+      "table": "audit_logs",
+      "column": "action"
+    },
+    {
+      "table": "audit_logs",
+      "column": "agent_type"
+    },
+    {
+      "table": "audit_logs",
+      "column": "alvo_usuario_id"
+    },
+    {
+      "table": "audit_logs",
+      "column": "conversa_id"
+    },
+    {
+      "table": "audit_logs",
+      "column": "created_at"
+    },
+    {
+      "table": "audit_logs",
+      "column": "details"
+    },
+    {
+      "table": "audit_logs",
+      "column": "fontes"
+    },
+    {
+      "table": "audit_logs",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "audit_logs",
+      "column": "lawyer_name"
+    },
+    {
+      "table": "audit_logs",
+      "column": "mensagens"
+    },
+    {
+      "table": "audit_logs",
+      "column": "office_id"
+    },
+    {
+      "table": "audit_logs",
+      "column": "papel"
+    },
+    {
+      "table": "audit_logs",
+      "column": "regra_ids"
+    },
+    {
+      "table": "audit_logs",
+      "column": "resource"
+    },
+    {
+      "table": "audit_logs",
+      "column": "tipo"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "citacao"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "citacao_norm"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "decisao"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "document_id"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "substituicao_identificador"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "substituicao_item_id"
+    },
+    {
+      "table": "base_juridica_citacao_decisoes",
+      "column": "user_id"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "created_at"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "ementa"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "fonte"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "fonte_url"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "id"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "identificador"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "identificador_norm"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "monitor"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "observacoes"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "recho"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "revisado_em"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "revisado_por"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "status"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "tipo"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "updated_at"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "vigencia_fim"
+    },
+    {
+      "table": "base_juridica_itens",
+      "column": "vigencia_inicio"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "chave"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "id"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "sexo"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "status"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "valor_numerico"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "vigencia_fim"
+    },
+    {
+      "table": "base_juridica_parametros",
+      "column": "vigencia_inicio"
+    },
+    {
+      "table": "cartilha_links_publicos",
+      "column": "conteudo_id"
+    },
+    {
+      "table": "cartilha_links_publicos",
+      "column": "created_at"
+    },
+    {
+      "table": "cartilha_links_publicos",
+      "column": "created_by"
+    },
+    {
+      "table": "cartilha_links_publicos",
+      "column": "expira_em"
+    },
+    {
+      "table": "cartilha_links_publicos",
+      "column": "token"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "acao"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "created_at"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "entrada_resumo"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "id"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "office_id"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "resultado"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "reversivel"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "sucesso"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "undo_expires_at"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "undo_payload"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "undo_token"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "undo_usado_em"
+    },
+    {
+      "table": "chat_acoes_log",
+      "column": "user_id"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "acao"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "cancelled_at"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "cota_info"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "expires_at"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "id"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "input"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "office_id"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "resumo"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "token"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "used_at"
+    },
+    {
+      "table": "chat_acoes_pendentes",
+      "column": "user_id"
+    },
+    {
+      "table": "chat_active_views",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_active_views",
+      "column": "updated_at"
+    },
+    {
+      "table": "chat_active_views",
+      "column": "user_id"
+    },
+    {
+      "table": "chat_conversation_members",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_conversation_members",
+      "column": "joined_at"
+    },
+    {
+      "table": "chat_conversation_members",
+      "column": "role"
+    },
+    {
+      "table": "chat_conversation_members",
+      "column": "user_id"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "created_at"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "created_by"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "description"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "fechado"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "fundo_url"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "id"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "last_message_at"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "last_message_content"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "last_message_sender"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "name"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "office_id"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "photo_url"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "type"
+    },
+    {
+      "table": "chat_conversations",
+      "column": "updated_at"
+    },
+    {
+      "table": "chat_messages",
+      "column": "apagada_em"
+    },
+    {
+      "table": "chat_messages",
+      "column": "attachments"
+    },
+    {
+      "table": "chat_messages",
+      "column": "content"
+    },
+    {
+      "table": "chat_messages",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_messages",
+      "column": "created_at"
+    },
+    {
+      "table": "chat_messages",
+      "column": "editado_em"
+    },
+    {
+      "table": "chat_messages",
+      "column": "id"
+    },
+    {
+      "table": "chat_messages",
+      "column": "message_type"
+    },
+    {
+      "table": "chat_messages",
+      "column": "nexos"
+    },
+    {
+      "table": "chat_messages",
+      "column": "sender_id"
+    },
+    {
+      "table": "chat_messages",
+      "column": "sender_name"
+    },
+    {
+      "table": "chat_reads",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_reads",
+      "column": "last_read_at"
+    },
+    {
+      "table": "chat_reads",
+      "column": "user_id"
+    },
+    {
+      "table": "chat_user_prefs",
+      "column": "conversation_id"
+    },
+    {
+      "table": "chat_user_prefs",
+      "column": "hidden_at"
+    },
+    {
+      "table": "chat_user_prefs",
+      "column": "muted"
+    },
+    {
+      "table": "chat_user_prefs",
+      "column": "oculta_em"
+    },
+    {
+      "table": "chat_user_prefs",
+      "column": "silenciada_ate"
+    },
+    {
+      "table": "chat_user_prefs",
+      "column": "user_id"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "ciclo"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "cupom"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "d"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "docs_limit"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "id"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "metadata"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "metodo"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "order_nsu"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "pacotes"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "plan"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "plano"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "provedor"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "provedor_customer_id"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "provedor_payment_id"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "provedor_subscription_id"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "renovacao"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "status"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "tipo"
+    },
+    {
+      "table": "checkout_pagamentos",
+      "column": "valor_centavos"
+    },
+    {
+      "table": "client_imports",
+      "column": "client_ids"
+    },
+    {
+      "table": "client_imports",
+      "column": "created_count"
+    },
+    {
+      "table": "client_imports",
+      "column": "error_count"
+    },
+    {
+      "table": "client_imports",
+      "column": "file_name"
+    },
+    {
+      "table": "client_imports",
+      "column": "file_path"
+    },
+    {
+      "table": "client_imports",
+      "column": "id"
+    },
+    {
+      "table": "client_imports",
+      "column": "imported_by"
+    },
+    {
+      "table": "client_imports",
+      "column": "mapping"
+    },
+    {
+      "table": "client_imports",
+      "column": "office_id"
+    },
+    {
+      "table": "client_imports",
+      "column": "skipped_count"
+    },
+    {
+      "table": "client_imports",
+      "column": "status"
+    },
+    {
+      "table": "client_imports",
+      "column": "total_rows"
+    },
+    {
+      "table": "client_imports",
+      "column": "undone_at"
+    },
+    {
+      "table": "client_imports",
+      "column": "updated_count"
+    },
+    {
+      "table": "client_notes",
+      "column": "client_id"
+    },
+    {
+      "table": "client_notes",
+      "column": "created_at"
+    },
+    {
+      "table": "client_notes",
+      "column": "id"
+    },
+    {
+      "table": "client_notes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "client_notes",
+      "column": "texto"
+    },
+    {
+      "table": "clients",
+      "column": "address"
+    },
+    {
+      "table": "clients",
+      "column": "agent_type"
+    },
+    {
+      "table": "clients",
+      "column": "arquivado"
+    },
+    {
+      "table": "clients",
+      "column": "assigned_lawyer_id"
+    },
+    {
+      "table": "clients",
+      "column": "bairro"
+    },
+    {
+      "table": "clients",
+      "column": "birth_date"
+    },
+    {
+      "table": "clients",
+      "column": "caso_encerrado_em"
+    },
+    {
+      "table": "clients",
+      "column": "cep"
+    },
+    {
+      "table": "clients",
+      "column": "city"
+    },
+    {
+      "table": "clients",
+      "column": "client_id"
+    },
+    {
+      "table": "clients",
+      "column": "client_ids"
+    },
+    {
+      "table": "clients",
+      "column": "client_name"
+    },
+    {
+      "table": "clients",
+      "column": "cliente"
+    },
+    {
+      "table": "clients",
+      "column": "cliente_id"
+    },
+    {
+      "table": "clients",
+      "column": "clientes"
+    },
+    {
+      "table": "clients",
+      "column": "content"
+    },
+    {
+      "table": "clients",
+      "column": "cpf"
+    },
+    {
+      "table": "clients",
+      "column": "created_at"
+    },
+    {
+      "table": "clients",
+      "column": "created_count"
+    },
+    {
+      "table": "clients",
+      "column": "email"
+    },
+    {
+      "table": "clients",
+      "column": "error_count"
+    },
+    {
+      "table": "clients",
+      "column": "head"
+    },
+    {
+      "table": "clients",
+      "column": "id"
+    },
+    {
+      "table": "clients",
+      "column": "is_exemplo"
+    },
+    {
+      "table": "clients",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "clients",
+      "column": "name"
+    },
+    {
+      "table": "clients",
+      "column": "notes"
+    },
+    {
+      "table": "clients",
+      "column": "numero"
+    },
+    {
+      "table": "clients",
+      "column": "obs"
+    },
+    {
+      "table": "clients",
+      "column": "office_id"
+    },
+    {
+      "table": "clients",
+      "column": "peticoes"
+    },
+    {
+      "table": "clients",
+      "column": "phone"
+    },
+    {
+      "table": "clients",
+      "column": "profession"
+    },
+    {
+      "table": "clients",
+      "column": "rua"
+    },
+    {
+      "table": "clients",
+      "column": "sexo"
+    },
+    {
+      "table": "clients",
+      "column": "skipped_count"
+    },
+    {
+      "table": "clients",
+      "column": "state"
+    },
+    {
+      "table": "clients",
+      "column": "status"
+    },
+    {
+      "table": "clients",
+      "column": "tarefas"
+    },
+    {
+      "table": "clients",
+      "column": "tipo_beneficio"
+    },
+    {
+      "table": "clients",
+      "column": "title"
+    },
+    {
+      "table": "clients",
+      "column": "tribunal"
+    },
+    {
+      "table": "clients",
+      "column": "ultimo_contato"
+    },
+    {
+      "table": "clients",
+      "column": "updated_at"
+    },
+    {
+      "table": "clients",
+      "column": "updated_count"
+    },
+    {
+      "table": "clients",
+      "column": "whatsapp"
+    },
+    {
+      "table": "clients",
+      "column": "whatsapp_opt_in_em"
+    },
+    {
+      "table": "clients",
+      "column": "whatsapp_opt_out_em"
+    },
+    {
+      "table": "clients",
+      "column": "zone"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "calculos_resumo"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "client_id"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "competencias"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "cpf_segurado"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "id"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "inculos"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "indicadores"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "nit"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "nome_arquivo"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "nome_segurado"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "office_id"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "ompetencias"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "remuneracoes"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "status"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "tempo"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "texto_bruto_chars"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "usou_haiku"
+    },
+    {
+      "table": "cnis_extracoes",
+      "column": "vinculos"
+    },
+    {
+      "table": "conteudo_acessos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "conteudo_acessos",
+      "column": "office_id"
+    },
+    {
+      "table": "conteudo_acessos",
+      "column": "recurso_id"
+    },
+    {
+      "table": "conteudo_acessos",
+      "column": "recurso_tipo"
+    },
+    {
+      "table": "conteudo_aula_progresso",
+      "column": "aula_id"
+    },
+    {
+      "table": "conteudo_aula_progresso",
+      "column": "concluido_em"
+    },
+    {
+      "table": "conteudo_aula_progresso",
+      "column": "id"
+    },
+    {
+      "table": "conteudo_aula_progresso",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "conteudo_aula_progresso",
+      "column": "ordem"
+    },
+    {
+      "table": "conteudo_curso_aulas",
+      "column": "id"
+    },
+    {
+      "table": "conteudo_curso_aulas",
+      "column": "modulo_id"
+    },
+    {
+      "table": "conteudo_curso_aulas",
+      "column": "ordem"
+    },
+    {
+      "table": "conteudo_curso_aulas",
+      "column": "publicado"
+    },
+    {
+      "table": "conteudo_curso_materiais",
+      "column": "aula_id"
+    },
+    {
+      "table": "conteudo_curso_materiais",
+      "column": "ordem"
+    },
+    {
+      "table": "conteudo_curso_modulos",
+      "column": "id"
+    },
+    {
+      "table": "conteudo_curso_modulos",
+      "column": "ordem"
+    },
+    {
+      "table": "conteudo_curso_modulos",
+      "column": "publicado"
+    },
+    {
+      "table": "conteudo_curso_modulos",
+      "column": "titulo"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "arquivo_path"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "ativo"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "corpo"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "id"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "office_id"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "ordem"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "origem"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "owner_id"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "secao_id"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "tipo"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "titulo"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "updated_at"
+    },
+    {
+      "table": "conteudo_institucional",
+      "column": "visibilidade"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "beneficio"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "categoria"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "chave_modelo"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "descricao"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "familia"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "id"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "office_id"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "ordem"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "publicado"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "slug"
+    },
+    {
+      "table": "conteudo_modelos_prontos",
+      "column": "titulo"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "alvo_id"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "alvo_tipo"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "arquivo_bytes"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "arquivo_nome"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "arquivo_path"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "criado_por"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "id"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "meta"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "mime"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "status"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "texto_preview"
+    },
+    {
+      "table": "conteudo_versoes",
+      "column": "versao"
+    },
+    {
+      "table": "contract_fees",
+      "column": "client_id"
+    },
+    {
+      "table": "contract_fees",
+      "column": "contract_id"
+    },
+    {
+      "table": "contract_fees",
+      "column": "descricao"
+    },
+    {
+      "table": "contract_fees",
+      "column": "etapa"
+    },
+    {
+      "table": "contract_fees",
+      "column": "id"
+    },
+    {
+      "table": "contract_fees",
+      "column": "tipo"
+    },
+    {
+      "table": "contract_fees",
+      "column": "valor"
+    },
+    {
+      "table": "conversa_compartilhamentos",
+      "column": "conversa_id"
+    },
+    {
+      "table": "conversa_compartilhamentos",
+      "column": "criado_em"
+    },
+    {
+      "table": "conversa_compartilhamentos",
+      "column": "criado_por"
+    },
+    {
+      "table": "conversa_compartilhamentos",
+      "column": "id"
+    },
+    {
+      "table": "conversa_compartilhamentos",
+      "column": "papel"
+    },
+    {
+      "table": "conversa_compartilhamentos",
+      "column": "usuario_id"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "conversa_id"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "criado_em"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "id"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "papel_sugerido"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "resolvido_em"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "resolvido_por"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "status"
+    },
+    {
+      "table": "conversa_pedidos_acesso",
+      "column": "usuario_id"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "created_at"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "id"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "meta"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "office_id"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "origem"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "periodo"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "quantidade"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "referencia"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "tipo"
+    },
+    {
+      "table": "cota_eventos",
+      "column": "user_id"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "created_at"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "escopo"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "id"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "office_id"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "ota"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "pacote_id"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "payment_ref"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "preco_centavos"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "quantidade"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "quantidade_restante"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "tipo"
+    },
+    {
+      "table": "cota_pacotes",
+      "column": "user_id"
+    },
+    {
+      "table": "cota_rate_hora",
+      "column": "contagem"
+    },
+    {
+      "table": "cota_rate_hora",
+      "column": "hora"
+    },
+    {
+      "table": "cota_rate_hora",
+      "column": "user_id"
+    },
+    {
+      "table": "cota_uso",
+      "column": "anexos"
+    },
+    {
+      "table": "cota_uso",
+      "column": "contratos_ia"
+    },
+    {
+      "table": "cota_uso",
+      "column": "escopo"
+    },
+    {
+      "table": "cota_uso",
+      "column": "id"
+    },
+    {
+      "table": "cota_uso",
+      "column": "mensagens"
+    },
+    {
+      "table": "cota_uso",
+      "column": "office_id"
+    },
+    {
+      "table": "cota_uso",
+      "column": "ota"
+    },
+    {
+      "table": "cota_uso",
+      "column": "periodo"
+    },
+    {
+      "table": "cota_uso",
+      "column": "peticoes"
+    },
+    {
+      "table": "cota_uso",
+      "column": "user_id"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "acionado_por"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "erro"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "fim"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "id"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "inicio"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "origem"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "resultado"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "status"
+    },
+    {
+      "table": "cron_execucoes",
+      "column": "tarefa"
+    },
+    {
+      "table": "custom_agents",
+      "column": "created_at"
+    },
+    {
+      "table": "custom_agents",
+      "column": "document_type"
+    },
+    {
+      "table": "custom_agents",
+      "column": "document_type_label"
+    },
+    {
+      "table": "custom_agents",
+      "column": "fields"
+    },
+    {
+      "table": "custom_agents",
+      "column": "id"
+    },
+    {
+      "table": "custom_agents",
+      "column": "instrucoes"
+    },
+    {
+      "table": "custom_agents",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "custom_agents",
+      "column": "name"
+    },
+    {
+      "table": "custom_agents",
+      "column": "template_text"
+    },
+    {
+      "table": "document_anexos",
+      "column": "campos_json"
+    },
+    {
+      "table": "document_anexos",
+      "column": "citar_nas_provas"
+    },
+    {
+      "table": "document_anexos",
+      "column": "client_id"
+    },
+    {
+      "table": "document_anexos",
+      "column": "created_at"
+    },
+    {
+      "table": "document_anexos",
+      "column": "document_id"
+    },
+    {
+      "table": "document_anexos",
+      "column": "erro_msg"
+    },
+    {
+      "table": "document_anexos",
+      "column": "id"
+    },
+    {
+      "table": "document_anexos",
+      "column": "mime"
+    },
+    {
+      "table": "document_anexos",
+      "column": "nome"
+    },
+    {
+      "table": "document_anexos",
+      "column": "office_id"
+    },
+    {
+      "table": "document_anexos",
+      "column": "origem"
+    },
+    {
+      "table": "document_anexos",
+      "column": "r"
+    },
+    {
+      "table": "document_anexos",
+      "column": "secao"
+    },
+    {
+      "table": "document_anexos",
+      "column": "size_bytes"
+    },
+    {
+      "table": "document_anexos",
+      "column": "status"
+    },
+    {
+      "table": "document_anexos",
+      "column": "storage_path"
+    },
+    {
+      "table": "document_anexos",
+      "column": "tipo_detectado"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "agent_type"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "created_at"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "document_id"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "forca_geral"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "id"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "modo"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "nota_geral"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "office_id"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "payload"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "sugestoes_aplicadas"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "sugestoes_ignoradas"
+    },
+    {
+      "table": "document_avaliacoes",
+      "column": "versao_hash"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "conteudo"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "created_at"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "document_id"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "id"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "office_id"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "origem"
+    },
+    {
+      "table": "documento_versoes",
+      "column": "rotulo"
+    },
+    {
+      "table": "documents",
+      "column": "access_token"
+    },
+    {
+      "table": "documents",
+      "column": "access_token_created_at"
+    },
+    {
+      "table": "documents",
+      "column": "access_token_hash"
+    },
+    {
+      "table": "documents",
+      "column": "agent_type"
+    },
+    {
+      "table": "documents",
+      "column": "chave_modelo"
+    },
+    {
+      "table": "documents",
+      "column": "client_id"
+    },
+    {
+      "table": "documents",
+      "column": "client_name"
+    },
+    {
+      "table": "documents",
+      "column": "cliente_id"
+    },
+    {
+      "table": "documents",
+      "column": "codigo"
+    },
+    {
+      "table": "documents",
+      "column": "content"
+    },
+    {
+      "table": "documents",
+      "column": "content_html"
+    },
+    {
+      "table": "documents",
+      "column": "cpf"
+    },
+    {
+      "table": "documents",
+      "column": "created_at"
+    },
+    {
+      "table": "documents",
+      "column": "doc"
+    },
+    {
+      "table": "documents",
+      "column": "documentos"
+    },
+    {
+      "table": "documents",
+      "column": "edicoes_pos_geracao"
+    },
+    {
+      "table": "documents",
+      "column": "editado_manualmente"
+    },
+    {
+      "table": "documents",
+      "column": "extracao_json"
+    },
+    {
+      "table": "documents",
+      "column": "familia"
+    },
+    {
+      "table": "documents",
+      "column": "form_data"
+    },
+    {
+      "table": "documents",
+      "column": "geracao_modo"
+    },
+    {
+      "table": "documents",
+      "column": "head"
+    },
+    {
+      "table": "documents",
+      "column": "honorarios"
+    },
+    {
+      "table": "documents",
+      "column": "id"
+    },
+    {
+      "table": "documents",
+      "column": "is_exemplo"
+    },
+    {
+      "table": "documents",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "documents",
+      "column": "lawyer_snapshot"
+    },
+    {
+      "table": "documents",
+      "column": "mensagem"
+    },
+    {
+      "table": "documents",
+      "column": "message"
+    },
+    {
+      "table": "documents",
+      "column": "modelo_pronto_id"
+    },
+    {
+      "table": "documents",
+      "column": "name"
+    },
+    {
+      "table": "documents",
+      "column": "numero"
+    },
+    {
+      "table": "documents",
+      "column": "office_id"
+    },
+    {
+      "table": "documents",
+      "column": "origem"
+    },
+    {
+      "table": "documents",
+      "column": "pasta"
+    },
+    {
+      "table": "documents",
+      "column": "portal"
+    },
+    {
+      "table": "documents",
+      "column": "preenchido_sem_ia"
+    },
+    {
+      "table": "documents",
+      "column": "primeira_geracao_em"
+    },
+    {
+      "table": "documents",
+      "column": "regeneracoes"
+    },
+    {
+      "table": "documents",
+      "column": "revisao_pontos"
+    },
+    {
+      "table": "documents",
+      "column": "revisao_status"
+    },
+    {
+      "table": "documents",
+      "column": "status"
+    },
+    {
+      "table": "documents",
+      "column": "title"
+    },
+    {
+      "table": "documents",
+      "column": "tribunal"
+    },
+    {
+      "table": "documents",
+      "column": "updated_at"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "aberto_em"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "clicado_em"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "destinatario_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "enviado_em"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "envio_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "etapa"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "office_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "resend_email_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "resend_event_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "subscriber_id"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "tipo"
+    },
+    {
+      "table": "email_lembretes",
+      "column": "user_id"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "created_at"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "escopo"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "id"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "itens_resumo"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "office_id"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "status"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "storage_bucket"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "storage_path"
+    },
+    {
+      "table": "exportacao_solicitacoes",
+      "column": "updated_at"
+    },
+    {
+      "table": "feature_flags",
+      "column": "chave"
+    },
+    {
+      "table": "feature_flags",
+      "column": "enabled"
+    },
+    {
+      "table": "feature_flags",
+      "column": "updated_at"
+    },
+    {
+      "table": "feature_flags",
+      "column": "updated_by"
+    },
+    {
+      "table": "feedback_nps",
+      "column": "comentario"
+    },
+    {
+      "table": "feedback_nps",
+      "column": "created_at"
+    },
+    {
+      "table": "feedback_nps",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "feedback_nps",
+      "column": "office_id"
+    },
+    {
+      "table": "feedback_problemas",
+      "column": "created_at"
+    },
+    {
+      "table": "feedback_problemas",
+      "column": "id"
+    },
+    {
+      "table": "finance_categories",
+      "column": "nome"
+    },
+    {
+      "table": "finance_categories",
+      "column": "office_id"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "comprovante_nome"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "comprovante_path"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "created_at"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "forma_pagamento"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "id"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "office_id"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "pago_em"
+    },
+    {
+      "table": "finance_lancamentos",
+      "column": "status"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "ativo"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "categoria"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "erros_seguidos"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "head"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "historico"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "id"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "nome"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "ultima_checagem"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "ultimo_erro"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "ultimo_hash"
+    },
+    {
+      "table": "fontes_monitoradas",
+      "column": "updated_at"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "client_id"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "conversation_id"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "created_at"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "id"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "nome_arquivo"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "resumo_estruturado"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "resumo_texto"
+    },
+    {
+      "table": "ia_anexos_resumo",
+      "column": "storage_path"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "a"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "acionado_por"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "client_id"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "client_nome"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "compactado_em"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "contexto_resumo"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "conversation_type"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "documentos"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "egistro"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "falhas"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "fatos_fixos"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "id"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "messages"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "office_id"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "origem"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "pasta"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "pinned"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "resumo"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "title"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "tokens_estimados"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "torage"
+    },
+    {
+      "table": "ia_conversations",
+      "column": "updated_at"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "detalhe"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "global"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "office"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "office_id"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "referencia"
+    },
+    {
+      "table": "ia_custo_alertas",
+      "column": "tipo"
+    },
+    {
+      "table": "ia_faq",
+      "column": "id"
+    },
+    {
+      "table": "ia_faq",
+      "column": "revisado_em"
+    },
+    {
+      "table": "ia_faq",
+      "column": "status"
+    },
+    {
+      "table": "ia_faq",
+      "column": "updated_at"
+    },
+    {
+      "table": "ia_faq",
+      "column": "usos_count"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "beneficio"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "compartilhado"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "conteudo"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "fonte_modelo_id"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "id"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "meta"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "office_id"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "origem"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "tipo"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "tipo_peca"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "updated_at"
+    },
+    {
+      "table": "ia_memoria",
+      "column": "usos_count"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "ativo"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "created_at"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "criado_por"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "escopo"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "motivo"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "office_id"
+    },
+    {
+      "table": "ia_pausa",
+      "column": "updated_at"
+    },
+    {
+      "table": "ia_usage",
+      "column": "acao"
+    },
+    {
+      "table": "ia_usage",
+      "column": "agent_type"
+    },
+    {
+      "table": "ia_usage",
+      "column": "cache_creation_tokens"
+    },
+    {
+      "table": "ia_usage",
+      "column": "cache_read_tokens"
+    },
+    {
+      "table": "ia_usage",
+      "column": "created_at"
+    },
+    {
+      "table": "ia_usage",
+      "column": "custo_brl"
+    },
+    {
+      "table": "ia_usage",
+      "column": "custo_usd"
+    },
+    {
+      "table": "ia_usage",
+      "column": "document_id"
+    },
+    {
+      "table": "ia_usage",
+      "column": "id"
+    },
+    {
+      "table": "ia_usage",
+      "column": "input_tokens"
+    },
+    {
+      "table": "ia_usage",
+      "column": "meta"
+    },
+    {
+      "table": "ia_usage",
+      "column": "modelo"
+    },
+    {
+      "table": "ia_usage",
+      "column": "office_id"
+    },
+    {
+      "table": "ia_usage",
+      "column": "output_tokens"
+    },
+    {
+      "table": "ia_usage",
+      "column": "user_id"
+    },
+    {
+      "table": "indicacoes",
+      "column": "cartao_hash"
+    },
+    {
+      "table": "indicacoes",
+      "column": "created_at"
+    },
+    {
+      "table": "indicacoes",
+      "column": "dispositivo_hash"
+    },
+    {
+      "table": "indicacoes",
+      "column": "elegivel_em"
+    },
+    {
+      "table": "indicacoes",
+      "column": "head"
+    },
+    {
+      "table": "indicacoes",
+      "column": "id"
+    },
+    {
+      "table": "indicacoes",
+      "column": "indicado_id"
+    },
+    {
+      "table": "indicacoes",
+      "column": "indicado_por_id"
+    },
+    {
+      "table": "indicacoes",
+      "column": "indicador_id"
+    },
+    {
+      "table": "indicacoes",
+      "column": "ip_cadastro"
+    },
+    {
+      "table": "indicacoes",
+      "column": "motivo_bloqueio"
+    },
+    {
+      "table": "indicacoes",
+      "column": "primeiro_pagamento_em"
+    },
+    {
+      "table": "indicacoes",
+      "column": "primeiro_pagamento_id"
+    },
+    {
+      "table": "indicacoes",
+      "column": "recompensa_liberada_em"
+    },
+    {
+      "table": "indicacoes",
+      "column": "recompensa_tipo"
+    },
+    {
+      "table": "indicacoes",
+      "column": "recompensa_valor"
+    },
+    {
+      "table": "indicacoes",
+      "column": "status"
+    },
+    {
+      "table": "indicacoes",
+      "column": "updated_at"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "client_id"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "created_at"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "id"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "jurisprudencia_id"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "nota"
+    },
+    {
+      "table": "jurisprudencia_uso",
+      "column": "office_id"
+    },
+    {
+      "table": "jurisprudencia_visualizacoes",
+      "column": "jurisprudencia_id"
+    },
+    {
+      "table": "jurisprudencia_visualizacoes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "assunto"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "chave_externa"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "created_at"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "data_julgamento"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "ementa"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "id"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "importado_em"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "light"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "numero"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "origem"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "relevancia"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "tipo"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "tribunal"
+    },
+    {
+      "table": "jurisprudencias",
+      "column": "url_original"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "created_at"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "id"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "is_principal"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "numero"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "tipo"
+    },
+    {
+      "table": "lawyer_oabs",
+      "column": "uf"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "conteudo"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "created_at"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "id"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "nome"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "revisado_em"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "tipo"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "updated_at"
+    },
+    {
+      "table": "lawyer_templates",
+      "column": "versao"
+    },
+    {
+      "table": "lawyers",
+      "column": "banner_url"
+    },
+    {
+      "table": "lawyers",
+      "column": "cancel_at_period_end"
+    },
+    {
+      "table": "lawyers",
+      "column": "cancelado_em"
+    },
+    {
+      "table": "lawyers",
+      "column": "cep"
+    },
+    {
+      "table": "lawyers",
+      "column": "cidade"
+    },
+    {
+      "table": "lawyers",
+      "column": "city"
+    },
+    {
+      "table": "lawyers",
+      "column": "codigo_indicacao"
+    },
+    {
+      "table": "lawyers",
+      "column": "comentario"
+    },
+    {
+      "table": "lawyers",
+      "column": "cpf"
+    },
+    {
+      "table": "lawyers",
+      "column": "created_at"
+    },
+    {
+      "table": "lawyers",
+      "column": "dias_sem_contato_alerta"
+    },
+    {
+      "table": "lawyers",
+      "column": "docs_limit"
+    },
+    {
+      "table": "lawyers",
+      "column": "docs_trial_used"
+    },
+    {
+      "table": "lawyers",
+      "column": "docs_used_total"
+    },
+    {
+      "table": "lawyers",
+      "column": "email"
+    },
+    {
+      "table": "lawyers",
+      "column": "enviado_em"
+    },
+    {
+      "table": "lawyers",
+      "column": "estado"
+    },
+    {
+      "table": "lawyers",
+      "column": "etapa"
+    },
+    {
+      "table": "lawyers",
+      "column": "folha_rosto_posicao"
+    },
+    {
+      "table": "lawyers",
+      "column": "head"
+    },
+    {
+      "table": "lawyers",
+      "column": "ia_aprender"
+    },
+    {
+      "table": "lawyers",
+      "column": "ia_compartilhar_memoria_escritorio"
+    },
+    {
+      "table": "lawyers",
+      "column": "id"
+    },
+    {
+      "table": "lawyers",
+      "column": "indicado_por_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "is_principal"
+    },
+    {
+      "table": "lawyers",
+      "column": "is_super_admin"
+    },
+    {
+      "table": "lawyers",
+      "column": "last_login"
+    },
+    {
+      "table": "lawyers",
+      "column": "last_seen"
+    },
+    {
+      "table": "lawyers",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "logo_url"
+    },
+    {
+      "table": "lawyers",
+      "column": "metadata"
+    },
+    {
+      "table": "lawyers",
+      "column": "modulos_ativos"
+    },
+    {
+      "table": "lawyers",
+      "column": "name"
+    },
+    {
+      "table": "lawyers",
+      "column": "numero"
+    },
+    {
+      "table": "lawyers",
+      "column": "oab_number"
+    },
+    {
+      "table": "lawyers",
+      "column": "oab_uf"
+    },
+    {
+      "table": "lawyers",
+      "column": "office_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "office_name"
+    },
+    {
+      "table": "lawyers",
+      "column": "office_role"
+    },
+    {
+      "table": "lawyers",
+      "column": "onboarding_done"
+    },
+    {
+      "table": "lawyers",
+      "column": "papel_plataforma"
+    },
+    {
+      "table": "lawyers",
+      "column": "phone"
+    },
+    {
+      "table": "lawyers",
+      "column": "plan"
+    },
+    {
+      "table": "lawyers",
+      "column": "plano"
+    },
+    {
+      "table": "lawyers",
+      "column": "role"
+    },
+    {
+      "table": "lawyers",
+      "column": "role_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "selfie_url"
+    },
+    {
+      "table": "lawyers",
+      "column": "signature_url"
+    },
+    {
+      "table": "lawyers",
+      "column": "sobre_areas"
+    },
+    {
+      "table": "lawyers",
+      "column": "sobre_exibir"
+    },
+    {
+      "table": "lawyers",
+      "column": "sobre_slogan"
+    },
+    {
+      "table": "lawyers",
+      "column": "sobre_texto"
+    },
+    {
+      "table": "lawyers",
+      "column": "specialty"
+    },
+    {
+      "table": "lawyers",
+      "column": "status"
+    },
+    {
+      "table": "lawyers",
+      "column": "stripe_customer_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "stripe_subscription_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "termos_aceito_em"
+    },
+    {
+      "table": "lawyers",
+      "column": "termos_versao"
+    },
+    {
+      "table": "lawyers",
+      "column": "tipo"
+    },
+    {
+      "table": "lawyers",
+      "column": "trial_expires_at"
+    },
+    {
+      "table": "lawyers",
+      "column": "tutorial_chat_concluido"
+    },
+    {
+      "table": "lawyers",
+      "column": "uf"
+    },
+    {
+      "table": "lawyers",
+      "column": "updated_at"
+    },
+    {
+      "table": "lawyers",
+      "column": "user_id"
+    },
+    {
+      "table": "lawyers",
+      "column": "whatsapp"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "acao"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "categoria"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "client_id"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "created_at"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "document_id"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "id"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "office_id"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "storage_path"
+    },
+    {
+      "table": "lgpd_acesso_documentos_log",
+      "column": "titulo"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "a"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "acionado_por"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "client_id"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "client_nome"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "documentos"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "egistro"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "falhas"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "id"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "office_id"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "origem"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "resumo"
+    },
+    {
+      "table": "lgpd_exclusoes_log",
+      "column": "torage"
+    },
+    {
+      "table": "lgpd_retencao_avisos",
+      "column": "avisado_em"
+    },
+    {
+      "table": "lgpd_retencao_avisos",
+      "column": "client_id"
+    },
+    {
+      "table": "lgpd_retencao_avisos",
+      "column": "exclusao_prevista_em"
+    },
+    {
+      "table": "lgpd_retencao_avisos",
+      "column": "id"
+    },
+    {
+      "table": "lgpd_retencao_avisos",
+      "column": "office_id"
+    },
+    {
+      "table": "login_falhas",
+      "column": "email_norm"
+    },
+    {
+      "table": "login_falhas",
+      "column": "ip"
+    },
+    {
+      "table": "login_falhas",
+      "column": "tentativas"
+    },
+    {
+      "table": "login_falhas",
+      "column": "ultima_em"
+    },
+    {
+      "table": "member_permission_overrides",
+      "column": "office_id"
+    },
+    {
+      "table": "member_permission_overrides",
+      "column": "permissao"
+    },
+    {
+      "table": "member_permission_overrides",
+      "column": "user_id"
+    },
+    {
+      "table": "member_permission_overrides",
+      "column": "valor"
+    },
+    {
+      "table": "modelos_correcao_fila",
+      "column": "created_at"
+    },
+    {
+      "table": "modelos_correcao_fila",
+      "column": "escopo"
+    },
+    {
+      "table": "modelos_correcao_fila",
+      "column": "id"
+    },
+    {
+      "table": "modelos_correcao_fila",
+      "column": "office_id"
+    },
+    {
+      "table": "modelos_correcao_fila",
+      "column": "status"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "arquivo_template_path"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "categoria"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "conteudo"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "id"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "nome"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "office_id"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "preview_clone"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "revisado_em"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "status"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "tipo"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "titulo"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "updated_at"
+    },
+    {
+      "table": "modelos_pessoais",
+      "column": "versao"
+    },
+    {
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "id"
+    },
+    {
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "modelo_id"
+    },
+    {
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "ordem"
+    },
+    {
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "revisao_id"
+    },
+    {
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "status"
+    },
+    {
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "updated_at"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "created_at"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "id"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "itens_encontrados"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "mensagem_vazia"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "modelo_id"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "origem"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "status"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "texto_analisado"
+    },
+    {
+      "table": "modelos_pessoais_revisoes",
+      "column": "updated_at"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "client_id"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "created_at"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "document_id"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "formato"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "id"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "modelo_id"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "task_id"
+    },
+    {
+      "table": "modelos_pessoais_usos",
+      "column": "titulo"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "arquivo_template_path"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "autor_id"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "conteudo"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "modelo_id"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "nota"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "origem_evento"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "preview_clone"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "preview_original"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "variaveis"
+    },
+    {
+      "table": "modelos_pessoais_versoes",
+      "column": "versao"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "autor_id"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "compartilhado"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "id"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "nome"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "office_id"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "padrao"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "tipo_peca"
+    },
+    {
+      "table": "modelos_preenchimento",
+      "column": "updated_at"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "conteudo"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "mudanca_resumo"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "padrao_id"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "revisado_em"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "revisado_por"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "sugestao_id"
+    },
+    {
+      "table": "modelos_sistema_versoes",
+      "column": "versao"
+    },
+    {
+      "table": "monitor_gasto_diario",
+      "column": "chamadas"
+    },
+    {
+      "table": "monitor_gasto_diario",
+      "column": "custo_brl"
+    },
+    {
+      "table": "monitor_gasto_diario",
+      "column": "custo_usd"
+    },
+    {
+      "table": "monitor_gasto_diario",
+      "column": "dia"
+    },
+    {
+      "table": "monitor_gasto_diario",
+      "column": "updated_at"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "aprovado_em"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "aprovado_por"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "base_juridica_item_id"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "categoria"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "created_at"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "fonte_id"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "fonte_url"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "head"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "id"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "lembrete_3d_em"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "lembrete_7d_em"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "nivel"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "normas_afetadas"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "o_que_mudou"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "rejeitado_em"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "rejeitado_por"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "resumo"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "status"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "titulo"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "trecho"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "updated_at"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "valor_chave"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "valor_numero"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "valores_oficiais_id"
+    },
+    {
+      "table": "monitor_itens",
+      "column": "vigencia_inicio"
+    },
+    {
+      "table": "newsletter_envios",
+      "column": "created_at"
+    },
+    {
+      "table": "newsletter_envios",
+      "column": "id"
+    },
+    {
+      "table": "newsletter_envios",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "newsletter_envios",
+      "column": "total_enviados"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "email"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "envio_id"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "id"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "office_id"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "resend_email_id"
+    },
+    {
+      "table": "newsletter_envios_destinatarios",
+      "column": "subscriber_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "destinatario_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "envio_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "office_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "resend_event_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "subscriber_id"
+    },
+    {
+      "table": "newsletter_eventos",
+      "column": "tipo"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "ativo"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "client_id"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "created_at"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "email"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "id"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "nome"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "segmento"
+    },
+    {
+      "table": "newsletter_subscribers",
+      "column": "tags"
+    },
+    {
+      "table": "notification_preferences",
+      "column": "mensagens"
+    },
+    {
+      "table": "notification_preferences",
+      "column": "sistema"
+    },
+    {
+      "table": "notification_preferences",
+      "column": "tarefas"
+    },
+    {
+      "table": "notification_preferences",
+      "column": "updated_at"
+    },
+    {
+      "table": "notification_preferences",
+      "column": "user_id"
+    },
+    {
+      "table": "notifications",
+      "column": "avisado"
+    },
+    {
+      "table": "notifications",
+      "column": "categoria"
+    },
+    {
+      "table": "notifications",
+      "column": "created_at"
+    },
+    {
+      "table": "notifications",
+      "column": "document_id"
+    },
+    {
+      "table": "notifications",
+      "column": "head"
+    },
+    {
+      "table": "notifications",
+      "column": "id"
+    },
+    {
+      "table": "notifications",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "notifications",
+      "column": "lida_em"
+    },
+    {
+      "table": "notifications",
+      "column": "link"
+    },
+    {
+      "table": "notifications",
+      "column": "ocultada_em"
+    },
+    {
+      "table": "notifications",
+      "column": "progress"
+    },
+    {
+      "table": "notifications",
+      "column": "read"
+    },
+    {
+      "table": "notifications",
+      "column": "status"
+    },
+    {
+      "table": "notifications",
+      "column": "title"
+    },
+    {
+      "table": "notifications",
+      "column": "type"
+    },
+    {
+      "table": "notifications",
+      "column": "unread_count"
+    },
+    {
+      "table": "oab_tabelas",
+      "column": "uf"
+    },
+    {
+      "table": "office_checklist_templates",
+      "column": "beneficio"
+    },
+    {
+      "table": "office_checklist_templates",
+      "column": "categoria"
+    },
+    {
+      "table": "office_checklist_templates",
+      "column": "itens"
+    },
+    {
+      "table": "office_checklist_templates",
+      "column": "office_id"
+    },
+    {
+      "table": "office_checklist_templates",
+      "column": "updated_at"
+    },
+    {
+      "table": "office_invites",
+      "column": "accepted_at"
+    },
+    {
+      "table": "office_invites",
+      "column": "accepted_by"
+    },
+    {
+      "table": "office_invites",
+      "column": "code"
+    },
+    {
+      "table": "office_invites",
+      "column": "created_at"
+    },
+    {
+      "table": "office_invites",
+      "column": "created_by"
+    },
+    {
+      "table": "office_invites",
+      "column": "email"
+    },
+    {
+      "table": "office_invites",
+      "column": "expires_at"
+    },
+    {
+      "table": "office_invites",
+      "column": "invite_type"
+    },
+    {
+      "table": "office_invites",
+      "column": "office_id"
+    },
+    {
+      "table": "office_invites",
+      "column": "revoked_at"
+    },
+    {
+      "table": "office_invites",
+      "column": "role_id"
+    },
+    {
+      "table": "office_invites",
+      "column": "status"
+    },
+    {
+      "table": "office_invites",
+      "column": "used"
+    },
+    {
+      "table": "office_members",
+      "column": "created_at"
+    },
+    {
+      "table": "office_members",
+      "column": "display_name"
+    },
+    {
+      "table": "office_members",
+      "column": "head"
+    },
+    {
+      "table": "office_members",
+      "column": "joined_at"
+    },
+    {
+      "table": "office_members",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "office_members",
+      "column": "office_id"
+    },
+    {
+      "table": "office_members",
+      "column": "role"
+    },
+    {
+      "table": "office_members",
+      "column": "role_id"
+    },
+    {
+      "table": "office_roles",
+      "column": "access_controladoria"
+    },
+    {
+      "table": "office_roles",
+      "column": "access_financeiro"
+    },
+    {
+      "table": "office_roles",
+      "column": "cor"
+    },
+    {
+      "table": "office_roles",
+      "column": "create_assign_tasks"
+    },
+    {
+      "table": "office_roles",
+      "column": "edit_office"
+    },
+    {
+      "table": "office_roles",
+      "column": "generate_contracts"
+    },
+    {
+      "table": "office_roles",
+      "column": "generate_petitions"
+    },
+    {
+      "table": "office_roles",
+      "column": "id"
+    },
+    {
+      "table": "office_roles",
+      "column": "invite_members"
+    },
+    {
+      "table": "office_roles",
+      "column": "is_system"
+    },
+    {
+      "table": "office_roles",
+      "column": "move_clients"
+    },
+    {
+      "table": "office_roles",
+      "column": "nivel"
+    },
+    {
+      "table": "office_roles",
+      "column": "nome"
+    },
+    {
+      "table": "office_roles",
+      "column": "office_id"
+    },
+    {
+      "table": "office_roles",
+      "column": "permissoes"
+    },
+    {
+      "table": "office_roles",
+      "column": "view_all_clients"
+    },
+    {
+      "table": "office_roles",
+      "column": "view_all_tasks"
+    },
+    {
+      "table": "offices",
+      "column": "bairro"
+    },
+    {
+      "table": "offices",
+      "column": "cep"
+    },
+    {
+      "table": "offices",
+      "column": "cidade"
+    },
+    {
+      "table": "offices",
+      "column": "cnpj"
+    },
+    {
+      "table": "offices",
+      "column": "complemento"
+    },
+    {
+      "table": "offices",
+      "column": "dados_documentos"
+    },
+    {
+      "table": "offices",
+      "column": "email_comercial"
+    },
+    {
+      "table": "offices",
+      "column": "email_intimacao"
+    },
+    {
+      "table": "offices",
+      "column": "exclusao_programada_em"
+    },
+    {
+      "table": "offices",
+      "column": "id"
+    },
+    {
+      "table": "offices",
+      "column": "is_active"
+    },
+    {
+      "table": "offices",
+      "column": "is_conta_interna"
+    },
+    {
+      "table": "offices",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "offices",
+      "column": "logo_align"
+    },
+    {
+      "table": "offices",
+      "column": "logo_url"
+    },
+    {
+      "table": "offices",
+      "column": "logradouro"
+    },
+    {
+      "table": "offices",
+      "column": "nome"
+    },
+    {
+      "table": "offices",
+      "column": "numero"
+    },
+    {
+      "table": "offices",
+      "column": "oab_sociedade"
+    },
+    {
+      "table": "offices",
+      "column": "office_id"
+    },
+    {
+      "table": "offices",
+      "column": "out"
+    },
+    {
+      "table": "offices",
+      "column": "owner_id"
+    },
+    {
+      "table": "offices",
+      "column": "parent_office_id"
+    },
+    {
+      "table": "offices",
+      "column": "peticao_modo"
+    },
+    {
+      "table": "offices",
+      "column": "retencao_anexos_meses"
+    },
+    {
+      "table": "offices",
+      "column": "retencao_aviso_d1_em"
+    },
+    {
+      "table": "offices",
+      "column": "retencao_aviso_d7_em"
+    },
+    {
+      "table": "offices",
+      "column": "retencao_cancelamento_inicio"
+    },
+    {
+      "table": "offices",
+      "column": "role"
+    },
+    {
+      "table": "offices",
+      "column": "role_id"
+    },
+    {
+      "table": "offices",
+      "column": "sobre_areas"
+    },
+    {
+      "table": "offices",
+      "column": "sobre_exibir"
+    },
+    {
+      "table": "offices",
+      "column": "sobre_slogan"
+    },
+    {
+      "table": "offices",
+      "column": "sobre_texto"
+    },
+    {
+      "table": "offices",
+      "column": "team_name"
+    },
+    {
+      "table": "offices",
+      "column": "telefone"
+    },
+    {
+      "table": "offices",
+      "column": "uf"
+    },
+    {
+      "table": "offices",
+      "column": "whatsapp_limite_mensal"
+    },
+    {
+      "table": "payments",
+      "column": "amount"
+    },
+    {
+      "table": "payments",
+      "column": "created_at"
+    },
+    {
+      "table": "payments",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "payments",
+      "column": "plan"
+    },
+    {
+      "table": "payments",
+      "column": "provider"
+    },
+    {
+      "table": "payments",
+      "column": "status"
+    },
+    {
+      "table": "personalizacao",
+      "column": "ativo"
+    },
+    {
+      "table": "personalizacao",
+      "column": "chave"
+    },
+    {
+      "table": "personalizacao",
+      "column": "created_at"
+    },
+    {
+      "table": "personalizacao",
+      "column": "escopo"
+    },
+    {
+      "table": "personalizacao",
+      "column": "id"
+    },
+    {
+      "table": "personalizacao",
+      "column": "office_id"
+    },
+    {
+      "table": "personalizacao",
+      "column": "updated_at"
+    },
+    {
+      "table": "personalizacao",
+      "column": "user_id"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "agent_type"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "avaliado_em"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "caso_codigo"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "caso_rotulo"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "client_id"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "created_at"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "custo_a_brl"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "custo_b_brl"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "form_data"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "id"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "notas_a"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "notas_b"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "office_id"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "sessao_id"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "tempo_a_ms"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "tempo_b_ms"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "texto_a"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "texto_b"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "user_id"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "vencedor"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "versao_a"
+    },
+    {
+      "table": "peticao_ab_avaliacoes",
+      "column": "versao_b"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "agent_type"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "casos_codigos"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "codigo"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "concluida_em"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "created_at"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "criterio_aceite_ok"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "custo_medio_hibrido"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "custo_medio_sonnet"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "id"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "media_hibrido"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "media_sonnet"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "mensagem_aceite"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "office_id"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "rotulo"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "sessoes"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "status"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "tempo_medio_hibrido_ms"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "tempo_medio_sonnet_ms"
+    },
+    {
+      "table": "peticao_ab_sessoes",
+      "column": "user_id"
+    },
+    {
+      "table": "peticao_qa_gate",
+      "column": "chave"
+    },
+    {
+      "table": "peticao_qa_gate",
+      "column": "mensagem"
+    },
+    {
+      "table": "peticao_regressao_casos",
+      "column": "ordem"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "ativo"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "casos_ok"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "codigo"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "created_at"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "detalhes"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "id"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "mensagem"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "modo"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "notas"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "ordem"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "passou"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "taxa_acerto"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "taxa_minima"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "titulo"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "total_casos"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "trigger_motivo"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "user_id"
+    },
+    {
+      "table": "peticao_regressao_runs",
+      "column": "validado_por_fernando"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "client_id"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "created_at"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "created_by"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "descricao"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "head"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "id"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "obrigatorio"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "office_id"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "ordem"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "status"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "titulo"
+    },
+    {
+      "table": "portal_checklist_itens",
+      "column": "updated_at"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "acao"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "client_id"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "ip"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "link_id"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "meta"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "office_id"
+    },
+    {
+      "table": "portal_cliente_acessos",
+      "column": "user_agent"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "client_id"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "created_at"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "created_by"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "expires_at"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "id"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "identity_confirmed_at"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "identity_method"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "lgpd_aceito_em"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "lgpd_aceito_ip"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "lgpd_versao"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "office_id"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "revoked_at"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "status"
+    },
+    {
+      "table": "portal_cliente_links",
+      "column": "token_hash"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "chave"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "client_id"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "head"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "id"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "office_id"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "ordem"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "status"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "titulo"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "updated_at"
+    },
+    {
+      "table": "portal_etapas",
+      "column": "updated_by"
+    },
+    {
+      "table": "portal_recados",
+      "column": "client_id"
+    },
+    {
+      "table": "portal_recados",
+      "column": "created_at"
+    },
+    {
+      "table": "portal_recados",
+      "column": "created_by"
+    },
+    {
+      "table": "portal_recados",
+      "column": "id"
+    },
+    {
+      "table": "portal_recados",
+      "column": "lido_em"
+    },
+    {
+      "table": "portal_recados",
+      "column": "office_id"
+    },
+    {
+      "table": "portal_recados",
+      "column": "texto"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "armazenamento_arquivo_id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "bucket"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "checklist_item_id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "client_id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "created_at"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "document_id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "link_id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "nome"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "office_id"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "path"
+    },
+    {
+      "table": "portal_uploads",
+      "column": "size_bytes"
+    },
+    {
+      "table": "prazos",
+      "column": "assigned_lawyer_id"
+    },
+    {
+      "table": "prazos",
+      "column": "concluido"
+    },
+    {
+      "table": "prazos",
+      "column": "confirmacao_status"
+    },
+    {
+      "table": "prazos",
+      "column": "data_prazo"
+    },
+    {
+      "table": "prazos",
+      "column": "descartado"
+    },
+    {
+      "table": "prazos",
+      "column": "head"
+    },
+    {
+      "table": "prazos",
+      "column": "id"
+    },
+    {
+      "table": "prazos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "prazos",
+      "column": "lembretes_enviados"
+    },
+    {
+      "table": "prazos",
+      "column": "office_id"
+    },
+    {
+      "table": "prazos",
+      "column": "origem_externo_id"
+    },
+    {
+      "table": "prazos",
+      "column": "processo"
+    },
+    {
+      "table": "prazos",
+      "column": "status"
+    },
+    {
+      "table": "prazos",
+      "column": "titulo"
+    },
+    {
+      "table": "processos",
+      "column": "alertas_desde"
+    },
+    {
+      "table": "processos",
+      "column": "alertas_movimentos"
+    },
+    {
+      "table": "processos",
+      "column": "cliente"
+    },
+    {
+      "table": "processos",
+      "column": "cliente_id"
+    },
+    {
+      "table": "processos",
+      "column": "created_at"
+    },
+    {
+      "table": "processos",
+      "column": "id"
+    },
+    {
+      "table": "processos",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "processos",
+      "column": "numero"
+    },
+    {
+      "table": "processos",
+      "column": "obs"
+    },
+    {
+      "table": "processos",
+      "column": "office_id"
+    },
+    {
+      "table": "processos",
+      "column": "tribunal"
+    },
+    {
+      "table": "processos",
+      "column": "ultima_consulta_movimentos_em"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "canal"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "chave_dedup"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "cliente_id"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "detalhe"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "head"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "id"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "movimento_data"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "movimento_nome"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "processo_id"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "status"
+    },
+    {
+      "table": "processos_alertas_enviados",
+      "column": "tipo_alerta"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "campos_faltando"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "dados"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "id"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "office_id"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "tipo_peca"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "titulo"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "updated_at"
+    },
+    {
+      "table": "rascunhos_peca",
+      "column": "user_id"
+    },
+    {
+      "table": "retencao_cancelamento_log",
+      "column": "acao"
+    },
+    {
+      "table": "retencao_cancelamento_log",
+      "column": "office_id"
+    },
+    {
+      "table": "retencao_cancelamento_log",
+      "column": "office_nome"
+    },
+    {
+      "table": "retencao_cancelamento_log",
+      "column": "origem"
+    },
+    {
+      "table": "retencao_cancelamento_log",
+      "column": "owner_id"
+    },
+    {
+      "table": "retencao_cancelamento_log",
+      "column": "resumo"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "atencoes"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "created_at"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "erros"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "erros_abertos"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "hash_texto"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "ia_cache"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "id"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "pontos"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "resumo"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "status"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "sugestoes"
+    },
+    {
+      "table": "revisao_conteudo",
+      "column": "versao_id"
+    },
+    {
+      "table": "revisao_conteudo_ignorados",
+      "column": "ignorado_por"
+    },
+    {
+      "table": "revisao_conteudo_ignorados",
+      "column": "ponto_id"
+    },
+    {
+      "table": "revisao_conteudo_ignorados",
+      "column": "revisao_id"
+    },
+    {
+      "table": "secoes_institucionais",
+      "column": "icone"
+    },
+    {
+      "table": "secoes_institucionais",
+      "column": "id"
+    },
+    {
+      "table": "secoes_institucionais",
+      "column": "nome"
+    },
+    {
+      "table": "secoes_institucionais",
+      "column": "office_id"
+    },
+    {
+      "table": "secoes_institucionais",
+      "column": "ordem"
+    },
+    {
+      "table": "secoes_institucionais",
+      "column": "updated_at"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "created_at"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "detalhe"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "ip"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "office_id"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "rota"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "severidade"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "tipo"
+    },
+    {
+      "table": "seguranca_eventos",
+      "column": "user_id"
+    },
+    {
+      "table": "stripe_events",
+      "column": "id"
+    },
+    {
+      "table": "support_chat_history",
+      "column": "created_at"
+    },
+    {
+      "table": "support_chat_history",
+      "column": "id"
+    },
+    {
+      "table": "support_chat_history",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "support_chat_history",
+      "column": "messages"
+    },
+    {
+      "table": "support_chat_history",
+      "column": "updated_at"
+    },
+    {
+      "table": "support_tickets",
+      "column": "created_at"
+    },
+    {
+      "table": "support_tickets",
+      "column": "id"
+    },
+    {
+      "table": "support_tickets",
+      "column": "lawyer_email"
+    },
+    {
+      "table": "support_tickets",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "support_tickets",
+      "column": "lawyer_name"
+    },
+    {
+      "table": "support_tickets",
+      "column": "message"
+    },
+    {
+      "table": "support_tickets",
+      "column": "priority"
+    },
+    {
+      "table": "support_tickets",
+      "column": "title"
+    },
+    {
+      "table": "task_assignees",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "task_assignees",
+      "column": "task_id"
+    },
+    {
+      "table": "task_comments",
+      "column": "autor_id"
+    },
+    {
+      "table": "task_comments",
+      "column": "corpo"
+    },
+    {
+      "table": "task_comments",
+      "column": "created_at"
+    },
+    {
+      "table": "task_comments",
+      "column": "id"
+    },
+    {
+      "table": "task_comments",
+      "column": "mentions"
+    },
+    {
+      "table": "task_comments",
+      "column": "task_id"
+    },
+    {
+      "table": "task_events",
+      "column": "actor_id"
+    },
+    {
+      "table": "task_events",
+      "column": "created_at"
+    },
+    {
+      "table": "task_events",
+      "column": "id"
+    },
+    {
+      "table": "task_events",
+      "column": "mensagem"
+    },
+    {
+      "table": "task_events",
+      "column": "payload"
+    },
+    {
+      "table": "task_events",
+      "column": "task_id"
+    },
+    {
+      "table": "task_events",
+      "column": "tipo"
+    },
+    {
+      "table": "task_watchers",
+      "column": "lawyer_id"
+    },
+    {
+      "table": "task_watchers",
+      "column": "task_id"
+    },
+    {
+      "table": "tasks",
+      "column": "categoria"
+    },
+    {
+      "table": "tasks",
+      "column": "checklist"
+    },
+    {
+      "table": "tasks",
+      "column": "cliente_id"
+    },
+    {
+      "table": "tasks",
+      "column": "concluida_em"
+    },
+    {
+      "table": "tasks",
+      "column": "created_at"
+    },
+    {
+      "table": "tasks",
+      "column": "criado_por"
+    },
+    {
+      "table": "tasks",
+      "column": "document_id"
+    },
+    {
+      "table": "tasks",
+      "column": "head"
+    },
+    {
+      "table": "tasks",
+      "column": "id"
+    },
+    {
+      "table": "tasks",
+      "column": "iniciada_em"
+    },
+    {
+      "table": "tasks",
+      "column": "ocultar_criador"
+    },
+    {
+      "table": "tasks",
+      "column": "office_id"
+    },
+    {
+      "table": "tasks",
+      "column": "prazo"
+    },
+    {
+      "table": "tasks",
+      "column": "responsavel_id"
+    },
+    {
+      "table": "tasks",
+      "column": "status"
+    },
+    {
+      "table": "tasks",
+      "column": "tipo_peticao"
+    },
+    {
+      "table": "tasks",
+      "column": "tipo_tarefa"
+    },
+    {
+      "table": "tasks",
+      "column": "titulo"
+    },
+    {
+      "table": "trial_identidades",
+      "column": "created_at"
+    },
+    {
+      "table": "trial_identidades",
+      "column": "id"
+    },
+    {
+      "table": "trial_identidades",
+      "column": "tipo"
+    },
+    {
+      "table": "trial_identidades",
+      "column": "user_id"
+    },
+    {
+      "table": "trial_identidades",
+      "column": "valor_hash"
+    },
+    {
+      "table": "trial_signup_ips",
+      "column": "created_at"
+    },
+    {
+      "table": "trial_signup_ips",
+      "column": "id"
+    },
+    {
+      "table": "trial_signup_ips",
+      "column": "ip"
+    },
+    {
+      "table": "trial_signup_ips",
+      "column": "user_id"
+    },
+    {
+      "table": "uso_eventos",
+      "column": "acao"
+    },
+    {
+      "table": "uso_eventos",
+      "column": "created_at"
+    },
+    {
+      "table": "uso_eventos",
+      "column": "item_id"
+    },
+    {
+      "table": "uso_eventos",
+      "column": "office_id"
+    },
+    {
+      "table": "uso_eventos",
+      "column": "recurso"
+    },
+    {
+      "table": "uso_eventos",
+      "column": "user_id"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "aplicado_em"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "aplicado_por"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "chave"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "fonte_url"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "id"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "monitor_item_id"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "status"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "trecho"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "updated_at"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "valor"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "versao_anterior"
+    },
+    {
+      "table": "valores_oficiais",
+      "column": "vigencia_inicio"
+    },
+    {
+      "table": "webhook_eventos",
+      "column": "evento_id"
+    },
+    {
+      "table": "webhook_eventos",
+      "column": "origem"
+    },
+    {
+      "table": "webhook_eventos",
+      "column": "payload_resumo"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "client_id"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "ip"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "meta"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "office_id"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "origem"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "registrado_em"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "status"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "telefone_e164"
+    },
+    {
+      "table": "whatsapp_consentimentos",
+      "column": "user_agent"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "categoria"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "client_id"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "conversa_id"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "corpo"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "custo_estimado_brl"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "custo_estimado_usd"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "direcao"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "expira_em"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "id"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "iniciada_em"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "mes_ref"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "meta"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "meta_conversation_id"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "office_id"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "raw"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "status"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "status_em"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "telefone_e164"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "type"
+    },
+    {
+      "table": "whatsapp_conversas",
+      "column": "wamid"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "client_id"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "conversa_id"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "corpo"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "created_at"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "direcao"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "erro_codigo"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "erro_mensagem"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "erro_raw"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "id"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "meta"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "office_id"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "raw"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "status"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "status_em"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "telefone_e164"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "template_nome"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "type"
+    },
+    {
+      "table": "whatsapp_mensagens",
+      "column": "wamid"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "aviso_80_enviado_em"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "conversas_count"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "custo_estimado_brl"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "id"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "mes_ref"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "office_id"
+    },
+    {
+      "table": "whatsapp_uso_mensal",
+      "column": "updated_at"
+    }
+  ],
+  "rpcs": [
+    "abrir_conversa_pessoal",
+    "accept_office_invite",
+    "armazenamento_lixeira_expirada",
+    "armazenamento_somar_bytes",
+    "atualizar_cliente_basico",
+    "can_access_office",
+    "chat_add_group_members",
+    "chat_create_group",
+    "chat_delete_group",
+    "chat_ensure_participante",
+    "chat_remove_group_member",
+    "chat_set_group_admin",
+    "chat_set_grupo_fechado",
+    "chat_unread_per_conv",
+    "chat_unread_total",
+    "chat_update_group",
+    "cliente_visivel",
+    "clientes_visiveis",
+    "concluir_tarefas_por_peticao",
+    "consumir_cota",
+    "consumir_rate_limit",
+    "consumir_rate_mensagens_hora",
+    "criar_grupo",
+    "criar_notificacao",
+    "dashboard_produtividade",
+    "dashboard_resumo",
+    "ensure_chat_geral_todas_unidades",
+    "ensure_chat_geral_unidade",
+    "ensure_office_default_roles",
+    "finance_lancar_exito",
+    "finance_notify_vencimentos",
+    "finance_sync_honorarios_contrato",
+    "ia_conversa_mensagens_pagina",
+    "ia_conversa_meu_papel",
+    "ia_faq_buscar_similares",
+    "ia_faq_registrar_uso",
+    "is_super_admin",
+    "mesclar_clientes_duplicados",
+    "modulos_ativos_do_escritorio",
+    "mover_cliente_escritorio",
+    "notifications_clear_all",
+    "notifications_mark_all_read",
+    "notifications_mark_chat_read",
+    "salvar_escritorio",
+    "salvar_modulos_ativos",
+    "tarefas_do_cliente"
+  ],
+  "buckets": [
+    "chat-fundos",
+    "conteudo-curso",
+    "conteudo-modelos",
+    "conversation-attachments",
+    "exportacoes",
+    "institucional",
+    "logos",
+    "modelos-base",
+    "modelos-pessoais",
+    "provas",
+    "selfies",
+    "signatures"
+  ],
+  "indexes": [
+    "vinculo_idx"
+  ],
+  "triggers": [],
+  "code_only_candidates": [
+    "eticao",
+    "hecklist",
+    "oading",
+    "onvite",
+    "oolean",
+    "resolve",
+    "return",
+    "rquivo",
+    "scritorio",
+    "single"
+  ],
+  "counts": {
+    "tables": 135,
+    "columns": 1393,
+    "rpcs": 46,
+    "buckets": 12,
+    "indexes": 1,
+    "triggers": 0,
+    "total_expected": 1587
+  }
+}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { GlassCard } from '@/components/GlassCard'
 import type {
+  ErroClienteAdmin,
   FeedbackNps,
   FeedbackProblema,
   FeedbackProblemaStatus,
@@ -20,27 +21,35 @@ const STATUS_LABEL: Record<FeedbackProblemaStatus, string> = {
 export function AdminFeedbacks({ isLight = false }: Props) {
   const [problemas, setProblemas] = useState<FeedbackProblema[]>([])
   const [nps, setNps] = useState<FeedbackNps[]>([])
+  const [erros, setErros] = useState<ErroClienteAdmin[]>([])
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState<FeedbackProblema | null>(null)
   const [resposta, setResposta] = useState('')
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
-  const [aba, setAba] = useState<'problemas' | 'nps'>('problemas')
+  const [aba, setAba] = useState<'problemas' | 'nps' | 'erros'>('problemas')
+  const [codigoFiltro, setCodigoFiltro] = useState('')
+  const [codigoAplicado, setCodigoAplicado] = useState('')
 
   const text = isLight ? '#1E1E1E' : '#fff'
   const muted = isLight ? '#6B7280' : '#888'
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (codigo?: string) => {
     setLoading(true)
     try {
-      const res = await fetch('/api/feedback/admin')
+      const qs = codigo?.trim()
+        ? `?codigo=${encodeURIComponent(codigo.trim())}`
+        : ''
+      const res = await fetch(`/api/feedback/admin${qs}`)
       const data = (await res.json()) as {
         problemas?: FeedbackProblema[]
         nps?: FeedbackNps[]
+        erros?: ErroClienteAdmin[]
         error?: string
       }
       setProblemas(data.problemas || [])
       setNps(data.nps || [])
+      setErros(data.erros || [])
       if (data.error) setMsg(data.error)
     } catch {
       setMsg('Falha ao carregar feedbacks')
@@ -50,8 +59,8 @@ export function AdminFeedbacks({ isLight = false }: Props) {
   }, [])
 
   useEffect(() => {
-    void carregar()
-  }, [carregar])
+    void carregar(codigoAplicado)
+  }, [carregar, codigoAplicado])
 
   async function atualizarProblema(
     id: string,
@@ -95,10 +104,11 @@ export function AdminFeedbacks({ isLight = false }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           {(
             [
               { id: 'problemas' as const, label: 'Problemas' },
+              { id: 'erros' as const, label: 'Erros (MRP)' },
               { id: 'nps' as const, label: 'Satisfação (NPS)' },
             ] as const
           ).map((t) => (
@@ -121,14 +131,58 @@ export function AdminFeedbacks({ isLight = false }: Props) {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => void carregar()}
-          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
-          style={{ color: muted, border: '1px solid rgba(255,255,255,0.08)' }}
-        >
-          <RefreshCw size={12} /> Atualizar
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setCodigoAplicado(codigoFiltro.trim())
+              if (codigoFiltro.trim()) setAba('erros')
+            }}
+          >
+            <input
+              value={codigoFiltro}
+              onChange={(e) => setCodigoFiltro(e.target.value)}
+              placeholder="MRP-SRV-…"
+              className="text-xs px-2.5 py-1.5 rounded-lg font-mono"
+              style={{
+                background: isLight ? '#F5F5F5' : '#1A1A1A',
+                color: text,
+                border: '1px solid rgba(255,255,255,0.1)',
+                width: '9.5rem',
+              }}
+              aria-label="Filtrar por código de erro"
+            />
+            <button
+              type="submit"
+              className="text-xs px-2.5 py-1.5 rounded-lg font-bold"
+              style={{ background: 'rgba(212,175,55,0.18)', color: '#D4AF37' }}
+            >
+              Buscar
+            </button>
+            {codigoAplicado && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCodigoFiltro('')
+                  setCodigoAplicado('')
+                }}
+                className="text-[10px]"
+                style={{ color: muted }}
+              >
+                Limpar
+              </button>
+            )}
+          </form>
+          <button
+            type="button"
+            onClick={() => void carregar(codigoAplicado)}
+            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
+            style={{ color: muted, border: '1px solid rgba(255,255,255,0.08)' }}
+          >
+            <RefreshCw size={12} /> Atualizar
+          </button>
+        </div>
       </div>
 
       {msg && (
@@ -141,6 +195,69 @@ export function AdminFeedbacks({ isLight = false }: Props) {
         <div className="flex justify-center py-12">
           <Loader2 className="animate-spin" color="#D4AF37" />
         </div>
+      ) : aba === 'erros' ? (
+        <GlassCard intensity={0.2} style={{ padding: 0, overflow: 'hidden' }}>
+          {erros.length === 0 ? (
+            <div className="text-center py-10 text-sm" style={{ color: muted }}>
+              {codigoAplicado
+                ? `Nenhum erro com código contendo “${codigoAplicado}”`
+                : 'Nenhum erro registrado ainda'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                    {['Código', 'Tipo', 'Rota', 'Status', 'Origem', 'Advogado', 'Data'].map(
+                      (h) => (
+                        <th
+                          key={h}
+                          className="text-left px-4 py-3 text-xs font-bold"
+                          style={{ color: muted }}
+                        >
+                          {h}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {erros.map((e) => (
+                    <tr
+                      key={e.id}
+                      style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}
+                    >
+                      <td
+                        className="px-4 py-3 font-mono text-xs font-bold"
+                        style={{ color: '#F87171' }}
+                      >
+                        {e.codigo}
+                      </td>
+                      <td className="px-4 py-3 text-xs" style={{ color: text }}>
+                        {e.tipo}
+                      </td>
+                      <td className="px-4 py-3 text-xs max-w-xs truncate" style={{ color: muted }}>
+                        {e.metodo || ''} {e.rota_api || e.rota_tela || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs" style={{ color: muted }}>
+                        {e.status_http ?? '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs" style={{ color: muted }}>
+                        {e.origem_registro}
+                      </td>
+                      <td className="px-4 py-3 text-xs" style={{ color: muted }}>
+                        {e.lawyer_name || e.lawyer_id.slice(0, 8)}
+                      </td>
+                      <td className="px-4 py-3 text-xs" style={{ color: muted }}>
+                        {new Date(e.created_at).toLocaleString('pt-BR')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </GlassCard>
       ) : aba === 'problemas' ? (
         <>
           <div className="grid grid-cols-3 gap-3">

@@ -1,5 +1,6 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
+import { apiFetch } from '@/lib/erros'
 import {
   forwardRef,
   useEffect,
@@ -134,7 +135,8 @@ async function urlToDataUrl(url: string): Promise<string | null> {
 
   // Preferência: proxy server-side (sem CORS)
   try {
-    const res = await fetch('/api/logo-data-url', {
+    const res = await apiFetch('/api/logo-data-url', {
+      avisar: false,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: src }),
@@ -798,7 +800,7 @@ export const DownloadButtons = forwardRef<DownloadButtonsHandle, Props>(function
       // Cache no Storage (se documentId e hash do conteúdo ainda batem).
       if (documentId) {
         try {
-          const cached = await fetch(`/api/documentos/${documentId}/pdf`)
+          const cached = await apiFetch(`/api/documentos/${documentId}/pdf`)
           if (cached.ok) {
             const blobCached = await cached.blob()
             if (blobCached.size > 100) {
@@ -820,7 +822,8 @@ export const DownloadButtons = forwardRef<DownloadButtonsHandle, Props>(function
         trackEvent('download', { formato: 'pdf' })
       })
       if (documentId && blob.size > 100) {
-        void fetch(`/api/documentos/${documentId}/pdf`, {
+        void apiFetch(`/api/documentos/${documentId}/pdf`, {
+          avisar: false,
           method: 'PUT',
           headers: { 'Content-Type': 'application/pdf' },
           body: blob,
@@ -885,7 +888,8 @@ export const DownloadButtons = forwardRef<DownloadButtonsHandle, Props>(function
         console.error('Falha ao rasterizar timeline para o DOCX:', err)
       }
 
-      const res = await fetch('/api/gerar-documento-docx', {
+      const res = await apiFetch('/api/gerar-documento-docx', {
+        longRunning: true,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

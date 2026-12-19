@@ -17,6 +17,7 @@ import {
   type ModeloPronto,
 } from '@/lib/conteudo'
 import { showToast } from '@/lib/ui/toast'
+import { apiFetch } from '@/lib/erros'
 import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/lib/supabase/database.types'
 import { DetalhesTecnicos } from '@/components/ui/DetalhesTecnicos'
@@ -50,7 +51,7 @@ export function ModelosProntosLista({ isLight = false }: Props) {
       if (q.trim()) params.set('q', q.trim())
       if (categoria) params.set('categoria', categoria)
       if (beneficio) params.set('beneficio', beneficio)
-      const res = await fetch(`/api/modelos-prontos?${params}`)
+      const res = await apiFetch(`/api/modelos-prontos?${params}`)
       const data = (await res.json()) as { modelos?: ModeloPronto[]; error?: string }
       setModelos(data.modelos || [])
       if (data.error && !data.modelos?.length) {
@@ -105,7 +106,7 @@ export function ModelosProntosLista({ isLight = false }: Props) {
   async function baixarBranco(id: string, formato: 'docx' | 'pdf') {
     setBusyId(id)
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/modelos-prontos/download-branco?id=${encodeURIComponent(id)}&formato=${formato}`,
       )
       if (!res.ok) {
@@ -141,7 +142,8 @@ export function ModelosProntosLista({ isLight = false }: Props) {
     }
     setBusyId(id)
     try {
-      const res = await fetch('/api/modelos-prontos/preencher', {
+      const res = await apiFetch('/api/modelos-prontos/preencher', {
+        longRunning: true,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, clientId: clienteId, permitirVazios: true }),
@@ -152,7 +154,13 @@ export function ModelosProntosLista({ isLight = false }: Props) {
         faltando?: string[]
       }
       if (!res.ok || !data.editorUrl) {
-        showToast(data.error || 'Não foi possível preencher', 'erro')
+        const raw = String(data.error || '')
+        showToast(
+          /could not find file|arquivo template|não foi encontrado/i.test(raw)
+            ? 'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.'
+            : raw || 'Não foi possível preencher',
+          'erro',
+        )
         return
       }
       if (data.faltando?.length) {
@@ -176,7 +184,7 @@ export function ModelosProntosLista({ isLight = false }: Props) {
       const fd = new FormData()
       fd.set('file', file)
       fd.set('titulo', file.name.replace(/\.(docx|dotx)$/i, ''))
-      const res = await fetch('/api/modelos-prontos/upload-proprio', {
+      const res = await apiFetch('/api/modelos-prontos/upload-proprio', {
         method: 'POST',
         body: fd,
       })

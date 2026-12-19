@@ -1,5 +1,6 @@
 ﻿'use client'
 import { showToast } from '@/lib/ui/toast'
+import { apiFetch } from '@/lib/erros'
 import type { Database } from '@/lib/supabase/database.types'
 
 import {
@@ -1672,7 +1673,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       const url = String(advPeticao.logo_url || '').trim()
       if (!url || url.startsWith('data:') || !/^https?:\/\//i.test(url)) return null
       try {
-        const res = await fetch('/api/logo-data-url', {
+        const res = await apiFetch('/api/logo-data-url', {
+          avisar: false,
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url }),
@@ -1709,7 +1711,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     const geracaoChave = crypto.randomUUID()
 
     try {
-      const response = await fetch('/api/gerar-documento', {
+      const response = await apiFetch('/api/gerar-documento', {
+        longRunning: true,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1970,7 +1973,11 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
     const fd = new FormData()
     fd.append('pdf', file)
     try {
-      const res = await fetch('/api/extrair-pdf', { method: 'POST', body: fd })
+      const res = await apiFetch('/api/extrair-pdf', {
+        longRunning: true,
+        method: 'POST',
+        body: fd,
+      })
       const data = await res.json()
       if (data && !data.error) {
         const before = { ...formDataRef.current }
@@ -2084,7 +2091,8 @@ export function AgentesPageContent({ embedded = false }: { embedded?: boolean })
       setCustomResult('')
       try {
         const { data: { session } } = await supabase.auth.getSession()
-        const res = await fetch('/api/gerar-agente-custom', {
+        const res = await apiFetch('/api/gerar-agente-custom', {
+          longRunning: true,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
           body: JSON.stringify({ agentId: selectedCustom.id, formData: customFormData }),

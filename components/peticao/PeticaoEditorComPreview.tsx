@@ -52,6 +52,7 @@ import {
 } from '@/lib/seguro-defeso/edicao-manual'
 import { isSeguroDefesoStructured } from '@/lib/seguro-defeso/montar-conteudo'
 import { showToast, showToastComLink } from '@/lib/ui/toast'
+import { apiFetch } from '@/lib/erros'
 import {
   StatusAnimado,
   ETAPAS_GERAR_PETICAO,
@@ -560,7 +561,7 @@ export function PeticaoEditorComPreview({
           data: { session },
         } = await supabase.auth.getSession()
         const token = session?.access_token
-        const res = await fetch('/api/documento-acesso', {
+        const res = await apiFetch('/api/documento-acesso', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -791,7 +792,7 @@ export function PeticaoEditorComPreview({
         data: { session },
       } = await supabase.auth.getSession()
       const token = session?.access_token
-      const resAcesso = await fetch('/api/documento-acesso', {
+      const resAcesso = await apiFetch('/api/documento-acesso', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -819,7 +820,7 @@ export function PeticaoEditorComPreview({
         setDocIdLocal(dataAcesso.document_id)
         onDocumentIdChange?.(dataAcesso.document_id)
       }
-      const res = await fetch('/api/documento-acesso/enviar-email', {
+      const res = await apiFetch('/api/documento-acesso/enviar-email', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -885,7 +886,8 @@ export function PeticaoEditorComPreview({
         agentType: agentType || undefined,
       }
 
-      const resDocx = await fetch('/api/folha-rosto', {
+      const resDocx = await apiFetch('/api/folha-rosto', {
+        longRunning: true,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payloadBase, previewOnly: false }),
@@ -918,7 +920,8 @@ export function PeticaoEditorComPreview({
       }
 
       let html = htmlFolhaSalva
-      const resPreview = await fetch('/api/folha-rosto', {
+      const resPreview = await apiFetch('/api/folha-rosto', {
+        longRunning: true,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payloadBase, previewOnly: true }),
@@ -1798,7 +1801,8 @@ export function PeticaoEditorComPreview({
                         .slice(0, 14)
                         .map(([k, v]) => `${k}: ${v}`)
                         .join(' | ')
-                      const res = await fetch('/api/peticao-ajustar-trecho', {
+                      const res = await apiFetch('/api/peticao-ajustar-trecho', {
+                        longRunning: true,
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({

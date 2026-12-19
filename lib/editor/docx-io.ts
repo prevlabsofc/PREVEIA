@@ -21,27 +21,43 @@ export type ResultadoImportDocx = {
   mensagens: string[]
 }
 
-/** Converte .docx (ArrayBuffer) em HTML editável no TipTap. */
+const MAMMOTH_STYLE_MAP = [
+  "p[style-name='Heading 1'] => h1:fresh",
+  "p[style-name='Heading 2'] => h2:fresh",
+  "p[style-name='Heading 3'] => h3:fresh",
+  'u => u',
+  'strike => s',
+]
+
+/**
+ * Converte .docx (ArrayBuffer) em HTML editável no TipTap.
+ * Node: mammoth exige `{ buffer }`; browser: `{ arrayBuffer }`.
+ */
 export async function docxParaHtml(
   buffer: ArrayBuffer,
 ): Promise<ResultadoImportDocx> {
   const mammoth = await import('mammoth')
-  const result = await mammoth.convertToHtml(
-    { arrayBuffer: buffer },
-    {
-      styleMap: [
-        "p[style-name='Heading 1'] => h1:fresh",
-        "p[style-name='Heading 2'] => h2:fresh",
-        "p[style-name='Heading 3'] => h3:fresh",
-        'u => u',
-        'strike => s',
-      ],
-    },
-  )
+  const opts = { styleMap: MAMMOTH_STYLE_MAP }
+  const isNode = typeof window === 'undefined'
+  const result = isNode
+    ? await mammoth.convertToHtml({ buffer: Buffer.from(buffer) }, opts)
+    : await mammoth.convertToHtml({ arrayBuffer: buffer }, opts)
   return {
     html: result.value || '<p></p>',
     mensagens: (result.messages || []).map((m) => m.message),
   }
+}
+
+/** Mensagem amigável quando o .docx do modelo não carrega. */
+export function mensagemErroModeloDocx(erro: unknown): string {
+  const raw = erro instanceof Error ? erro.message : String(erro || '')
+  if (/could not find file in options|arrayBuffer|buffer/i.test(raw)) {
+    return 'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.'
+  }
+  if (/arquivo template indisponível|not_found|arquivo_indisponivel|404/i.test(raw)) {
+    return 'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.'
+  }
+  return raw || 'Não foi possível abrir o modelo.'
 }
 
 type InlineRun = {

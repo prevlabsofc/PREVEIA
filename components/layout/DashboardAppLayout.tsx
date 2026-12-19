@@ -88,6 +88,7 @@ import { UserAvatarMenu } from '@/components/layout/UserAvatarMenu'
 import { LoadingGate } from '@/components/layout/LoadingGate'
 import { ContentAreaLoading } from '@/components/layout/ContentAreaLoading'
 import { FeedbackProvider } from '@/components/feedback/FeedbackProvider'
+import { ErroProvider } from '@/components/erros/ErroProvider'
 import { SidebarBrand, SidebarPoweredBy } from '@/components/layout/SidebarBrand'
 import { SobreLogoModal } from '@/components/layout/SobreLogoModal'
 import {
@@ -1431,7 +1432,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
           ].join(' ')}
           style={{ background: 'var(--bg-primary)' }}
         >
-          {children}
+          <ErroProvider isLight={isLight}>{children}</ErroProvider>
         </main>
       </div>
       {menuOpen && (

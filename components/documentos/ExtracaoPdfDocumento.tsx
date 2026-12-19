@@ -27,6 +27,7 @@ import {
   type ExtracaoDocumentoPdf,
 } from '@/lib/extracao-documento-pdf'
 import { createClientComponentClient } from '@/lib/supabase/client'
+import { apiFetch } from '@/lib/erros'
 
 const supabase = createClientComponentClient()
 
@@ -196,11 +197,27 @@ export function ExtracaoPdfDocumento({
     }
     const userId = session.user.id
 
+    const { data: lawyerRow } = await supabase
+      .from('lawyers')
+      .select('office_id')
+      .eq('id', userId)
+      .maybeSingle()
+    const officeId =
+      typeof lawyerRow?.office_id === 'string' && lawyerRow.office_id.trim()
+        ? lawyerRow.office_id.trim()
+        : null
+    if (!officeId) {
+      setFase('erro')
+      setErro('Escritório não encontrado. Vincule-se a um escritório antes de enviar o PDF.')
+      return
+    }
+
     setFase('upload')
     setProgresso(8)
 
     const safeName = file.name.replace(/[^\w.\-]+/g, '_').slice(0, 80)
-    const path = `${userId}/${Date.now()}-${safeName}`
+    // Path alinhado às policies do bucket privado: offices/<office_id>/...
+    const path = `offices/${officeId}/${userId}/${Date.now()}-${safeName}`
 
     const { error: upErr } = await supabase.storage
       .from('provas')
@@ -220,7 +237,7 @@ export function ExtracaoPdfDocumento({
     // LGPD: arquivos de clientes só com link assinado temporário (nunca getPublicUrl).
     const { data: signed } = await supabase.storage
       .from('provas')
-      .createSignedUrl(path, 60 * 60)
+      .createSignedUrl(path, 60 * 10)
     const fileUrl = signed?.signedUrl || null
     const titulo = file.name.replace(/\.pdf$/i, '') || 'Documento PDF'
 
@@ -268,7 +285,8 @@ export function ExtracaoPdfDocumento({
     }, 1200)
 
     try {
-      const res = await fetch('/api/extrair-documento-pdf', {
+      const res = await apiFetch('/api/extrair-documento-pdf', {
+        longRunning: true,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

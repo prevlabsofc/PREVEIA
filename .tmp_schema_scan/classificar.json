@@ -1,0 +1,2490 @@
+{
+  "head": [
+    "clients.head",
+    "documents.head",
+    "fontes_monitoradas.head",
+    "indicacoes.head",
+    "lawyers.head",
+    "monitor_itens.head",
+    "notifications.head",
+    "office_members.head",
+    "portal_checklist_itens.head",
+    "portal_etapas.head",
+    "prazos.head",
+    "processos_alertas_enviados.head",
+    "tasks.head"
+  ],
+  "trunc": [
+    "base_juridica_itens.recho",
+    "chat_messages.nexos",
+    "checkout_pagamentos.d",
+    "cnis_extracoes.inculos",
+    "cnis_extracoes.ompetencias",
+    "cota_pacotes.ota",
+    "cota_uso.ota",
+    "document_anexos.r",
+    "ia_conversations.a",
+    "ia_conversations.egistro",
+    "ia_conversations.torage",
+    "lgpd_exclusoes_log.a",
+    "lgpd_exclusoes_log.egistro",
+    "lgpd_exclusoes_log.torage"
+  ],
+  "underMissingTable": [
+    "aprovacoes_cliente.accepted_at",
+    "aprovacoes_cliente.accepted_ip",
+    "aprovacoes_cliente.accepted_ua",
+    "aprovacoes_cliente.client_id",
+    "aprovacoes_cliente.created_at",
+    "aprovacoes_cliente.declined_at",
+    "aprovacoes_cliente.expires_at",
+    "aprovacoes_cliente.id",
+    "aprovacoes_cliente.revoked_at",
+    "aprovacoes_cliente.snapshot",
+    "aprovacoes_cliente.status",
+    "aprovacoes_cliente.token_hash",
+    "base_juridica_parametros.chave",
+    "base_juridica_parametros.id",
+    "base_juridica_parametros.sexo",
+    "base_juridica_parametros.status",
+    "base_juridica_parametros.valor_numerico",
+    "base_juridica_parametros.vigencia_fim",
+    "base_juridica_parametros.vigencia_inicio",
+    "document_avaliacoes.agent_type",
+    "document_avaliacoes.created_at",
+    "document_avaliacoes.document_id",
+    "document_avaliacoes.forca_geral",
+    "document_avaliacoes.id",
+    "document_avaliacoes.lawyer_id",
+    "document_avaliacoes.modo",
+    "document_avaliacoes.nota_geral",
+    "document_avaliacoes.office_id",
+    "document_avaliacoes.payload",
+    "document_avaliacoes.sugestoes_aplicadas",
+    "document_avaliacoes.sugestoes_ignoradas",
+    "document_avaliacoes.versao_hash",
+    "ia_memoria.beneficio",
+    "ia_memoria.compartilhado",
+    "ia_memoria.conteudo",
+    "ia_memoria.fonte_modelo_id",
+    "ia_memoria.id",
+    "ia_memoria.lawyer_id",
+    "ia_memoria.meta",
+    "ia_memoria.office_id",
+    "ia_memoria.origem",
+    "ia_memoria.tipo",
+    "ia_memoria.tipo_peca",
+    "ia_memoria.updated_at",
+    "ia_memoria.usos_count",
+    "jurisprudencia_uso.client_id",
+    "jurisprudencia_uso.created_at",
+    "jurisprudencia_uso.id",
+    "jurisprudencia_uso.jurisprudencia_id",
+    "jurisprudencia_uso.lawyer_id",
+    "jurisprudencia_uso.nota",
+    "jurisprudencia_uso.office_id",
+    "newsletter_envios_destinatarios.email",
+    "newsletter_envios_destinatarios.envio_id",
+    "newsletter_envios_destinatarios.id",
+    "newsletter_envios_destinatarios.lawyer_id",
+    "newsletter_envios_destinatarios.office_id",
+    "newsletter_envios_destinatarios.resend_email_id",
+    "newsletter_envios_destinatarios.subscriber_id",
+    "newsletter_eventos.destinatario_id",
+    "newsletter_eventos.envio_id",
+    "newsletter_eventos.id",
+    "newsletter_eventos.lawyer_id",
+    "newsletter_eventos.office_id",
+    "newsletter_eventos.resend_event_id",
+    "newsletter_eventos.subscriber_id",
+    "newsletter_eventos.tipo",
+    "rascunhos_peca.campos_faltando",
+    "rascunhos_peca.dados",
+    "rascunhos_peca.id",
+    "rascunhos_peca.office_id",
+    "rascunhos_peca.tipo_peca",
+    "rascunhos_peca.titulo",
+    "rascunhos_peca.updated_at",
+    "rascunhos_peca.user_id"
+  ],
+  "falseTableProvas": true,
+  "falseIndexVinculoIdx": "JSON field in cnis tipos, not PG index",
+  "toVerify": [
+    {
+      "col": "artigos.destino_publicacao",
+      "table": "artigos",
+      "column": "destino_publicacao",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "app\\(dashboard)\\blog\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.cancel_at_period_end",
+      "table": "assinaturas",
+      "column": "cancel_at_period_end",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "app\\api\\cancelar-assinatura\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.cancelado_em",
+      "table": "assinaturas",
+      "column": "cancelado_em",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "app\\api\\cancelar-assinatura\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.indicacao_bonus_meses",
+      "table": "assinaturas",
+      "column": "indicacao_bonus_meses",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "lib\\pagamentos\\indicacao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.lembrete_0_em",
+      "table": "assinaturas",
+      "column": "lembrete_0_em",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "lib\\pagamentos\\ativacao.ts",
+        "lib\\pagamentos\\renovacao.ts",
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.lembrete_d3_em",
+      "table": "assinaturas",
+      "column": "lembrete_d3_em",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "lib\\pagamentos\\renovacao.ts",
+        "lib\\pagamentos\\ativacao.ts",
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.lembrete_d5_em",
+      "table": "assinaturas",
+      "column": "lembrete_d5_em",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "app\\api\\webhook-asaas\\route.ts",
+        "lib\\pagamentos\\renovacao.ts",
+        "lib\\pagamentos\\ativacao.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.link",
+      "table": "assinaturas",
+      "column": "link",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "lib\\pagamentos\\renovacao.ts",
+        "lib\\pagamentos\\indicacao.ts",
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.periodo_pago_ate",
+      "table": "assinaturas",
+      "column": "periodo_pago_ate",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "lib\\pagamentos\\renovacao.ts",
+        "lib\\pagamentos\\indicacao.ts",
+        "lib\\pagamentos\\ativacao.ts",
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 4,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.ultima_falha_asaas",
+      "table": "assinaturas",
+      "column": "ultima_falha_asaas",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.ultima_falha_em",
+      "table": "assinaturas",
+      "column": "ultima_falha_em",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.ultima_recompensa_indicacao",
+      "table": "assinaturas",
+      "column": "ultima_recompensa_indicacao",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "lib\\pagamentos\\indicacao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "assinaturas.ultima_renovacao_asaas",
+      "table": "assinaturas",
+      "column": "ultima_renovacao_asaas",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "app\\api\\webhook-asaas\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.agent_type",
+      "table": "audit_logs",
+      "column": "agent_type",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\peticao\\gerar-documento-server.ts",
+        "lib\\peticoes\\log-aviso-ignorado.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.alvo_usuario_id",
+      "table": "audit_logs",
+      "column": "alvo_usuario_id",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\ia\\conversa-auditoria.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.conversa_id",
+      "table": "audit_logs",
+      "column": "conversa_id",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\ia\\conversa-auditoria.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.fontes",
+      "table": "audit_logs",
+      "column": "fontes",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\peticoes\\log-aviso-ignorado.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.mensagens",
+      "table": "audit_logs",
+      "column": "mensagens",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\peticoes\\log-aviso-ignorado.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.office_id",
+      "table": "audit_logs",
+      "column": "office_id",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\ia\\conversa-auditoria.ts",
+        "lib\\peticao\\gerar-documento-server.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.papel",
+      "table": "audit_logs",
+      "column": "papel",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\ia\\conversa-auditoria.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.regra_ids",
+      "table": "audit_logs",
+      "column": "regra_ids",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\peticoes\\log-aviso-ignorado.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "audit_logs.tipo",
+      "table": "audit_logs",
+      "column": "tipo",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "lib\\peticao\\gerar-documento-server.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "base_juridica_itens.fonte",
+      "table": "base_juridica_itens",
+      "column": "fonte",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "lib\\monitor-fontes\\pipeline.ts",
+        "lib\\monitor-fontes\\aprovacao.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "base_juridica_itens.monitor",
+      "table": "base_juridica_itens",
+      "column": "monitor",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "lib\\monitor-fontes\\pipeline.ts",
+        "lib\\monitor-fontes\\aprovacao.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "checkout_pagamentos.docs_limit",
+      "table": "checkout_pagamentos",
+      "column": "docs_limit",
+      "fromFiles": 6,
+      "overlapFiles": [
+        "lib\\pagamentos\\ativacao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "checkout_pagamentos.order_nsu",
+      "table": "checkout_pagamentos",
+      "column": "order_nsu",
+      "fromFiles": 6,
+      "overlapFiles": [
+        "lib\\pagamentos\\renovacao.ts",
+        "lib\\pagamentos\\ativacao.ts",
+        "app\\api\\checkout\\pix\\route.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "checkout_pagamentos.plan",
+      "table": "checkout_pagamentos",
+      "column": "plan",
+      "fromFiles": 6,
+      "overlapFiles": [
+        "app\\api\\checkout\\pix\\route.ts",
+        "lib\\pagamentos\\ativacao.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "checkout_pagamentos.renovacao",
+      "table": "checkout_pagamentos",
+      "column": "renovacao",
+      "fromFiles": 6,
+      "overlapFiles": [
+        "lib\\pagamentos\\renovacao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.agent_type",
+      "table": "clients",
+      "column": "agent_type",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "app\\(dashboard)\\documentos\\page.tsx",
+        "lib\\cliente-exemplo.ts",
+        "app\\(dashboard)\\contratos\\page.tsx"
+      ],
+      "overlapCount": 13,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.client_id",
+      "table": "clients",
+      "column": "client_id",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "lib\\chat-acoes\\app\\documentos.ts",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "components\\financeiro\\FinanceiroDashboard.tsx",
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 29,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.client_ids",
+      "table": "clients",
+      "column": "client_ids",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\api\\clientes\\importar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.client_name",
+      "table": "clients",
+      "column": "client_name",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "components\\financeiro\\FinanceiroDashboard.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "lib\\cliente-exemplo.ts",
+        "lib\\peticao\\gerar-documento-server.ts"
+      ],
+      "overlapCount": 8,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.cliente",
+      "table": "clients",
+      "column": "cliente",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "app\\api\\whatsapp\\enviar\\route.ts",
+        "components\\modelos\\GerarDocumentoModeloPessoal.tsx",
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "components\\ia\\PreencherModeloPessoalCard.tsx"
+      ],
+      "overlapCount": 26,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.cliente_id",
+      "table": "clients",
+      "column": "cliente_id",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "lib\\chat-acoes\\app\\tarefas.ts",
+        "lib\\clientes-mesclar.ts",
+        "lib\\monitorar-processos.ts",
+        "lib\\ia\\modelo-pessoal-chat.ts",
+        "lib\\ia\\tools.ts"
+      ],
+      "overlapCount": 12,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.clientes",
+      "table": "clients",
+      "column": "clientes",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "components\\agentes\\FormularioSeguroDefeso.tsx",
+        "components\\controladoria\\ControladoriaDashboard.tsx",
+        "components\\institucional\\SubEscritoriosPanel.tsx",
+        "components\\layout\\DashboardAppLayout.tsx",
+        "components\\ia\\IaChatApp.tsx"
+      ],
+      "overlapCount": 16,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.content",
+      "table": "clients",
+      "column": "content",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\(dashboard)\\processos\\page.tsx",
+        "app\\(dashboard)\\newsletter\\page.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "app\\(dashboard)\\contratos\\page.tsx"
+      ],
+      "overlapCount": 16,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.created_count",
+      "table": "clients",
+      "column": "created_count",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\api\\clientes\\importar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.error_count",
+      "table": "clients",
+      "column": "error_count",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\api\\clientes\\importar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.obs",
+      "table": "clients",
+      "column": "obs",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\(dashboard)\\processos\\page.tsx",
+        "app\\(dashboard)\\clientes\\page.tsx"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.peticoes",
+      "table": "clients",
+      "column": "peticoes",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "lib\\exportacao\\processar.ts",
+        "app\\(dashboard)\\agentes\\page.tsx",
+        "app\\(dashboard)\\escritorio\\[id]\\page.tsx",
+        "app\\(dashboard)\\clientes\\page.tsx"
+      ],
+      "overlapCount": 4,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.skipped_count",
+      "table": "clients",
+      "column": "skipped_count",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\api\\clientes\\importar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.tarefas",
+      "table": "clients",
+      "column": "tarefas",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "components\\layout\\DashboardAppLayout.tsx",
+        "lib\\peticao\\gerar-documento-server.ts",
+        "app\\(dashboard)\\tarefas\\page.tsx",
+        "app\\(dashboard)\\escritorio\\[id]\\page.tsx",
+        "app\\api\\clientes\\[id]\\route.ts"
+      ],
+      "overlapCount": 5,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.title",
+      "table": "clients",
+      "column": "title",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\(dashboard)\\contratos\\page.tsx",
+        "app\\(dashboard)\\clientes\\[id]\\page.tsx",
+        "lib\\chat-acoes\\peticoes\\gerar.ts",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "lib\\cliente-exemplo.ts"
+      ],
+      "overlapCount": 21,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.tribunal",
+      "table": "clients",
+      "column": "tribunal",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\(dashboard)\\processos\\page.tsx",
+        "app\\(dashboard)\\clientes\\page.tsx",
+        "lib\\monitorar-processos.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "clients.updated_count",
+      "table": "clients",
+      "column": "updated_count",
+      "fromFiles": 78,
+      "overlapFiles": [
+        "app\\api\\clientes\\importar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "cnis_extracoes.competencias",
+      "table": "cnis_extracoes",
+      "column": "competencias",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\cnis\\salvar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "cnis_extracoes.tempo",
+      "table": "cnis_extracoes",
+      "column": "tempo",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\cnis\\salvar\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "conteudo_aula_progresso.ordem",
+      "table": "conteudo_aula_progresso",
+      "column": "ordem",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "lib\\conteudo\\curso.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "conteudo_versoes.texto_preview",
+      "table": "conteudo_versoes",
+      "column": "texto_preview",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\conteudo-versoes\\upload\\route.ts",
+        "app\\api\\modelos-prontos\\upload\\route.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "document_anexos.secao",
+      "table": "document_anexos",
+      "column": "secao",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "components\\agentes\\SecaoAnexarClip.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.chave_modelo",
+      "table": "documents",
+      "column": "chave_modelo",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\modelos\\gerar-kit-server.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.cliente_id",
+      "table": "documents",
+      "column": "cliente_id",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\ia\\tools.ts",
+        "lib\\peticao\\gerar-documento-server.ts",
+        "app\\(dashboard)\\analise-previdenciaria\\page.tsx",
+        "app\\(dashboard)\\clientes\\[id]\\page.tsx",
+        "app\\(dashboard)\\clientes\\page.tsx"
+      ],
+      "overlapCount": 5,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.codigo",
+      "table": "documents",
+      "column": "codigo",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\chat-acoes\\peticoes\\documento.ts",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "lib\\modelos\\gerar-kit-server.ts",
+        "lib\\peticao\\gerar-documento-server.ts",
+        "lib\\peticao\\avaliar-server.ts"
+      ],
+      "overlapCount": 8,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.cpf",
+      "table": "documents",
+      "column": "cpf",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\cliente-exemplo.ts",
+        "lib\\ia\\tools.ts",
+        "lib\\lgpd\\exportar-cliente.ts",
+        "lib\\exportacao\\processar.ts",
+        "lib\\peticao\\gerar-documento-server.ts"
+      ],
+      "overlapCount": 11,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.doc",
+      "table": "documents",
+      "column": "doc",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "app\\(dashboard)\\documentos\\page.tsx",
+        "app\\(dashboard)\\clientes\\[id]\\page.tsx",
+        "components\\equipe\\EspacoIndividual.tsx",
+        "components\\modelos\\GerarDocumentoModelo.tsx",
+        "components\\ia\\DocumentoChatPanel.tsx"
+      ],
+      "overlapCount": 7,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.documentos",
+      "table": "documents",
+      "column": "documentos",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "components\\controladoria\\ControladoriaDashboard.tsx",
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "components\\layout\\DashboardAppLayout.tsx",
+        "lib\\cliente-exemplo.ts",
+        "lib\\chat-acoes\\app\\documentos.ts"
+      ],
+      "overlapCount": 14,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.familia",
+      "table": "documents",
+      "column": "familia",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\modelos\\gerar-kit-server.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.honorarios",
+      "table": "documents",
+      "column": "honorarios",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "components\\modelos\\GerarDocumentoModelo.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "app\\(dashboard)\\agentes\\page.tsx",
+        "app\\(dashboard)\\contratos\\page.tsx"
+      ],
+      "overlapCount": 4,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.mensagem",
+      "table": "documents",
+      "column": "mensagem",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\chat-acoes\\peticoes\\documento.ts",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "lib\\chat-acoes\\app\\documentos.ts",
+        "lib\\ia\\tools.ts",
+        "lib\\exportacao\\processar.ts"
+      ],
+      "overlapCount": 11,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.message",
+      "table": "documents",
+      "column": "message",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\editor\\aplicar-edicao-server.ts",
+        "lib\\peticao\\gerar-documento-server.ts",
+        "app\\api\\documento\\[token]\\route.ts",
+        "app\\api\\escritorio\\filiais\\[id]\\route.ts",
+        "app\\api\\portal\\[token]\\upload\\route.ts"
+      ],
+      "overlapCount": 5,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.modelo_pronto_id",
+      "table": "documents",
+      "column": "modelo_pronto_id",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\modelos\\gerar-kit-server.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.name",
+      "table": "documents",
+      "column": "name",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "app\\advogado\\[slug]\\page.tsx",
+        "components\\clientes\\ResumoDocumentosCliente.tsx",
+        "components\\agentes\\SeguroDefesoTelaResultado.tsx",
+        "app\\(dashboard)\\escritorio\\[id]\\page.tsx",
+        "components\\modelos\\GerarDocumentoModelo.tsx"
+      ],
+      "overlapCount": 35,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.numero",
+      "table": "documents",
+      "column": "numero",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "components\\institucional\\MembroPerfilPanel.tsx",
+        "lib\\cliente-exemplo.ts",
+        "lib\\lgpd\\exportar-cliente.ts",
+        "lib\\peticao\\gerar-documento-server.ts",
+        "app\\(dashboard)\\escritorio\\[id]\\page.tsx"
+      ],
+      "overlapCount": 11,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.origem",
+      "table": "documents",
+      "column": "origem",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "components\\documentos\\ExtracaoPdfDocumento.tsx",
+        "components\\modelos\\GerarDocumentoModelo.tsx",
+        "components\\peticao\\PeticaoEditorComPreview.tsx",
+        "components\\peticao\\PeticaoAvaliacao.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts"
+      ],
+      "overlapCount": 14,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.portal",
+      "table": "documents",
+      "column": "portal",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "app\\api\\portal\\[token]\\upload\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.preenchido_sem_ia",
+      "table": "documents",
+      "column": "preenchido_sem_ia",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "lib\\modelos\\gerar-kit-server.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "documents.tribunal",
+      "table": "documents",
+      "column": "tribunal",
+      "fromFiles": 64,
+      "overlapFiles": [
+        "app\\(dashboard)\\clientes\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "email_lembretes.destinatario_id",
+      "table": "email_lembretes",
+      "column": "destinatario_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\webhook-resend\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "email_lembretes.envio_id",
+      "table": "email_lembretes",
+      "column": "envio_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\webhook-resend\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "email_lembretes.lawyer_id",
+      "table": "email_lembretes",
+      "column": "lawyer_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "lib\\lembretes-ativacao\\processar.ts",
+        "app\\api\\webhook-resend\\route.ts",
+        "app\\api\\admin\\dashboard\\route.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "email_lembretes.office_id",
+      "table": "email_lembretes",
+      "column": "office_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\webhook-resend\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "email_lembretes.resend_event_id",
+      "table": "email_lembretes",
+      "column": "resend_event_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\webhook-resend\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "email_lembretes.subscriber_id",
+      "table": "email_lembretes",
+      "column": "subscriber_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\webhook-resend\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "fontes_monitoradas.historico",
+      "table": "fontes_monitoradas",
+      "column": "historico",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "lib\\monitor-fontes\\repositorio.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_conversations.acionado_por",
+      "table": "ia_conversations",
+      "column": "acionado_por",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "lib\\lgpd\\exclusao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_conversations.client_nome",
+      "table": "ia_conversations",
+      "column": "client_nome",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "lib\\lgpd\\exclusao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_conversations.documentos",
+      "table": "ia_conversations",
+      "column": "documentos",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "lib\\lgpd\\exclusao.ts",
+        "lib\\ia\\chat-context.ts",
+        "app\\(dashboard)\\configuracoes\\page.tsx"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_conversations.falhas",
+      "table": "ia_conversations",
+      "column": "falhas",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "lib\\lgpd\\exclusao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_conversations.origem",
+      "table": "ia_conversations",
+      "column": "origem",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "components\\ia\\IaChatApp.tsx",
+        "lib\\lgpd\\exclusao.ts",
+        "lib\\ia\\chat-context.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_conversations.resumo",
+      "table": "ia_conversations",
+      "column": "resumo",
+      "fromFiles": 8,
+      "overlapFiles": [
+        "components\\ia\\IaChatApp.tsx",
+        "lib\\ia\\chat-context.ts",
+        "lib\\lgpd\\exclusao.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_custo_alertas.global",
+      "table": "ia_custo_alertas",
+      "column": "global",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\seguranca\\ia-corte.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "ia_custo_alertas.office",
+      "table": "ia_custo_alertas",
+      "column": "office",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\seguranca\\ia-corte.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "indicacoes.indicado_por_id",
+      "table": "indicacoes",
+      "column": "indicado_por_id",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "lib\\pagamentos\\indicacao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "jurisprudencias.chave_externa",
+      "table": "jurisprudencias",
+      "column": "chave_externa",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "app\\api\\sync-jurisprudencias\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "jurisprudencias.importado_em",
+      "table": "jurisprudencias",
+      "column": "importado_em",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "app\\api\\sync-jurisprudencias\\route.ts",
+        "app\\(dashboard)\\jurisprudencia\\page.tsx"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "jurisprudencias.light",
+      "table": "jurisprudencias",
+      "column": "light",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "components\\layout\\DashboardAppLayout.tsx",
+        "app\\(dashboard)\\jurisprudencia\\page.tsx"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "jurisprudencias.origem",
+      "table": "jurisprudencias",
+      "column": "origem",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "app\\api\\sync-jurisprudencias\\route.ts",
+        "app\\(dashboard)\\jurisprudencia\\page.tsx"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "jurisprudencias.url_original",
+      "table": "jurisprudencias",
+      "column": "url_original",
+      "fromFiles": 5,
+      "overlapFiles": [
+        "app\\api\\sync-jurisprudencias\\route.ts",
+        "app\\(dashboard)\\jurisprudencia\\page.tsx"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.cancel_at_period_end",
+      "table": "lawyers",
+      "column": "cancel_at_period_end",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "app\\api\\cancelar-assinatura\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.cancelado_em",
+      "table": "lawyers",
+      "column": "cancelado_em",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "app\\api\\cancelar-assinatura\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.comentario",
+      "table": "lawyers",
+      "column": "comentario",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "app\\api\\tarefas\\[id]\\comentarios\\route.ts",
+        "app\\api\\admin\\ab-cego\\route.ts",
+        "app\\api\\feedback\\nps\\route.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.enviado_em",
+      "table": "lawyers",
+      "column": "enviado_em",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "lib\\whatsapp\\custos.ts",
+        "app\\api\\admin\\dashboard\\route.ts",
+        "lib\\pagamentos\\renovacao.ts",
+        "lib\\exportacao\\processar.ts"
+      ],
+      "overlapCount": 4,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.etapa",
+      "table": "lawyers",
+      "column": "etapa",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\financeiro\\FinanceiroDashboard.tsx",
+        "lib\\lembretes-ativacao\\processar.ts",
+        "lib\\planos\\cota.ts"
+      ],
+      "overlapCount": 3,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.is_principal",
+      "table": "lawyers",
+      "column": "is_principal",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\configuracoes\\OabsERegioes.tsx",
+        "components\\providers\\ProfileProvider.tsx",
+        "components\\institucional\\CadastroInstitucional.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "lib\\peticao-prerequisitos.ts"
+      ],
+      "overlapCount": 7,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.lawyer_id",
+      "table": "lawyers",
+      "column": "lawyer_id",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "components\\cadastro\\CadastroIncompletoProvider.tsx",
+        "components\\controladoria\\ControladoriaDashboard.tsx",
+        "components\\financeiro\\FinanceiroDashboard.tsx",
+        "components\\configuracoes\\OabsERegioes.tsx"
+      ],
+      "overlapCount": 87,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.metadata",
+      "table": "lawyers",
+      "column": "metadata",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "lib\\exportacao\\retencao-cancelamento.ts",
+        "lib\\pagamentos\\ativacao.ts",
+        "lib\\pagamentos\\indicacao.ts",
+        "lib\\pagamentos\\renovacao.ts",
+        "app\\api\\cancelar-assinatura\\route.ts"
+      ],
+      "overlapCount": 6,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.numero",
+      "table": "lawyers",
+      "column": "numero",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\institucional\\MembroPerfilPanel.tsx",
+        "components\\configuracoes\\SobreEscritorioSection.tsx",
+        "components\\institucional\\CadastroInstitucional.tsx",
+        "components\\configuracoes\\OabsERegioes.tsx",
+        "components\\configuracoes\\MeusDadosTab.tsx"
+      ],
+      "overlapCount": 17,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.plano",
+      "table": "lawyers",
+      "column": "plano",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "lib\\cron\\alerta-custo-ia.ts",
+        "lib\\whatsapp\\custos.ts",
+        "lib\\escritorio-grupo.ts",
+        "lib\\peticao\\gerar-documento-server.ts",
+        "lib\\planos\\limites.ts"
+      ],
+      "overlapCount": 16,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.role_id",
+      "table": "lawyers",
+      "column": "role_id",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\institucional\\SubEscritoriosPanel.tsx",
+        "components\\institucional\\MembroPerfilPanel.tsx",
+        "components\\institucional\\EquipeTab.tsx",
+        "components\\institucional\\CadastroInstitucional.tsx",
+        "lib\\criar-escritorio.ts"
+      ],
+      "overlapCount": 13,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.tipo",
+      "table": "lawyers",
+      "column": "tipo",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "components\\configuracoes\\OabsERegioes.tsx",
+        "components\\modelos\\GerarDocumentoModelo.tsx",
+        "app\\onboarding\\page.tsx",
+        "lib\\whatsapp\\custos.ts"
+      ],
+      "overlapCount": 57,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.uf",
+      "table": "lawyers",
+      "column": "uf",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\configuracoes\\SobreEscritorioSection.tsx",
+        "components\\configuracoes\\OabsERegioes.tsx",
+        "components\\DownloadButtons.tsx",
+        "components\\configuracoes\\MeusDadosTab.tsx",
+        "components\\documentos\\DocumentoTelaCheia.tsx"
+      ],
+      "overlapCount": 28,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lawyers.user_id",
+      "table": "lawyers",
+      "column": "user_id",
+      "fromFiles": 161,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "lib\\armazenamento\\uso.ts",
+        "lib\\cron\\alerta-custo-ia.ts",
+        "components\\institucional\\MembroPerfilPanel.tsx",
+        "lib\\planos\\cota.ts"
+      ],
+      "overlapCount": 14,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lgpd_exclusoes_log.documentos",
+      "table": "lgpd_exclusoes_log",
+      "column": "documentos",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "lib\\lgpd\\exclusao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "lgpd_exclusoes_log.falhas",
+      "table": "lgpd_exclusoes_log",
+      "column": "falhas",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "lib\\lgpd\\exclusao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "modelos_pessoais_revisao_itens.modelo_id",
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "modelo_id",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "lib\\modelos-pessoais\\revisao-repositorio.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "modelos_pessoais_revisao_itens.updated_at",
+      "table": "modelos_pessoais_revisao_itens",
+      "column": "updated_at",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "lib\\modelos-pessoais\\revisao-repositorio.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "newsletter_subscribers.client_id",
+      "table": "newsletter_subscribers",
+      "column": "client_id",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\api\\adicionar-inscrito\\route.ts",
+        "app\\(dashboard)\\newsletter\\page.tsx"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "newsletter_subscribers.segmento",
+      "table": "newsletter_subscribers",
+      "column": "segmento",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\(dashboard)\\newsletter\\page.tsx",
+        "app\\api\\enviar-newsletter\\route.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "newsletter_subscribers.tags",
+      "table": "newsletter_subscribers",
+      "column": "tags",
+      "fromFiles": 4,
+      "overlapFiles": [
+        "app\\(dashboard)\\newsletter\\page.tsx",
+        "app\\api\\enviar-newsletter\\route.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "notifications.avisado",
+      "table": "notifications",
+      "column": "avisado",
+      "fromFiles": 16,
+      "overlapFiles": [
+        "lib\\monitorar-processos.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_members.joined_at",
+      "table": "office_members",
+      "column": "joined_at",
+      "fromFiles": 34,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "components\\institucional\\CadastroInstitucional.tsx",
+        "lib\\membro-perfil.ts",
+        "app\\(dashboard)\\equipe\\page.tsx",
+        "app\\api\\membros\\[id]\\apresentacao\\route.ts"
+      ],
+      "overlapCount": 5,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.access_controladoria",
+      "table": "office_roles",
+      "column": "access_controladoria",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.access_financeiro",
+      "table": "office_roles",
+      "column": "access_financeiro",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.create_assign_tasks",
+      "table": "office_roles",
+      "column": "create_assign_tasks",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.edit_office",
+      "table": "office_roles",
+      "column": "edit_office",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.generate_contracts",
+      "table": "office_roles",
+      "column": "generate_contracts",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.generate_petitions",
+      "table": "office_roles",
+      "column": "generate_petitions",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.invite_members",
+      "table": "office_roles",
+      "column": "invite_members",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.move_clients",
+      "table": "office_roles",
+      "column": "move_clients",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.view_all_clients",
+      "table": "office_roles",
+      "column": "view_all_clients",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "office_roles.view_all_tasks",
+      "table": "office_roles",
+      "column": "view_all_tasks",
+      "fromFiles": 11,
+      "overlapFiles": [
+        "components\\institucional\\CargosPermissoesTab.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "offices.lawyer_id",
+      "table": "offices",
+      "column": "lawyer_id",
+      "fromFiles": 69,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "components\\cadastro\\CadastroIncompletoProvider.tsx",
+        "components\\office\\OfficeProvider.tsx",
+        "components\\institucional\\SubEscritoriosPanel.tsx",
+        "components\\institucional\\MembroPerfilPanel.tsx"
+      ],
+      "overlapCount": 44,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "offices.office_id",
+      "table": "offices",
+      "column": "office_id",
+      "fromFiles": 69,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "components\\cadastro\\CadastroIncompletoProvider.tsx",
+        "components\\documentos\\DocumentoTelaCheia.tsx",
+        "components\\equipe\\MembroPerfilProvider.tsx",
+        "components\\institucional\\SubEscritoriosPanel.tsx"
+      ],
+      "overlapCount": 54,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "offices.out",
+      "table": "offices",
+      "column": "out",
+      "fromFiles": 69,
+      "overlapFiles": [
+        "components\\documentos\\DocumentoTelaCheia.tsx",
+        "lib\\chat-acoes\\contratos\\gerar.ts",
+        "lib\\intimacoes\\processar.ts",
+        "lib\\permissions\\office-roles.ts",
+        "lib\\exportacao\\retencao-cancelamento.ts"
+      ],
+      "overlapCount": 7,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "offices.role",
+      "table": "offices",
+      "column": "role",
+      "fromFiles": 69,
+      "overlapFiles": [
+        "components\\chat\\ChatInternoApp.tsx",
+        "components\\institucional\\SubEscritoriosPanel.tsx",
+        "components\\institucional\\MembroPerfilPanel.tsx",
+        "components\\institucional\\EquipeTab.tsx",
+        "components\\office\\OfficeProvider.tsx"
+      ],
+      "overlapCount": 22,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "offices.role_id",
+      "table": "offices",
+      "column": "role_id",
+      "fromFiles": 69,
+      "overlapFiles": [
+        "components\\institucional\\SubEscritoriosPanel.tsx",
+        "components\\institucional\\MembroPerfilPanel.tsx",
+        "components\\institucional\\EquipeTab.tsx",
+        "components\\institucional\\CadastroInstitucional.tsx",
+        "app\\api\\validar-convite\\route.ts"
+      ],
+      "overlapCount": 14,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "payments.provider",
+      "table": "payments",
+      "column": "provider",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\pagamentos\\ativacao.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_ab_sessoes.codigo",
+      "table": "peticao_ab_sessoes",
+      "column": "codigo",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "app\\api\\admin\\ab-cego\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_ab_sessoes.rotulo",
+      "table": "peticao_ab_sessoes",
+      "column": "rotulo",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "app\\api\\admin\\ab-cego\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_ab_sessoes.sessoes",
+      "table": "peticao_ab_sessoes",
+      "column": "sessoes",
+      "fromFiles": 1,
+      "overlapFiles": [
+        "app\\api\\admin\\ab-cego\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_regressao_runs.ativo",
+      "table": "peticao_regressao_runs",
+      "column": "ativo",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\admin\\regressao\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_regressao_runs.codigo",
+      "table": "peticao_regressao_runs",
+      "column": "codigo",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\admin\\regressao\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_regressao_runs.notas",
+      "table": "peticao_regressao_runs",
+      "column": "notas",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\admin\\regressao\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_regressao_runs.ordem",
+      "table": "peticao_regressao_runs",
+      "column": "ordem",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\admin\\regressao\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_regressao_runs.titulo",
+      "table": "peticao_regressao_runs",
+      "column": "titulo",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\admin\\regressao\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "peticao_regressao_runs.validado_por_fernando",
+      "table": "peticao_regressao_runs",
+      "column": "validado_por_fernando",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "app\\api\\admin\\regressao\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "prazos.descartado",
+      "table": "prazos",
+      "column": "descartado",
+      "fromFiles": 7,
+      "overlapFiles": [
+        "app\\(dashboard)\\prazos\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "prazos.status",
+      "table": "prazos",
+      "column": "status",
+      "fromFiles": 7,
+      "overlapFiles": [
+        "lib\\intimacoes\\processar.ts",
+        "lib\\intimacoes\\lembretes.ts",
+        "lib\\chat-acoes\\acoes\\app.ts",
+        "app\\(dashboard)\\prazos\\page.tsx",
+        "app\\api\\dashboard\\metricas\\route.ts"
+      ],
+      "overlapCount": 6,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "revisao_conteudo.erros",
+      "table": "revisao_conteudo",
+      "column": "erros",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "app\\api\\revisao-conteudo\\route.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "support_tickets.lawyer_email",
+      "table": "support_tickets",
+      "column": "lawyer_email",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "app\\(dashboard)\\suporte\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "support_tickets.lawyer_name",
+      "table": "support_tickets",
+      "column": "lawyer_name",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "app\\(dashboard)\\suporte\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "support_tickets.priority",
+      "table": "support_tickets",
+      "column": "priority",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "app\\(dashboard)\\suporte\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "support_tickets.title",
+      "table": "support_tickets",
+      "column": "title",
+      "fromFiles": 3,
+      "overlapFiles": [
+        "app\\(dashboard)\\suporte\\page.tsx"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.conversa_id",
+      "table": "whatsapp_conversas",
+      "column": "conversa_id",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.corpo",
+      "table": "whatsapp_conversas",
+      "column": "corpo",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.direcao",
+      "table": "whatsapp_conversas",
+      "column": "direcao",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.raw",
+      "table": "whatsapp_conversas",
+      "column": "raw",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.status",
+      "table": "whatsapp_conversas",
+      "column": "status",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts",
+        "lib\\whatsapp\\custos.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.status_em",
+      "table": "whatsapp_conversas",
+      "column": "status_em",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.type",
+      "table": "whatsapp_conversas",
+      "column": "type",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_conversas.wamid",
+      "table": "whatsapp_conversas",
+      "column": "wamid",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_mensagens.erro_raw",
+      "table": "whatsapp_mensagens",
+      "column": "erro_raw",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\enviar.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_mensagens.raw",
+      "table": "whatsapp_mensagens",
+      "column": "raw",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts",
+        "lib\\whatsapp\\enviar.ts"
+      ],
+      "overlapCount": 2,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "whatsapp_mensagens.type",
+      "table": "whatsapp_mensagens",
+      "column": "type",
+      "fromFiles": 2,
+      "overlapFiles": [
+        "lib\\whatsapp\\processar-webhook.ts"
+      ],
+      "overlapCount": 1,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": false
+    },
+    {
+      "col": "aprovacoes_cliente.office_id",
+      "table": "aprovacoes_cliente",
+      "column": "office_id",
+      "fromFiles": 5,
+      "overlapFiles": [],
+      "overlapCount": 0,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": true
+    }
+  ],
+  "likelyReal": [],
+  "inMigrationOnly": [],
+  "nowhere": [
+    {
+      "col": "aprovacoes_cliente.office_id",
+      "table": "aprovacoes_cliente",
+      "column": "office_id",
+      "fromFiles": 5,
+      "overlapFiles": [],
+      "overlapCount": 0,
+      "migrations": [],
+      "likelyReal": false,
+      "inMigrationOnly": false,
+      "nowhere": true
+    }
+  ]
+}

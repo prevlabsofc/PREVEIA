@@ -1,5 +1,6 @@
 'use client'
 import { showToast } from '@/lib/ui/toast'
+import { apiFetch } from '@/lib/erros'
 import { Fragment, useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
@@ -849,7 +850,8 @@ function IAPageInner({
         setUserId(user.id)
 
         // Lista via API (fallback de colunas no servidor) — evita 400 no REST do browser.
-        const listPromise = fetch('/api/ia-conversas?limit=40&offset=0', {
+        const listPromise = apiFetch('/api/ia-conversas?limit=40&offset=0', {
+          avisar: false,
           cache: 'no-store',
           signal: abort.signal,
         }).then(async (res) => {
@@ -976,7 +978,7 @@ function IAPageInner({
       try {
         const qs = new URLSearchParams({ limit: String(MSG_PAGE_SIZE) })
         if (opts?.before != null) qs.set('before', String(opts.before))
-        const res = await fetch(`/api/ia-conversas/${id}?${qs.toString()}`, {
+        const res = await apiFetch(`/api/ia-conversas/${id}?${qs.toString()}`, {
           cache: 'no-store',
           signal: abortController.signal,
         })
@@ -2407,7 +2409,8 @@ function IAPageInner({
       const token = session?.access_token
       if (!token) throw new Error('Sessão expirada')
 
-      const res = await fetch('/api/gerar-documento', {
+      const res = await apiFetch('/api/gerar-documento', {
+        longRunning: true,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -3182,7 +3185,8 @@ function IAPageInner({
       if (selectedOfficeId && selectedOfficeId !== '__all__') {
         headers['x-office-id'] = selectedOfficeId
       }
-      const res = await fetch('/api/ia-consultora', {
+      const res = await apiFetch('/api/ia-consultora', {
+        longRunning: true,
         method: 'POST',
         headers,
         signal: controller.signal,
@@ -4561,7 +4565,8 @@ function IAPageInner({
           textoUsuario ||
             'Analise este arquivo no contexto jurídico previdenciário brasileiro e resuma o conteúdo relevante.',
         )
-        const res = await fetch('/api/anexos/analisar', {
+        const res = await apiFetch('/api/anexos/analisar', {
+          longRunning: true,
           headers: { Authorization: `Bearer ${token}` },
           method: 'POST',
           body: fd,
@@ -4621,7 +4626,8 @@ function IAPageInner({
         const fdPeca = new FormData()
         fdPeca.append('file', pend.file)
         fdPeca.append('nomeArquivo', pend.name)
-        const resPeca = await fetch('/api/ia-analisar-anexo', {
+        const resPeca = await apiFetch('/api/ia-analisar-anexo', {
+          longRunning: true,
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
           body: fdPeca,

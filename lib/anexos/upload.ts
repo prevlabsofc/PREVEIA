@@ -16,6 +16,7 @@ import {
   HREF_GERENCIAR_ARMAZENAMENTO,
   MSG_ESPACO_CHEIO,
 } from '@/lib/armazenamento/tipos'
+import { apiFetch } from '@/lib/erros'
 
 function sanitizeNome(name: string): string {
   return name
@@ -51,7 +52,7 @@ export class EspacoCheioError extends Error {
 }
 
 async function checarEspacoNoServidor(file: File): Promise<void> {
-  const res = await fetch('/api/armazenamento/checar', {
+  const res = await apiFetch('/api/armazenamento/checar', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -109,7 +110,8 @@ async function confirmarNoServidor(opts: {
   contexto: AnexoContexto
 }): Promise<void> {
   try {
-    await fetch('/api/armazenamento/confirmar', {
+    await apiFetch('/api/armazenamento/confirmar', {
+      avisar: false,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

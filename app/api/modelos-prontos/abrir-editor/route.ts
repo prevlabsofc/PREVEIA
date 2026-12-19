@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseConteudoFromCookies } from '@/lib/conteudo/supabase-route'
 import { abrirModeloNoEditor } from '@/lib/conteudo/download'
+import { mensagemErroModeloDocx } from '@/lib/editor/docx-io'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -35,14 +36,23 @@ export async function POST(req: NextRequest) {
       modeloId: id,
     })
     if (!result) {
-      return NextResponse.json({ error: 'not_found' }, { status: 404 })
+      return NextResponse.json(
+        {
+          error:
+            'O arquivo deste modelo não foi encontrado. Envie o modelo novamente.',
+          code: 'arquivo_nao_encontrado',
+        },
+        { status: 404 },
+      )
     }
     return NextResponse.json({
       documentId: result.documentId,
       editorUrl: `/editor?id=${encodeURIComponent(result.documentId)}`,
     })
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'erro'
-    return NextResponse.json({ error: msg }, { status: 400 })
+    return NextResponse.json(
+      { error: mensagemErroModeloDocx(e), code: 'modelo_docx' },
+      { status: 400 },
+    )
   }
 }
